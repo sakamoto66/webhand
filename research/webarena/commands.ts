@@ -296,13 +296,23 @@ async function commandHtml(args: string[], io: IO): Promise<number> {
   return OK;
 }
 
+const TASK_SUPPLIED_START_OPTIONS = ["goal", "url", "har"] as const;
+
+/** Removes --goal/--url/--har from start args when --task-id is used, returning cleaned args and ignored flags. */
+export function stripTaskSuppliedStartOptions(args: string[]): { args: string[]; ignored: string[] } {
+  const { values, rest } = takeOptions(args, [...TASK_SUPPLIED_START_OPTIONS]);
+  const ignored = TASK_SUPPLIED_START_OPTIONS.filter((name) => values[name] !== null).map((name) => `--${name}`);
+  return { args: rest, ignored };
+}
+
 async function commandStart(args: string[], io: IO): Promise<number> {
   const { values, rest } = takeOptions(args, ["task-id", "out-dir", "dataset", "config"]);
   if (values["task-id"] === null) return main(["start", ...args], io);
-  if (rest.some((arg) => /^--(goal|url|har)(=|$)/.test(arg))) {
-    throw new CliExit("WebArena task supplies its own goal, start URL, and HAR path. Drop --goal, --url, and --har");
+  const { args: forwarded, ignored } = stripTaskSuppliedStartOptions(rest);
+  if (ignored.length) {
+    io.err(`WARNING: ignored ${ignored.join(", ")} (WebArena task supplies its own goal, start URL, and HAR path)\n`);
   }
-  session.use(session.idFrom(rest));
+  session.use(session.idFrom(forwarded));
   if (session.load()) {
     throw new CliExit("A session is active. Run: finish --status abandoned, or start another with --id");
   }
@@ -315,7 +325,7 @@ async function commandStart(args: string[], io: IO): Promise<number> {
   mkdirSync(taskDir, { recursive: true });
   updateRunMeta(outDir, datasetPath, task.sites);
   const harPath = join(taskDir, config.trace_file_name);
-  const explicitAuth = rest.some((arg) => /^--auth(=|$)/.test(arg));
+  const explicitAuth = forwarded.some((arg) => /^--auth(=|$)/.test(arg));
   const autoLoginTargets = explicitAuth ? [] : resolveAutoLoginTargets(config, task.sites);
 
   const meta: WebArenaSessionMeta = {
@@ -339,7 +349,7 @@ async function commandStart(args: string[], io: IO): Promise<number> {
   };
 
   const code = await main(
-    ["start", "--goal", task.intent, "--url", task.start_urls[0], "--har", harPath, ...rest],
+    ["start", "--goal", task.intent, "--url", task.start_urls[0], "--har", harPath, ...forwarded],
     io,
     hooks,
   );
