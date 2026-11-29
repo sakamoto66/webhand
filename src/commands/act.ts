@@ -10,7 +10,15 @@ import * as session from "../storage/session.ts";
 import { BUDGET, FAILED, OK, print, STALE, UNCERTAIN } from "./context.ts";
 import { idOption } from "./options.ts";
 import { commandRun } from "./run.ts";
-import { attach, browserView, exploreActionsLeft, loggable, recordFindings, requireSession } from "./shared.ts";
+import {
+  attach,
+  browserView,
+  exploreActionsLeft,
+  loggable,
+  recordFindings,
+  requireSession,
+  withoutRead,
+} from "./shared.ts";
 import type { CommandDef } from "./types.ts";
 
 /** Why `act` cannot run from the state's last outcome, as the exit code after saying so. null when it can. */
@@ -89,7 +97,8 @@ async function performAct(
   decision: ReturnType<typeof resolve>,
   runAfter = false,
 ): Promise<number> {
-  const browser = await attach(state, null, browserView(state));
+  const view = browserView(state);
+  const browser = await attach(state, null, runAfter ? view : withoutRead(view));
   const recorder = new Recorder(state.log);
   let succeeded = false;
   const unused = state.attempt_unused;

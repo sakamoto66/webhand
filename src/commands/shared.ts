@@ -59,19 +59,33 @@ export async function attach(
   });
 }
 
+/** Returns a copy of `view` without `read`, or `null` when no other view fields remain. */
+export function withoutRead(view: ViewChoice | null): ViewChoice | null {
+  if (!view?.read) return view;
+  const { read: _ignored, ...rest } = view;
+  return Object.keys(rest).length ? (rest as ViewChoice) : null;
+}
+
 export async function openPage(
   state: session.State,
   url: string | null = null,
   restart = false,
   read: string[] = [],
+  replaceRead = false,
 ): Promise<void> {
   const view = browserView(state);
   // `read` is for this observation only: the session's saved view is not changed.
-  const browser = await attach(
-    state,
-    url,
-    read.length ? { ...(view ?? {}), read: [...(view?.read ?? []), ...read] } : view,
-  );
+  let effectiveView = view;
+  if (read.includes("none")) {
+    effectiveView = withoutRead(view);
+  } else if (read.length) {
+    const base = withoutRead(view);
+    const kinds = replaceRead ? [...new Set(read)] : [...new Set([...(view?.read ?? []), ...read])];
+    effectiveView = { ...(base ?? {}), read: kinds };
+  } else if (replaceRead) {
+    effectiveView = withoutRead(view);
+  }
+  const browser = await attach(state, url, effectiveView);
   try {
     state.page = await browser.observe();
     if (restart && process.env.WEBHAND_SCREENSHOTS === "1") {
