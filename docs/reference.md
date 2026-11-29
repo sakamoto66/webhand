@@ -442,6 +442,7 @@ Logs are written as JSONL to `runs/<timestamp>/` in the user folder (`~/.webhand
 | `step` / `step_result` | The action taken, its region, the label of the value typed (never the text) and `text_chars`, attempt number, decider, confidence, page change. URL query values are masked |
 | `page` | The region outline at start and after each page change (keys and counts only, no page text). With `--read`, `read` holds the shown and total characters per kind |
 | `escalation` | The result `run` returned to the agent |
+| `decision_dropped` | A choice given up and asked again with no action to refuse (a terminal choice on a page that had changed, or a page that would not hold still): the attempt, the operation (null when none was chosen), and why |
 | `human_step` / `values` | Requests and completions of human steps, labels of added input values |
 | `attempt_end` | Outcome of the attempt and the agent's reason for replanning |
 | `handoff` | Number of characters of CLI output the agent reads |
