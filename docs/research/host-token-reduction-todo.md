@@ -35,7 +35,7 @@
 | `P2-1` | P2 | 製品共通 | `skills/webhand/SKILL.md` のオンデマンド分離（`references/` 3分割） | SKILL.md 24.3KB→13〜14KB / 入力換算 -9.0k〜-10.5k tok (-6.5〜8.5%) / 合計 -36k〜-52k tok | `DONE` | `perf/webhand-skill-split` / `2c5d77a` |
 | `P2-2` | P2 | 製品共通 | `PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化 | `READ`+`PAGE TEXT` -30〜45% / CLI 出力 -8〜12% / 全体 -2.5〜3.5% | `TODO` | - |
 | `P2-3` | P2 | 製品共通 | `catalog` のデフォルト出力簡略化 / スコープ分離 | `catalog` 出力 -70〜90% / CLI 出力 -5〜7% / 全体 -1.5〜2% | `TODO` | - |
-| `P2-4` | P2 | 製品共通 | Jev `STUCK`（提示要素不在）＆ `NEEDS_VALUE`/誤列入力解消（列ラベル補完・フォールバック）＋ `act` 乱用抑制 | (a) -1.0〜1.8 回/sess (-60k〜-110k tok) / (b) act 群 -2.0〜3.5 回/sess (-50k〜-90k tok) | `IN_PROGRESS` | (a) `perf/table-column-label` / `402c5a7`, (b) `perf/act-override-discipline` / `d1c1e75` |
+| `P2-4` | P2 | 製品共通 | Jev `STUCK`（提示要素不在）＆ `NEEDS_VALUE`/誤列入力解消（列ラベル補完・フォールバック）＋ `act` 乱用抑制 | (a) -1.0〜1.8 回/sess (-60k〜-110k tok) / (b) act 群 -2.0〜3.5 回/sess (-50k〜-90k tok) | `DONE` | (a) `perf/table-column-label` / `402c5a7`, (b) `perf/act-override-discipline` / `d1c1e75` |
 | `P3-1` | P3 | 製品共通 | 連続同一 URL 時の `PAGE TEXT`/`READ`/`REGIONS` 差分省略 ＆ `REGIONS` 常時出力圧縮 | (a) `render()` -8〜12% / (b) `render()` -8〜9%（CLI 出力計 -10〜13%） | `TODO` | - |
 | `P3-2` | P3 | 製品共通 | 早期 `GOAL_REPORTED`（69.2%）と確認用 `observe`（112回）の削減 | -0.7〜1.2 回/sess / 合計 -40k〜-70k tok (-10〜17%) | `TODO` | - |
 | `P3-3` | P3 | 製品共通 | 一覧→詳細の複数行巡回タスク対応（`drilldown` 積極誘導・反復計画ルール整備） | 該当タスク -10〜25 回/sess（全体平均 -0.6〜1.0 回/sess, -40k〜-70k tok） | `TODO` | - |
@@ -209,7 +209,7 @@
 ---
 
 ### `P2-4`: Jev `STUCK`（提示要素不在）＆ `NEEDS_VALUE`/誤列入力解消 ＋ `act` 乱用抑制
-- **ステータス**: `IN_PROGRESS`（(a) 実装・A/B 計測完了 / (b) 実装・ローカル検証完了、A/B 計測待ち）
+- **ステータス**: `DONE`（(a)(b) ともに実装・A/B 計測完了）
 - **区分**: 製品共通（**(a) と (b) は 1 実験 1 変数で分離。安全のため (a) を先行実装・検証すること**）
 - **根拠**: worker-research-3 Sec 3[P1][P2][P3]・Sec 4[対策B][対策C]。全 `act 633 回` の `97.9%` が `--run` なし、2 連以上 `71.9%`。根本誘因として Magento Admin のラベルなし列フィルタ入力欄での `NEEDS_VALUE`（33 件）/誤列入力→`ATTEMPT_BUDGET`（48 件）、および `STUCK`（120 件）の `64.9%` を占める「提示要素内に見つからない」が存在する。
 - **対象ファイルと変更方針**:
@@ -227,12 +227,12 @@
   - commit: (a) 402c5a7 / (b) d1c1e75
   - 検証結果:
     - (a) npm run test:golden:update (差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm test PASS (61 files, 743 tests) / A/B (shopping_admin 0,11,119, agy haiku, full): webarena_verified_score 2/3 (baseline 3/3; task 0,11 成功, task 119 blocked on ATTEMPT_BUDGET)
-    - (b) npm run check PASS / flock /tmp/webhand-npm-test.lock npm run test:unit PASS (25 files, 345 tests)
+    - (b) npm run check PASS / flock /tmp/webhand-npm-test.lock npm run test:unit PASS (25 files, 345 tests) / A/B (shopping_admin 0,11,119, agy haiku, full): webarena_verified_score 3/3 (baseline 3/3 と同点、3/3 run_end 到達・各 attempts=1)
   - 実測トークン変化:
     - (a) 3タスク合計 1,763,963 -> 715,818 (-59.4%) / 入力換算 481,903 -> 349,066 (-27.6%) / task 11 単体 493,082 -> 163,122 (-66.9%) / claude act 20 -> 0
-    - (b) A/B 計測待ち
+    - (b) 3タスク合計 970,623 -> 1,092,226 (+12.5%) / 入力換算 338,621 -> 425,347 (+25.6%) / claude act 13 -> 2 (-84.6%) / drilldown 0 -> 1
   - メモ:
-    - (b) skills/webhand/SKILL.md (15,584B -> 15,876B, +292B) の ## 6. Override にて act は --run 既定・2回連続禁止・複数手操作は answer/replan/drilldown へ誘導する旨を明文化。
+    - (b) baseline (runs/webarena/ab-p2-4b-20261129/baseline/results.jsonl, 665c733) vs p2-4b (runs/webarena/ab-p2-4b-20261129/p2-4b/results.jsonl, d2f7e6d)。claude act は 13->2 に激減し task 119 で drilldown が発火（12->5 steps）したが、(a) 無しの単体評価のため task 11 のラベルなし列フィルタで NEEDS_VALUE/STUCK->answer が増加 (esc 1->6, calls 6->22)。リスク欄通り (a) 先行または併用が有効。
   ```
 
 ---
