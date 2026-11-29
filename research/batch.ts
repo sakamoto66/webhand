@@ -2,9 +2,10 @@
  * Runs research tasks (tasks/ or WebArena-Verified), each in a new interactive host session (claude or agy), in a new
  * herdr tab with --parallel panes and a research/progress.ts pane, and appends one line per run to DIR/results.jsonl.
  * Not shipped. Run from the repository root:
- * `node research/batch.ts (--tasks A,B | --webarena 0,11) --model MODEL --out DIR [--agent claude|agy] [--repeat N]
+ * `node research/batch.ts (--tasks A,B | --webarena 0,11) [--model MODEL] --out DIR [--agent claude|agy] [--repeat N]
  * [--parallel N] [--serial A,B] [--full]`
  * When --agent is omitted, it is detected from the caller (Antigravity -> agy, Claude Code -> claude, else claude).
+ * When --model is omitted, each agent uses its default model (claude: haiku, agy: gemini-4-hydrogen-medium).
  * --serial names the tasks that run one at a time after all the others (those that change data a site shares).
  * It stops on uncommitted files, and when DIR/results.jsonl or the next run is not on the commit it started on.
  */
@@ -296,6 +297,7 @@ function agySettings(job: Job, env: Record<string, string>, { out }: Options): s
 
 interface AgentAdapter {
   name: AgentName;
+  defaultModel: string;
   tokenKeys: readonly string[];
   profile(full: boolean): "lean" | "full";
   version(deps: Deps): string;
@@ -308,6 +310,7 @@ interface AgentAdapter {
 
 const claudeAdapter: AgentAdapter = {
   name: "claude",
+  defaultModel: "haiku",
   tokenKeys: CLAUDE_TOKENS,
   profile: (full) => (full ? "full" : "lean"),
   version: (deps) => deps.claudeVersion(),
@@ -337,6 +340,7 @@ const claudeAdapter: AgentAdapter = {
 
 const agyAdapter: AgentAdapter = {
   name: "agy",
+  defaultModel: "gemini-4-hydrogen-medium",
   tokenKeys: AGY_TOKENS,
   profile: () => "full",
   version: (deps) => deps.agyVersion(),
@@ -464,7 +468,7 @@ function cleanCommit(deps: Deps): string {
 }
 
 const USAGE =
-  "usage: node research/batch.ts (--tasks A,B | --webarena 0,11) --model MODEL --out DIR [--agent claude|agy] " +
+  "usage: node research/batch.ts (--tasks A,B | --webarena 0,11) [--model MODEL] --out DIR [--agent claude|agy] " +
   "[--repeat N] [--parallel N] [--serial A,B] [--full]";
 
 const split = (text: string | undefined) => (text ?? "").split(",").filter(Boolean);
@@ -496,11 +500,12 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
       full: { type: "boolean", default: false },
     },
   });
-  const { model, full } = values;
+  const { full } = values;
   const agentRaw = values.agent ?? deps.defaultAgent();
   if (agentRaw !== "claude" && agentRaw !== "agy") throw new Error(USAGE);
   const agent: AgentName = agentRaw;
   const adapter = ADAPTERS[agent];
+  const model = values.model ?? adapter.defaultModel;
   const repeat = Number(values.repeat);
   const parallel = Number(values.parallel);
   const positive = (n: number) => Number.isInteger(n) && n >= 1;

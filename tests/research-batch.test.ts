@@ -384,9 +384,9 @@ describe("research/batch.ts", () => {
     vi.unstubAllEnvs();
   });
 
-  it("refuses a missing model, an unknown agent, an unknown task, and an --out that git would track", async () => {
+  it("refuses an empty model, an unknown agent, an unknown task, and an --out that git would track", async () => {
     const { deps, calls } = fake({});
-    await expect(batch(["--tasks", "hotel_filter", "--out", tmpPath()], deps)).rejects.toThrow("usage:");
+    await expect(batch(["--tasks", "hotel_filter", "--model", "", "--out", tmpPath()], deps)).rejects.toThrow("usage:");
     await expect(batch(args(tmpPath(), "--agent", "codex"), deps)).rejects.toThrow("usage:");
     await expect(batch(["--tasks", "nope", "--model", "m", "--out", tmpPath()], deps)).rejects.toThrow("Unknown task");
     await expect(batch(args("docs/batch-out"), deps)).rejects.toThrow("ignored by git");
@@ -552,6 +552,43 @@ describe("research/batch.ts", () => {
     await batch(args(outOverrideAgy, "--agent", "agy"), { ...herdrOverrideAgy.deps, defaultAgent: () => "claude" });
     expect(herdrOverrideAgy.commands()[0]).toContain("'agy' '-i'");
     expect(readEvents(join(outOverrideAgy, "results.jsonl"))[0].agent).toBe("agy");
+  });
+
+  it("uses each agent's default model when --model is omitted, skips on resume, and allows overriding", async () => {
+    const outClaude = tmpPath();
+    const claudeRun = fake({ hotel_filter: true });
+    await batch(["--tasks", "hotel_filter", "--out", outClaude], claudeRun.deps);
+    expect(claudeRun.commands()[0]).toContain("'--model' 'haiku'");
+    expect(readEvents(join(outClaude, "results.jsonl"))[0].model).toBe("haiku");
+
+    const claudeResume = fake({ hotel_filter: true });
+    await batch(["--tasks", "hotel_filter", "--out", outClaude], claudeResume.deps);
+    expect(claudeResume.commands()).toHaveLength(0);
+
+    const outClaudeOverride = tmpPath();
+    const claudeOverride = fake({ hotel_filter: true });
+    await batch(["--tasks", "hotel_filter", "--model", "sonnet", "--out", outClaudeOverride], claudeOverride.deps);
+    expect(claudeOverride.commands()[0]).toContain("'--model' 'sonnet'");
+    expect(readEvents(join(outClaudeOverride, "results.jsonl"))[0].model).toBe("sonnet");
+
+    const outAgy = tmpPath();
+    const agyRun = fake({ hotel_filter: true });
+    await batch(["--tasks", "hotel_filter", "--agent", "agy", "--out", outAgy], agyRun.deps);
+    expect(agyRun.commands()[0]).toContain("'--model' 'gemini-4-hydrogen-medium'");
+    expect(readEvents(join(outAgy, "results.jsonl"))[0].model).toBe("gemini-4-hydrogen-medium");
+
+    const agyResume = fake({ hotel_filter: true });
+    await batch(["--tasks", "hotel_filter", "--agent", "agy", "--out", outAgy], agyResume.deps);
+    expect(agyResume.commands()).toHaveLength(0);
+
+    const outAgyOverride = tmpPath();
+    const agyOverride = fake({ hotel_filter: true });
+    await batch(
+      ["--tasks", "hotel_filter", "--agent", "agy", "--model", "gemini-4-neon-medium", "--out", outAgyOverride],
+      agyOverride.deps,
+    );
+    expect(agyOverride.commands()[0]).toContain("'--model' 'gemini-4-neon-medium'");
+    expect(readEvents(join(outAgyOverride, "results.jsonl"))[0].model).toBe("gemini-4-neon-medium");
   });
 });
 

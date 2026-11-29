@@ -30,7 +30,7 @@
 | 結果 | `verified`、`attempts`（`run_end` がなければ null） |
 | 時間 | `duration_ms`。タブ作成から、`run_end` 後の応答待ち（最大 60 秒）の終わりまで。5 秒間隔の確認 |
 | ホストのトークン | `tokens`。取れなければ null。Claude Code は 4 区分（`input_tokens`・`output_tokens`・`cache_creation_input_tokens`・`cache_read_input_tokens`）、agy は 3 区分（`input_tokens`・`output_tokens`・`cache_read_tokens`、`cache_creation_input_tokens` は存在せず 0 埋めしない）で、両者は比較しない。Jev の分は実行ログの `run_end.providers` |
-| 構成・モデル | `agent`（`claude` / `agy`、未指定時は呼び出し元から自動判定: Antigravity → `agy`、Claude Code → `claude`、通常端末 → `claude`）、`profile`（lean / full、agy は full のみ）、`model`。`model` は `--model` の指定値で、実際に応答したモデルではない |
+| 構成・モデル | `agent`（`claude` / `agy`、未指定時は呼び出し元から自動判定: Antigravity → `agy`、Claude Code → `claude`、通常端末 → `claude`）、`profile`（lean / full、agy は full のみ）、`model`。`model` は `[--model MODEL]` の指定値（省略時の既定は `claude`: `haiku`、`agy`: `gemini-4-hydrogen-medium`）で、実際に応答したモデルではない |
 | commit | `commit`（HEAD）。起動直前は未コミット変更なし。実行中の変更は行になく、ログの `run_start.git.dirty` |
 | 版 | `agent_version`（`claude` 時は `claude_version` も後方互換で併記）と `batch_node_version` は **batch プロセス側**の値。ペイン内の CLI・Node と同じとは限らない。Chrome の版は行になく、ログの `run_start.chrome` |
 | Jev のモデル | 行になく、ログの `call` の `model`（応答にあればその値）。既定の指定は `jev-latest` で固定されない |
@@ -46,7 +46,7 @@
 | 目的 | 指定・方法 | 確認 |
 | --- | --- | --- |
 | ユーザー・ローカル設定を外す（設定の env・hook・権限、プラグイン、ユーザー／同期スキル） | `--setting-sources project` | 静的。試走でスキル一覧にユーザー・同期・プラグイン由来がないことを確認。同期プラグインのダウンロード済み分は未確認 |
-| 権限モードを固定 | `--permission-mode auto` | 試走。auto 非対応モデルは未確認 |
+| 権限モードを固定 | `--permission-mode auto` | 試走。auto 非対応モデルは未確認（既定モデル `haiku` での `--permission-mode auto` 動作も実セッション未確認） |
 | ユーザーの指示ファイルを外す | `--settings` の `claudeMdExcludes`（`~/.claude/**`） | 静的 + 試走（読み込んだ指示は `AGENTS.md` のみ） |
 | MCP を外す | `--strict-mcp-config`（`--mcp-config` は渡さない） | コード |
 | 自動メモリを切る | `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`（`env` コマンドと `--settings` の `env` の両方） | コード |
@@ -90,6 +90,7 @@
 ### `research/batch.ts` の agy 対応仕様
 
 - `--agent claude|agy` を追加（未指定時は呼び出し元から自動判定: Antigravity → `agy`、Claude Code → `claude`、通常端末 → `claude`）。
+- `[--model MODEL]` を省略可能にし、未指定時はエージェントごとの既定モデル（`claude`: `haiku`、`agy`: `gemini-4-hydrogen-medium`）を使用する（`--model ""` の空文字指定は拒否。なお `haiku` での `--permission-mode auto` 動作は実セッション未確認）。
 - `results.jsonl` の各行に `agent`・`agent_version` を記録する（`agent` が `claude` のときは後方互換のため `claude_version` も併記）。
 - 既存の `results.jsonl` に異種 `agent` が含まれる `--out` は起動時に拒否する（同一 `--out` 内での混在を禁止）。
 - 再実行スキップ判定キーに `agent` を追加する（`agent`・`task`・`n`・`profile`・`model`）。
