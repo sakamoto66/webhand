@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { reply } from "../research/auto-answer.ts";
 import { batch, type Deps } from "../research/batch.ts";
@@ -19,11 +19,33 @@ const message = (id: string, output: number) => ({
   message: { id, usage: { input_tokens: 1, output_tokens: output, cache_read_input_tokens: 10 } },
 });
 
+const planner = (
+  step_index: number | undefined,
+  input_tokens: number,
+  output_tokens: number,
+  cache_read_tokens: number,
+) => ({
+  ...(step_index === undefined ? {} : { step_index }),
+  source: "MODEL",
+  type: "PLANNER_RESPONSE",
+  status: "DONE",
+  input_tokens,
+  output_tokens,
+  cache_read_tokens,
+});
+
+const subagentEvent = (conversationId: string) => ({
+  type: "GENERIC",
+  status: "DONE",
+  content: `Created the following subagent:\n${JSON.stringify({ conversationId }, null, 2)}`,
+});
+
 const HEAD = "a".repeat(40);
 
 /** A herdr whose panes finish at once when `verified` names the task, and otherwise stay in `status`. */
 function fake(verified: Record<string, boolean>, status = "idle") {
   const claudeDir = tmpPath();
+  const agyDir = tmpPath();
   const calls: string[][] = [];
   const output: string[] = [];
   const scored: string[][] = [];
@@ -42,8 +64,15 @@ function fake(verified: Record<string, boolean>, status = "idle") {
         const out = /Pass --out-dir (\S+) to start/.exec(command)?.[1];
         const home = /'WEBHAND_HOME=([^']+)'/.exec(command)?.[1] as string;
         const task = /'\/webhand-research (\S+) \(session: new\)'/.exec(command)?.[1] as string;
-        const session = /'--session-id' '([^']+)'/.exec(command)?.[1] as string;
-        write(join(claudeDir, "projects", "x", `${session}.jsonl`), message("a", 5), message("a", 7), message("b", 2));
+        const session = /'--session-id' '([^']+)'/.exec(command)?.[1];
+        if (session) {
+          write(
+            join(claudeDir, "projects", "x", `${session}.jsonl`),
+            message("a", 5),
+            message("a", 7),
+            message("b", 2),
+          );
+        }
         if (id && out) {
           const log = join(out, id, "webhand.jsonl");
           const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n") : [];
@@ -61,6 +90,8 @@ function fake(verified: Record<string, boolean>, status = "idle") {
     now: () => time,
     claudeDir,
     claudeVersion: () => "9.9.9 (Claude Code)",
+    agyDir,
+    agyVersion: () => "1.5.20",
     webarenaIds: () => [0, 11, 423],
     webarena(args) {
       scored.push(args);
@@ -75,9 +106,9 @@ function fake(verified: Record<string, boolean>, status = "idle") {
     out: (text) => output.push(text),
   };
   const runs = () => calls.filter((args) => args[1] === "run").map((args) => args[3]);
-  const commands = () => runs().filter((command) => command.includes("'claude'"));
+  const commands = () => runs().filter((command) => command.includes("'claude'") || command.includes("'agy'"));
   const board = () => runs().filter((command) => command.includes("research/progress.ts"));
-  return { deps, calls, output, commands, board, scored };
+  return { deps, calls, output, commands, board, scored, agyDir };
 }
 
 const args = (out: string, ...more: string[]) => ["--tasks", "hotel_filter", "--model", "m", "--out", out, ...more];
@@ -94,7 +125,12 @@ describe("research/batch.ts", () => {
     ]);
     expect(rows[0].tokens).toMatchObject({ input_tokens: 2, output_tokens: 9, cache_read_input_tokens: 20 });
     expect(rows[0].commit).toBe(HEAD);
-    expect(rows[0]).toMatchObject({ claude_version: "9.9.9 (Claude Code)", batch_node_version: process.version });
+    expect(rows[0]).toMatchObject({
+      agent: "claude",
+      agent_version: "9.9.9 (Claude Code)",
+      claude_version: "9.9.9 (Claude Code)",
+      batch_node_version: process.version,
+    });
     // p1 is the board; each used pane is closed after its replacement opens, and the last shells are closed.
     expect(herdr.calls.filter((call) => call[1] === "close").map((call) => call[2])).toEqual(["p2", "p3", "p4", "p5"]);
     expect(herdr.output).toContain("VERIFIED 2/2 (100%)");
@@ -347,11 +383,144 @@ describe("research/batch.ts", () => {
     vi.unstubAllEnvs();
   });
 
-  it("refuses a missing model, an unknown task, and an --out that git would track", async () => {
+  it("refuses a missing model, an unknown agent, an unknown task, and an --out that git would track", async () => {
     const { deps, calls } = fake({});
     await expect(batch(["--tasks", "hotel_filter", "--out", tmpPath()], deps)).rejects.toThrow("usage:");
+    await expect(batch(args(tmpPath(), "--agent", "codex"), deps)).rejects.toThrow("usage:");
     await expect(batch(["--tasks", "nope", "--model", "m", "--out", tmpPath()], deps)).rejects.toThrow("Unknown task");
     await expect(batch(args("docs/batch-out"), deps)).rejects.toThrow("ignored by git");
     expect(calls).toEqual([]);
+  });
+
+  it("launches agy with -i, --mode auto, full profile, and --settings without -p or auto-answer", async () => {
+    const out = tmpPath();
+    const herdr = fake({ hotel_filter: true });
+    await batch(args(out, "--agent", "agy"), herdr.deps);
+    const [command] = herdr.commands();
+    expect(command).toContain(
+      "'agy' '-i' '/webhand-research hotel_filter (session: new)' '--model' 'm' '--mode' 'auto'",
+    );
+    expect(command).not.toContain("'-p'");
+    expect(command).not.toContain("'--tools'");
+    expect(command).not.toContain("CLAUDE_CODE_DISABLE_AUTO_MEMORY");
+    const settings = JSON.parse(/'--settings' '(.*)'$/.exec(command)?.[1] as string);
+    expect(settings).toEqual({
+      agentMode: "auto",
+      toolPermission: "proceed-in-sandbox",
+      artifactReviewPolicy: "always-proceed",
+      trustedWorkspaces: [process.cwd()],
+      permissions: {
+        allow: ["command(node research/webhand.ts)", "command(node research/webarena.ts)"],
+      },
+    });
+    const row = readEvents(join(out, "results.jsonl"))[0];
+    expect(row).toMatchObject({
+      agent: "agy",
+      agent_version: "1.5.20",
+      profile: "full",
+      auto_answers: 0,
+      session_id: null,
+      tokens: null,
+    });
+    expect("claude_version" in row).toBe(false);
+    expect(herdr.output).toContain("TOKENS input_tokens=0 output_tokens=0 cache_read_tokens=0");
+    expect(herdr.output).toContain("TOKENS missing for 1 run(s)");
+  });
+
+  it("sets agy WebArena permissions.deny without leaking undefined env paths", async () => {
+    vi.stubEnv("WEBARENA_DATASET", "dataset.json");
+    vi.stubEnv("WEBARENA_CONFIG", "");
+    const out = tmpPath();
+    const herdr = fake({});
+    await batch(["--webarena", "0", "--agent", "agy", "--model", "m", "--out", out], herdr.deps);
+    const [command] = herdr.commands();
+    const settings = JSON.parse(/'--settings' '(.*)'$/.exec(command)?.[1] as string);
+    expect(settings.permissions.allow).toEqual([
+      "command(node research/webhand.ts)",
+      "command(node research/webarena.ts)",
+    ]);
+    expect(settings.permissions.deny).toEqual([
+      `read_file(${resolve("dataset.json")})`,
+      `read_file(${resolve("state")})`,
+      `read_file(${join(homedir(), ".webhand", "state")})`,
+      `read_file(${join(homedir(), ".webhand", "runs")})`,
+      `read_file(${out})`,
+      "command(regex:.*webarena-verified.*\\.json.*)",
+      "command(regex:.*eval_result\\.json.*)",
+    ]);
+    vi.unstubAllEnvs();
+  });
+
+  it("reads agy session_id from agent_session (including during settle) and aggregates subagent tokens", async () => {
+    const out = tmpPath();
+    const herdr = fake({ hotel_filter: true });
+    const sessionId = "agy-parent-1";
+    const childId = "agy-child-1";
+    const transcript = (id: string, ...lines: unknown[]) =>
+      write(join(herdr.agyDir, "brain", id, ".system_generated", "logs", "transcript.jsonl"), ...lines);
+    transcript(
+      sessionId,
+      planner(1, 100, 10, 500),
+      planner(1, 120, 15, 600),
+      planner(undefined, 30, 5, 40),
+      subagentEvent(childId),
+    );
+    transcript(
+      childId,
+      planner(1, 50, 8, 200),
+      subagentEvent(sessionId), // Cycle back to parent must be ignored.
+    );
+    const states = [{ agent_status: "working" }, { agent_status: "idle", agent_session: { value: sessionId } }];
+    const deps: Deps = {
+      ...herdr.deps,
+      herdr(args) {
+        const result = herdr.deps.herdr(args);
+        if (args[1] !== "get") return result;
+        return JSON.stringify({ result: { pane: states.shift() ?? { agent_status: "idle" } } });
+      },
+    };
+    await batch(args(out, "--agent", "agy"), deps);
+    const row = readEvents(join(out, "results.jsonl"))[0];
+    expect(row.session_id).toBe(sessionId);
+    expect(row.tokens).toEqual({
+      input_tokens: 200,
+      output_tokens: 28,
+      cache_read_tokens: 840,
+    });
+    expect("cache_creation_input_tokens" in row.tokens).toBe(false);
+    expect(herdr.output).toContain("TOKENS input_tokens=200 output_tokens=28 cache_read_tokens=840");
+  });
+
+  it("refuses mixing agents in the same --out and skips legacy or agy rows correctly on resume", async () => {
+    const outLegacy = tmpPath();
+    write(join(outLegacy, "results.jsonl"), {
+      task: "hotel_filter",
+      n: 1,
+      profile: "lean",
+      model: "m",
+      commit: HEAD,
+      verified: true,
+    });
+    const herdrAgy = fake({ hotel_filter: true });
+    await expect(batch(args(outLegacy, "--agent", "agy"), herdrAgy.deps)).rejects.toThrow(
+      "has a run of agent claude, not agy",
+    );
+    expect(herdrAgy.calls).toEqual([]);
+
+    const herdrClaude = fake({ hotel_filter: true });
+    await batch(args(outLegacy, "--agent", "claude"), herdrClaude.deps);
+    expect(herdrClaude.commands()).toHaveLength(0);
+
+    const outAgy = tmpPath();
+    await batch(args(outAgy, "--agent", "agy"), fake({ hotel_filter: true }).deps);
+    const herdrMixed = fake({ hotel_filter: true });
+    await expect(batch(args(outAgy, "--agent", "claude"), herdrMixed.deps)).rejects.toThrow(
+      "has a run of agent agy, not claude",
+    );
+    expect(herdrMixed.calls).toEqual([]);
+
+    const herdrResume = fake({ hotel_filter: true });
+    await batch(args(outAgy, "--agent", "agy", "--full"), herdrResume.deps);
+    expect(herdrResume.commands()).toHaveLength(0);
   });
 });

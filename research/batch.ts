@@ -1,9 +1,9 @@
 /**
- * Runs research tasks (tasks/ or WebArena-Verified), each in a new interactive Claude Code session, in a new herdr
- * tab with --parallel panes and a research/progress.ts pane, and appends one line per run to DIR/results.jsonl.
+ * Runs research tasks (tasks/ or WebArena-Verified), each in a new interactive host session (claude or agy), in a new
+ * herdr tab with --parallel panes and a research/progress.ts pane, and appends one line per run to DIR/results.jsonl.
  * Not shipped. Run from the repository root:
- * `node research/batch.ts (--tasks A,B | --webarena 0,11) --model MODEL --out DIR [--repeat N] [--parallel N]
- * [--serial A,B] [--full]`
+ * `node research/batch.ts (--tasks A,B | --webarena 0,11) --model MODEL --out DIR [--agent claude|agy] [--repeat N]
+ * [--parallel N] [--serial A,B] [--full]`
  * --serial names the tasks that run one at a time after all the others (those that change data a site shares).
  * It stops on uncommitted files, and when DIR/results.jsonl or the next run is not on the commit it started on.
  */
@@ -22,8 +22,15 @@ import { listTasksPublic, resolveDatasetPath } from "./webarena/dataset.ts";
 const TIMEOUT_MS = 20 * 60_000;
 const SETTLE_MS = 60_000; // After run_end, how long the host may take to write its report (its tokens count too).
 const POLL_MS = 5_000;
-const TOKENS = ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"] as const;
-type Tokens = Record<(typeof TOKENS)[number], number>;
+const CLAUDE_TOKENS = [
+  "input_tokens",
+  "output_tokens",
+  "cache_creation_input_tokens",
+  "cache_read_input_tokens",
+] as const;
+const AGY_TOKENS = ["input_tokens", "output_tokens", "cache_read_tokens"] as const;
+type TokenCounts = Record<string, number>;
+type AgentName = "claude" | "agy";
 // biome-ignore lint/suspicious/noExplicitAny: log, transcript and result lines are untyped JSON.
 type Json = any;
 const AUTO_ANSWER = join(import.meta.dirname, "auto-answer.ts");
@@ -47,6 +54,8 @@ export interface Deps {
   now(): number;
   claudeDir: string;
   claudeVersion(): string;
+  agyDir: string;
+  agyVersion(): string;
   /** The IDs in the WebArena dataset. */
   webarenaIds(): number[];
   /** Runs research/webarena.ts and returns its output. */
@@ -61,6 +70,8 @@ const defaults: Deps = {
   now: Date.now,
   claudeDir: process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
   claudeVersion: () => execFileSync("claude", ["--version"], { encoding: "utf8" }).trim(),
+  agyDir: process.env.ANTIGRAVITY_APP_DATA_DIR || join(homedir(), ".gemini", "antigravity-cli"),
+  agyVersion: () => execFileSync("agy", ["--version"], { encoding: "utf8" }).trim(),
   webarenaIds: () => {
     const { config } = loadConfig(null);
     return listTasksPublic(resolveDatasetPath(config, null), config).tasks.map((task) => task.task_id);
@@ -88,21 +99,64 @@ function jsonLines(file: string): Json[] {
     });
 }
 
-/** The host's usage from the session's transcripts; a message is written once per content block, so count it once. */
-function tokens(claudeDir: string, session: string): Tokens | null {
+/** Claude Code's usage from the session's transcripts; a message is written once per content block, so count it once. */
+function claudeTokens(claudeDir: string, session: string | null): TokenCounts | null {
+  if (!session) return null;
   const projects = join(claudeDir, "projects");
   const files = list(projects).flatMap((project) => {
     const base = join(projects, project, session);
     const agents = list(join(base, "subagents")).map((name) => join(base, "subagents", name));
     return [`${base}.jsonl`, ...agents].filter((file) => existsSync(file));
   });
-  const usage = new Map<string, Partial<Tokens>>();
+  const usage = new Map<string, Partial<Record<(typeof CLAUDE_TOKENS)[number], number>>>();
   for (const line of files.flatMap(jsonLines)) {
     if (line.type === "assistant" && line.message?.usage) usage.set(line.message.id, line.message.usage);
   }
   if (usage.size === 0) return null;
-  const sum = (key: keyof Tokens) => [...usage.values()].reduce((total, one) => total + (one[key] ?? 0), 0);
-  return Object.fromEntries(TOKENS.map((key) => [key, sum(key)])) as Tokens;
+  const sum = (key: (typeof CLAUDE_TOKENS)[number]) =>
+    [...usage.values()].reduce((total, one) => total + (one[key] ?? 0), 0);
+  return Object.fromEntries(CLAUDE_TOKENS.map((key) => [key, sum(key)]));
+}
+
+/** Antigravity CLI's usage from the session's transcript and any invoked subagent transcripts. */
+function agyTokens(agyDir: string, session: string | null): TokenCounts | null {
+  if (!session) return null;
+  const visited = new Set<string>();
+  const entries: Partial<Record<(typeof AGY_TOKENS)[number], number>>[] = [];
+
+  const collect = (id: string) => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    const file = join(agyDir, "brain", id, ".system_generated", "logs", "transcript.jsonl");
+    const lines = jsonLines(file);
+    const perFile = new Map<string, Partial<Record<(typeof AGY_TOKENS)[number], number>>>();
+    lines.forEach((line, index) => {
+      if (
+        line.type === "PLANNER_RESPONSE" &&
+        (typeof line.input_tokens === "number" ||
+          typeof line.output_tokens === "number" ||
+          typeof line.cache_read_tokens === "number")
+      ) {
+        const key =
+          line.step_index !== undefined && line.step_index !== null ? `step:${line.step_index}` : `line:${index}`;
+        perFile.set(key, {
+          input_tokens: typeof line.input_tokens === "number" ? line.input_tokens : 0,
+          output_tokens: typeof line.output_tokens === "number" ? line.output_tokens : 0,
+          cache_read_tokens: typeof line.cache_read_tokens === "number" ? line.cache_read_tokens : 0,
+        });
+      } else if (line.type === "GENERIC" && typeof line.content === "string") {
+        for (const match of line.content.matchAll(/"conversationId"\s*:\s*"([^"]+)"/g)) {
+          collect(match[1]);
+        }
+      }
+    });
+    entries.push(...perFile.values());
+  };
+
+  collect(session);
+  if (entries.length === 0) return null;
+  const sum = (key: (typeof AGY_TOKENS)[number]) => entries.reduce((total, one) => total + (one[key] ?? 0), 0);
+  return Object.fromEntries(AGY_TOKENS.map((key) => [key, sum(key)]));
 }
 
 /** The run_end lines of a run's log: DIR/ID/webhand.jsonl for WebArena, else HOME/runs/STAMP/TASK.jsonl. */
@@ -124,8 +178,24 @@ interface Options {
   out: string;
 }
 
-/** The --settings of one run. */
-function settings(job: Job, env: Record<string, string>, { full, out }: Options): string {
+function baseEnv(job: Job, home: string): Record<string, string> {
+  const env: Record<string, string> = { WEBHAND_HOME: home };
+  // A new pane does not get the caller's environment, so what the caller set is named here.
+  for (const name of ["WEBHAND_SCREENSHOTS", "WEBHAND_CONTEXT"]) {
+    const value = process.env[name];
+    if (value) env[name] = value;
+  }
+  if (job.id !== null) {
+    for (const name of ["WEBARENA_DATASET", "WEBARENA_CONFIG"]) {
+      const value = process.env[name];
+      if (value) env[name] = resolve(value);
+    }
+  }
+  return env;
+}
+
+/** The --settings of one Claude Code run. */
+function claudeSettings(job: Job, env: Record<string, string>, { full, out }: Options): string {
   // env goes into --settings too: a project's settings would otherwise override the process environment.
   // Without the user source, ~/.claude/CLAUDE.md is still found as a project file when the repository is under home.
   const claudeMdExcludes = [join(homedir(), ".claude", "**")];
@@ -147,10 +217,90 @@ function settings(job: Job, env: Record<string, string>, { full, out }: Options)
   return JSON.stringify({ env, claudeMdExcludes, skillOverrides, hooks, ...permissions, ...lean });
 }
 
-/** One run: starts claude in the pane and waits for run_end or the time limit. The caller replaces the pane. */
-async function runTask(job: Job, home: string, pane: string, options: Options, deps: Deps) {
-  const { model, full, out } = options;
-  const session = randomUUID();
+/** The --settings of one Antigravity CLI run. */
+function agySettings(job: Job, env: Record<string, string>, { out }: Options): string {
+  const allow = ["command(node research/webhand.ts)", "command(node research/webarena.ts)"];
+  const secrets = [env.WEBARENA_DATASET, env.WEBARENA_CONFIG].filter(Boolean);
+  const folders = [resolve("state"), join(homedir(), ".webhand", "state"), join(homedir(), ".webhand", "runs"), out];
+  const deny = [
+    ...secrets.map((file) => `read_file(${file})`),
+    ...folders.map((folder) => `read_file(${folder})`),
+    "command(regex:.*webarena-verified.*\\.json.*)",
+    "command(regex:.*eval_result\\.json.*)",
+  ];
+  const permissions = job.id === null ? { allow } : { allow, deny };
+  return JSON.stringify({
+    agentMode: "auto",
+    toolPermission: "proceed-in-sandbox",
+    artifactReviewPolicy: "always-proceed",
+    trustedWorkspaces: [process.cwd()],
+    permissions,
+  });
+}
+
+interface AgentAdapter {
+  name: AgentName;
+  tokenKeys: readonly string[];
+  profile(full: boolean): "lean" | "full";
+  version(deps: Deps): string;
+  createSession(): string | null;
+  buildEnv(job: Job, home: string): Record<string, string>;
+  buildCommand(job: Job, env: Record<string, string>, session: string | null, options: Options): string[];
+  tokens(deps: Deps, session: string | null): TokenCounts | null;
+  autoAnswers(home: string): number;
+}
+
+const claudeAdapter: AgentAdapter = {
+  name: "claude",
+  tokenKeys: CLAUDE_TOKENS,
+  profile: (full) => (full ? "full" : "lean"),
+  version: (deps) => deps.claudeVersion(),
+  createSession: () => randomUUID(),
+  buildEnv: (job, home) => ({ ...baseEnv(job, home), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }),
+  buildCommand: (job, env, session, options) => [
+    "env",
+    ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
+    // The prompt comes first: --tools takes several values and would swallow it.
+    ...[
+      "claude",
+      prompt(job, options.out),
+      "--model",
+      options.model,
+      "--session-id",
+      session ?? "",
+      "--strict-mcp-config",
+    ],
+    // The user's settings are left out, so the permission mode they might set is named here.
+    ...["--setting-sources", "project", "--permission-mode", "auto"],
+    ...(options.full ? [] : ["--tools", "Bash,Read,AskUserQuestion,Skill"]),
+    ...["--settings", claudeSettings(job, env, options)],
+  ],
+  tokens: (deps, session) => claudeTokens(deps.claudeDir, session),
+  autoAnswers: (home) => jsonLines(join(home, "auto_answers.jsonl")).length,
+};
+
+const agyAdapter: AgentAdapter = {
+  name: "agy",
+  tokenKeys: AGY_TOKENS,
+  profile: () => "full",
+  version: (deps) => deps.agyVersion(),
+  createSession: () => null,
+  buildEnv: baseEnv,
+  buildCommand: (job, env, _session, options) => [
+    "env",
+    ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
+    ...["agy", "-i", prompt(job, options.out), "--model", options.model, "--mode", "auto"],
+    ...["--settings", agySettings(job, env, options)],
+  ],
+  tokens: (deps, session) => agyTokens(deps.agyDir, session),
+  autoAnswers: () => 0,
+};
+
+const ADAPTERS: Record<AgentName, AgentAdapter> = { claude: claudeAdapter, agy: agyAdapter };
+
+/** One run: starts the host session in the pane and waits for run_end or the time limit. The caller replaces the pane. */
+async function runTask(job: Job, home: string, pane: string, options: Options, adapter: AgentAdapter, deps: Deps) {
+  let session: string | null = adapter.createSession();
   const started = deps.now();
   let launched = false;
   let end: Json = null;
@@ -159,38 +309,23 @@ async function runTask(job: Job, home: string, pane: string, options: Options, d
   let error: string | undefined;
   try {
     mkdirSync(home, { recursive: true });
-    const env: Record<string, string> = { WEBHAND_HOME: home, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
-    // A new pane does not get the caller's environment, so what the caller set is named here.
-    for (const name of ["WEBHAND_SCREENSHOTS", "WEBHAND_CONTEXT"]) {
-      const value = process.env[name];
-      if (value) env[name] = value;
-    }
-    if (job.id !== null) {
-      for (const name of ["WEBARENA_DATASET", "WEBARENA_CONFIG"]) {
-        const value = process.env[name];
-        if (value) env[name] = resolve(value);
-      }
-    }
-    const command = [
-      "env",
-      ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
-      // The prompt comes first: --tools takes several values and would swallow it.
-      ...["claude", prompt(job, out), "--model", model, "--session-id", session, "--strict-mcp-config"],
-      // The user's settings are left out, so the permission mode they might set is named here.
-      ...["--setting-sources", "project", "--permission-mode", "auto"],
-      ...(full ? [] : ["--tools", "Bash,Read,AskUserQuestion,Skill"]),
-      ...["--settings", settings(job, env, options)],
-    ];
+    const env = adapter.buildEnv(job, home);
+    const command = adapter.buildCommand(job, env, session, options);
     // An earlier, interrupted run of a WebArena task leaves its log in the same folder.
-    const before = runEnds(job, home, out).length;
+    const before = runEnds(job, home, options.out).length;
     deps.herdr(["pane", "run", pane, command.map(quote).join(" ")]);
     launched = true;
-    const status = () => JSON.parse(deps.herdr(["pane", "get", pane])).result.pane.agent_status;
+    const pollPane = () => {
+      const paneInfo = JSON.parse(deps.herdr(["pane", "get", pane])).result.pane;
+      const value = paneInfo.agent_session?.value;
+      if (!session && typeof value === "string" && value) session = value;
+      return paneInfo.agent_status as string;
+    };
     let state = "";
     while (!end && deps.now() - started < TIMEOUT_MS) {
       await deps.sleep(POLL_MS);
-      end = runEnds(job, home, out)[before] ?? null;
-      state = status();
+      end = runEnds(job, home, options.out)[before] ?? null;
+      state = pollPane();
       blocked ||= state === "blocked"; // A permission prompt or a question in text. Nothing answers it here.
     }
     if (end) {
@@ -198,7 +333,7 @@ async function runTask(job: Job, home: string, pane: string, options: Options, d
       const limit = deps.now() + SETTLE_MS;
       while (state === "working" && deps.now() < limit) {
         await deps.sleep(POLL_MS);
-        state = status();
+        state = pollPane();
         blocked ||= state === "blocked";
       }
     } else if (state === "blocked") reason = "needs_input";
@@ -211,10 +346,10 @@ async function runTask(job: Job, home: string, pane: string, options: Options, d
     status: end?.status ?? null,
     attempts: end?.attempts ?? null,
     duration_ms: deps.now() - started,
-    tokens: tokens(deps.claudeDir, session),
+    tokens: adapter.tokens(deps, session),
     end_reason: reason,
     blocked,
-    auto_answers: jsonLines(join(home, "auto_answers.jsonl")).length,
+    auto_answers: adapter.autoAnswers(home),
     session_id: session,
     log: end?.log ?? null,
     ...(error ? { error } : {}),
@@ -257,9 +392,9 @@ function openPanes(count: number, board: string[], deps: Deps) {
   return { slots, renew, closeSlots: () => slots.forEach(close) };
 }
 
-function claudeVersion(deps: Deps): string | null {
+function agentVersion(adapter: AgentAdapter, deps: Deps): string | null {
   try {
-    return deps.claudeVersion();
+    return adapter.version(deps);
   } catch {
     return null; // The launch will record its own failure.
   }
@@ -273,8 +408,8 @@ function cleanCommit(deps: Deps): string {
 }
 
 const USAGE =
-  "usage: node research/batch.ts (--tasks A,B | --webarena 0,11) --model MODEL --out DIR [--repeat N] " +
-  "[--parallel N] [--serial A,B] [--full]";
+  "usage: node research/batch.ts (--tasks A,B | --webarena 0,11) --model MODEL --out DIR [--agent claude|agy] " +
+  "[--repeat N] [--parallel N] [--serial A,B] [--full]";
 
 const split = (text: string | undefined) => (text ?? "").split(",").filter(Boolean);
 
@@ -296,6 +431,7 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
     options: {
       tasks: { type: "string" },
       webarena: { type: "string" },
+      agent: { type: "string", default: "claude" },
       repeat: { type: "string", default: "1" },
       parallel: { type: "string", default: "3" },
       serial: { type: "string" },
@@ -305,6 +441,9 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
     },
   });
   const { model, full } = values;
+  if (values.agent !== "claude" && values.agent !== "agy") throw new Error(USAGE);
+  const agent: AgentName = values.agent;
+  const adapter = ADAPTERS[agent];
   const repeat = Number(values.repeat);
   const parallel = Number(values.parallel);
   const positive = (n: number) => Number.isInteger(n) && n >= 1;
@@ -330,18 +469,25 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
     }
   }
   const commit = cleanCommit(deps);
-  const other = jsonLines(results).find((row) => row.commit !== commit);
+  const existing = jsonLines(results);
+  const other = existing.find((row) => row.commit !== commit);
   if (other) throw new Error(`${results} has a run of commit ${other.commit}, not HEAD ${commit}. Use a new --out.`);
+  const otherAgent = existing.find((row) => (row.agent ?? "claude") !== agent);
+  if (otherAgent) {
+    throw new Error(`${results} has a run of agent ${otherAgent.agent ?? "claude"}, not ${agent}. Use a new --out.`);
+  }
   deps.herdr(["pane", "list"]); // Stops here, with nothing recorded, when herdr is not available.
   mkdirSync(out, { recursive: true });
-  const profile = full ? "full" : "lean";
+  const profile = adapter.profile(full);
   const rows: Json[] = [];
   const queued: { job: Job; key: Json }[] = [];
   const later: typeof queued = [];
   for (let n = 1; n <= repeat; n++) {
     for (const job of all) {
-      const key = { task: job.task, n, profile, model };
-      const row = jsonLines(results).find((one) => Object.entries(key).every(([k, v]) => one[k] === v));
+      const key = { agent, task: job.task, n, profile, model };
+      const row = existing.find((one) =>
+        Object.entries(key).every(([k, v]) => (k === "agent" ? (one.agent ?? "claude") : one[k]) === v),
+      );
       if (row) rows.push(row);
       else (serial.has(job.id === null ? job.task : String(job.id)) ? later : queued).push({ job, key });
     }
@@ -362,8 +508,13 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
           const home = join(out, "homes", `${job.task}-${key.n}-${randomUUID().slice(0, 8)}`);
           if (cleanCommit(deps) !== commit) throw new Error(`HEAD moved from ${commit} during the batch. Stopped.`);
           deps.out(`RUN ${job.task} #${key.n} (${profile})`);
-          const versions = { claude_version: claudeVersion(deps), batch_node_version: process.version };
-          const run = await runTask(job, home, panes.slots[slot], { model, full, out }, deps);
+          const version = agentVersion(adapter, deps);
+          const versions = {
+            agent_version: version,
+            ...(agent === "claude" ? { claude_version: version } : {}),
+            batch_node_version: process.version,
+          };
+          const run = await runTask(job, home, panes.slots[slot], { model, full, out }, adapter, deps);
           const row = { ...key, commit, ...versions, serial: queue === later, ...run };
           appendFileSync(results, `${JSON.stringify(row)}\n`);
           const result = job.id === null ? `verified=${row.verified}` : `status=${row.status}`;
@@ -391,8 +542,8 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
     const passed = rows.filter((row) => row.verified === true).length;
     deps.out(`VERIFIED ${passed}/${rows.length} (${Math.round((100 * passed) / rows.length)}%)`);
   }
-  const total = (key: keyof Tokens) => rows.reduce((sum, row) => sum + (row.tokens?.[key] ?? 0), 0);
-  deps.out(`TOKENS ${TOKENS.map((key) => `${key}=${total(key)}`).join(" ")}`);
+  const total = (key: string) => rows.reduce((sum, row) => sum + (row.tokens?.[key] ?? 0), 0);
+  deps.out(`TOKENS ${adapter.tokenKeys.map((key) => `${key}=${total(key)}`).join(" ")}`);
   const missing = rows.filter((row) => !row.tokens).length;
   if (missing > 0) deps.out(`TOKENS missing for ${missing} run(s)`);
 }

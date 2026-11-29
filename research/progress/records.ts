@@ -354,6 +354,6 @@ export function phase(last: Event | null, busy: boolean): string {
     return "a webhand command is running";
   }
   if (last.type === "escalation")
-    return `attempt stopped with ${clip(last.reason, 20)}; Claude decides (answer, replan, or finish)`;
-  return "waiting for Claude (no webhand command running)";
+    return `attempt stopped with ${clip(last.reason, 20)}; host decides (answer, replan, or finish)`;
+  return "waiting for host (no webhand command running)";
 }
