@@ -62,6 +62,26 @@ test("a refused action names what changed: a form field or the scroll", async ()
   expect(await browser.staleParts(page)).toEqual(["scroll", "text", "semantics"]);
 });
 
+test("a whole-page observation is fresh when a label in view repeats beyond the viewport", async () => {
+  await browser.close();
+  const url = fixture(
+    "repeated_beyond.html",
+    `<!doctype html><body><main>
+      <section><h2>First review</h2><button>Edit</button></section>
+      <div style="height: 3000px"></div>
+      <section><h2>Last review</h2><button>Edit</button></section>
+    </main></body>`,
+  );
+  await open(url, { whole: true });
+  const page = await browser.observe();
+  // The observation still tells the two apart.
+  expect(page.actions.filter((a: { label: string }) => a.label === "Edit")).toEqual([
+    expect.objectContaining({ context: "First review" }),
+    expect.objectContaining({ context: "Last review", offscreen: true }),
+  ]);
+  expect(await browser.staleParts(page)).toEqual([]);
+});
+
 test("unseen() counts the frames and canvases in the page", async () => {
   await browser.evaluate(
     "document.body.append(Object.assign(document.createElement('iframe'), {width: 50, height: 50}), " +

@@ -191,8 +191,14 @@ export async function noteNotVisible(
  * A decision given up with no operation to refuse, and asked again: a terminal choice on a page that had changed, or no
  * choice at all because the page would not hold still. For the run log only; it still counts as a decision.
  */
-export function noteDropped(recorder: Recorder, attempt: number, operation: string | null, reason: string): void {
-  recorder.event("decision_dropped", { attempt, operation, reason });
+export function noteDropped(
+  recorder: Recorder,
+  attempt: number,
+  operation: string | null,
+  reason: string,
+  changed?: string[],
+): void {
+  recorder.event("decision_dropped", { attempt, operation, reason, ...(changed ? { changed } : {}) });
 }
 
 /** An action refused as stale is noted. Unchanged, the same choice would be refused again, so it counts toward STUCK. */
