@@ -1,5 +1,6 @@
 import type { Args } from "../args.ts";
-import { COMPACT_RENDER_OPTIONS, render } from "../output.ts";
+import { COMPACT_RENDER_OPTIONS, type RenderBaseline, render } from "../output.ts";
+import * as session from "../storage/session.ts";
 import { OK, print } from "./context.ts";
 import { idOption, readOption } from "./options.ts";
 import { openPage, requireSession } from "./shared.ts";
@@ -9,7 +10,11 @@ async function commandObserve(args: Args): Promise<number> {
   const state = requireSession();
   const read = (args.read ?? []) as string[];
   await openPage(state, null, false, read, true);
-  print(args.all ? render(state.page) : render(state.page, COMPACT_RENDER_OPTIONS));
+  const onBaseline = (b: RenderBaseline) => {
+    state.last_render = b;
+  };
+  print(args.all ? render(state.page, { onBaseline }) : render(state.page, { ...COMPACT_RENDER_OPTIONS, onBaseline }));
+  session.save(state);
   return OK;
 }
 

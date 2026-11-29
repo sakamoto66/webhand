@@ -281,7 +281,9 @@ export async function commandRun(args: Args): Promise<number> {
     recorder.close();
     await policy.close?.();
   }
-  return report(state, result);
+  const code = report(state, result);
+  session.save(state);
+  return code;
 }
 
 export const runCommand: CommandDef = {
