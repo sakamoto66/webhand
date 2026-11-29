@@ -253,7 +253,8 @@ function baseEnv(job: Job, home: string): Record<string, string> {
 function claudeSettings(job: Job, env: Record<string, string>, { full, out }: Options): string {
   // env goes into --settings too: a project's settings would otherwise override the process environment.
   // Without the user source, ~/.claude/CLAUDE.md is still found as a project file when the repository is under home.
-  const claudeMdExcludes = [join(homedir(), ".claude", "**")];
+  // AGENTS.md holds repo dev/test/lint rules that single-task batch runs do not need.
+  const claudeMdExcludes = [join(homedir(), ".claude", "**"), resolve("AGENTS.md")];
   // Turned off so that no "Teach auto mode about your environment?" dialog opens once the work is done.
   const skillOverrides = { "auto-mode-setup": "off" };
   const lean = full ? {} : { disableBundledSkills: true };
