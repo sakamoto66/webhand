@@ -244,7 +244,7 @@
 ---
 
 ### `P3-1`: 連続同一 URL 時の差分省略 ＆ `REGIONS` 常時出力圧縮
-- **ステータス**: `TODO`
+- **ステータス**: `IN_PROGRESS`（`(a)` PR #166 作成済 / `(b)` ローカル実装・検証完了）
 - **区分**: 製品共通（**(a) と (b) は 1 実験 1 変数で分離**）
 - **根拠**: worker-research-2 Sec 2(b)(d)・Sec 3 案4・案5。`render()` `149` 回のうち `59 回 (39.6%)` が直前と同一 URL（出力全体の `50.6%`）で、`PAGE TEXT` 完全一致 `21` 回、`READ` `19` 回、`REGIONS` `21` 回。また `REGIONS` は `render()` 全体の `9.8%`（`78,487 chars`）を占める。
 - **対象ファイルと変更方針**:
@@ -258,11 +258,11 @@
   2. ユーザー許可後、A/B 計測でトークンと `observe` 再呼び出し頻度を評価。
 - **作業記録欄**:
   ```markdown
-  - branch:
-  - commit:
-  - 検証結果:
-  - 実測トークン変化:
-  - メモ:
+  - branch: (b) perf/compact-regions
+  - commit: (b) b44655d
+  - 検証結果: (b) npm run test:golden:update PASS (33 tests, 差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm run test:unit PASS (25 files, 347 tests)
+  - 実測トークン変化: (b) A/B 未実施（ユーザー許可待ち）
+  - メモ: (b) COMPACT_RENDER_OPTIONS に compactRegions: true を追加し、--focus/--skip 未使用時は REGIONS: N (visible優先最大3件...; run observe --regions to list all) の 1 行へ圧縮。observe --regions / focus・skip 指定時は全出力を維持。
   ```
 
 ---
