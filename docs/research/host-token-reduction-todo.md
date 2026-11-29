@@ -29,7 +29,7 @@
 
 | ID | 優先度 | 区分 | 対策概要 | 期待効果（概算） | ステータス | branch / commit |
 | --- | --- | --- | --- | --- | --- | --- |
-| `P1-1` | P1 | 研究限定 | `research/batch.ts` の `claudeMdExcludes` に `AGENTS.md` 追加 | 入力換算 -5.0k〜-5.3k tok (-3.5〜4.2%) / 合計 -21k〜-30k tok | `DONE (A/B未計測)` | `perf/batch-exclude-agents-md` / `cb6857f` |
+| `P1-1` | P1 | 研究限定 | `research/batch.ts` の `claudeMdExcludes` に `AGENTS.md` 追加 | 入力換算 -5.0k〜-5.3k tok (-3.5〜4.2%) / 合計 -21k〜-30k tok | `DONE` | `perf/batch-exclude-agents-md` / `cb6857f` |
 | `P1-2` | P1 | 研究限定 | `webhand-webarena-research/SKILL.md` バッチ記述分離 ＆ `start` 引数エラー解消・起動短縮 | (a) 入力換算 -3.0k〜-3.2k tok / (b) -1.0〜1.3 回/sess (-30k〜-50k tok, -8〜12%) | `TODO` | - |
 | `P1-3` | P1 | 製品共通 | `act` / `observe` の `render()` を `report.ts` 準拠にコンパクト化（`observe --all` 追加） | `act`/`observe` -45〜50% / CLI 出力 -20〜25% / 全体 -6〜7.5% | `TODO` | - |
 | `P2-1` | P2 | 製品共通 | `skills/webhand/SKILL.md` のオンデマンド分離（`references/` 3分割） | SKILL.md 24.3KB→13〜14KB / 入力換算 -9.0k〜-10.5k tok (-6.5〜8.5%) / 合計 -36k〜-52k tok | `TODO` | - |
@@ -54,7 +54,7 @@
 ## 4. 詳細カード
 
 ### `P1-1`: `research/batch.ts` で `AGENTS.md` を `claudeMdExcludes` に追加
-- **ステータス**: `DONE (A/B未計測)`
+- **ステータス**: `DONE`
 - **区分**: 研究限定
 - **根拠**: worker-research-1 調査 2[B]。Turn 1 新規キャッシュのうちリポジトリルートの `AGENTS.md`（`5,700B` / `2,875ch` 日本語、約 `1,800〜2,200 tok`）が毎セッション読み込まれており、単一 WebArena タスク実行には不要な npm 配布・テスト・lint 規則を含む。
 - **対象ファイルと変更方針**:
@@ -70,9 +70,9 @@
   ```markdown
   - branch: perf/batch-exclude-agents-md
   - commit: cb6857f
-  - 検証結果: npm run check PASS / flock /tmp/webhand-npm-test.lock npm run test:unit PASS (24 files, 341 tests)
-  - 実測トークン変化: 未計測（ユーザー許可待ち）
-  - メモ: research/batch.ts の claudeSettings() にて claudeMdExcludes に resolve("AGENTS.md") を追加し、tests/research-batch.test.ts および DEVELOPMENT.md / DEVELOPMENT.ja.md を同期。
+  - 検証結果: npm run check PASS / flock /tmp/webhand-npm-test.lock npm run test:unit PASS (24 files, 341 tests) / Plan B A/B (shopping_admin 0,11,119, claude haiku): webarena_verified_score 2/3 (baseline 2/3 と同点、3/3 run_end 到達)
+  - 実測トークン変化: 合計 1,065,449 -> 946,597 (-11.2%) / 入力換算 359,812 -> 299,268 (-16.8%) / cc 125,628 -> 92,271 (-26.6%) / 平均 t1_ctx 14,531 -> 12,608 (-1,923 tok/turn)
+  - メモ: research/batch.ts の claudeSettings() にて claudeMdExcludes に resolve("AGENTS.md") を追加。記録: runs/webarena/ab-p1-20261129/p1-1/results.jsonl
   ```
 
 ---
