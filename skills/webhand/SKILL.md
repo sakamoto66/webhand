@@ -16,7 +16,7 @@ You plan and judge; Jev operates the browser toward your goal. Use only the `web
 
 ## 1. Plan from known services and runbooks
 
-Run `webhand catalog`. It lists known services (description, login, pages, facts), their procedures (goal template, params, status), and saved profiles. Each comes from this project's `.webhand/` `(project)` or the user's `~/.webhand/` `(user)`; a project one wins over a user one of the same name.
+Run `webhand catalog`. It prints a compact summary of known services (description, base URL), their procedures (status), and saved profiles; pass `--service NAME` or `--runbook SERVICE/NAME` when a service matches to inspect its pages, facts, and params. Each comes from this project's `.webhand/` `(project)` or the user's `~/.webhand/` `(user)`; a project one wins over a user one of the same name.
 
 From the request and the catalog, write:
 
