@@ -96,16 +96,16 @@ The page is out of reach when Jev reports `BLOCKED` or `NEEDS_HUMAN` because of 
 
 ## 6. Override
 
-Use `act` only when one operation clearly unblocks Jev, with indices from the latest output (run `webhand observe` if `ELEMENTS:` was omitted, or `webhand observe --all` for offscreen/dropdown items):
+Use `act` only when **one** operation clearly unblocks Jev, and pass `--run` by default so control returns to Jev in the same command (never chain two `act` commands in a row; use `answer`, `replan`, or `webhand drilldown` for multi-step navigation, filtering, or multi-row checks). Use indices from the latest output (run `webhand observe` if `ELEMENTS:` was omitted, or `webhand observe --all` for offscreen/dropdown items):
 
-- `webhand act CLICK 3 --run` (omit `--run` to inspect the page before handing back to Jev)
-- `webhand act TYPE_TEXT 2 --text "Lisbon"`
+- `webhand act CLICK 3 --run`
+- `webhand act TYPE_TEXT 2 --text "Lisbon" --run`
 - `webhand act TYPE_TEXT 2 --text ""`: empty a field. Jev never picks an empty value, so `--value "LABEL="` does not clear it (the run stops with `NEEDS_VALUE`); `observe` then shows the field without a value
-- `webhand act SELECT 4:2`
-- `webhand act SCROLL_DOWN`, `SCROLL_UP`, or `WAIT`
-- `webhand act TAB_2`: switch to tab 2, when the output shows `TABS` and `TAB_n` in `CONTROLS`. A click can open a new tab; the page shown stays on the old one until a switch
+- `webhand act SELECT 4:2 --run`
+- `webhand act SCROLL_DOWN --run`, `SCROLL_UP --run`, or `WAIT --run`
+- `webhand act TAB_2 --run`: switch to tab 2, when the output shows `TABS` and `TAB_n` in `CONTROLS`. A click can open a new tab; the page shown stays on the old one until a switch
 
-Without `--run`, follow with `run` again. `STALE` means nothing ran; decide again from the new page printed.
+Omit `--run` only when clearing a field (`--text ""`) or inspecting one result before `replan`/`answer`; otherwise follow with `run`. `STALE` means nothing ran; decide again from the new page printed.
 
 ## 7. Finish
 
