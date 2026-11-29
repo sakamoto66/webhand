@@ -15,7 +15,7 @@
  *   - An open run is stalled when its log has not changed for --stall minutes (default 5), or its browser is gone.
  *     A run whose webhand command still runs is shown as stalled too, but as a command that runs without events.
  *   - ETA needs a plan and one done slot: remaining slots × (time since the first counted run started ÷ done slots),
- *     so the time Claude spends between runs and running several at once are both in the rate.
+ *     so the time the host spends between runs and running several at once are both in the rate.
  */
 
 import { readFileSync } from "node:fs";
@@ -245,8 +245,8 @@ function liveness(run: Run, stallMs: number): string {
   }
   if (busy) return "moving: a webhand command runs";
   if (run.last?.type === "escalation")
-    return `Claude's turn after ${clip(run.last.reason, 20)} (${duration(run.quietMs)})`;
-  return `Claude's turn (${duration(run.quietMs)} since the last event)`;
+    return `host's turn after ${clip(run.last.reason, 20)} (${duration(run.quietMs)})`;
+  return `host's turn (${duration(run.quietMs)} since the last event)`;
 }
 
 const clock = (ms: number) => new Date(ms).toTimeString().slice(0, 8);

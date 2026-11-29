@@ -11,7 +11,7 @@
  * looks in $WEBHAND_HOME, ~/.webhand, and this checkout (where WEBHAND_HOME may point, and where webarena writes).
  *
  * Not in the records, so not shown: when each event happened (only the start is logged; quiet times come from the
- * log's modification time), what Claude is doing between commands, Jev's decision before it is acted on, and how many
+ * log's modification time), what the host is doing between commands, Jev's decision before it is acted on, and how many
  * runs are planned (give --tasks or a count).
  *
  * Page text, typed values, the session's values, verify()'s evidence (it may hold the expected answer), and the rest

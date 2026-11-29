@@ -126,7 +126,7 @@ describe("progress", () => {
     expect(out).toContain('step 1 (attempt 1): TYPE "City [31m" value=city [jev 0.90]');
     expect(out).toContain("step 1: the page did not change");
     expect(out).toContain("STOP (attempt 1): ESCALATE — Jev asked");
-    expect(out).toContain("now: attempt 1/3 elapsed 5s — attempt stopped with ESCALATE; Claude decides");
+    expect(out).toContain("now: attempt 1/3 elapsed 5s — attempt stopped with ESCALATE; host decides");
     expect(out).not.toContain("\u001b");
     expect(out).not.toContain("hunter2");
     expect(out).not.toContain("PAGE BODY");
