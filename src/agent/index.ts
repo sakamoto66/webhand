@@ -23,6 +23,7 @@ import {
   checkPage,
   execute,
   intoView,
+  noteDropped,
   noteNotVisible,
   noteRefused,
   type OnChange,
@@ -215,7 +216,10 @@ export async function runAgent(
         continue;
       }
       if (decision.action === null) {
-        if (!(await browser.fresh(page))) continue;
+        if (!(await browser.fresh(page))) {
+          noteDropped(recorder, attempt, decision.operation, "page changed after the choice");
+          continue;
+        }
         if (
           decision.operation === "DONE" &&
           plan.expects?.length &&
@@ -297,6 +301,8 @@ export async function runAgent(
         // Only a refused action is noted. A step that ran is already in history, whatever failed after it.
         if (decision !== null && decision.action !== null && history.length === executedBefore) {
           noteRefused(recorder, history, decision as Decision & { action: Action }, error, observed, page, attempt);
+        } else if (!decision?.action && history.length === executedBefore) {
+          noteDropped(recorder, attempt, decision?.operation ?? null, error.message);
         }
         onChange(page);
       } else if (error instanceof PolicyError) {

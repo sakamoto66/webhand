@@ -111,6 +111,25 @@ test("a stale page chooses again", async () => {
   expect(result.decisions).toBe(3);
 });
 
+test("a choice dropped because the page changed, or never made, is logged", async () => {
+  class Moving extends FakeBrowser {
+    checks = [true, false]; // The page is fresh when asked about, and has changed once the answer is in.
+    override async fresh() {
+      return this.checks.shift() ?? true;
+    }
+  }
+  const result = await run(new Moving(), [new Decision("DONE"), new StalePage("moved"), new Decision("DONE")]);
+  expect(result.outcome).toBe("GOAL_REPORTED");
+  expect(result.decisions).toBe(3);
+  const dropped = readEvents(recorder.path)
+    .filter((e) => e.type === "decision_dropped")
+    .map((e) => [e.operation, e.reason]);
+  expect(dropped).toEqual([
+    ["DONE", "page changed after the choice"],
+    [null, "moved"],
+  ]);
+});
+
 test("a refused stale choice is noted without counting as an action", async () => {
   const history: HistoryEntry[] = [];
   const result = await run(
