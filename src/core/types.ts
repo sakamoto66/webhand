@@ -166,10 +166,10 @@ export interface Plan {
   /** Coarse-to-fine 2-stage Jev selection (region first, then elements in that region). */
   two_stage?: boolean;
   /**
-   * Context selection mode: "default" (standard viewport/whole view), "scored" (2-axis noul area scoring), or
-   * "visible" (the viewport's elements first, the whole page when none serves).
+   * What Jev is shown: "visible" (the viewport's elements first, the whole page when none serves; flow v2), "whole" (the
+   * whole observation at once), or "scored" (2-axis noul area scoring). `start` always sets it; unset means "whole".
    */
-  context?: "default" | "scored" | "visible";
+  context?: "visible" | "whole" | "scored";
   /** Allow Jev to pick a non-destructive tactical recovery strategy before stopping as STUCK. */
   recover?: boolean;
 }

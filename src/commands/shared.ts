@@ -122,7 +122,8 @@ export function browserView(state: session.State): ViewChoice | null {
 }
 
 export const FLOWS = ["v1", "v2"];
-export const CONTEXTS = ["default", "scored", "visible"] as const;
+/** The first is the default of `start --context`. */
+export const CONTEXTS = ["visible", "whole", "scored"] as const;
 
 /** Actions left for an exploring session as a whole; null when the session is not exploring. */
 export function exploreActionsLeft(state: session.State): number | null {

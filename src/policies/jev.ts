@@ -297,9 +297,6 @@ export class JevPolicy implements Policy {
   }
 
   async choose(whole: Page, plan: Plan, history: HistoryEntry[]): Promise<Decision> {
-    if (plan.context === "visible") {
-      return this.chooseVisibleFirst(whole, plan, history);
-    }
     if (plan.context === "scored") {
       return this.chooseScored(whole, plan, history);
     }
@@ -319,6 +316,10 @@ export class JevPolicy implements Policy {
         }
         return decision;
       }
+    }
+    // Flow v1 offers no operations beyond the viewport to leave out, and two-stage narrows the page its own way.
+    if (plan.context === "visible" && plan.flow === "v2" && !plan.two_stage) {
+      return this.chooseVisibleFirst(whole, plan, history);
     }
     return this.chooseFrom(whole, plan, history);
   }

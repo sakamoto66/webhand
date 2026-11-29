@@ -125,7 +125,7 @@ function applyReplanPlan(args: Args, state: session.State): void {
     if (!CONTEXTS.includes(args.context)) {
       throw new ReplanRejected(`--context must be one of: ${CONTEXTS.join(", ")}`);
     }
-    plan.context = args.context === "default" ? undefined : (args.context as Plan["context"]);
+    plan.context = args.context as Plan["context"];
   }
   if (plan.compare && plan.collect) {
     throw new ReplanRejected("use --compare or --collect, not both (turn one off with none)");

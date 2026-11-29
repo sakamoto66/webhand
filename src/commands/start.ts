@@ -196,7 +196,7 @@ function planStart(args: Args, target: StartTarget): { plan: Plan; goal: string;
     throw new CliExit("This plan has [person] steps. Add --headed so the person can see the window");
   }
   if (!FLOWS.includes(args.flow)) throw new CliExit(`WEBHAND_FLOW must be one of: ${FLOWS.join(", ")}`);
-  const context = args.context || process.env.WEBHAND_CONTEXT || "default";
+  const context = args.context || process.env.WEBHAND_CONTEXT || CONTEXTS[0];
   if (!CONTEXTS.includes(context)) throw new CliExit(`WEBHAND_CONTEXT must be one of: ${CONTEXTS.join(", ")}`);
   if (!process.env.TYPESAFE_API_KEY) {
     throw new CliExit("TYPESAFE_API_KEY is not set. Set it as an environment variable");
@@ -217,7 +217,7 @@ function planStart(args: Args, target: StartTarget): { plan: Plan; goal: string;
     ...(args.more ? { more: args.more } : {}),
     ...(expects.length ? { expects } : {}),
     ...(twoStage ? { two_stage: true } : {}),
-    ...(context !== "default" ? { context: context as Plan["context"] } : {}),
+    context: context as Plan["context"],
     ...(recover ? { recover: true } : {}),
     ...(args.flow === "v2" ? { flow: "v2" as const } : {}),
   };

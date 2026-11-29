@@ -760,7 +760,7 @@ test("CLI --context, WEBHAND_CONTEXT, browserView, describePlan, and report beha
 
   const parsedDefault = parse(["start", "--goal", "g", "--url", "https://example.com"]);
   if ("help" in parsedDefault) throw new Error("unexpected help");
-  expect(parsedDefault.args.context).toBe("default");
+  expect(parsedDefault.args.context).toBe("visible");
 
   const parsedReplan = parse(["replan", "--reason", "need areas", "--context", "scored"]);
   if ("help" in parsedReplan) throw new Error("unexpected help");
@@ -774,7 +774,7 @@ test("CLI --context, WEBHAND_CONTEXT, browserView, describePlan, and report beha
 
   vi.stubEnv("WEBHAND_CONTEXT", "bogus");
   await expect(cliExit("start", "--goal", "g", "--url", "https://example.com")).resolves.toBe(
-    "WEBHAND_CONTEXT must be one of: default, scored, visible",
+    "WEBHAND_CONTEXT must be one of: visible, whole, scored",
   );
   vi.unstubAllEnvs();
 
@@ -803,7 +803,8 @@ test("CLI --context, WEBHAND_CONTEXT, browserView, describePlan, and report beha
   // 4. describePlan prints CONTEXT: scored only when scored
   const basePlan: Plan = { goal: "g", steps: [], values: [] };
   expect(describePlan(basePlan, null)).not.toContain("CONTEXT:");
-  expect(describePlan({ ...basePlan, context: "default" }, null)).not.toContain("CONTEXT:");
+  expect(describePlan({ ...basePlan, context: "visible" }, null)).not.toContain("CONTEXT:");
+  expect(describePlan({ ...basePlan, context: "whole" }, null)).toContain("CONTEXT: whole");
   expect(describePlan({ ...basePlan, context: "scored" }, null)).toContain("CONTEXT: scored");
 
   // 5. report prints AREAS: shown K/N only when result.context_areas is set
@@ -1170,6 +1171,17 @@ test("--context visible asks about the viewport first, and about the whole page 
   await missed.policy.choose({ ...missed.page, url: "http://local/other" }, missed.plan, []);
   expect(missed.bodies).toHaveLength(4);
   expect(missed.bodies[3].state.page.hidden_elements).toBe(20);
+
+  // Flow v1 and two-stage keep their own way of showing the page.
+  for (const other of [{ flow: "v1" }, { two_stage: true }] as Partial<Plan>[]) {
+    const unused = await run(20, [
+      ["CLICK", "1"],
+      ["CLICK", "3"],
+    ]);
+    await unused.policy.choose({ ...unused.page, url: "http://local/other-mode" }, { ...unused.plan, ...other }, []);
+    expect(unused.bodies[1].state.page).not.toHaveProperty("hidden_elements");
+    expect(unused.policy.events).toHaveLength(1);
+  }
 
   const few = await run(19, [["CLICK", "3"]]);
   expect(few.bodies).toHaveLength(1);
