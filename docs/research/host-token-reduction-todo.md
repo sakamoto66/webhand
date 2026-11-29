@@ -12,8 +12,8 @@
 3. `--no-verify` を使わずにローカル commit し、本ファイルの該当カードの「作業記録欄」・「進捗一覧」・「現在地」を更新する（実 Jev 計測は必ず事前見積もり＋ユーザー許可を得てから実施）。
 
 ### 現在地
-- **次の未着手項目**: **`P3-1(b)`**（`REGIONS` 常時出力圧縮。`P3-1(a)` はローカル実装・検証済み、A/B 計測はユーザー許可待ち）
-- **進捗**: マージ済み `7 / 10`（`P1-1`, `P1-2`, `P1-3`, `P2-1`, `P2-2`, `P2-3`, `P2-4` すべて `main` マージ済み / `P3-1(a)` ローカル実装・検証完了 / 保留 `1` 件: `HOLD-1`）
+- **次の未着手項目**: **`P3-1(b)`**（`REGIONS` 常時出力圧縮）
+- **進捗**: マージ済み `7 / 10`（`P1-1`, `P1-2`, `P1-3`, `P2-1`, `P2-2`, `P2-3`, `P2-4` すべて `main` マージ済み / `P3-1(a)` 実装・A/B 計測完了 / 保留 `1` 件: `HOLD-1`）
 
 ### 共通ルール（`AGENTS.md` 準拠）
 - **1 実験 1 変数**: 1 つの対策（複数サブ項目 `(a)`/`(b)` があるカードはそれぞれ独立）ごとに実装・計測する。
@@ -259,10 +259,10 @@
 - **作業記録欄**:
   ```markdown
   - branch: (a) perf/render-same-url-dedup
-  - commit: (a) da98753
-  - 検証結果: (a) npm run test:golden:update PASS (33 tests, 差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm run test:unit PASS (25 files, 348 tests)
-  - 実測トークン変化: (a) A/B 未実施（ユーザー許可待ち）
-  - メモ: (a) src/output.ts に RenderBaseline / FULL_RENDER_INTERVAL=4 を導入し、report/run/query/act/observe へ state.last_render 追跡を配線（observe 明示実行・URL変更・4回連続省略後・短セクション時はフル出力）。
+  - commit: (a) da98753 (docs 14260f9)
+  - 検証結果: (a) npm run test:golden:update PASS (33 tests, 差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm run test:unit PASS (25 files, 348 tests) / A/B (shopping_admin 0,11,119, agy haiku, full): webarena_verified_score 3/3 (baseline 3/3 と同点、3/3 run_end 到達)
+  - 実測トークン変化: (a) 3タスク合計 924,379 -> 1,036,168 (+12.1%) / 入力換算 399,356 -> 389,852 (-2.4%, -9,504 tok) / input_tokens 218,645 -> 204,217 (-6.6%) / output_tokens 22,477 -> 20,906 (-7.0%) / cache_read_tokens 683,257 -> 811,045 (+18.7%) / task 0: 入力換算 105,485 -> 94,699 (-10.2%, attempts 1->1) / task 11: 106,443 -> 92,968 (-12.7%, attempts 1->1) / task 119: 187,428 -> 202,185 (+7.9%, attempts 2->3)
+  - メモ: (a) baseline (runs/webarena/ab-p3-1a-20261129/baseline/results.jsonl, 371e86d) vs p3-1a (runs/webarena/ab-p3-1a-20261129/p3-1a/results.jsonl, 14260f9)。同一試行回数(attempts=1)で揃った task 0/11 は入力換算 -10.2% / -12.7% と明確に削減。task 119 は attempts=3 の影響で cache_read が増加。
   ```
 
 ---
