@@ -209,7 +209,7 @@
 ---
 
 ### `P2-4`: Jev `STUCK`（提示要素不在）＆ `NEEDS_VALUE`/誤列入力解消 ＋ `act` 乱用抑制
-- **ステータス**: `IN_PROGRESS`（(a) テーブル列ヘッダ補完 実装・ローカル検証完了 / A/B 計測待ち）
+- **ステータス**: `IN_PROGRESS`（(a) テーブル列ヘッダ補完 実装・A/B 計測完了 / (b) 未着手）
 - **区分**: 製品共通（**(a) と (b) は 1 実験 1 変数で分離。安全のため (a) を先行実装・検証すること**）
 - **根拠**: worker-research-3 Sec 3[P1][P2][P3]・Sec 4[対策B][対策C]。全 `act 633 回` の `97.9%` が `--run` なし、2 連以上 `71.9%`。根本誘因として Magento Admin のラベルなし列フィルタ入力欄での `NEEDS_VALUE`（33 件）/誤列入力→`ATTEMPT_BUDGET`（48 件）、および `STUCK`（120 件）の `64.9%` を占める「提示要素内に見つからない」が存在する。
 - **対象ファイルと変更方針**:
@@ -225,9 +225,9 @@
   ```markdown
   - branch: (a) perf/table-column-label
   - commit: (a) 402c5a7
-  - 検証結果: (a) npm run test:golden:update (差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm test PASS (61 files, 743 tests)
-  - 実測トークン変化: (a) A/B 計測待ち
-  - メモ: (a) assets/snapshot/elements.js の accessibleName() 末尾フォールバックとして tableColumnLabel() を追加し、テーブルセル内のラベルなし INPUT/SELECT/TEXTAREA に対し直前までの th/[role="columnheader"] 可視テキストを列位置・colspan を考慮して補完（明示ラベル・title・placeholder は上書きしない）。tests/browser/controls.test.ts に範囲入力・duplicate context・select・colspan・非表示要素除外のテストを追加。
+  - 検証結果: (a) npm run test:golden:update (差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm test PASS (61 files, 743 tests) / A/B (shopping_admin 0,11,119, agy haiku, full): webarena_verified_score 2/3 (baseline 3/3; task 0,11 成功, task 119 blocked on ATTEMPT_BUDGET, 3/3 run_end 到達)
+  - 実測トークン変化: (a) 3タスク合計 1,763,963 -> 715,818 (-59.4%) / 入力換算 481,903 -> 349,066 (-27.6%) / task 11 単体 493,082 -> 163,122 (-66.9%, 入力換算 142,339 -> 91,724 -35.6%) / claude act 20 -> 0 / not_visible 3 -> 0
+  - メモ: (a) baseline (runs/webarena/ab-p2-4a-20261129/baseline/results.jsonl, 665c733) vs p2-4a (runs/webarena/ab-p2-4a-20261129/p2-4a/results.jsonl, 871feb9)。task 11 では誤列入力が解消され Jev が初回で Review (conf=0.42)・Title (conf=0.74) を選択（claude act 6->0）。task 119 も step 3 で Product 列フィルタに即成功 (conf=0.72) したが、後段の 3 件レビュー詳細巡回（P3-3 課題）で Edit/Back ループし ATTEMPT_BUDGET 3/3 到達。
   ```
 
 ---
