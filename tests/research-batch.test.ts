@@ -253,7 +253,7 @@ describe("research/batch.ts", () => {
     const { env, ...lighter } = settings(command);
     expect(env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
     const shared = {
-      claudeMdExcludes: [join(homedir(), ".claude", "**")],
+      claudeMdExcludes: [join(homedir(), ".claude", "**"), resolve("AGENTS.md")],
       skillOverrides: { "auto-mode-setup": "off" },
       hooks: { PreToolUse: [{ matcher: "AskUserQuestion", hooks: [expect.objectContaining({ type: "command" })] }] },
     };
