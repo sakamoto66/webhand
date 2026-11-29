@@ -231,7 +231,9 @@ function agySettings(job: Job, env: Record<string, string>, { out }: Options): s
   const permissions = job.id === null ? { allow } : { allow, deny };
   return JSON.stringify({
     agentMode: "auto",
-    toolPermission: "proceed-in-sandbox",
+    // Linux terminal sandbox isolates 127.0.0.1 loopback and blocks Chrome CDP (e.g. verify() inside finish);
+    // permissions.deny still takes precedence under Deny > Ask > Allow even with always-proceed.
+    toolPermission: "always-proceed",
     artifactReviewPolicy: "always-proceed",
     trustedWorkspaces: [process.cwd()],
     permissions,

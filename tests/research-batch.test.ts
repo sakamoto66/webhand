@@ -406,7 +406,7 @@ describe("research/batch.ts", () => {
     const settings = JSON.parse(/'--settings' '(.*)'$/.exec(command)?.[1] as string);
     expect(settings).toEqual({
       agentMode: "auto",
-      toolPermission: "proceed-in-sandbox",
+      toolPermission: "always-proceed",
       artifactReviewPolicy: "always-proceed",
       trustedWorkspaces: [process.cwd()],
       permissions: {
