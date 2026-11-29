@@ -123,14 +123,32 @@ async function performAct(
       print(`DOWNLOADED: ${downloads.map((d) => `${d.name} (${d.bytes} bytes)`).join(", ")} in ${state.download_dir}`);
     }
     recordFindings(state, browser, recorder);
-    if (!runAfter) print(render(state.page, COMPACT_RENDER_OPTIONS));
+    if (!runAfter) {
+      print(
+        render(state.page, {
+          ...COMPACT_RENDER_OPTIONS,
+          previous: state.last_render ?? null,
+          onBaseline: (b) => {
+            state.last_render = b;
+          },
+        }),
+      );
+      session.save(state);
+    }
     succeeded = true;
   } catch (error) {
     if (error instanceof StalePage) {
       state.attempt_unused = unused;
       state.page = await browser.observe();
+      const rendered = render(state.page, {
+        ...COMPACT_RENDER_OPTIONS,
+        previous: state.last_render ?? null,
+        onBaseline: (b) => {
+          state.last_render = b;
+        },
+      });
       session.save(state);
-      print(`STALE, nothing executed: ${error.message}\n${render(state.page, COMPACT_RENDER_OPTIONS)}`);
+      print(`STALE, nothing executed: ${error.message}\n${rendered}`);
       return STALE;
     }
     if (error instanceof MutationUncertain) {

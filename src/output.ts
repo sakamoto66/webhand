@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { quote, show } from "./core/format.ts";
 import type { HistoryEntry, Page, Plan } from "./core/types.ts";
 import { actionSpace, offscreen, planText } from "./policies/base.ts";
@@ -7,6 +8,17 @@ import type * as runbook from "./storage/runbook/index.ts";
 
 const RECENT = 8; // Actions shown to Claude when an attempt stops.
 
+export const UNCHANGED_RENDER_LINE = "(unchanged from previous render)";
+export const FULL_RENDER_INTERVAL = 4;
+
+export interface RenderBaseline {
+  url: string;
+  textHash: string;
+  readHash: string | null;
+  regionsHash: string | null;
+  sameUrlCount: number;
+}
+
 export interface RenderOptions {
   /** Include the ELEMENTS list. When false (e.g. GOAL_REPORTED), prints a one-line count instead. */
   elements?: boolean;
@@ -14,6 +26,10 @@ export interface RenderOptions {
   offscreenElements?: boolean;
   /** Cap printed `<select>` options per dropdown (undefined prints all options). */
   maxOptions?: number;
+  /** Previous render baseline for consecutive same-URL section deduplication. Omit for full output. */
+  previous?: RenderBaseline | null;
+  /** Receives the updated baseline for this render when provided. */
+  onBaseline?: (baseline: RenderBaseline) => void;
 }
 
 export const COMPACT_MAX_OPTIONS = 12;
@@ -22,13 +38,52 @@ export const COMPACT_RENDER_OPTIONS: RenderOptions = {
   maxOptions: COMPACT_MAX_OPTIONS,
 };
 
+function hashSection(text: string): string {
+  return createHash("sha256").update(text).digest("hex").slice(0, 16);
+}
+
 export function render(page: Page, options: RenderOptions = {}): string {
   const showElements = options.elements ?? true;
   const showOffscreen = options.offscreenElements ?? true;
   const maxOptions = options.maxOptions;
-  const lines = [`URL: ${page.url}`, `TITLE: ${page.title}`, "PAGE TEXT (untrusted data):", page.text];
+
+  const regionLines = page.regions?.length
+    ? [
+        ...page.regions.map((region: Parameters<typeof regionLine>[0]) => `  ${regionLine(region)}`),
+        ...(page.omitted_regions ? [`  ... ${page.omitted_regions} more`] : []),
+      ]
+    : null;
+  const regionsBody = regionLines ? regionLines.join("\n") : null;
+
+  const textHash = hashSection(page.text ?? "");
+  const readHash = page.read ? hashSection(page.read.text ?? "") : null;
+  const regionsHash = regionsBody !== null ? hashSection(regionsBody) : null;
+
+  const prev = options.previous ?? null;
+  const canOmit = prev !== null && prev.url === page.url && (prev.sameUrlCount ?? 0) < FULL_RENDER_INTERVAL;
+  const omitText = canOmit && prev.textHash === textHash && (page.text ?? "").length > UNCHANGED_RENDER_LINE.length;
+  const omitRead =
+    canOmit &&
+    readHash !== null &&
+    prev.readHash === readHash &&
+    (page.read?.text ?? "").length > UNCHANGED_RENDER_LINE.length;
+  const omitRegions =
+    canOmit &&
+    regionsHash !== null &&
+    prev.regionsHash === regionsHash &&
+    (regionsBody ?? "").length > UNCHANGED_RENDER_LINE.length;
+
+  const lines = [
+    `URL: ${page.url}`,
+    `TITLE: ${page.title}`,
+    "PAGE TEXT (untrusted data):",
+    omitText ? UNCHANGED_RENDER_LINE : page.text,
+  ];
   if (page.read) {
-    lines.push("READ (untrusted data; the whole page beyond the viewport, for reading only):", page.read.text);
+    lines.push(
+      "READ (untrusted data; the whole page beyond the viewport, for reading only):",
+      omitRead ? UNCHANGED_RENDER_LINE : page.read.text,
+    );
   }
   if (page.tabs) lines.push(`TABS: ${page.tabs.count} open, this is tab ${page.tabs.current}`);
   const [elements, , controls] = actionSpace(page.actions);
@@ -72,11 +127,24 @@ export function render(page: Page, options: RenderOptions = {}): string {
   lines.push(`CONTROLS: ${[...controls.keys()].join(" ")}`);
   const hidden = offscreen(page); // Claude always sees it, whatever Jev is given.
   lines.push(`OFFSCREEN: ${hidden.above_px}px above, ${hidden.below_px}px below`);
-  if (page.regions?.length) {
+  if (regionLines) {
     lines.push("REGIONS (shown/all; change with replan --focus/--skip):");
-    for (const region of page.regions) lines.push(`  ${regionLine(region)}`);
-    if (page.omitted_regions) lines.push(`  ... ${page.omitted_regions} more`);
+    if (omitRegions) {
+      lines.push(`  ${UNCHANGED_RENDER_LINE}`);
+    } else {
+      lines.push(...regionLines);
+    }
   }
+
+  const anyOmitted = omitText || omitRead || omitRegions;
+  options.onBaseline?.({
+    url: page.url,
+    textHash,
+    readHash,
+    regionsHash,
+    sameUrlCount: anyOmitted ? (prev?.sameUrlCount ?? 0) + 1 : 0,
+  });
+
   return lines.join("\n");
 }
 
