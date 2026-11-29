@@ -4,6 +4,7 @@
  * Not shipped. Run from the repository root:
  * `node research/batch.ts (--tasks A,B | --webarena 0,11) --model MODEL --out DIR [--agent claude|agy] [--repeat N]
  * [--parallel N] [--serial A,B] [--full]`
+ * When --agent is omitted, it is detected from the caller (Antigravity -> agy, Claude Code -> claude, else claude).
  * --serial names the tasks that run one at a time after all the others (those that change data a site shares).
  * It stops on uncommitted files, and when DIR/results.jsonl or the next run is not on the commit it started on.
  */
@@ -34,6 +35,57 @@ type AgentName = "claude" | "agy";
 // biome-ignore lint/suspicious/noExplicitAny: log, transcript and result lines are untyped JSON.
 type Json = any;
 const AUTO_ANSWER = join(import.meta.dirname, "auto-answer.ts");
+const MAX_ANCESTOR_DEPTH = 10;
+
+interface ProcessInfo {
+  comm: string;
+  ppid: number;
+}
+
+function readProcessPs(pid: number): ProcessInfo | null {
+  try {
+    const line = execFileSync("ps", ["-o", "ppid=,comm=", "-p", String(pid)], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    const match = /^(\d+)\s+(.*)$/.exec(line);
+    if (!match) return null;
+    return { ppid: Number(match[1]), comm: match[2].trim() };
+  } catch {
+    return null;
+  }
+}
+
+/** Infers the default host agent from the caller environment or ancestor process names. */
+export function detectCallerAgent(
+  env: Record<string, string | undefined> = process.env,
+  readProcess: (pid: number) => ProcessInfo | null = readProcessPs,
+  startPid: number = process.pid,
+): AgentName {
+  if (env.ANTIGRAVITY_SOURCE_METADATA) return "agy";
+  if (env.CLAUDE_CODE_SESSION_ID || env.CLAUDECODE) return "claude";
+
+  const visited = new Set<number>();
+  let pid = startPid;
+  for (let depth = 0; depth < MAX_ANCESTOR_DEPTH && Number.isInteger(pid) && pid > 1 && !visited.has(pid); depth++) {
+    visited.add(pid);
+    let info: ProcessInfo | null;
+    try {
+      info = readProcess(pid);
+    } catch {
+      break;
+    }
+    if (!info) break;
+    const comm = info.comm.trim();
+    if (/^(?:agy(?:\..*)?|antigravity(?:-.*)?)$/.test(comm)) return "agy";
+    if (/^claude(?:-.*)?$/.test(comm)) return "claude";
+    if (!Number.isInteger(info.ppid) || info.ppid <= 1 || info.ppid === pid) break;
+    pid = info.ppid;
+  }
+
+  if (env.ANTIGRAVITY_AGENTAPI_EXE) return "agy";
+  return "claude";
+}
 
 interface Job {
   /** The name in results.jsonl and in the run log: a tasks/ name, or webarena_ID. */
@@ -52,6 +104,7 @@ export interface Deps {
   herdr(args: string[]): string;
   sleep(ms: number): Promise<unknown>;
   now(): number;
+  defaultAgent(): AgentName;
   claudeDir: string;
   claudeVersion(): string;
   agyDir: string;
@@ -68,6 +121,7 @@ const defaults: Deps = {
   herdr: (args) => execFileSync("herdr", args, { encoding: "utf8" }),
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
   now: Date.now,
+  defaultAgent: () => detectCallerAgent(),
   claudeDir: process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
   claudeVersion: () => execFileSync("claude", ["--version"], { encoding: "utf8" }).trim(),
   agyDir: process.env.ANTIGRAVITY_APP_DATA_DIR || join(homedir(), ".gemini", "antigravity-cli"),
@@ -433,7 +487,7 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
     options: {
       tasks: { type: "string" },
       webarena: { type: "string" },
-      agent: { type: "string", default: "claude" },
+      agent: { type: "string" },
       repeat: { type: "string", default: "1" },
       parallel: { type: "string", default: "3" },
       serial: { type: "string" },
@@ -443,8 +497,9 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
     },
   });
   const { model, full } = values;
-  if (values.agent !== "claude" && values.agent !== "agy") throw new Error(USAGE);
-  const agent: AgentName = values.agent;
+  const agentRaw = values.agent ?? deps.defaultAgent();
+  if (agentRaw !== "claude" && agentRaw !== "agy") throw new Error(USAGE);
+  const agent: AgentName = agentRaw;
   const adapter = ADAPTERS[agent];
   const repeat = Number(values.repeat);
   const parallel = Number(values.parallel);

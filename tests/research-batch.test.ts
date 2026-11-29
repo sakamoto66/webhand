@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { reply } from "../research/auto-answer.ts";
-import { batch, type Deps } from "../research/batch.ts";
+import { batch, type Deps, detectCallerAgent } from "../research/batch.ts";
 import { readEvents, tmpPath } from "./helpers.ts";
 
 const write = (file: string, ...lines: unknown[]) => {
@@ -88,6 +88,7 @@ function fake(verified: Record<string, boolean>, status = "idle") {
       time += ms;
     },
     now: () => time,
+    defaultAgent: () => "claude",
     claudeDir,
     claudeVersion: () => "9.9.9 (Claude Code)",
     agyDir,
@@ -522,5 +523,110 @@ describe("research/batch.ts", () => {
     const herdrResume = fake({ hotel_filter: true });
     await batch(args(outAgy, "--agent", "agy", "--full"), herdrResume.deps);
     expect(herdrResume.commands()).toHaveLength(0);
+  });
+
+  it("uses deps.defaultAgent() when --agent is omitted, and lets explicit --agent override it", async () => {
+    const outAgy = tmpPath();
+    const herdrAgy = fake({ hotel_filter: true });
+    await batch(args(outAgy), { ...herdrAgy.deps, defaultAgent: () => "agy" });
+    expect(herdrAgy.commands()[0]).toContain("'agy' '-i'");
+    expect(readEvents(join(outAgy, "results.jsonl"))[0].agent).toBe("agy");
+
+    const outClaude = tmpPath();
+    const herdrClaude = fake({ hotel_filter: true });
+    await batch(args(outClaude), { ...herdrClaude.deps, defaultAgent: () => "claude" });
+    expect(herdrClaude.commands()[0]).toContain("'claude' '/webhand-research");
+    expect(readEvents(join(outClaude, "results.jsonl"))[0].agent).toBe("claude");
+
+    const outOverrideClaude = tmpPath();
+    const herdrOverrideClaude = fake({ hotel_filter: true });
+    await batch(args(outOverrideClaude, "--agent", "claude"), {
+      ...herdrOverrideClaude.deps,
+      defaultAgent: () => "agy",
+    });
+    expect(herdrOverrideClaude.commands()[0]).toContain("'claude' '/webhand-research");
+    expect(readEvents(join(outOverrideClaude, "results.jsonl"))[0].agent).toBe("claude");
+
+    const outOverrideAgy = tmpPath();
+    const herdrOverrideAgy = fake({ hotel_filter: true });
+    await batch(args(outOverrideAgy, "--agent", "agy"), { ...herdrOverrideAgy.deps, defaultAgent: () => "claude" });
+    expect(herdrOverrideAgy.commands()[0]).toContain("'agy' '-i'");
+    expect(readEvents(join(outOverrideAgy, "results.jsonl"))[0].agent).toBe("agy");
+  });
+});
+
+describe("detectCallerAgent", () => {
+  const fromTable = (table: Record<number, { comm: string; ppid: number } | null>) => (pid: number) =>
+    table[pid] ?? null;
+
+  it("prefers ANTIGRAVITY_SOURCE_METADATA and Claude env vars before walking processes", () => {
+    const neverCalled = vi.fn(() => null);
+    expect(detectCallerAgent({ ANTIGRAVITY_SOURCE_METADATA: "1", CLAUDECODE: "1" }, neverCalled, 100)).toBe("agy");
+    expect(detectCallerAgent({ CLAUDECODE: "1" }, neverCalled, 100)).toBe("claude");
+    expect(detectCallerAgent({ CLAUDE_CODE_SESSION_ID: "sess-1" }, neverCalled, 100)).toBe("claude");
+    expect(neverCalled).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["agy", "agy"],
+    ["  agy.js  ", "agy"],
+    ["antigravity", "agy"],
+    ["antigravity-cli", "agy"],
+    ["claude", "claude"],
+    ["claude-code", "claude"],
+  ] as const)("detects %s from process comm as %s", (comm, expected) => {
+    const read = fromTable({ 50: { comm: "node", ppid: 40 }, 40: { comm: "bash", ppid: 30 }, 30: { comm, ppid: 1 } });
+    expect(detectCallerAgent({}, read, 50)).toBe(expected);
+  });
+
+  it("checks ANTIGRAVITY_AGENTAPI_EXE after ancestor processes and falls back to claude", () => {
+    const plain = fromTable({ 50: { comm: "zsh", ppid: 1 } });
+    expect(detectCallerAgent({ ANTIGRAVITY_AGENTAPI_EXE: "/usr/bin/agy-api" }, plain, 50)).toBe("agy");
+    expect(detectCallerAgent({}, plain, 50)).toBe("claude");
+
+    const underClaude = fromTable({ 50: { comm: "claude", ppid: 1 } });
+    expect(detectCallerAgent({ ANTIGRAVITY_AGENTAPI_EXE: "/usr/bin/agy-api" }, underClaude, 50)).toBe("claude");
+  });
+
+  it("handles ps failures, pid boundaries, self/cycle ppid, and the 10-hop depth limit safely", () => {
+    expect(
+      detectCallerAgent(
+        {},
+        () => {
+          throw new Error("ps failed");
+        },
+        50,
+      ),
+    ).toBe("claude");
+
+    const readNull = vi.fn(() => null);
+    expect(detectCallerAgent({}, readNull, 50)).toBe("claude");
+    expect(readNull).toHaveBeenCalledTimes(1);
+
+    const readZero = vi.fn(() => ({ comm: "agy", ppid: 1 }));
+    expect(detectCallerAgent({}, readZero, 0)).toBe("claude");
+    expect(detectCallerAgent({}, readZero, 1)).toBe("claude");
+    expect(readZero).not.toHaveBeenCalled();
+
+    const selfLoop = vi.fn(() => ({ comm: "bash", ppid: 50 }));
+    expect(detectCallerAgent({}, selfLoop, 50)).toBe("claude");
+    expect(selfLoop).toHaveBeenCalledTimes(1);
+
+    const cycle = vi.fn(fromTable({ 100: { comm: "node", ppid: 200 }, 200: { comm: "bash", ppid: 100 } }));
+    expect(detectCallerAgent({}, cycle, 100)).toBe("claude");
+    expect(cycle).toHaveBeenCalledTimes(2);
+
+    const deepTable: Record<number, { comm: string; ppid: number }> = {};
+    for (let i = 0; i < 10; i++) {
+      deepTable[100 - i] = { comm: "bash", ppid: 100 - i - 1 };
+    }
+    deepTable[90] = { comm: "agy", ppid: 1 };
+    const deepRead = vi.fn(fromTable(deepTable));
+    expect(detectCallerAgent({}, deepRead, 100)).toBe("claude");
+    expect(deepRead).toHaveBeenCalledTimes(10);
+
+    // 10th node itself (index 9) is still checked.
+    deepTable[91] = { comm: "agy", ppid: 90 };
+    expect(detectCallerAgent({}, fromTable(deepTable), 100)).toBe("agy");
   });
 });
