@@ -14,6 +14,7 @@ import {
   attach,
   browserView,
   exploreActionsLeft,
+  hasRegionFilter,
   loggable,
   recordFindings,
   requireSession,
@@ -127,6 +128,7 @@ async function performAct(
       print(
         render(state.page, {
           ...COMPACT_RENDER_OPTIONS,
+          compactRegions: !hasRegionFilter(state),
           previous: state.last_render ?? null,
           onBaseline: (b) => {
             state.last_render = b;
@@ -142,6 +144,7 @@ async function performAct(
       state.page = await browser.observe();
       const rendered = render(state.page, {
         ...COMPACT_RENDER_OPTIONS,
+        compactRegions: !hasRegionFilter(state),
         previous: state.last_render ?? null,
         onBaseline: (b) => {
           state.last_render = b;

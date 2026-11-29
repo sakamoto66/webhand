@@ -4,7 +4,7 @@ import type { HistoryEntry, Page } from "../core/types.ts";
 import { COMPACT_RENDER_OPTIONS, headline, type RenderBaseline, recentActions, render } from "../output.ts";
 import type * as session from "../storage/session.ts";
 import { OK, print, UNCERTAIN } from "./context.ts";
-import { attemptLabel } from "./shared.ts";
+import { attemptLabel, hasRegionFilter } from "./shared.ts";
 
 /** Outcomes after which `answer` continues the same attempt (v2). */
 export const ANSWERABLE: string[] = [
@@ -110,6 +110,7 @@ export function report(state: session.State, result: agent.AgentResult): number 
     print("Give the value with: run --value 'LABEL=VALUE'. Never invent personal data; ask the person");
     return OK;
   }
+  const compactRegions = !hasRegionFilter(state);
   const baseline = {
     previous: state.last_render ?? null,
     onBaseline: (b: RenderBaseline) => {
@@ -118,8 +119,8 @@ export function report(state: session.State, result: agent.AgentResult): number 
   };
   const pageView =
     outcome === agent.GOAL_REPORTED
-      ? render(state.page, { elements: false, ...baseline })
-      : render(state.page, { ...COMPACT_RENDER_OPTIONS, ...baseline });
+      ? render(state.page, { elements: false, compactRegions, ...baseline })
+      : render(state.page, { ...COMPACT_RENDER_OPTIONS, compactRegions, ...baseline });
   print(`${recentActions(state)}\n${pageView}`);
   if (result.context_areas) print(`AREAS: shown ${result.context_areas.shown}/${result.context_areas.total}`);
   if (state.plan.flow === "v2" && ANSWERABLE.includes(outcome)) {

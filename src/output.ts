@@ -26,6 +26,8 @@ export interface RenderOptions {
   offscreenElements?: boolean;
   /** Cap printed `<select>` options per dropdown (undefined prints all options). */
   maxOptions?: number;
+  /** Compress REGIONS to a one-line summary unless any region has a focus/skip view. */
+  compactRegions?: boolean;
   /** Previous render baseline for consecutive same-URL section deduplication. Omit for full output. */
   previous?: RenderBaseline | null;
   /** Receives the updated baseline for this render when provided. */
@@ -36,6 +38,7 @@ export const COMPACT_MAX_OPTIONS = 12;
 export const COMPACT_RENDER_OPTIONS: RenderOptions = {
   offscreenElements: false,
   maxOptions: COMPACT_MAX_OPTIONS,
+  compactRegions: true,
 };
 
 function hashSection(text: string): string {
@@ -46,13 +49,17 @@ export function render(page: Page, options: RenderOptions = {}): string {
   const showElements = options.elements ?? true;
   const showOffscreen = options.offscreenElements ?? true;
   const maxOptions = options.maxOptions;
+  const compactRegions = options.compactRegions ?? false;
 
-  const regionLines = page.regions?.length
-    ? [
-        ...page.regions.map((region: Parameters<typeof regionLine>[0]) => `  ${regionLine(region)}`),
-        ...(page.omitted_regions ? [`  ... ${page.omitted_regions} more`] : []),
-      ]
-    : null;
+  const hasRegionView = Boolean(page.regions?.some((r: { view?: string }) => Boolean(r.view)));
+  const summarizeRegions = Boolean(page.regions?.length) && compactRegions && !hasRegionView;
+  const regionLines =
+    page.regions?.length && !summarizeRegions
+      ? [
+          ...page.regions.map((region: Parameters<typeof regionLine>[0]) => `  ${regionLine(region)}`),
+          ...(page.omitted_regions ? [`  ... ${page.omitted_regions} more`] : []),
+        ]
+      : null;
   const regionsBody = regionLines ? regionLines.join("\n") : null;
 
   const textHash = hashSection(page.text ?? "");
@@ -69,6 +76,7 @@ export function render(page: Page, options: RenderOptions = {}): string {
     (page.read?.text ?? "").length > UNCHANGED_RENDER_LINE.length;
   const omitRegions =
     canOmit &&
+    !summarizeRegions &&
     regionsHash !== null &&
     prev.regionsHash === regionsHash &&
     (regionsBody ?? "").length > UNCHANGED_RENDER_LINE.length;
@@ -127,7 +135,17 @@ export function render(page: Page, options: RenderOptions = {}): string {
   lines.push(`CONTROLS: ${[...controls.keys()].join(" ")}`);
   const hidden = offscreen(page); // Claude always sees it, whatever Jev is given.
   lines.push(`OFFSCREEN: ${hidden.above_px}px above, ${hidden.below_px}px below`);
-  if (regionLines) {
+  if (summarizeRegions && page.regions?.length) {
+    const total = page.regions.length + (page.omitted_regions ?? 0);
+    const visible = page.regions.filter((r: { position?: string }) => r.position === "visible");
+    const ordered = visible.length
+      ? [...visible, ...page.regions.filter((r: { position?: string }) => r.position !== "visible")]
+      : page.regions;
+    const sampleRegions = ordered.slice(0, 3);
+    const sample = sampleRegions.map((r: { key: string }) => r.key).join(", ");
+    const more = total > sampleRegions.length ? ", ..." : "";
+    lines.push(`REGIONS: ${total} (${sample}${more}; run observe --regions to list all)`);
+  } else if (regionLines) {
     lines.push("REGIONS (shown/all; change with replan --focus/--skip):");
     if (omitRegions) {
       lines.push(`  ${UNCHANGED_RENDER_LINE}`);

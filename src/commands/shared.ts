@@ -127,6 +127,10 @@ export function jevDiagnostic(error: Error): { jev?: Record<string, unknown> } {
   return error instanceof PolicyError && error.diagnostic ? { jev: error.diagnostic } : {};
 }
 
+export function hasRegionFilter(state: session.State): boolean {
+  return Boolean(state.view?.focus?.length || state.view?.skip?.length);
+}
+
 /** The snapshot's view: saved and Claude's regions, and with flow v2 / context scored, whole / areas. */
 export function browserView(state: session.State): ViewChoice | null {
   let view = (state.view ?? null) as ViewChoice | null;
