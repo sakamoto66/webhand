@@ -12,8 +12,8 @@
 3. `--no-verify` を使わずにローカル commit し、本ファイルの該当カードの「作業記録欄」・「進捗一覧」・「現在地」を更新する（実 Jev 計測は必ず事前見積もり＋ユーザー許可を得てから実施）。
 
 ### 現在地
-- **次の未着手項目**: **`P2-2`**（`PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化）
-- **進捗**: 完了 `4 / 10`（`P1-1`, `P1-2`, `P1-3` マージ済み / `P2-1` 実装・A/B 計測完了 / 保留 `1` 件: `HOLD-1`）
+- **次の未着手項目**: **`P2-2`**（(a) 実装・ローカル検証完了 / A/B 計測待ち ＆ (b) `--read` のワンショット化 未着手）
+- **進捗**: 完了 `4 / 10`（`P1-1`, `P1-2`, `P1-3`, `P2-1` マージ済み / `P2-2(a)` 実装・ローカル検証完了 / 保留 `1` 件: `HOLD-1`）
 
 ### 共通ルール（`AGENTS.md` 準拠）
 - **1 実験 1 変数**: 1 つの対策（複数サブ項目 `(a)`/`(b)` があるカードはそれぞれ独立）ごとに実装・計測する。
@@ -33,7 +33,7 @@
 | `P1-2` | P1 | 研究限定 | `webhand-webarena-research/SKILL.md` バッチ記述分離 ＆ `start` 引数エラー解消・起動短縮 | (a) 入力換算 -3.0k〜-3.2k tok / (b) -1.0〜1.3 回/sess (-30k〜-50k tok, -8〜12%) | `DONE` | (a) `perf/webarena-skill-split` / `d5218a5`, (b) `perf/webarena-start-streamline` / `76a935f` |
 | `P1-3` | P1 | 製品共通 | `act` / `observe` の `render()` を `report.ts` 準拠にコンパクト化（`observe --all` 追加） | `act`/`observe` -45〜50% / CLI 出力 -20〜25% / 全体 -6〜7.5% | `DONE` | `perf/compact-act-observe-render` / `e240aa3` |
 | `P2-1` | P2 | 製品共通 | `skills/webhand/SKILL.md` のオンデマンド分離（`references/` 3分割） | SKILL.md 24.3KB→13〜14KB / 入力換算 -9.0k〜-10.5k tok (-6.5〜8.5%) / 合計 -36k〜-52k tok | `DONE` | `perf/webhand-skill-split` / `2c5d77a` |
-| `P2-2` | P2 | 製品共通 | `PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化 | `READ`+`PAGE TEXT` -30〜45% / CLI 出力 -8〜12% / 全体 -2.5〜3.5% | `TODO` | - |
+| `P2-2` | P2 | 製品共通 | `PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化 | `READ`+`PAGE TEXT` -30〜45% / CLI 出力 -8〜12% / 全体 -2.5〜3.5% | `IN_PROGRESS` | (a) `perf/read-page-text-dedup` / `9e67012` |
 | `P2-3` | P2 | 製品共通 | `catalog` のデフォルト出力簡略化 / スコープ分離 | `catalog` 出力 -70〜90% / CLI 出力 -5〜7% / 全体 -1.5〜2% | `TODO` | - |
 | `P2-4` | P2 | 製品共通 | Jev `STUCK`（提示要素不在）＆ `NEEDS_VALUE`/誤列入力解消（列ラベル補完・フォールバック）＋ `act` 乱用抑制 | (a) -1.0〜1.8 回/sess (-60k〜-110k tok) / (b) act 群 -2.0〜3.5 回/sess (-50k〜-90k tok) | `TODO` | - |
 | `P3-1` | P3 | 製品共通 | 連続同一 URL 時の `PAGE TEXT`/`READ`/`REGIONS` 差分省略 ＆ `REGIONS` 常時出力圧縮 | (a) `render()` -8〜12% / (b) `render()` -8〜9%（CLI 出力計 -10〜13%） | `TODO` | - |
@@ -161,7 +161,7 @@
 ---
 
 ### `P2-2`: `PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化
-- **ステータス**: `TODO`
+- **ステータス**: `IN_PROGRESS`（(a) 実装・ローカル検証完了、A/B 計測待ち / (b) 未着手）
 - **区分**: 製品共通（**(a) と (b) は 1 実験 1 変数で分離検討**）
 - **根拠**: worker-research-2 Sec 1(b)・Sec 2(d)・Sec 3 案2。`READ` 全体の `75.1%` が `# table` だが、`table`/`outline`/`media` に `at !== "in view"` フィルタが無く、`PAGE TEXT` と二重出力されている（`# table` 行の `36.2%` はセル半数以上が `PAGE TEXT` に既出、`# outline` の `86.5%` も既出）。さらに `state.view.read` がセッション永続化され、以後毎回 `READ` が再出力される。
 - **対象ファイルと変更方針**:
@@ -175,11 +175,11 @@
   2. ユーザー許可後、`--read` 利用タスク中心に A/B 比較。
 - **作業記録欄**:
   ```markdown
-  - branch:
-  - commit:
-  - 検証結果:
-  - 実測トークン変化:
-  - メモ:
+  - branch: (a) perf/read-page-text-dedup
+  - commit: (a) 9e67012
+  - 検証結果: (a) npm run test:golden:update (差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm test PASS (61 files, 743 tests)
+  - 実測トークン変化: (a) A/B 計測待ち
+  - メモ: (a) assets/snapshot/read-layer.js に inReadTable() を追加し、outline/media に at !== "in view" フィルタを適用。assets/snapshot/main.js では freshness marker 用 base/text を維持したまま表示用 shown のみ table テキストを除外。tests/browser/regions-tabs-read.test.ts に重複排除・focus/aside 境界・freshness テストを追加。(b) ワンショット化は 1 実験 1 変数として別ブランチで分離予定。
   ```
 
 ---
