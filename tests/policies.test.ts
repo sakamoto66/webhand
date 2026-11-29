@@ -1,10 +1,13 @@
 /** Model contracts with stubbed transports. Tests must never call a paid API. */
 
 import { expect, test, vi } from "vitest";
+import type { AgentResult } from "../src/agent/index.ts";
 import { refusal } from "../src/agent/readonly.ts";
 import { parse } from "../src/cli.ts";
+import { captured } from "../src/commands/context.ts";
+import { report } from "../src/commands/report.ts";
 import { summarize } from "../src/core/metrics.ts";
-import { modelCall, type Plan, PolicyError } from "../src/core/types.ts";
+import { modelCall, type Page, type Plan, PolicyError } from "../src/core/types.ts";
 import { COMPACT_MAX_OPTIONS, COMPACT_RENDER_OPTIONS, render } from "../src/output.ts";
 import { actionSpace, modelState, resolve } from "../src/policies/base.ts";
 import { type Fetch, JevPolicy, validateChoice } from "../src/policies/jev.ts";
@@ -605,4 +608,72 @@ test("JevPolicy rejects construction under Vitest without an explicit fetch stub
   vi.stubEnv("TYPESAFE_API_KEY", "stubbed-test-key");
   expect(() => new JevPolicy()).toThrow(PolicyError);
   expect(() => new JevPolicy()).toThrow(/Vitest.*fetch/i);
+});
+
+test("render compresses REGIONS to a one-line summary in compact mode unless filtered or opted in", () => {
+  const regions = [
+    { key: "header", position: "above", shown_chars: 0, text_chars: 50, shown_actions: 0, actions: 2 },
+    { key: "main", position: "visible", shown_chars: 200, text_chars: 400, shown_actions: 5, actions: 8 },
+    { key: "sidebar", position: "visible", shown_chars: 80, text_chars: 120, shown_actions: 1, actions: 3 },
+    { key: "footer", position: "below", shown_chars: 0, text_chars: 30, shown_actions: 0, actions: 1 },
+  ];
+  const makePage = (overrides: Partial<Page> = {}): Page => ({
+    url: "http://local/regions",
+    title: "Regions",
+    text: "Main body",
+    regions,
+    omitted_regions: 2,
+    actions: [{ id: "e1", kind: "click", node: 1, role: "button", label: "Save", value: "" }],
+    ...overrides,
+  });
+
+  // 1. Compact mode without focus/skip prioritizes visible regions, counts omitted_regions, and hints --regions.
+  const compact = render(makePage(), COMPACT_RENDER_OPTIONS);
+  expect(compact).toContain("REGIONS: 6 (main, sidebar, header, ...; run observe --regions to list all)");
+  expect(compact).not.toContain("REGIONS (shown/all");
+  expect(compact).not.toContain("footer [below]");
+
+  // Exact count <= 3 without omitted_regions omits ", ...".
+  const smallCompact = render(makePage({ regions: regions.slice(1, 3), omitted_regions: 0 }), COMPACT_RENDER_OPTIONS);
+  expect(smallCompact).toContain("REGIONS: 2 (main, sidebar; run observe --regions to list all)");
+
+  // 2. When any region has a focus/skip view, full REGIONS are printed automatically.
+  const focused = render(
+    makePage({
+      regions: [{ ...regions[1], view: "focus" }, regions[0], regions[3]],
+    }),
+    COMPACT_RENDER_OPTIONS,
+  );
+  expect(focused).toContain("REGIONS (shown/all; change with replan --focus/--skip):");
+  expect(focused).toContain("main [visible] text 200/400 actions 5/8 (focus)");
+
+  // 3. Explicit compactRegions: false and default render(page) print full REGIONS.
+  const optIn = render(makePage(), { ...COMPACT_RENDER_OPTIONS, compactRegions: false });
+  expect(optIn).toContain("REGIONS (shown/all; change with replan --focus/--skip):");
+  expect(optIn).toContain("  ... 2 more");
+  const full = render(makePage());
+  expect(full).toContain("REGIONS (shown/all; change with replan --focus/--skip):");
+  expect(full).toContain("footer [below]");
+
+  // 4. observe --regions flag parses cleanly.
+  const obsDefault = parse(["observe"]);
+  if ("help" in obsDefault) throw new Error("unexpected help");
+  expect(obsDefault.args.regions).toBe(false);
+  const obsRegions = parse(["observe", "--regions"]);
+  if ("help" in obsRegions) throw new Error("unexpected help");
+  expect(obsRegions.args.regions).toBe(true);
+
+  // 5. report() prints compact REGIONS when state.view has no focus/skip and full when focus/skip is active.
+  const baseState = {
+    plan: { goal: "Inspect", steps: [], values: [], attempt: 1, flow: "v2" },
+    history: [],
+    max_attempts: 3,
+    page: makePage(),
+  };
+  const result = { outcome: "STUCK", detail: "no progress" } as unknown as AgentResult;
+  const plainReport = captured(() => report({ ...baseState, view: { focus: [], skip: [] } }, result));
+  expect(plainReport.text).toContain("REGIONS: 6 (main, sidebar, header, ...; run observe --regions to list all)");
+  const filteredReport = captured(() => report({ ...baseState, view: { focus: ["main"], skip: [] } }, result));
+  expect(filteredReport.text).toContain("REGIONS (shown/all; change with replan --focus/--skip):");
+  expect(filteredReport.text).toContain("footer [below]");
 });

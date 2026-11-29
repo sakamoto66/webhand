@@ -14,6 +14,7 @@ import {
   attach,
   browserView,
   exploreActionsLeft,
+  hasRegionFilter,
   loggable,
   recordFindings,
   requireSession,
@@ -123,14 +124,17 @@ async function performAct(
       print(`DOWNLOADED: ${downloads.map((d) => `${d.name} (${d.bytes} bytes)`).join(", ")} in ${state.download_dir}`);
     }
     recordFindings(state, browser, recorder);
-    if (!runAfter) print(render(state.page, COMPACT_RENDER_OPTIONS));
+    if (!runAfter) {
+      print(render(state.page, { ...COMPACT_RENDER_OPTIONS, compactRegions: !hasRegionFilter(state) }));
+    }
     succeeded = true;
   } catch (error) {
     if (error instanceof StalePage) {
       state.attempt_unused = unused;
       state.page = await browser.observe();
       session.save(state);
-      print(`STALE, nothing executed: ${error.message}\n${render(state.page, COMPACT_RENDER_OPTIONS)}`);
+      const rendered = render(state.page, { ...COMPACT_RENDER_OPTIONS, compactRegions: !hasRegionFilter(state) });
+      print(`STALE, nothing executed: ${error.message}\n${rendered}`);
       return STALE;
     }
     if (error instanceof MutationUncertain) {
