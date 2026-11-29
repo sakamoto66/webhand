@@ -95,6 +95,17 @@
     ? READ_KINDS.filter((kind) => kind === "outline" || requested.includes(kind))
     : [];
 
+  const inReadTable = (parent) => {
+    if (!readKinds.includes("table")) return false;
+    const table = closestDeep(parent, TABLE_SELECTOR);
+    if (!table) return false;
+    let outer = table;
+    while (outer.parentElement?.closest(TABLE_SELECTOR)) {
+      outer = outer.parentElement.closest(TABLE_SELECTOR);
+    }
+    return !outer.closest(C.NON_CONTENT_SELECTOR) && isVisible(outer) && readable(outer);
+  };
+
   const readElements = (selector) =>
     queryAllDeep(selector).filter(
       (element) => !element.closest(C.NON_CONTENT_SELECTOR) && isVisible(element) && readable(element),
@@ -127,7 +138,7 @@
                 line: `${level} ${squash(heading.textContent, 120)}`,
               };
             })
-            .filter((item) => item.line.length > 3),
+            .filter((item) => item.at !== "in view" && item.line.length > 3),
         ),
       text: () =>
         placed(
@@ -203,7 +214,7 @@
                 160,
               )}`,
             }))
-            .filter((item) => item.line.length > 2),
+            .filter((item) => item.at !== "in view" && item.line.length > 2),
         ),
     };
     const full = readKinds.map((kind) => {
@@ -239,5 +250,5 @@
     return { kinds: readKinds, text: sections.join("\n"), chars, limit: C.READ_LIMIT };
   };
 
-  return { readKinds, textLines, fitText, viewText, buildReadLayer };
+  return { readKinds, inReadTable, textLines, fitText, viewText, buildReadLayer };
 };
