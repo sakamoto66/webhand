@@ -12,8 +12,8 @@
 3. `--no-verify` を使わずにローカル commit し、本ファイルの該当カードの「作業記録欄」・「進捗一覧」・「現在地」を更新する（実 Jev 計測は必ず事前見積もり＋ユーザー許可を得てから実施）。
 
 ### 現在地
-- **次の未着手項目**: **`P2-1`**（`skills/webhand/SKILL.md` のオンデマンド分離）
-- **進捗**: 完了 `3 / 10`（`P1-1`, `P1-2(a)`, `P1-3` マージ済み / `P1-2(b)` 実装・A/B 計測完了 / 保留 `1` 件: `HOLD-1`）
+- **次の未着手項目**: **`P2-1` の実 Jev A/B 計測**（実装・ローカル検証・ローカル commit 済み、ユーザー許可待ち）／ 未実装の次項目は **`P2-2`**
+- **進捗**: 完了 `3 / 10`（`P1-1`, `P1-2`, `P1-3` マージ済み / `P2-1` 実装・ローカル検証完了・A/B 計測待ち / 保留 `1` 件: `HOLD-1`）
 
 ### 共通ルール（`AGENTS.md` 準拠）
 - **1 実験 1 変数**: 1 つの対策（複数サブ項目 `(a)`/`(b)` があるカードはそれぞれ独立）ごとに実装・計測する。
@@ -32,7 +32,7 @@
 | `P1-1` | P1 | 研究限定 | `research/batch.ts` の `claudeMdExcludes` に `AGENTS.md` 追加 | 入力換算 -5.0k〜-5.3k tok (-3.5〜4.2%) / 合計 -21k〜-30k tok | `DONE` | `perf/batch-exclude-agents-md` / `cb6857f` |
 | `P1-2` | P1 | 研究限定 | `webhand-webarena-research/SKILL.md` バッチ記述分離 ＆ `start` 引数エラー解消・起動短縮 | (a) 入力換算 -3.0k〜-3.2k tok / (b) -1.0〜1.3 回/sess (-30k〜-50k tok, -8〜12%) | `DONE` | (a) `perf/webarena-skill-split` / `d5218a5`, (b) `perf/webarena-start-streamline` / `76a935f` |
 | `P1-3` | P1 | 製品共通 | `act` / `observe` の `render()` を `report.ts` 準拠にコンパクト化（`observe --all` 追加） | `act`/`observe` -45〜50% / CLI 出力 -20〜25% / 全体 -6〜7.5% | `DONE` | `perf/compact-act-observe-render` / `e240aa3` |
-| `P2-1` | P2 | 製品共通 | `skills/webhand/SKILL.md` のオンデマンド分離（`references/` 3分割） | SKILL.md 24.3KB→13〜14KB / 入力換算 -9.0k〜-10.5k tok (-6.5〜8.5%) / 合計 -36k〜-52k tok | `TODO` | - |
+| `P2-1` | P2 | 製品共通 | `skills/webhand/SKILL.md` のオンデマンド分離（`references/` 3分割） | SKILL.md 24.3KB→13〜14KB / 入力換算 -9.0k〜-10.5k tok (-6.5〜8.5%) / 合計 -36k〜-52k tok | `IN_PROGRESS` | `perf/webhand-skill-split` / `2c5d77a` |
 | `P2-2` | P2 | 製品共通 | `PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化 | `READ`+`PAGE TEXT` -30〜45% / CLI 出力 -8〜12% / 全体 -2.5〜3.5% | `TODO` | - |
 | `P2-3` | P2 | 製品共通 | `catalog` のデフォルト出力簡略化 / スコープ分離 | `catalog` 出力 -70〜90% / CLI 出力 -5〜7% / 全体 -1.5〜2% | `TODO` | - |
 | `P2-4` | P2 | 製品共通 | Jev `STUCK`（提示要素不在）＆ `NEEDS_VALUE`/誤列入力解消（列ラベル補完・フォールバック）＋ `act` 乱用抑制 | (a) -1.0〜1.8 回/sess (-60k〜-110k tok) / (b) act 群 -2.0〜3.5 回/sess (-50k〜-90k tok) | `TODO` | - |
@@ -134,7 +134,7 @@
 ---
 
 ### `P2-1`: `skills/webhand/SKILL.md` のオンデマンド分離（`references/` 3分割）
-- **ステータス**: `TODO`
+- **ステータス**: `IN_PROGRESS`（ローカル実装・検証済み、実 Jev A/B 計測待ち）
 - **区分**: 製品共通
 - **根拠**: worker-research-1 調査 1・調査 3 対策 3。23/23 全セッションが Turn 1 で `Read(skills/webhand/SKILL.md)`（144 行 / `24,312B` / 実測 `~8,670 tok`）を実行し、全ターン合計の `19.5%` を占める。一方 `--auth`, `profile`, `--runbook`, `--service`, `--file`, `--compare`, `--collect`, `--more`, `--expect`, `--context`, `--two-stage`, `--recover`, `query`, `teach` は実測 23 セッションで 0 回使用。
 - **対象ファイルと変更方針**:
@@ -151,11 +151,11 @@
   2. ユーザー許可後、WebArena（`webarena_verified_score`）と `tasks/`（`verify()`）の両方で成功率劣化がないか A/B 評価。
 - **作業記録欄**:
   ```markdown
-  - branch:
-  - commit:
-  - 検証結果:
-  - 実測トークン変化:
-  - メモ:
+  - branch: perf/webhand-skill-split
+  - commit: 2c5d77a
+  - 検証結果: npm run check PASS / flock /tmp/webhand-npm-test.lock npm run test:unit PASS (25 files, 345 tests) / npm run build && npm run check:package PASS (148 files) / 実 Jev A/B 計測はユーザー許可待ち
+  - 実測トークン変化: SKILL.md 24,324B (144行) -> 15,584B (116行) (-8,740B / -35.9%)。分離先: advanced-options.md 7,001B (23行), batch-and-runbooks.md 2,302B (24行), session-auth.md 1,179B (9行)
+  - メモ: skills/webhand/SKILL.md と委譲元リサーチスキル3件の allowed-tools に references/ を追加し、tests/manifests.test.ts に参照存在テストを追加。
   ```
 
 ---
