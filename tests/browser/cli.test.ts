@@ -455,8 +455,12 @@ test("catalog lists known services and procedures", async () => {
   expect(code).toBe(OK);
   expect(out).toContain("SERVICE hotel-site");
   expect(out).toContain("PROCEDURE hotel-site/reserve [");
-  expect(out).toContain("param check_in:");
+  expect(out).not.toContain("param check_in:");
   expect(out).toContain("SAVED PROFILES: (none)");
+
+  const detail = await cli("catalog", "--chrome", "linux", "--service", "hotel-site");
+  expect(detail.code).toBe(OK);
+  expect(detail.out).toContain("param check_in:");
 });
 
 test("Claude chooses regions and Jev sees the outline", async () => {

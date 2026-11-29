@@ -33,8 +33,8 @@
 | `P1-2` | P1 | 研究限定 | `webhand-webarena-research/SKILL.md` バッチ記述分離 ＆ `start` 引数エラー解消・起動短縮 | (a) 入力換算 -3.0k〜-3.2k tok / (b) -1.0〜1.3 回/sess (-30k〜-50k tok, -8〜12%) | `DONE` | (a) `perf/webarena-skill-split` / `d5218a5`, (b) `perf/webarena-start-streamline` / `76a935f` |
 | `P1-3` | P1 | 製品共通 | `act` / `observe` の `render()` を `report.ts` 準拠にコンパクト化（`observe --all` 追加） | `act`/`observe` -45〜50% / CLI 出力 -20〜25% / 全体 -6〜7.5% | `DONE` | `perf/compact-act-observe-render` / `e240aa3` |
 | `P2-1` | P2 | 製品共通 | `skills/webhand/SKILL.md` のオンデマンド分離（`references/` 3分割） | SKILL.md 24.3KB→13〜14KB / 入力換算 -9.0k〜-10.5k tok (-6.5〜8.5%) / 合計 -36k〜-52k tok | `DONE` | `perf/webhand-skill-split` / `2c5d77a` |
-| `P2-2` | P2 | 製品共通 | `PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化 | `READ`+`PAGE TEXT` -30〜45% / CLI 出力 -8〜12% / 全体 -2.5〜3.5% | `DONE` | (a) `perf/read-page-text-dedup` / `9e67012`, (b) `perf/read-oneshot` / `6ddd5d3` |
-| `P2-3` | P2 | 製品共通 | `catalog` のデフォルト出力簡略化 / スコープ分離 | `catalog` 出力 -70〜90% / CLI 出力 -5〜7% / 全体 -1.5〜2% | `TODO` | - |
+| `P2-2` | P2 | 製品共通 | `PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化 | `READ`+`PAGE TEXT` -30〜45% / CLI 出力 -8〜12% / 全体 -2.5〜3.5% | `TODO` | - |
+| `P2-3` | P2 | 製品共通 | `catalog` のデフォルト出力簡略化 / スコープ分離 | `catalog` 出力 -70〜90% / CLI 出力 -5〜7% / 全体 -1.5〜2% | `DONE` | `perf/compact-catalog` / `333fa03` |
 | `P2-4` | P2 | 製品共通 | Jev `STUCK`（提示要素不在）＆ `NEEDS_VALUE`/誤列入力解消（列ラベル補完・フォールバック）＋ `act` 乱用抑制 | (a) -1.0〜1.8 回/sess (-60k〜-110k tok) / (b) act 群 -2.0〜3.5 回/sess (-50k〜-90k tok) | `TODO` | - |
 | `P3-1` | P3 | 製品共通 | 連続同一 URL 時の `PAGE TEXT`/`READ`/`REGIONS` 差分省略 ＆ `REGIONS` 常時出力圧縮 | (a) `render()` -8〜12% / (b) `render()` -8〜9%（CLI 出力計 -10〜13%） | `TODO` | - |
 | `P3-2` | P3 | 製品共通 | 早期 `GOAL_REPORTED`（69.2%）と確認用 `observe`（112回）の削減 | -0.7〜1.2 回/sess / 合計 -40k〜-70k tok (-10〜17%) | `TODO` | - |
@@ -191,7 +191,7 @@
 ---
 
 ### `P2-3`: `catalog` のデフォルト出力簡略化 / スコープ分離
-- **ステータス**: `TODO`
+- **ステータス**: `DONE`
 - **区分**: 製品共通
 - **根拠**: worker-research-2 Sec 1(a)・Sec 2(a)(d)・Sec 3 案3。`catalog` は 30 回中ほぼ全回が引数無しで実行され（平均 `3,344 chars`）、WebArena と無関係なプロジェクト側サービス（`hotel`, `hotel-site`, `kinari` 等）の description・全 page・全 region・全 fact・draft procedure まで毎回全出力していた。
 - **対象ファイルと変更方針**:
@@ -205,11 +205,11 @@
   2. `P1-2` 等の起動短縮と組み合わせる場合も単独変数として先に計測する。
 - **作業記録欄**:
   ```markdown
-  - branch:
-  - commit:
-  - 検証結果:
-  - 実測トークン変化:
-  - メモ:
+  - branch: perf/compact-catalog
+  - commit: 333fa03
+  - 検証結果: npm run test:golden:update (差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm test PASS (61 files, 743 tests) / tasks A/B (hotel_filter,plan_lowest,guest_add, agy haiku, full): verify() 3/3 (baseline 3/3 と同点、3/3 run_end 到達・各 attempts=1)
+  - 実測トークン変化: デフォルト catalog 出力 6,556B -> 1,078B (-83.6%) / tasks A/B 3タスク合計 553,803 -> 665,051 (+20.1%) / 入力換算 267,625 -> 296,737 (+10.9%) / guest_add 171,387 -> 170,009 (-0.8%) / hotel_filter 172,237 -> 226,947 (+31.8%) / plan_lowest 210,179 -> 268,095 (+27.6%)
+  - メモ: baseline (runs/batch/ab-p2-3-20261129/baseline/results.jsonl, 665c733) vs p2-3 (runs/batch/ab-p2-3-20261129/p2-3/results.jsonl, a75a5ca)。baseline では agy が 3 タスクとも catalog を呼ばず直行した一方、p2-3 では hotel_filter (catalog + catalog --service hotel) と plan_lowest (catalog + observe --all) で追加ターンが発生したため合計増加。catalog 単体出力削減効果は -83.6% を実測確認。
   ```
 
 ---
