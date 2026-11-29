@@ -423,3 +423,59 @@ test("a text field keeps its format hints even when a label names it", async () 
   expect(render(page)).toContain('placeholder="DD/MM/YYYY"');
   expect(elements.find((e) => e.label === "Delivery date")?.placeholder).toBe("DD/MM/YYYY");
 });
+
+test("unlabeled inputs and selects inside table filter rows inherit column header labels without overriding explicit names", async () => {
+  const url = fixture(
+    "table_column_labels.html",
+    `<!doctype html><body>
+      <table>
+        <thead>
+          <tr>
+            <th><a href="#sort-id">ID</a></th>
+            <th>Created</th>
+            <th>Status</th>
+            <th><span style="display:none">hidden</span>Review</th>
+            <th>Explicit</th>
+          </tr>
+          <tr class="filter">
+            <td><input type="text" name="review_id"></td>
+            <td>
+              <div class="range-line"><span>From:</span><input type="text" name="created_from"></div>
+              <div class="range-line"><span>To:</span><input type="text" name="created_to"></div>
+            </td>
+            <td><select name="status"><option>Approved</option><option>Pending</option></select></td>
+            <td><input type="text" name="detail"></td>
+            <td><input type="text" aria-label="Custom filter"></td>
+          </tr>
+        </thead>
+      </table>
+      <table>
+        <thead>
+          <tr><th colspan="2">Price Range</th></tr>
+          <tr>
+            <td><input type="text" name="min_price"></td>
+            <td><input type="text" name="max_price"></td>
+          </tr>
+        </thead>
+      </table>
+    </body>`,
+  );
+  await browser.close();
+  const instance = await open(url);
+  const page = await instance.observe();
+  expect(find(page, (a) => a.kind === "fill" && a.label === "ID")).toBeDefined();
+  const created = page.actions.filter(
+    (a: { kind: string; label: string }) => a.kind === "fill" && a.label === "Created",
+  );
+  expect(created.map((a: { context?: string }) => a.context)).toEqual(["From:", "To:"]);
+  expect(
+    page.actions.filter((a: { kind: string; label: string }) => a.kind === "select" && a.label.startsWith("Status → ")),
+  ).toHaveLength(1);
+  expect(find(page, (a) => a.kind === "fill" && a.label === "Review")).toBeDefined();
+  expect(find(page, (a) => a.kind === "fill" && a.label === "Custom filter")).toBeDefined();
+  expect(page.actions.some((a: { label: string }) => a.label === "Explicit")).toBe(false);
+  expect(
+    page.actions.filter((a: { kind: string; label: string }) => a.kind === "fill" && a.label === "Price Range"),
+  ).toHaveLength(2);
+  expect(await instance.fresh(page)).toBe(true);
+});
