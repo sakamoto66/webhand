@@ -244,7 +244,7 @@
 ---
 
 ### `P3-1`: 連続同一 URL 時の差分省略 ＆ `REGIONS` 常時出力圧縮
-- **ステータス**: `IN_PROGRESS`（`(a)` PR #166 作成済 / `(b)` ローカル実装・検証完了）
+- **ステータス**: `DONE`（`(a)` PR #166 作成済 / `(b)` 実装・A/B 計測完了）
 - **区分**: 製品共通（**(a) と (b) は 1 実験 1 変数で分離**）
 - **根拠**: worker-research-2 Sec 2(b)(d)・Sec 3 案4・案5。`render()` `149` 回のうち `59 回 (39.6%)` が直前と同一 URL（出力全体の `50.6%`）で、`PAGE TEXT` 完全一致 `21` 回、`READ` `19` 回、`REGIONS` `21` 回。また `REGIONS` は `render()` 全体の `9.8%`（`78,487 chars`）を占める。
 - **対象ファイルと変更方針**:
@@ -259,10 +259,10 @@
 - **作業記録欄**:
   ```markdown
   - branch: (b) perf/compact-regions
-  - commit: (b) b44655d
-  - 検証結果: (b) npm run test:golden:update PASS (33 tests, 差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm run test:unit PASS (25 files, 347 tests)
-  - 実測トークン変化: (b) A/B 未実施（ユーザー許可待ち）
-  - メモ: (b) COMPACT_RENDER_OPTIONS に compactRegions: true を追加し、--focus/--skip 未使用時は REGIONS: N (visible優先最大3件...; run observe --regions to list all) の 1 行へ圧縮。observe --regions / focus・skip 指定時は全出力を維持。
+  - commit: (b) b44655d (docs fa15c92)
+  - 検証結果: (b) npm run test:golden:update PASS (33 tests, 差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm run test:unit PASS (25 files, 347 tests) / A/B (shopping_admin 0,11,119, agy --model haiku [実モデル Neon フォールバック], full): webarena_verified_score 3/3 (baseline 3/3 と同点、3/3 run_end 到達・各 attempts=1)
+  - 実測トークン変化: (b) 3タスク合計 1,016,972 -> 988,971 (-2.8%, -28,001 tok) / 入力換算 418,436 -> 372,880 (-10.9%, -45,556 tok) / input_tokens 206,571 -> 206,006 (-0.3%) / cache_read_tokens 783,702 -> 764,888 (-2.4%) / output_tokens 26,699 -> 18,077 (-32.3%) / duration 390.5s -> 329.4s (-15.6%) / task 0: 入力換算 81,600 -> 92,665 (+13.6%, attempts 1->1) / task 11: 100,297 -> 106,285 (+6.0%, attempts 1->1) / task 119: 236,539 -> 173,930 (-26.5%, attempts 2->1)
+  - メモ: (b) baseline (runs/webarena/ab-p3-1b-20261129/baseline/results.jsonl, 371e86d) vs p3-1b (runs/webarena/ab-p3-1b-20261129/p3-1b/results.jsonl, fa15c92)。※本計測および ab-p3-1a は --model haiku 指定により agy 既定モデル(Neon)へフォールバックして実行されたため、次回以降の agy バッチは --model 省略(gemini-4-hydrogen-medium)で統一する。
   ```
 
 ---
