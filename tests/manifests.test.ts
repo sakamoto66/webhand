@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 
@@ -32,5 +32,15 @@ test("research skills live in .agents/skills and are symlinked from .claude/skil
     expect(readFileSync(join(".claude/skills", name, "SKILL.md"), "utf8")).toBe(
       readFileSync(join(".agents/skills", name, "SKILL.md"), "utf8"),
     );
+  }
+});
+
+test("skills/webhand/SKILL.md references exist and are non-empty", () => {
+  const skill = readFileSync("skills/webhand/SKILL.md", "utf8");
+  const refs = [...new Set(skill.match(/references\/[a-z0-9-]+\.md/g) ?? [])];
+  expect(refs.length).toBeGreaterThan(0);
+  for (const ref of refs) {
+    const path = join("skills/webhand", ref);
+    expect(statSync(path).size, path).toBeGreaterThan(0);
   }
 });

@@ -12,8 +12,8 @@
 3. `--no-verify` を使わずにローカル commit し、本ファイルの該当カードの「作業記録欄」・「進捗一覧」・「現在地」を更新する（実 Jev 計測は必ず事前見積もり＋ユーザー許可を得てから実施）。
 
 ### 現在地
-- **次の未着手項目**: **`P2-1`**（`skills/webhand/SKILL.md` のオンデマンド分離）
-- **進捗**: 完了 `3 / 10`（`P1-1`, `P1-2(a)`, `P1-3` マージ済み / `P1-2(b)` 実装・A/B 計測完了 / 保留 `1` 件: `HOLD-1`）
+- **次の未着手項目**: **`P2-2`**（`PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化）
+- **進捗**: 完了 `4 / 10`（`P1-1`, `P1-2`, `P1-3` マージ済み / `P2-1` 実装・A/B 計測完了 / 保留 `1` 件: `HOLD-1`）
 
 ### 共通ルール（`AGENTS.md` 準拠）
 - **1 実験 1 変数**: 1 つの対策（複数サブ項目 `(a)`/`(b)` があるカードはそれぞれ独立）ごとに実装・計測する。
@@ -32,7 +32,7 @@
 | `P1-1` | P1 | 研究限定 | `research/batch.ts` の `claudeMdExcludes` に `AGENTS.md` 追加 | 入力換算 -5.0k〜-5.3k tok (-3.5〜4.2%) / 合計 -21k〜-30k tok | `DONE` | `perf/batch-exclude-agents-md` / `cb6857f` |
 | `P1-2` | P1 | 研究限定 | `webhand-webarena-research/SKILL.md` バッチ記述分離 ＆ `start` 引数エラー解消・起動短縮 | (a) 入力換算 -3.0k〜-3.2k tok / (b) -1.0〜1.3 回/sess (-30k〜-50k tok, -8〜12%) | `DONE` | (a) `perf/webarena-skill-split` / `d5218a5`, (b) `perf/webarena-start-streamline` / `76a935f` |
 | `P1-3` | P1 | 製品共通 | `act` / `observe` の `render()` を `report.ts` 準拠にコンパクト化（`observe --all` 追加） | `act`/`observe` -45〜50% / CLI 出力 -20〜25% / 全体 -6〜7.5% | `DONE` | `perf/compact-act-observe-render` / `e240aa3` |
-| `P2-1` | P2 | 製品共通 | `skills/webhand/SKILL.md` のオンデマンド分離（`references/` 3分割） | SKILL.md 24.3KB→13〜14KB / 入力換算 -9.0k〜-10.5k tok (-6.5〜8.5%) / 合計 -36k〜-52k tok | `TODO` | - |
+| `P2-1` | P2 | 製品共通 | `skills/webhand/SKILL.md` のオンデマンド分離（`references/` 3分割） | SKILL.md 24.3KB→13〜14KB / 入力換算 -9.0k〜-10.5k tok (-6.5〜8.5%) / 合計 -36k〜-52k tok | `DONE` | `perf/webhand-skill-split` / `2c5d77a` |
 | `P2-2` | P2 | 製品共通 | `PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化 | `READ`+`PAGE TEXT` -30〜45% / CLI 出力 -8〜12% / 全体 -2.5〜3.5% | `TODO` | - |
 | `P2-3` | P2 | 製品共通 | `catalog` のデフォルト出力簡略化 / スコープ分離 | `catalog` 出力 -70〜90% / CLI 出力 -5〜7% / 全体 -1.5〜2% | `TODO` | - |
 | `P2-4` | P2 | 製品共通 | Jev `STUCK`（提示要素不在）＆ `NEEDS_VALUE`/誤列入力解消（列ラベル補完・フォールバック）＋ `act` 乱用抑制 | (a) -1.0〜1.8 回/sess (-60k〜-110k tok) / (b) act 群 -2.0〜3.5 回/sess (-50k〜-90k tok) | `TODO` | - |
@@ -134,7 +134,7 @@
 ---
 
 ### `P2-1`: `skills/webhand/SKILL.md` のオンデマンド分離（`references/` 3分割）
-- **ステータス**: `TODO`
+- **ステータス**: `DONE`
 - **区分**: 製品共通
 - **根拠**: worker-research-1 調査 1・調査 3 対策 3。23/23 全セッションが Turn 1 で `Read(skills/webhand/SKILL.md)`（144 行 / `24,312B` / 実測 `~8,670 tok`）を実行し、全ターン合計の `19.5%` を占める。一方 `--auth`, `profile`, `--runbook`, `--service`, `--file`, `--compare`, `--collect`, `--more`, `--expect`, `--context`, `--two-stage`, `--recover`, `query`, `teach` は実測 23 セッションで 0 回使用。
 - **対象ファイルと変更方針**:
@@ -151,11 +151,11 @@
   2. ユーザー許可後、WebArena（`webarena_verified_score`）と `tasks/`（`verify()`）の両方で成功率劣化がないか A/B 評価。
 - **作業記録欄**:
   ```markdown
-  - branch:
-  - commit:
-  - 検証結果:
-  - 実測トークン変化:
-  - メモ:
+  - branch: perf/webhand-skill-split
+  - commit: 2c5d77a
+  - 検証結果: npm run check PASS / flock /tmp/webhand-npm-test.lock npm run test:unit PASS (25 files, 345 tests) / npm run build && npm run check:package PASS (148 files) / Plan B A/B (shopping_admin 0,11,119, agy haiku, full): webarena_verified_score 3/3 (baseline 3/3 と同点、3/3 run_end 到達・各 attempts=1)
+  - 実測トークン変化: SKILL.md 24,324B (144行) -> 15,584B (116行) (-8,740B / -35.9%) / A/B 合計 1,183,689 -> 949,053 (-19.8%, -234,636 tok) / 入力換算 412,301 -> 359,203 (-12.9%, -53,098 tok) / input_tokens 214,637 -> 192,169 (-10.5%) / cache_read_tokens 948,489 -> 738,242 (-22.2%) / output_tokens 20,563 -> 18,642 (-9.3%)
+  - メモ: baseline (runs/webarena/ab-p2-20261129/baseline/results.jsonl, main 7220a05) vs p2-1 (runs/webarena/ab-p2-20261129/p2-1/results.jsonl, 6021fea)。全タスク attempts=1 で完走し精度劣化なし。
   ```
 
 ---
