@@ -36,6 +36,19 @@ export function engineOption(): OptionSpec {
   };
 }
 
+export function readOption(
+  help = "Content to read beyond the viewport: outline, text, table, list, link, control, media; none clears it",
+): OptionSpec {
+  return {
+    name: "read",
+    type: "string",
+    multiple: true,
+    metavar: "KIND",
+    choices: [...runbook.READ_KINDS, "none"],
+    help,
+  };
+}
+
 export function viewOptions(): OptionSpec[] {
   return [
     {
@@ -46,14 +59,7 @@ export function viewOptions(): OptionSpec[] {
       help: "A region to show first, such as form:予約",
     },
     { name: "skip", type: "string", multiple: true, metavar: "REGION", help: "A region to leave out" },
-    {
-      name: "read",
-      type: "string",
-      multiple: true,
-      metavar: "KIND",
-      choices: [...runbook.READ_KINDS, "none"],
-      help: "Content to read beyond the viewport: outline, text, table, list, link, control, media; none clears it",
-    },
+    readOption(),
   ];
 }
 

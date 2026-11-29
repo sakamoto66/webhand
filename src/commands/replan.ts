@@ -135,15 +135,16 @@ function applyReplanPlan(args: Args, state: session.State): void {
   }
 }
 
-/** Replaces Claude's region choice, on top of the saved service/runbook view (--read alone keeps the regions). Whether it changed. */
+/** Replaces Claude's region choice, on top of the saved service/runbook view. `--read` is scoped to one attempt (omitting it clears an earlier `--read`). */
 function applyReplanView(args: Args, state: session.State): boolean {
-  if (!(args.focus.length || args.skip.length || args.read.length)) return false;
-  const regions = args.focus.length || args.skip.length;
   const earlier = state.view_claude ?? { focus: [], skip: [] };
+  const hadClaudeRead = Boolean(earlier.read?.length);
+  if (!(args.focus.length || args.skip.length || args.read.length || hadClaudeRead)) return false;
+  const regions = args.focus.length || args.skip.length;
   state.view_claude = {
     focus: regions ? args.focus : earlier.focus,
     skip: regions ? args.skip : earlier.skip,
-    read: args.read.length ? args.read : earlier.read,
+    ...(args.read.length ? { read: args.read } : {}),
   };
   state.view = runbook.view(state.view_saved, state.view_claude);
   return true;

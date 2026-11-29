@@ -25,7 +25,13 @@
   // The freshness marker always uses the viewport text in DOM order, whatever the view.
   const base = readMod.fitText(lines.filter((line) => line.inView));
   const text = base.text;
-  const shown = viewing ? readMod.viewText(lines) : base;
+  const hasReadTable = readMod.readKinds.includes("table");
+  const displayLines = hasReadTable ? lines.filter((line) => !readMod.inReadTable(line.parent)) : lines;
+  const shown = viewing
+    ? readMod.viewText(displayLines)
+    : hasReadTable
+      ? readMod.fitText(displayLines.filter((line) => line.inView))
+      : base;
   for (const line of shown.taken) if (line.region) line.region.shown_chars += line.shown;
   const height = document.documentElement.scrollHeight;
   const formFields = fresh.formFieldsKey();

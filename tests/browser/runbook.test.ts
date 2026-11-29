@@ -321,5 +321,5 @@ test("catalog prints both service folders and the scope of each procedure", asyn
   expect(lines[0]).toBe(`SERVICES (project) ${join(process.cwd(), ".webhand", "services")}`);
   expect(lines[1]).toBe(`SERVICES (user) ${runbook.root("user")}`);
   expect(out).toContain("SERVICE hotel (project)");
-  expect(out).toContain("PROCEDURE hotel/filter [draft] (project):");
+  expect(out).toContain("PROCEDURE hotel/filter [draft] (project)");
 });

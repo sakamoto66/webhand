@@ -57,6 +57,15 @@ function printService(entry: runbook.CatalogEntry): void {
   for (const procedure of entry.procedures) printProcedure(procedure);
 }
 
+function printServiceSummary(entry: runbook.CatalogEntry): void {
+  const info = entry.info;
+  const summary = info ? ` — ${info.description} (${info.base_url})` : " — (no service.toml)";
+  print(`SERVICE ${entry.service}${info ? ` (${info.scope})` : ""}${summary}`);
+  for (const procedure of entry.procedures) {
+    print(`  PROCEDURE ${procedure.name} [${show(procedure.status)}] (${procedure.scope})`);
+  }
+}
+
 function printCheckEntry(entry: checkfile.Listed): void {
   if (!entry.file) {
     print(`CHECKS ${entry.name} UNUSABLE: ${entry.error}`);
@@ -73,6 +82,15 @@ function printCheckEntry(entry: checkfile.Listed): void {
     for (const step of check.steps) print(`    step: ${step}`);
     if (check.stop) print(`    stop: ${check.stop}`);
   }
+}
+
+function printCheckSummary(entry: checkfile.Listed): void {
+  if (!entry.file) {
+    print(`CHECKS ${entry.name} UNUSABLE: ${entry.error}`);
+    return;
+  }
+  const file = entry.file;
+  print(`CHECKS ${file.name} [${file.status}] env=${file.env} (${file.scope}) (${file.checks.length} checks)`);
 }
 
 function printFooter(args: Args): void {
@@ -172,10 +190,18 @@ async function commandCatalog(args: Args): Promise<number> {
     return OK;
   }
 
-  if (!allServices.length)
+  const showAll = Boolean(args.all);
+  const checks = checkfile.catalog();
+  if (!allServices.length && !checks.length) {
     print("NO SAVED SERVICES YET. Plan from the request, or teach a service with /webhand-teach");
-  for (const entry of allServices) printService(entry);
-  for (const entry of checkfile.catalog()) printCheckEntry(entry);
+  } else if (showAll) {
+    for (const entry of allServices) printService(entry);
+    for (const entry of checks) printCheckEntry(entry);
+  } else {
+    for (const entry of allServices) printServiceSummary(entry);
+    for (const entry of checks) printCheckSummary(entry);
+    print("Run `webhand catalog --service NAME` (or `--runbook SERVICE/NAME`, `--all`) for pages, facts, and params.");
+  }
   printFooter(args);
   return OK;
 }
@@ -186,6 +212,11 @@ export const catalogCommand: CommandDef = {
     help: "List known services, runbooks, and saved profiles",
     options: [
       chromeOption(),
+      {
+        name: "all",
+        type: "boolean",
+        help: "Show full details (pages, regions, facts, params) for all services and checks",
+      },
       {
         name: "service",
         type: "string",
