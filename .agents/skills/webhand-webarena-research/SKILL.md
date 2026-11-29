@@ -11,6 +11,7 @@ allowed-tools: Read(skills/webhand/SKILL.md), Read(.agents/skills/webhand-webare
 
 - Run every command from the repository root as `node research/webarena.ts` in place of `webhand` (same arguments). Do not use `npx`.
 - **Never open or read** the WebArena dataset JSON (`state/webarena/*.json`), `eval_result.json`, or `state/webarena/config.json`: reading expected answers invalidates the benchmark, and the config file may hold test-environment auto-login credentials.
+- Inspect the task's public intent and start URLs with `node research/webarena.ts info --task-id ID`.
 - Start the task with `node research/webarena.ts start --task-id ID [--out-dir DIR] ...`. The task supplies the GOAL, start URL, and HAR output path (`network.har`), so do not pass `--goal`, `--url`, or `--har`. Write `--step` and `--value` as `skills/webhand/SKILL.md` says.
 - When `START_URLS:` lists more than one URL (a multi-site task), the first URL is already open; visit the others during the run when needed (`answer --url` or `replan --url`).
 - Always end with `node research/webarena.ts finish`, supplying both webhand's `--status` and WebArena-Verified's structured `FinalAgentResponse` fields:
