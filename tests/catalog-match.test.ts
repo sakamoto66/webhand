@@ -307,3 +307,26 @@ test("matchCatalog lists a relevant service that has no runbook, with few servic
   expect(result.services.map((s) => s.entry.service)).toContain("checkout");
   expect(result.services.map((s) => s.entry.service)).not.toContain("unrelated");
 });
+
+test("catalog defaults to compact summaries and expands details with --all or --service", async () => {
+  const summary = await cli("catalog", "--chrome", "linux");
+  expect(summary.code).toBe(OK);
+  expect(summary.out).toContain("SERVICE hotel (project) —");
+  expect(summary.out).toContain("PROCEDURE hotel/filter [draft] (project)");
+  expect(summary.out).not.toContain("  fact: ");
+  expect(summary.out).not.toContain("  page: ");
+  expect(summary.out).not.toContain("    param ");
+  expect(summary.out).toContain("Run `webhand catalog --service NAME`");
+
+  const full = await cli("catalog", "--chrome", "linux", "--all");
+  expect(full.code).toBe(OK);
+  expect(full.out).toContain("  fact: ");
+  expect(full.out).toContain("  page: ");
+  expect(full.out).toContain("    param ");
+
+  const scoped = await cli("catalog", "--chrome", "linux", "--service", "hotel-site");
+  expect(scoped.code).toBe(OK);
+  expect(scoped.out).toContain("SERVICE hotel-site");
+  expect(scoped.out).toContain("  fact: ");
+  expect(scoped.out).toContain("    param check_in:");
+});

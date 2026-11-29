@@ -322,3 +322,56 @@ test("in a list that loads as it is scrolled, SCROLL_TO its last element loads m
   expect(page.read.text).toMatch(/\nTuff \| [^|\n]+ \| €11 \| Choose Tuff\n/);
   expect((await plans.verify(browser)).success).toBe(false);
 });
+
+test("READ deduplicates in-view outline/media and omits read tables from PAGE TEXT without breaking freshness", async () => {
+  const file = join(tmpPath(), "dedup.html");
+  writeFileSync(
+    file,
+    `<title>Dedup</title><main><h1>Top heading</h1><p>Visible intro</p>
+    <table><caption>Visible table</caption><tr><th>Item</th><th>Qty</th></tr><tr><td>Apple</td><td>5</td></tr></table>
+    <img alt="Visible image" src="data:,"><figure><figcaption>Visible caption</figcaption></figure>
+    <div style="height:3000px"></div>
+    <h2>Below heading</h2>
+    <table><caption>Below table</caption><tr><th>Item</th><th>Qty</th></tr><tr><td>Pear</td><td>9</td></tr></table>
+    <img alt="Below image" src="data:,"><figure><figcaption>Below caption</figcaption></figure></main>`,
+  );
+  const url = pathToFileURL(file).href;
+
+  await browser.close();
+  await open(url, { read: ["table", "media"] });
+  let page = await browser.observe();
+  expect(page.text).toContain("Visible intro");
+  expect(page.text).toContain("Top heading");
+  expect(page.text).not.toContain("Apple");
+  expect(page.read.text).toContain("Apple | 5");
+  expect(page.read.text).toContain("Pear | 9");
+  expect(page.read.text).toContain("h2 Below heading");
+  expect(page.read.text).not.toContain("h1 Top heading");
+  expect(page.read.text).toContain("- Below image");
+  expect(page.read.text).toContain("- Below caption");
+  expect(page.read.text).not.toContain("- Visible image");
+  expect(page.read.text).not.toContain("- Visible caption");
+  expect(await browser.fresh(page)).toBe(true);
+
+  await browser.close();
+  await open(url);
+  page = await browser.observe();
+  expect(page.read).toBeUndefined();
+  expect(page.text).toContain("Apple");
+
+  const focusFile = join(tmpPath(), "dedup-focus.html");
+  writeFileSync(
+    focusFile,
+    `<title>Dedup Focus</title>
+    <main><table><tr><th>Item</th></tr><tr><td>MainRow</td></tr></table></main>
+    <aside><table><tr><th>Side</th></tr><tr><td>AsideRow</td></tr></table></aside>`,
+  );
+  await browser.close();
+  await open(pathToFileURL(focusFile).href, { focus: ["main"], read: ["table"] });
+  page = await browser.observe();
+  expect(page.text).not.toContain("MainRow");
+  expect(page.text).toContain("AsideRow");
+  expect(page.read.text).toContain("MainRow");
+  expect(page.read.text).not.toContain("AsideRow");
+  expect(await browser.fresh(page)).toBe(true);
+});

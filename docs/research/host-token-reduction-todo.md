@@ -12,8 +12,8 @@
 3. `--no-verify` を使わずにローカル commit し、本ファイルの該当カードの「作業記録欄」・「進捗一覧」・「現在地」を更新する（実 Jev 計測は必ず事前見積もり＋ユーザー許可を得てから実施）。
 
 ### 現在地
-- **次の未着手項目**: **`P2-2`**（`PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化）
-- **進捗**: 完了 `4 / 10`（`P1-1`, `P1-2`, `P1-3` マージ済み / `P2-1` 実装・A/B 計測完了 / 保留 `1` 件: `HOLD-1`）
+- **次の未着手項目**: **`P2-3`**（`catalog` のデフォルト出力簡略化 / スコープ分離）
+- **進捗**: 完了 `5 / 10`（`P1-1`, `P1-2`, `P1-3`, `P2-1` マージ済み / `P2-2(a)(b)` 実装・A/B 計測完了 / 保留 `1` 件: `HOLD-1`）
 
 ### 共通ルール（`AGENTS.md` 準拠）
 - **1 実験 1 変数**: 1 つの対策（複数サブ項目 `(a)`/`(b)` があるカードはそれぞれ独立）ごとに実装・計測する。
@@ -161,7 +161,7 @@
 ---
 
 ### `P2-2`: `PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化
-- **ステータス**: `TODO`
+- **ステータス**: `DONE`（(a)(b) 実装・A/B 計測完了）
 - **区分**: 製品共通（**(a) と (b) は 1 実験 1 変数で分離検討**）
 - **根拠**: worker-research-2 Sec 1(b)・Sec 2(d)・Sec 3 案2。`READ` 全体の `75.1%` が `# table` だが、`table`/`outline`/`media` に `at !== "in view"` フィルタが無く、`PAGE TEXT` と二重出力されている（`# table` 行の `36.2%` はセル半数以上が `PAGE TEXT` に既出、`# outline` の `86.5%` も既出）。さらに `state.view.read` がセッション永続化され、以後毎回 `READ` が再出力される。
 - **対象ファイルと変更方針**:
@@ -175,17 +175,23 @@
   2. ユーザー許可後、`--read` 利用タスク中心に A/B 比較。
 - **作業記録欄**:
   ```markdown
-  - branch:
-  - commit:
+  - branch: (a) perf/read-page-text-dedup / (b) perf/read-oneshot
+  - commit: (a) 9e67012 / (b) 6ddd5d3
   - 検証結果:
+    - (a) npm run test:golden:update (差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm test PASS (61 files, 743 tests) / A/B (shopping_admin 0,11,119, agy haiku, full): webarena_verified_score 3/3 (3/3 run_end 到達・各 attempts=1)
+    - (b) npm run test:golden:update (差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm test PASS (61 files, 744 tests) / A/B (shopping_admin 0,11,119, agy haiku, full): webarena_verified_score 3/3 (3/3 run_end 到達・task 0,11 attempts=1, task 119 attempts=2)
   - 実測トークン変化:
+    - baseline (runs/webarena/ab-p2-2-20261129/baseline/results.jsonl, 665c733): 合計 1,097,199 (in=189,775, cr=888,580, out=18,844) / 入力換算 372,853 / readPages 15/29
+    - (a) (p2-2a/results.jsonl, 37a9a40): 合計 1,583,514 (+44.3%) / 入力換算 489,651 (+31.3%) / READ # outline 378->73 / PAGE TEXT table shown_chars 7,435->0 / 同一設定 task 0 は 165,695->133,783 (-19.3%)
+    - (b) (p2-2b/results.jsonl, 73e01e8): 合計 1,308,428 (+19.3%) / 入力換算 449,848 (+20.7%) / readPages 15->0 / task 0: 165,695->163,768 (-1.2%), task 11: 367,732->346,991 (-5.6%), task 119: drilldown+replan により 563,772->797,669 (+41.5%)
   - メモ:
+    - (b) observe --read KIND をセッション非永続のワンショット化（plain observe および単独 act は withoutRead で viewport のみ出力、check --read は従来通り）。replan は --read 省略時に Claude の前回 --read を引き継がないよう変更。skills/webhand/SKILL.md 更新により全タスクで不要な start --read が抑止された（readPages=0）。
   ```
 
 ---
 
 ### `P2-3`: `catalog` のデフォルト出力簡略化 / スコープ分離
-- **ステータス**: `TODO`
+- **ステータス**: `DONE`
 - **区分**: 製品共通
 - **根拠**: worker-research-2 Sec 1(a)・Sec 2(a)(d)・Sec 3 案3。`catalog` は 30 回中ほぼ全回が引数無しで実行され（平均 `3,344 chars`）、WebArena と無関係なプロジェクト側サービス（`hotel`, `hotel-site`, `kinari` 等）の description・全 page・全 region・全 fact・draft procedure まで毎回全出力していた。
 - **対象ファイルと変更方針**:
@@ -199,11 +205,11 @@
   2. `P1-2` 等の起動短縮と組み合わせる場合も単独変数として先に計測する。
 - **作業記録欄**:
   ```markdown
-  - branch:
-  - commit:
-  - 検証結果:
-  - 実測トークン変化:
-  - メモ:
+  - branch: perf/compact-catalog
+  - commit: 333fa03
+  - 検証結果: npm run test:golden:update (差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm test PASS (61 files, 743 tests) / tasks A/B (hotel_filter,plan_lowest,guest_add, agy haiku, full): verify() 3/3 (baseline 3/3 と同点、3/3 run_end 到達・各 attempts=1)
+  - 実測トークン変化: デフォルト catalog 出力 6,556B -> 1,078B (-83.6%) / tasks A/B 3タスク合計 553,803 -> 665,051 (+20.1%) / 入力換算 267,625 -> 296,737 (+10.9%) / guest_add 171,387 -> 170,009 (-0.8%) / hotel_filter 172,237 -> 226,947 (+31.8%) / plan_lowest 210,179 -> 268,095 (+27.6%)
+  - メモ: baseline (runs/batch/ab-p2-3-20261129/baseline/results.jsonl, 665c733) vs p2-3 (runs/batch/ab-p2-3-20261129/p2-3/results.jsonl, a75a5ca)。baseline では agy が 3 タスクとも catalog を呼ばず直行した一方、p2-3 では hotel_filter (catalog + catalog --service hotel) と plan_lowest (catalog + observe --all) で追加ターンが発生したため合計増加。catalog 単体出力削減効果は -83.6% を実測確認。
   ```
 
 ---

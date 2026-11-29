@@ -52,6 +52,57 @@
 
   const isCodeEditorInput = (element) => Boolean(codeEditorBox(element));
 
+  const TABLE_SELECTOR = 'table,[role="table"],[role="grid"]';
+  const ROW_SELECTOR = 'tr,[role="row"]';
+  const CELL_SELECTOR = 'td,th,[role="cell"],[role="gridcell"],[role="columnheader"],[role="rowheader"]';
+  const SKIP_HEADER_TAGS = new Set(["INPUT", "SELECT", "TEXTAREA", "SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]);
+
+  const visibleText = (root) => {
+    const collect = (node) => {
+      if (node.nodeType === Node.TEXT_NODE) return node.textContent;
+      if (node.nodeType !== Node.ELEMENT_NODE) return "";
+      if (SKIP_HEADER_TAGS.has(node.tagName) || node.getAttribute("aria-hidden") === "true" || !isVisible(node)) {
+        return "";
+      }
+      return flatChildren(node).map(collect).join(" ");
+    };
+    return squash(collect(root), 80);
+  };
+
+  const rowCells = (row) => [...row.querySelectorAll(CELL_SELECTOR)].filter((c) => c.closest(ROW_SELECTOR) === row);
+
+  const cellColumn = (cell, row) => {
+    let col = 0;
+    for (const item of rowCells(row)) {
+      if (item === cell) return col;
+      col += Math.max(1, Number(item.getAttribute("colspan")) || 1);
+    }
+    return -1;
+  };
+
+  const tableColumnLabel = (element) => {
+    const cell = closestDeep(element, CELL_SELECTOR);
+    const row = cell?.closest(ROW_SELECTOR);
+    const table = row?.closest(TABLE_SELECTOR);
+    if (!cell || !row || !table) return "";
+    const col = cellColumn(cell, row);
+    if (col < 0) return "";
+    const rows = [...table.querySelectorAll(ROW_SELECTOR)].filter((r) => r.closest(TABLE_SELECTOR) === table);
+    const rowIndex = rows.indexOf(row);
+    for (let i = rowIndex - 1; i >= 0; i--) {
+      let c = 0;
+      for (const hcell of rowCells(rows[i])) {
+        const span = Math.max(1, Number(hcell.getAttribute("colspan")) || 1);
+        if (col >= c && col < c + span && hcell.matches('th,[role="columnheader"]')) {
+          const text = visibleText(hcell);
+          if (text) return text;
+        }
+        c += span;
+      }
+    }
+    return "";
+  };
+
   // A simplified accessible name computation. `seen` stops reference cycles.
   const accessibleName = (element, seen = new Set()) => {
     if (!element || seen.has(element)) return "";
@@ -89,7 +140,10 @@
       if (content) return content;
     }
 
-    return element.getAttribute("title") || element.getAttribute("placeholder") || "";
+    const fallback = element.getAttribute("title") || element.getAttribute("placeholder") || "";
+    if (fallback) return fallback;
+    if (["INPUT", "SELECT", "TEXTAREA"].includes(element.tagName)) return tableColumnLabel(element);
+    return "";
   };
 
   // A hidden file input is offered only through a visible label or single nearby trigger.
