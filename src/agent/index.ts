@@ -217,7 +217,9 @@ export async function runAgent(
       }
       if (decision.action === null) {
         if (!(await browser.fresh(page))) {
-          noteDropped(recorder, attempt, decision.operation, "page changed after the choice");
+          // The parts are asked for again, for the log only: a browser that cannot name them, or a failure, leaves them out.
+          const changed = await browser.staleParts?.(page).catch(() => undefined);
+          noteDropped(recorder, attempt, decision.operation, "page changed after the choice", changed);
           continue;
         }
         if (

@@ -15,6 +15,10 @@
   const { reveals, beyond } = actMod;
 
   const actions = actMod.collectActions();
+  // What the freshness marker compares: the actions as an observation of the viewport alone describes them. The check
+  // before a choice observes that way, so context borrowed from beyond the viewport must not enter the marker.
+  const marked = actions.map(({ rect, ...action }) => action);
+  actMod.attachDuplicateContexts(marked);
   if (areasMode && !view?.whole) actMod.attachDuplicateContexts(actions);
   else actMod.attachDuplicateContexts([...actions, ...beyond.map((entry) => entry.action)]);
   const lines = readMod.textLines();
@@ -33,8 +37,7 @@
   }
 
   // Compare meaning and identity. Geometry is always resolved and hit-tested just before input.
-  const semantics = actions.map(({ rect, ...action }) => action);
-  const marker = [...fresh.viewportKey(), document.title, text, semantics, formFields];
+  const marker = [...fresh.viewportKey(), document.title, text, marked, formFields];
   if (areasMode && !view?.whole && beyond.length) {
     actMod.attachDuplicateContexts([...actions, ...beyond.map((entry) => entry.action)]);
   }

@@ -117,16 +117,19 @@ test("a choice dropped because the page changed, or never made, is logged", asyn
     override async fresh() {
       return this.checks.shift() ?? true;
     }
+    async staleParts() {
+      return ["semantics"];
+    }
   }
   const result = await run(new Moving(), [new Decision("DONE"), new StalePage("moved"), new Decision("DONE")]);
   expect(result.outcome).toBe("GOAL_REPORTED");
   expect(result.decisions).toBe(3);
   const dropped = readEvents(recorder.path)
     .filter((e) => e.type === "decision_dropped")
-    .map((e) => [e.operation, e.reason]);
+    .map((e) => [e.operation, e.reason, e.changed]);
   expect(dropped).toEqual([
-    ["DONE", "page changed after the choice"],
-    [null, "moved"],
+    ["DONE", "page changed after the choice", ["semantics"]],
+    [null, "moved", undefined],
   ]);
 });
 

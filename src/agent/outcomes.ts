@@ -40,6 +40,8 @@ export class Budget {
 export interface Actor {
   observe(): Promise<Page>;
   fresh(page: Page, action?: Page | null): Promise<boolean>;
+  /** The names of the parts that differ from the observation, for the run log. */
+  staleParts?(page: Page): Promise<string[]>;
   act(action: Page, page: Page, text?: string | null): Promise<void>;
   screenshot?(): Promise<Buffer>;
   check?(): Promise<PageCheck>;
