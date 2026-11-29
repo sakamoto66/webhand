@@ -194,6 +194,7 @@ async function commandQuery(args: Args): Promise<number> {
     await commandFinish({ id: args.id, status, reason: `query stopped with ${result.outcome}` });
     return code === OK ? FAILED : code;
   }
+  session.save(state);
   return code;
 }
 

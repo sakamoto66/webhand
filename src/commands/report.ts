@@ -1,7 +1,7 @@
 import * as agent from "../agent/index.ts";
 import { show, toJson } from "../core/format.ts";
 import type { HistoryEntry, Page } from "../core/types.ts";
-import { COMPACT_RENDER_OPTIONS, headline, recentActions, render } from "../output.ts";
+import { COMPACT_RENDER_OPTIONS, headline, type RenderBaseline, recentActions, render } from "../output.ts";
 import type * as session from "../storage/session.ts";
 import { OK, print, UNCERTAIN } from "./context.ts";
 import { attemptLabel, hasRegionFilter } from "./shared.ts";
@@ -111,10 +111,16 @@ export function report(state: session.State, result: agent.AgentResult): number 
     return OK;
   }
   const compactRegions = !hasRegionFilter(state);
+  const baseline = {
+    previous: state.last_render ?? null,
+    onBaseline: (b: RenderBaseline) => {
+      state.last_render = b;
+    },
+  };
   const pageView =
     outcome === agent.GOAL_REPORTED
-      ? render(state.page, { elements: false, compactRegions })
-      : render(state.page, { ...COMPACT_RENDER_OPTIONS, compactRegions });
+      ? render(state.page, { elements: false, compactRegions, ...baseline })
+      : render(state.page, { ...COMPACT_RENDER_OPTIONS, compactRegions, ...baseline });
   print(`${recentActions(state)}\n${pageView}`);
   if (result.context_areas) print(`AREAS: shown ${result.context_areas.shown}/${result.context_areas.total}`);
   if (state.plan.flow === "v2" && ANSWERABLE.includes(outcome)) {

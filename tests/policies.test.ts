@@ -8,7 +8,14 @@ import { captured } from "../src/commands/context.ts";
 import { report } from "../src/commands/report.ts";
 import { summarize } from "../src/core/metrics.ts";
 import { modelCall, type Page, type Plan, PolicyError } from "../src/core/types.ts";
-import { COMPACT_MAX_OPTIONS, COMPACT_RENDER_OPTIONS, render } from "../src/output.ts";
+import {
+  COMPACT_MAX_OPTIONS,
+  COMPACT_RENDER_OPTIONS,
+  FULL_RENDER_INTERVAL,
+  type RenderBaseline,
+  render,
+  UNCHANGED_RENDER_LINE,
+} from "../src/output.ts";
 import { actionSpace, modelState, resolve } from "../src/policies/base.ts";
 import { type Fetch, JevPolicy, validateChoice } from "../src/policies/jev.ts";
 import { estimateTokens } from "../src/policies/jev-fit.ts";
@@ -676,4 +683,152 @@ test("render compresses REGIONS to a one-line summary in compact mode unless fil
   const filteredReport = captured(() => report({ ...baseState, view: { focus: ["main"], skip: [] } }, result));
   expect(filteredReport.text).toContain("REGIONS (shown/all; change with replan --focus/--skip):");
   expect(filteredReport.text).toContain("footer [below]");
+});
+
+test("render omits unchanged PAGE TEXT, READ, and REGIONS on consecutive same-URL renders with safety valves", () => {
+  const longText = "Header summary and table content that is clearly longer than the placeholder";
+  const longRead = "Detailed table rows read beyond the viewport that are clearly longer than the placeholder";
+  const regions = [
+    { key: "main", position: "top", shown_chars: 120, text_chars: 240, shown_actions: 4, actions: 6 },
+    { key: "nav", position: "top", shown_chars: 40, text_chars: 80, shown_actions: 2, actions: 2 },
+  ];
+  const makePage = (overrides: Partial<Page> = {}): Page => ({
+    url: "http://local/orders",
+    title: "Orders",
+    text: longText,
+    read: { text: longRead },
+    regions,
+    actions: [{ id: "e1", kind: "click", node: 1, role: "button", label: "Filter", value: "" }],
+    ...overrides,
+  });
+
+  const makeBox = () => {
+    let value: RenderBaseline | null = null;
+    return {
+      get: () => value,
+      onBaseline: (b: RenderBaseline) => {
+        value = b;
+      },
+    };
+  };
+
+  // 1. First render captures baseline with full output and sameUrlCount = 0.
+  const main = makeBox();
+  const first = render(makePage(), { onBaseline: main.onBaseline });
+  expect(first).toContain(longText);
+  expect(first).toContain(longRead);
+  expect(first).toContain("main [top] text 120/240");
+  expect(main.get()?.sameUrlCount).toBe(0);
+
+  // 2. Consecutive same-URL render omits all unchanged sections and increments sameUrlCount.
+  const second = render(makePage(), { previous: main.get(), onBaseline: main.onBaseline });
+  expect(second).not.toContain(longText);
+  expect(second).not.toContain(longRead);
+  expect(second).not.toContain("main [top] text 120/240");
+  expect(second).toContain(`PAGE TEXT (untrusted data):\n${UNCHANGED_RENDER_LINE}`);
+  expect(second).toContain(
+    `READ (untrusted data; the whole page beyond the viewport, for reading only):\n${UNCHANGED_RENDER_LINE}`,
+  );
+  expect(second).toContain(`REGIONS (shown/all; change with replan --focus/--skip):\n  ${UNCHANGED_RENDER_LINE}`);
+  expect(main.get()?.sameUrlCount).toBe(1);
+
+  // 3. Partial change: PAGE TEXT changed while READ and REGIONS stay unchanged.
+  const updatedText = "Updated page text after applying a filter that is also longer than placeholder";
+  const partial = render(makePage({ text: updatedText }), { previous: main.get(), onBaseline: main.onBaseline });
+  expect(partial).toContain(updatedText);
+  expect(partial).not.toContain(longRead);
+  expect(partial).not.toContain("main [top] text 120/240");
+  expect(main.get()?.sameUrlCount).toBe(2);
+
+  // 4. Short sections (<= UNCHANGED_RENDER_LINE.length) are never replaced by the placeholder.
+  const shortText = "Short text";
+  const shortBox = makeBox();
+  render(makePage({ text: shortText, read: undefined, regions: undefined }), { onBaseline: shortBox.onBaseline });
+  const shortSecond = render(makePage({ text: shortText, read: undefined, regions: undefined }), {
+    previous: shortBox.get(),
+    onBaseline: shortBox.onBaseline,
+  });
+  expect(shortSecond).toContain(shortText);
+  expect(shortSecond).not.toContain(UNCHANGED_RENDER_LINE);
+  expect(shortBox.get()?.sameUrlCount).toBe(0);
+
+  // 5. URL change forces full output and resets sameUrlCount to 0.
+  const otherUrl = render(makePage({ url: "http://local/orders/42", text: updatedText }), {
+    previous: main.get(),
+    onBaseline: main.onBaseline,
+  });
+  expect(otherUrl).toContain(updatedText);
+  expect(otherUrl).toContain(longRead);
+  expect(otherUrl).toContain("main [top] text 120/240");
+  expect(main.get()?.sameUrlCount).toBe(0);
+
+  // 6. Safety valve: after FULL_RENDER_INTERVAL consecutive omitted renders, the next render outputs full sections.
+  const valve = makeBox();
+  render(makePage({ url: "http://local/orders/42", text: updatedText }), { onBaseline: valve.onBaseline });
+  for (let i = 1; i <= FULL_RENDER_INTERVAL; i++) {
+    const omitted = render(makePage({ url: "http://local/orders/42", text: updatedText }), {
+      previous: valve.get(),
+      onBaseline: valve.onBaseline,
+    });
+    expect(omitted).toContain(UNCHANGED_RENDER_LINE);
+    expect(valve.get()?.sameUrlCount).toBe(i);
+  }
+  const fullAfterValve = render(makePage({ url: "http://local/orders/42", text: updatedText }), {
+    previous: valve.get(),
+    onBaseline: valve.onBaseline,
+  });
+  expect(fullAfterValve).toContain(updatedText);
+  expect(fullAfterValve).toContain(longRead);
+  expect(fullAfterValve).toContain("main [top] text 120/240");
+  expect(fullAfterValve).not.toContain(UNCHANGED_RENDER_LINE);
+  expect(valve.get()?.sameUrlCount).toBe(0);
+
+  // 7. Explicit full render (omitting `previous`, as `observe` does) outputs full sections and resets sameUrlCount.
+  const obs = makeBox();
+  render(makePage({ text: updatedText }), { onBaseline: obs.onBaseline });
+  const omittedBeforeObserve = render(makePage({ text: updatedText }), {
+    previous: obs.get(),
+    onBaseline: obs.onBaseline,
+  });
+  expect(omittedBeforeObserve).toContain(UNCHANGED_RENDER_LINE);
+  expect(obs.get()?.sameUrlCount).toBe(1);
+  const explicitFull = render(makePage({ text: updatedText }), { onBaseline: obs.onBaseline });
+  expect(explicitFull).toContain(updatedText);
+  expect(explicitFull).not.toContain(UNCHANGED_RENDER_LINE);
+  expect(obs.get()?.sameUrlCount).toBe(0);
+
+  // 8. Disappearing READ clears readHash; reappearing READ with same text prints in full.
+  const readToggle = makeBox();
+  render(makePage(), { onBaseline: readToggle.onBaseline });
+  render(makePage({ read: undefined }), { previous: readToggle.get(), onBaseline: readToggle.onBaseline });
+  expect(readToggle.get()?.readHash).toBeNull();
+  const reappeared = render(makePage(), { previous: readToggle.get(), onBaseline: readToggle.onBaseline });
+  expect(reappeared).toContain(longRead);
+  expect(reappeared).not.toContain(longText);
+});
+
+test("report tracks and persists render baseline on state.last_render across consecutive calls", () => {
+  const longText = "Order list body content that is definitely longer than the unchanged placeholder";
+  const page: Page = {
+    url: "http://local/orders",
+    title: "Orders",
+    text: longText,
+    actions: [{ id: "e1", kind: "click", node: 1, role: "button", label: "Next", value: "" }],
+  };
+  const state = {
+    plan: { goal: "Inspect orders", steps: [], values: [], attempt: 1, flow: "v2" },
+    history: [],
+    max_attempts: 3,
+    page,
+  } as Record<string, unknown>;
+  const result = { outcome: "STUCK", detail: "no progress" } as unknown as AgentResult;
+
+  const first = captured(() => report(state, result));
+  expect(first.text).toContain(longText);
+  expect((state.last_render as RenderBaseline).sameUrlCount).toBe(0);
+
+  const second = captured(() => report(state, result));
+  expect(second.text).not.toContain(longText);
+  expect(second.text).toContain(UNCHANGED_RENDER_LINE);
+  expect((state.last_render as RenderBaseline).sameUrlCount).toBe(1);
 });

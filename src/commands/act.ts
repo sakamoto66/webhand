@@ -125,15 +125,32 @@ async function performAct(
     }
     recordFindings(state, browser, recorder);
     if (!runAfter) {
-      print(render(state.page, { ...COMPACT_RENDER_OPTIONS, compactRegions: !hasRegionFilter(state) }));
+      print(
+        render(state.page, {
+          ...COMPACT_RENDER_OPTIONS,
+          compactRegions: !hasRegionFilter(state),
+          previous: state.last_render ?? null,
+          onBaseline: (b) => {
+            state.last_render = b;
+          },
+        }),
+      );
+      session.save(state);
     }
     succeeded = true;
   } catch (error) {
     if (error instanceof StalePage) {
       state.attempt_unused = unused;
       state.page = await browser.observe();
+      const rendered = render(state.page, {
+        ...COMPACT_RENDER_OPTIONS,
+        compactRegions: !hasRegionFilter(state),
+        previous: state.last_render ?? null,
+        onBaseline: (b) => {
+          state.last_render = b;
+        },
+      });
       session.save(state);
-      const rendered = render(state.page, { ...COMPACT_RENDER_OPTIONS, compactRegions: !hasRegionFilter(state) });
       print(`STALE, nothing executed: ${error.message}\n${rendered}`);
       return STALE;
     }

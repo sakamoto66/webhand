@@ -1,5 +1,6 @@
 import type { Args } from "../args.ts";
-import { COMPACT_RENDER_OPTIONS, render } from "../output.ts";
+import { COMPACT_RENDER_OPTIONS, type RenderBaseline, render } from "../output.ts";
+import * as session from "../storage/session.ts";
 import { OK, print } from "./context.ts";
 import { idOption, readOption } from "./options.ts";
 import { hasRegionFilter, openPage, requireSession } from "./shared.ts";
@@ -10,9 +11,15 @@ async function commandObserve(args: Args): Promise<number> {
   const read = (args.read ?? []) as string[];
   await openPage(state, null, false, read, true);
   const showFullRegions = Boolean(args.regions) || hasRegionFilter(state);
+  const onBaseline = (b: RenderBaseline) => {
+    state.last_render = b;
+  };
   print(
-    args.all ? render(state.page) : render(state.page, { ...COMPACT_RENDER_OPTIONS, compactRegions: !showFullRegions }),
+    args.all
+      ? render(state.page, { onBaseline })
+      : render(state.page, { ...COMPACT_RENDER_OPTIONS, compactRegions: !showFullRegions, onBaseline }),
   );
+  session.save(state);
   return OK;
 }
 
