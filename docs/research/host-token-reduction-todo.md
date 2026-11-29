@@ -12,8 +12,8 @@
 3. `--no-verify` を使わずにローカル commit し、本ファイルの該当カードの「作業記録欄」・「進捗一覧」・「現在地」を更新する（実 Jev 計測は必ず事前見積もり＋ユーザー許可を得てから実施）。
 
 ### 現在地
-- **次の未着手項目**: **`P2-2`**（(a) 実装・ローカル検証完了 / A/B 計測待ち ＆ (b) `--read` のワンショット化 未着手）
-- **進捗**: 完了 `4 / 10`（`P1-1`, `P1-2`, `P1-3`, `P2-1` マージ済み / `P2-2(a)` 実装・ローカル検証完了 / 保留 `1` 件: `HOLD-1`）
+- **次の未着手項目**: **`P2-2(b)`** / **`P2-3`**（`P2-2(a)` 実装・A/B 計測完了）
+- **進捗**: 完了 `4 / 10`（`P1-1`, `P1-2`, `P1-3`, `P2-1` マージ済み / `P2-2(a)` 実装・A/B 計測完了 / 保留 `1` 件: `HOLD-1`）
 
 ### 共通ルール（`AGENTS.md` 準拠）
 - **1 実験 1 変数**: 1 つの対策（複数サブ項目 `(a)`/`(b)` があるカードはそれぞれ独立）ごとに実装・計測する。
@@ -161,7 +161,7 @@
 ---
 
 ### `P2-2`: `PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化
-- **ステータス**: `IN_PROGRESS`（(a) 実装・ローカル検証完了、A/B 計測待ち / (b) 未着手）
+- **ステータス**: `IN_PROGRESS`（(a) 実装・A/B 計測完了 / (b) 別ブランチで分離実装）
 - **区分**: 製品共通（**(a) と (b) は 1 実験 1 変数で分離検討**）
 - **根拠**: worker-research-2 Sec 1(b)・Sec 2(d)・Sec 3 案2。`READ` 全体の `75.1%` が `# table` だが、`table`/`outline`/`media` に `at !== "in view"` フィルタが無く、`PAGE TEXT` と二重出力されている（`# table` 行の `36.2%` はセル半数以上が `PAGE TEXT` に既出、`# outline` の `86.5%` も既出）。さらに `state.view.read` がセッション永続化され、以後毎回 `READ` が再出力される。
 - **対象ファイルと変更方針**:
@@ -177,9 +177,9 @@
   ```markdown
   - branch: (a) perf/read-page-text-dedup
   - commit: (a) 9e67012
-  - 検証結果: (a) npm run test:golden:update (差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm test PASS (61 files, 743 tests)
-  - 実測トークン変化: (a) A/B 計測待ち
-  - メモ: (a) assets/snapshot/read-layer.js に inReadTable() を追加し、outline/media に at !== "in view" フィルタを適用。assets/snapshot/main.js では freshness marker 用 base/text を維持したまま表示用 shown のみ table テキストを除外。tests/browser/regions-tabs-read.test.ts に重複排除・focus/aside 境界・freshness テストを追加。(b) ワンショット化は 1 実験 1 変数として別ブランチで分離予定。
+  - 検証結果: (a) npm run test:golden:update (差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm test PASS (61 files, 743 tests) / A/B (shopping_admin 0,11,119, agy haiku, full): webarena_verified_score 3/3 (baseline 3/3 と同点、3/3 run_end 到達・各 attempts=1)
+  - 実測トークン変化: (a) 3タスク合計 1,097,199 -> 1,583,514 (+44.3%) / 入力換算 372,853 -> 489,651 (+31.3%) / READ # outline 378 -> 73 (-80.7%) / PAGE TEXT table shown_chars 7,435 -> 0 (-100%) / 同一設定の task 0 では合計 165,695 -> 133,783 (-19.3%, 入力換算 87,402 -> 81,869, -6.3%)
+  - メモ: (a) baseline (runs/webarena/ab-p2-2-20261129/baseline/results.jsonl, 665c733) vs p2-2a (runs/webarena/ab-p2-2-20261129/p2-2a/results.jsonl, 37a9a40)。3タスク合計の増加は task 11 の escalation 揺らぎ (7->14 steps) と task 119 での --read table 選択差 (baseline は --read なし 13 steps, p2-2a は --read table 15 steps) によるもの。
   ```
 
 ---
