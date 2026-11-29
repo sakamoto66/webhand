@@ -12,8 +12,8 @@
 3. `--no-verify` を使わずにローカル commit し、本ファイルの該当カードの「作業記録欄」・「進捗一覧」・「現在地」を更新する（実 Jev 計測は必ず事前見積もり＋ユーザー許可を得てから実施）。
 
 ### 現在地
-- **次の未着手項目**: **`P2-2`**（`PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化）
-- **進捗**: 完了 `4 / 10`（`P1-1`, `P1-2`, `P1-3` マージ済み / `P2-1` 実装・A/B 計測完了 / 保留 `1` 件: `HOLD-1`）
+- **次の未着手項目**: **`P2-3`**（`catalog` のデフォルト出力簡略化 / スコープ分離）
+- **進捗**: 完了 `5 / 10`（`P1-1`, `P1-2`, `P1-3`, `P2-1` マージ済み / `P2-2(a)(b)` 実装・A/B 計測完了 / 保留 `1` 件: `HOLD-1`）
 
 ### 共通ルール（`AGENTS.md` 準拠）
 - **1 実験 1 変数**: 1 つの対策（複数サブ項目 `(a)`/`(b)` があるカードはそれぞれ独立）ごとに実装・計測する。
@@ -161,7 +161,7 @@
 ---
 
 ### `P2-2`: `PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化
-- **ステータス**: `TODO`
+- **ステータス**: `DONE`（(a)(b) 実装・A/B 計測完了）
 - **区分**: 製品共通（**(a) と (b) は 1 実験 1 変数で分離検討**）
 - **根拠**: worker-research-2 Sec 1(b)・Sec 2(d)・Sec 3 案2。`READ` 全体の `75.1%` が `# table` だが、`table`/`outline`/`media` に `at !== "in view"` フィルタが無く、`PAGE TEXT` と二重出力されている（`# table` 行の `36.2%` はセル半数以上が `PAGE TEXT` に既出、`# outline` の `86.5%` も既出）。さらに `state.view.read` がセッション永続化され、以後毎回 `READ` が再出力される。
 - **対象ファイルと変更方針**:
@@ -175,11 +175,17 @@
   2. ユーザー許可後、`--read` 利用タスク中心に A/B 比較。
 - **作業記録欄**:
   ```markdown
-  - branch:
-  - commit:
+  - branch: (a) perf/read-page-text-dedup / (b) perf/read-oneshot
+  - commit: (a) 9e67012 / (b) 6ddd5d3
   - 検証結果:
+    - (a) npm run test:golden:update (差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm test PASS (61 files, 743 tests) / A/B (shopping_admin 0,11,119, agy haiku, full): webarena_verified_score 3/3 (3/3 run_end 到達・各 attempts=1)
+    - (b) npm run test:golden:update (差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm test PASS (61 files, 744 tests) / A/B (shopping_admin 0,11,119, agy haiku, full): webarena_verified_score 3/3 (3/3 run_end 到達・task 0,11 attempts=1, task 119 attempts=2)
   - 実測トークン変化:
+    - baseline (runs/webarena/ab-p2-2-20261129/baseline/results.jsonl, 665c733): 合計 1,097,199 (in=189,775, cr=888,580, out=18,844) / 入力換算 372,853 / readPages 15/29
+    - (a) (p2-2a/results.jsonl, 37a9a40): 合計 1,583,514 (+44.3%) / 入力換算 489,651 (+31.3%) / READ # outline 378->73 / PAGE TEXT table shown_chars 7,435->0 / 同一設定 task 0 は 165,695->133,783 (-19.3%)
+    - (b) (p2-2b/results.jsonl, 73e01e8): 合計 1,308,428 (+19.3%) / 入力換算 449,848 (+20.7%) / readPages 15->0 / task 0: 165,695->163,768 (-1.2%), task 11: 367,732->346,991 (-5.6%), task 119: drilldown+replan により 563,772->797,669 (+41.5%)
   - メモ:
+    - (b) observe --read KIND をセッション非永続のワンショット化（plain observe および単独 act は withoutRead で viewport のみ出力、check --read は従来通り）。replan は --read 省略時に Claude の前回 --read を引き継がないよう変更。skills/webhand/SKILL.md 更新により全タスクで不要な start --read が抑止された（readPages=0）。
   ```
 
 ---
