@@ -12,8 +12,8 @@
 3. `--no-verify` を使わずにローカル commit し、本ファイルの該当カードの「作業記録欄」・「進捗一覧」・「現在地」を更新する（実 Jev 計測は必ず事前見積もり＋ユーザー許可を得てから実施）。
 
 ### 現在地
-- **次の未着手項目**: **`P1-1`**（`research/batch.ts` で `AGENTS.md` を `claudeMdExcludes` に追加）
-- **進捗**: 完了 `0 / 10`（保留 `1` 件: `HOLD-1`）
+- **次の未着手項目**: **`P2-1`**（`skills/webhand/SKILL.md` のオンデマンド分離。`P1-1` / `P1-2(a)` / `P1-2(b)` / `P1-3` は各独立ブランチに実装済み）
+- **進捗**: `P1-3` 実装・unit/browser テスト完了（実 Jev A/B 未計測 / 保留 `1` 件: `HOLD-1`）
 
 ### 共通ルール（`AGENTS.md` 準拠）
 - **1 実験 1 変数**: 1 つの対策（複数サブ項目 `(a)`/`(b)` があるカードはそれぞれ独立）ごとに実装・計測する。
@@ -31,7 +31,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | `P1-1` | P1 | 研究限定 | `research/batch.ts` の `claudeMdExcludes` に `AGENTS.md` 追加 | 入力換算 -5.0k〜-5.3k tok (-3.5〜4.2%) / 合計 -21k〜-30k tok | `TODO` | - |
 | `P1-2` | P1 | 研究限定 | `webhand-webarena-research/SKILL.md` バッチ記述分離 ＆ `start` 引数エラー解消・起動短縮 | (a) 入力換算 -3.0k〜-3.2k tok / (b) -1.0〜1.3 回/sess (-30k〜-50k tok, -8〜12%) | `TODO` | - |
-| `P1-3` | P1 | 製品共通 | `act` / `observe` の `render()` を `report.ts` 準拠にコンパクト化（`observe --all` 追加） | `act`/`observe` -45〜50% / CLI 出力 -20〜25% / 全体 -6〜7.5% | `TODO` | - |
+| `P1-3` | P1 | 製品共通 | `act` / `observe` の `render()` を `report.ts` 準拠にコンパクト化（`observe --all` 追加） | `act`/`observe` -45〜50% / CLI 出力 -20〜25% / 全体 -6〜7.5% | `DONE (A/B未計測)` | `perf/compact-act-observe-render` / `e240aa3` |
 | `P2-1` | P2 | 製品共通 | `skills/webhand/SKILL.md` のオンデマンド分離（`references/` 3分割） | SKILL.md 24.3KB→13〜14KB / 入力換算 -9.0k〜-10.5k tok (-6.5〜8.5%) / 合計 -36k〜-52k tok | `TODO` | - |
 | `P2-2` | P2 | 製品共通 | `PAGE TEXT` と `READ` の重複排除 ＆ `--read` のワンショット化 | `READ`+`PAGE TEXT` -30〜45% / CLI 出力 -8〜12% / 全体 -2.5〜3.5% | `TODO` | - |
 | `P2-3` | P2 | 製品共通 | `catalog` のデフォルト出力簡略化 / スコープ分離 | `catalog` 出力 -70〜90% / CLI 出力 -5〜7% / 全体 -1.5〜2% | `TODO` | - |
@@ -104,7 +104,7 @@
 ---
 
 ### `P1-3`: `act` / `observe` の `render()` を `report.ts` 準拠にコンパクト化（`observe --all` 追加）
-- **ステータス**: `TODO`
+- **ステータス**: `DONE (A/B未計測)`
 - **区分**: 製品共通
 - **根拠**: worker-research-2 Sec 1(a)・Sec 2(c)・Sec 3 案1。`report.ts` 経由の `run` 等はオフスクリーン省略・`<select>` 12 件上限が適用済みだが、`act`（27.6%）と `observe`（11.1%）はオプション無し `render(state.page)` を呼ぶため、`ELEMENTS` の `68.0%`（`act`）・`72.9%`（`observe`）が `offscreen` + `options` で膨張。ホスト自身が `act` の `45%`・`observe` の `43%` を `| grep` で手動フィルタしていた。
 - **対象ファイルと変更方針**:
@@ -118,11 +118,11 @@
   2. ユーザー許可後、代表タスク（WebArena および `tasks/` `verify()`）で A/B 比較し、`observe --all` 追加発生率とトークン削減を確認。
 - **作業記録欄**:
   ```markdown
-  - branch:
-  - commit:
-  - 検証結果:
-  - 実測トークン変化:
-  - メモ:
+  - branch: perf/compact-act-observe-render
+  - commit: e240aa3
+  - 検証結果: npm run test:golden:update (差分なし) / npm run check PASS / flock /tmp/webhand-npm-test.lock npm test PASS (60 files, 738 tests: unit + browser)
+  - 実測トークン変化: 未計測（ユーザー許可待ち）
+  - メモ: src/output.ts に COMPACT_MAX_OPTIONS=12 と COMPACT_RENDER_OPTIONS を共通定義し、report.ts / act.ts (成功・StalePage) / observe.ts デフォルトへ適用、observe --all を追加。省略文言を "run observe --all to list all" に更新し、SKILL.md・reference.md・reference.ja.md・tests/policies.test.ts を更新。
   ```
 
 ---
