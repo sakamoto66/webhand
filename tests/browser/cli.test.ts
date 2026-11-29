@@ -595,6 +595,42 @@ test("--read gives Jev and Claude a read layer; replan --read none takes it away
 
 test("--read accepts only the listed kinds", () => {
   expect(() => cliModule.parse(["start", "--read", "everything"])).toThrow(/invalid choice/);
+  expect(() => cliModule.parse(["observe", "--read", "everything"])).toThrow(/invalid choice/);
+});
+
+test("observe --read is one-shot and does not persist to the session", async () => {
+  await begin();
+  const oneShot = await cli("observe", "--read", "text");
+  expect(oneShot.out).toContain("READ (untrusted data; the whole page beyond the viewport, for reading only):");
+  expect(oneShot.out).toContain("# text");
+  expect(session.load()?.view).not.toHaveProperty("read");
+
+  const plainObserve = await cli("observe");
+  expect(plainObserve.out).not.toContain("READ (untrusted");
+
+  ScriptedJev.moves = [["BLOCKED", null, null]];
+  const { out } = await cli("run");
+  expect(out).not.toContain("READ (untrusted");
+  expect((ScriptedJev.states[0] as { page: object }).page).not.toHaveProperty("read");
+});
+
+test("session --read is omitted from plain observe and standalone act, and cleared when replan omits --read", async () => {
+  await begin("--read", "text");
+  expect((await cli("observe")).out).not.toContain("READ (untrusted");
+
+  const obsLink = await cli("observe", "--read", "link");
+  expect(obsLink.out).toContain("# link");
+  expect(obsLink.out).not.toContain("# text");
+  expect(session.load()?.view?.read).toEqual(["text"]);
+
+  const acted = await cli("act", "CLICK", "7");
+  expect(acted.out).not.toContain("READ (untrusted");
+
+  await cli("replan", "--reason", "Next attempt");
+  expect(session.load()?.view).not.toHaveProperty("read");
+  ScriptedJev.moves = [["BLOCKED", null, null]];
+  expect((await cli("run")).out).not.toContain("READ (untrusted");
+  expect((ScriptedJev.states.at(-1) as { page: object }).page).not.toHaveProperty("read");
 });
 
 test("WEBHAND_FLOW sets the default flow; an unknown flow is refused before Chrome starts", async () => {
