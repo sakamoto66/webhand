@@ -195,7 +195,7 @@ If the CLI is not installed globally, read `webhand` in the table below as `npx 
 | `webhand answer --note N [--value L=V] [--file L=PATH] [--url URL]` | Agent | Answers Jev in the same attempt (flow v2 only) and runs it again, so no `run` follows: keeps history and budget; respects `allowed_domains` on `--url` |
 | `webhand replan --reason R [--step ...] [--value ...] [--service S] [--context visible\|whole\|scored] [--focus ...] [--skip ...] [--read ...] [--restart \| --url URL]` | Agent | Revises the plan and starts the next attempt; respects `allowed_domains` on `--url`; `--service` adds service information to a session started without one |
 | `webhand act OP [TARGET]` | Agent | Performs a single action in Jev's place (`CLICK`, `TYPE_TEXT`, `SELECT`, `UPLOAD_FILE`, `SCROLL_DOWN`, `SCROLL_UP`, `SCROLL_TO`, `WAIT`, `TAB_n`) |
-| `webhand observe [--read KIND ...]` | Agent | Prints the current page observation without acting |
+| `webhand observe [--all] [--read KIND ...]` | Agent | Prints the current page observation without acting (omits offscreen elements and caps dropdown options at 12 by default; `--all` lists everything) |
 | `webhand check --expect KIND:ARGS ...` | Agent | Deterministic read-only check against the current page (`text:`, `no-text:`, `field:`, `checked:`, `count:`, `url:`, `title:`); `--read` reads whole-page text for this call only |
 | `webhand check --saved service/name:ID [--param K=V] [--read] [--production] [--allow-draft]` | Agent | Compares the page against fixed expectations from `.webhand/services/<service>/checks/<name>.toml` and logs `check_run` |
 | `webhand check-last service/name` | Agent | Shows the latest recorded verdict and digest for each check in a saved check file from the run logs |

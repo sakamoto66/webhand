@@ -112,7 +112,7 @@ The page is out of reach when Jev reports `BLOCKED` or `NEEDS_HUMAN` because of 
 
 ## 6. Override
 
-Use `act` only when one operation clearly unblocks Jev, with indices from the latest output (run `webhand observe` if the previous handoff omitted `ELEMENTS:` or offscreen/dropdown items):
+Use `act` only when one operation clearly unblocks Jev, with indices from the latest output (run `webhand observe` if `ELEMENTS:` was omitted, or `webhand observe --all` for offscreen/dropdown items):
 
 - `webhand act CLICK 3 --run` (omit `--run` to inspect the page before handing back to Jev)
 - `webhand act TYPE_TEXT 2 --text "Lisbon"`

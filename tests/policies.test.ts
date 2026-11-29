@@ -2,9 +2,10 @@
 
 import { expect, test, vi } from "vitest";
 import { refusal } from "../src/agent/readonly.ts";
+import { parse } from "../src/cli.ts";
 import { summarize } from "../src/core/metrics.ts";
 import { modelCall, type Plan, PolicyError } from "../src/core/types.ts";
-import { render } from "../src/output.ts";
+import { COMPACT_MAX_OPTIONS, COMPACT_RENDER_OPTIONS, render } from "../src/output.ts";
 import { actionSpace, modelState, resolve } from "../src/policies/base.ts";
 import { type Fetch, JevPolicy, validateChoice } from "../src/policies/jev.ts";
 import { estimateTokens } from "../src/policies/jev-fit.ts";
@@ -565,12 +566,27 @@ test("render supports compact handoff modes: omitting elements, omitting offscre
   const compact = render(page, { offscreenElements: false, maxOptions: 3 });
   expect(compact).toContain('[1] button "Apply"');
   expect(compact).not.toContain("Far row");
-  expect(compact).toContain("... 2 offscreen elements omitted (run observe to list all)");
+  expect(compact).toContain("... 2 offscreen elements omitted (run observe --all to list all)");
   expect(compact).toContain("  [4:3] Country 3");
   expect(compact).not.toContain("  [4:4] Country 4");
-  expect(compact).toContain("  ... 12 more options (run observe to list all)");
+  expect(compact).toContain("  ... 12 more options (run observe --all to list all)");
 
-  // Default observe/act mode remains complete.
+  // Shared compact preset for report/act/observe omits offscreen elements and caps options at 12.
+  const sharedCompact = render(page, COMPACT_RENDER_OPTIONS);
+  expect(sharedCompact).not.toContain("Far row");
+  expect(sharedCompact).toContain("... 2 offscreen elements omitted (run observe --all to list all)");
+  expect(sharedCompact).toContain(`  [4:${COMPACT_MAX_OPTIONS}] Country ${COMPACT_MAX_OPTIONS}`);
+  expect(sharedCompact).not.toContain(`  [4:${COMPACT_MAX_OPTIONS + 1}] Country ${COMPACT_MAX_OPTIONS + 1}`);
+  expect(sharedCompact).toContain("  ... 3 more options (run observe --all to list all)");
+
+  // observe --all flag parses cleanly and full render() remains complete.
+  const obsDefault = parse(["observe"]);
+  if ("help" in obsDefault) throw new Error("unexpected help");
+  expect(obsDefault.args.all).toBe(false);
+  const obsAll = parse(["observe", "--all"]);
+  if ("help" in obsAll) throw new Error("unexpected help");
+  expect(obsAll.args.all).toBe(true);
+
   const full = render(page);
   expect(full).toContain("Far row");
   expect(full).toContain("  [4:15] Country 15");

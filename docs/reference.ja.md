@@ -195,7 +195,7 @@ networkingMode=mirrored
 | `webhand answer --note N [--value L=V] [--file L=PATH] [--url URL]` | エージェント | 同じ試行の中で Jev に答え、そのまま Jev を再開する（flow v2 のみ。後に `run` は不要）。履歴と予算を引き継ぎ、`--url` は `allowed_domains` に従う |
 | `webhand replan --reason R [--step ...] [--value ...] [--service S] [--context visible\|whole\|scored] [--focus ...] [--skip ...] [--read ...] [--restart \| --url URL]` | エージェント | 計画を見直して次の試行を始める。`--url` は `allowed_domains` に従う。`--service` は、サービスなしで始めたセッションにサービス情報を加える |
 | `webhand act OP [TARGET]` | エージェント | Jev の代わりに操作を 1 つ実行する（`CLICK`, `TYPE_TEXT`, `SELECT`, `UPLOAD_FILE`, `SCROLL_DOWN`, `SCROLL_UP`, `SCROLL_TO`, `WAIT`, `TAB_n`） |
-| `webhand observe [--read KIND ...]` | エージェント | 操作せずに現在のページを表示する |
+| `webhand observe [--all] [--read KIND ...]` | エージェント | 操作せずに現在のページを表示する（既定は画面外要素を省略し選択肢を 12 件に制限、`--all` で全件表示） |
 | `webhand check --expect KIND:ARGS ...` | エージェント | 期待を今のページと決定的に照合する（読み取り専用、モデルなし）。`text:`・`no-text:`・`field:`・`checked:`・`count:`・`url:`・`title:`。`--read` はその呼び出しのみ全文を読む |
 | `webhand check --saved service/name:ID [--param K=V] [--read] [--production] [--allow-draft]` | エージェント | `.webhand/services/<service>/checks/<name>.toml` に固定した期待で照合し、ログに `check_run` を残す |
 | `webhand check-last service/name` | エージェント | 保存確認ごとの最新判定と digest を実行ログから表示する |
