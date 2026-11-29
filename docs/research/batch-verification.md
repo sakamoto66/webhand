@@ -2,7 +2,7 @@
 
 `research/batch.ts` で `tasks/` の研究タスクを一括実行するときの前提と、Claude Code・agy（Antigravity CLI）で同じ検証をするための仕様・制約をまとめる。使い方は [DEVELOPMENT.ja.md](../../DEVELOPMENT.ja.md)、規則の正は [AGENTS.md](../../AGENTS.md)。
 
-2026-11-29 時点。Claude Code の実現方法（§2）は 2026-11-26（コミット `12d5dcf` 時点）の試走をベースとしている（並列実行・WebArena・自動回答・commit 照合と未コミット変更の拒否は、その後の追加で未試走）。**agy 対応（§3）は今回の調査結果、`research/batch.ts` の `--agent agy` 実装、および `hotel_filter` 1 回の最小実セッション試走（`8a25c69`）を反映したもので、sandbox 起因の `verified: false` を受け `toolPermission: "always-proceed"` へ修正した（修正後の再試走は未実施）。**
+2026-11-29 時点。Claude Code の実現方法（§2）は 2026-11-26（コミット `12d5dcf` 時点）の試走をベースとしている（並列実行・WebArena・自動回答・commit 照合と未コミット変更の拒否は、その後の追加で未試走）。**agy 対応（§3）は今回の調査結果、`research/batch.ts` の `--agent agy` 実装、および `hotel_filter` の最小実セッション試走 2 回（1 回目 `8a25c69`・sandbox 起因で `verified: false`、2 回目 `bfe1448`・`always-proceed` で `verified: true`）を反映した。**
 
 ## 1. どのエージェントでも共通の前提
 
@@ -72,7 +72,7 @@
 - `.agents/skills/webhand-research/SKILL.md` などの研究スキル本体: プラグイン未導入でも `.agents/skills/` から自動読込される。ただし frontmatter の `allowed-tools` は Antigravity 仕様外のため効かず、本文の `AskUserQuestion`（agy では `ask_question`）も `research/auto-answer.ts` と互換性がない。
 - `DEVELOPMENT.ja.md`: `agy plugin validate .` と `agy plugin install .` の手順。`--strict` の想定内警告として、ルートの `AGENTS.md`（開発者向け規則）と `hooks/hooks.json`（Claude Code 用）が挙がる。
 
-確認区分: **試走** = agy 1.5.20・`gemini-4-neon-medium` による `hotel_filter` 1 回（コミット `8a25c69`、`toolPermission: "proceed-in-sandbox"` での記録）。**静的** = CLI 仕様・ヘルプ・設定挙動・リポジトリ構成の確認。**コード** = `research/batch.ts` の採用仕様（単体テスト・モック前提）。**実セッション試走で要確認** = 未実施または修正後の再確認が必要な点。
+確認区分: **試走** = agy 1.5.20・`gemini-4-neon-medium` による `hotel_filter` 2 回（1 回目 `8a25c69` は `proceed-in-sandbox` での失敗記録、2 回目 `bfe1448` は `always-proceed` での成功記録）。**静的** = CLI 仕様・ヘルプ・設定挙動・リポジトリ構成の確認。**コード** = `research/batch.ts` の採用仕様（単体テスト・モック前提）。**実セッション試走で要確認** = 未実施で今後確認が必要な点。
 
 | 項目 | 調査結果と採用仕様 | 確認区分 |
 | --- | --- | --- |
@@ -80,7 +80,7 @@
 | スキルの配置と呼び出し | `.agents/skills/webhand-*` はプラグイン未導入で自動読込される。`SKILL.md` の `allowed-tools` は Antigravity 仕様外のため効かず、`--settings` の `permissions.allow`（`command(...)`）で代替する。 | 静的 + 試走（プラグイン未導入でのスキル自動展開・完走を確認） |
 | `AGENTS.md` を読む | リポジトリの `AGENTS.md` はプラグイン未導入で自動読込される。 | 静的 |
 | 設定の分離（最重要制約） | Claude Code の `--setting-sources project`・`--strict-mcp-config`・`claudeMdExcludes`・`CLAUDE_CODE_DISABLE_AUTO_MEMORY` に相当する公式指定がない。ユーザー側の `~/.gemini/GEMINI.md`・導入済みプラグイン（rtk 等）・ユーザースキル・ユーザーフック（`~/.gemini/config/hooks.json` 等）・MCP は残る。リポジトリルートの `hooks.json` はプラグイン未導入では無効（探索先は `.agents/hooks.json`）。 | 静的 |
-| 権限モード・保護・`ask_question` | `--mode auto` に加え、`--settings` で `toolPermission`（`"always-proceed"`）、`artifactReviewPolicy`（`"always-proceed"`）、`trustedWorkspaces`、`permissions.allow`（`command(...)`）を指定する。`proceed-in-sandbox` では Linux の terminal sandbox が `127.0.0.1` loopback を隔離し Chrome CDP 接続（特に `finish` 内の `verify()`）を阻害したため `always-proceed` を採用する（`Deny > Ask > Allow` により `permissions.deny` は有効）。`ask_question` は `research/auto-answer.ts` と非互換のため初期対応では自動回答を入れず、herdr の `blocked` 検出（`end_reason: "needs_input"`）に任せる。 | 試走（`trust_prompt` 回避、`blocked: false`、sandbox 起因の CDP 失敗を確認）+ コード（`always-proceed` 変更後は再試走で要確認） |
+| 権限モード・保護・`ask_question` | `--mode auto` に加え、`--settings` で `toolPermission`（`"always-proceed"`）、`artifactReviewPolicy`（`"always-proceed"`）、`trustedWorkspaces`、`permissions.allow`（`command(...)`）を指定する。`proceed-in-sandbox` では Linux の terminal sandbox が `127.0.0.1` loopback を隔離し Chrome CDP 接続（特に `finish` 内の `verify()`）を阻害したため `always-proceed` を採用する（`Deny > Ask > Allow` により `permissions.deny` は有効）。`ask_question` は `research/auto-answer.ts` と非互換のため初期対応では自動回答を入れず、herdr の `blocked` 検出（`end_reason: "needs_input"`）に任せる。 | 試走（`trust_prompt` 回避、`blocked: false`、`always-proceed` での `verified: true` 完走を確認。`ask_question` 停止は未試走） |
 | ツール限定（lean 相当） | `--tools` 等のツール限定 CLI 指定がないため、agy は単一構成（`--full` 相当、`profile: "full"`）として運用する。 | 静的 / コード |
 | タスクのソースを読ませない | WebArena 実行時は `--settings` の `permissions.deny` に `read_file(...)` と `command(regex:...)` を指定してデータセット・設定・実行記録の参照を拒否する。`tasks/` は指示のみ。 | 静的 / コード（実セッションでの拒否動作は未確認） |
 | セッション ID とトークン | `--session-id` 指定不可のため、`herdr pane get` の `agent_session.value` から取得する。`${ANTIGRAVITY_APP_DATA_DIR}/brain/<id>/.system_generated/logs/transcript.jsonl` の `PLANNER_RESPONSE`（`step_index` で重複排除）と、親 transcript 内の `invoke_subagent` 結果に含まれる `conversationId` を再帰走査し、`input_tokens`・`output_tokens`・`cache_read_tokens` の 3 区分を集計する（`cache_creation_input_tokens` は存在せず 0 埋めしない）。Claude Code の 4 区分とは比較しない。 | 試走（`agent_session` 取得と親 `transcript.jsonl` 10 行の 3 区分集計を確認。subagent 再帰は単体テストのみ） |
@@ -97,16 +97,20 @@
 
 エージェントが違う結果は条件が複数違う（トークン区分、ユーザー環境設定・フック・プラグインの残存、lean 構成の有無など）ため、Claude Code の回と 1 変数の比較にはしない。
 
-### 最小実セッション試走の記録（2026-11-29、commit `8a25c69`）
+### 最小実セッション試走の記録（2026-11-29）
 
-- 条件: `node research/batch.ts --agent agy --tasks hotel_filter --model gemini-4-neon-medium --out /tmp/webhand-agy-trial-20261129-125945 --parallel 1`（`agy 1.5.20`、`toolPermission: "proceed-in-sandbox"` 時点）
-- 結果: `status: "done"`、`end_reason: "run_end"`、`blocked: false`、**`verified: false`**、`attempts: 1`、`duration_ms: 160226`、実 Jev 呼び出し 6 回で `GOAL_REPORTED` 到達。
-- 取得値: `session_id: "f1ad6f5b-4ac1-436c-9bc7-e170115a4eb5"`、`tokens: {"input_tokens": 61327, "output_tokens": 3598, "cache_read_tokens": 166940}`（`transcript.jsonl` の `PLANNER_RESPONSE` 10 行と一致）。
-- `verified: false` の原因と修正: `proceed-in-sandbox` 下では Linux terminal sandbox が `127.0.0.1` loopback を隔離するため、`start`・`observe`・`replan` の初回が失敗してホスト側が `BypassSandbox: true` で再実行した一方、`finish` が sandbox 内で実行され `verify()` の CDP 接続（`127.0.0.1:45467`）が `ECONNREFUSED` で失敗した。これを踏まえ `toolPermission: "always-proceed"` へ修正した。
+1. **1 回目（`8a25c69`、`toolPermission: "proceed-in-sandbox"`）**
+   - 条件: `node research/batch.ts --agent agy --tasks hotel_filter --model gemini-4-neon-medium --out /tmp/webhand-agy-trial-20261129-125945 --parallel 1`（`agy 1.5.20`）
+   - 結果: `status: "done"`、`end_reason: "run_end"`、`blocked: false`、**`verified: false`**、`attempts: 1`、`duration_ms: 160226`、実 Jev 呼び出し 6 回で `GOAL_REPORTED` 到達。
+   - 取得値: `session_id: "f1ad6f5b-4ac1-436c-9bc7-e170115a4eb5"`、`tokens: {"input_tokens": 61327, "output_tokens": 3598, "cache_read_tokens": 166940}`（`transcript.jsonl` の `PLANNER_RESPONSE` 10 行と一致）。
+   - 原因と修正: `proceed-in-sandbox` 下では Linux terminal sandbox が `127.0.0.1` loopback を隔離するため、`start`・`observe`・`replan` の初回が失敗してホスト側が `BypassSandbox: true` で再実行した一方、`finish` が sandbox 内で実行され `verify()` の CDP 接続（`127.0.0.1:45467`）が `ECONNREFUSED` で失敗した。これを踏まえ `toolPermission: "always-proceed"` へ修正した。
+2. **2 回目（`bfe1448`、`toolPermission: "always-proceed"`）**
+   - 条件: `node research/batch.ts --agent agy --tasks hotel_filter --model gemini-4-neon-medium --out /tmp/webhand-agy-retrial-20261129-133045 --parallel 1`（`agy 1.5.20`）
+   - 結果: `status: "done"`、`end_reason: "run_end"`、`blocked: false`、**`verified: true`**、`attempts: 1`、`duration_ms: 65099`、実 Jev 呼び出し 6 回（5 操作で `GOAL_REPORTED` 到達）。
+   - 取得値: `session_id: "3a9a1593-740a-4428-b2a4-a8434ca89d45"`、`tokens: {"input_tokens": 52185, "output_tokens": 2848, "cache_read_tokens": 94798}`。
 
 ### 引き続き実セッションで未確認の点
 
-- `toolPermission: "always-proceed"` 修正後の `hotel_filter` 等での `verified: true` 実走確認。
 - WebArena 実走時の `permissions.deny`（`read_file(...)`・`command(regex:...)`）による参照拒否の挙動（`always-proceed` 下での `Deny > Ask > Allow` 適用含む）。
 - `ask_question`・権限確認・タイムアウト発生時の herdr `blocked` 検出と `needs_input` / `timeout` 終了。
 - subagent（`invoke_subagent`）が起動した実セッションでの再帰トークン集計。
