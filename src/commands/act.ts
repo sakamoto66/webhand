@@ -4,7 +4,7 @@ import { inForce, refusal } from "../agent/readonly.ts";
 import type { Args } from "../args.ts";
 import { Recorder } from "../core/metrics.ts";
 import { Decision, MutationUncertain, PolicyError, StalePage } from "../core/types.ts";
-import { render } from "../output.ts";
+import { COMPACT_RENDER_OPTIONS, render } from "../output.ts";
 import { actionSpace, resolve } from "../policies/base.ts";
 import * as session from "../storage/session.ts";
 import { BUDGET, FAILED, OK, print, STALE, UNCERTAIN } from "./context.ts";
@@ -114,14 +114,14 @@ async function performAct(
       print(`DOWNLOADED: ${downloads.map((d) => `${d.name} (${d.bytes} bytes)`).join(", ")} in ${state.download_dir}`);
     }
     recordFindings(state, browser, recorder);
-    if (!runAfter) print(render(state.page));
+    if (!runAfter) print(render(state.page, COMPACT_RENDER_OPTIONS));
     succeeded = true;
   } catch (error) {
     if (error instanceof StalePage) {
       state.attempt_unused = unused;
       state.page = await browser.observe();
       session.save(state);
-      print(`STALE, nothing executed: ${error.message}\n${render(state.page)}`);
+      print(`STALE, nothing executed: ${error.message}\n${render(state.page, COMPACT_RENDER_OPTIONS)}`);
       return STALE;
     }
     if (error instanceof MutationUncertain) {

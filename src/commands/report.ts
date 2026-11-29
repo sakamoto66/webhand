@@ -1,7 +1,7 @@
 import * as agent from "../agent/index.ts";
 import { show, toJson } from "../core/format.ts";
 import type { HistoryEntry, Page } from "../core/types.ts";
-import { headline, recentActions, render } from "../output.ts";
+import { COMPACT_RENDER_OPTIONS, headline, recentActions, render } from "../output.ts";
 import type * as session from "../storage/session.ts";
 import { OK, print, UNCERTAIN } from "./context.ts";
 import { attemptLabel } from "./shared.ts";
@@ -93,8 +93,6 @@ function diagnose(state: session.State, outcome: string, detail: string | null):
   return diagnoseOutcome(state, outcome);
 }
 
-const REPORT_MAX_OPTIONS = 12;
-
 /** What Claude needs for this outcome, and nothing more. */
 export function report(state: session.State, result: agent.AgentResult): number {
   const outcome = result.outcome;
@@ -115,7 +113,7 @@ export function report(state: session.State, result: agent.AgentResult): number 
   const pageView =
     outcome === agent.GOAL_REPORTED
       ? render(state.page, { elements: false })
-      : render(state.page, { offscreenElements: false, maxOptions: REPORT_MAX_OPTIONS });
+      : render(state.page, COMPACT_RENDER_OPTIONS);
   print(`${recentActions(state)}\n${pageView}`);
   if (result.context_areas) print(`AREAS: shown ${result.context_areas.shown}/${result.context_areas.total}`);
   if (state.plan.flow === "v2" && ANSWERABLE.includes(outcome)) {

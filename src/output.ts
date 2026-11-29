@@ -16,6 +16,12 @@ export interface RenderOptions {
   maxOptions?: number;
 }
 
+export const COMPACT_MAX_OPTIONS = 12;
+export const COMPACT_RENDER_OPTIONS: RenderOptions = {
+  offscreenElements: false,
+  maxOptions: COMPACT_MAX_OPTIONS,
+};
+
 export function render(page: Page, options: RenderOptions = {}): string {
   const showElements = options.elements ?? true;
   const showOffscreen = options.offscreenElements ?? true;
@@ -56,11 +62,11 @@ export function render(page: Page, options: RenderOptions = {}): string {
         lines.push(`  [${option.index}] ${String(option.label).split(" → ").at(-1)}`);
       }
       if (opts.length > shownOpts.length) {
-        lines.push(`  ... ${opts.length - shownOpts.length} more options (run observe to list all)`);
+        lines.push(`  ... ${opts.length - shownOpts.length} more options (run observe --all to list all)`);
       }
     }
     if (omittedOffscreen > 0) {
-      lines.push(`  ... ${omittedOffscreen} offscreen elements omitted (run observe to list all)`);
+      lines.push(`  ... ${omittedOffscreen} offscreen elements omitted (run observe --all to list all)`);
     }
   }
   lines.push(`CONTROLS: ${[...controls.keys()].join(" ")}`);
