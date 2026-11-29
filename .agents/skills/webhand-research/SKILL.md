@@ -2,7 +2,7 @@
 name: webhand-research
 description: Run a research task from tasks/ through webhand, with independent verification by the task's verify(). Research repository only; not part of the plugin. Use when asked to run a webhand research task, such as /webhand-research hotel_filter.
 argument-hint: "TASK_NAME..."
-allowed-tools: Read(skills/webhand/SKILL.md), Bash(node research/webhand.ts:*), Bash(node research/batch.ts:*), AskUserQuestion
+allowed-tools: Read(skills/webhand/SKILL.md), Read(skills/webhand/references/*), Bash(node research/webhand.ts:*), Bash(node research/batch.ts:*), AskUserQuestion
 ---
 
 # webhand research run

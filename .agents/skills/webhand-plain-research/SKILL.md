@@ -2,7 +2,7 @@
 name: webhand-plain-research
 description: Run the webhand skill from the research repository, with the repository's own CLI, for a request that is not a research task. Research repository only; not part of the plugin. Use as the control of a verify experiment round.
 argument-hint: "what you want done"
-allowed-tools: Read(skills/webhand/SKILL.md), Bash(node research/webhand.ts:*), AskUserQuestion
+allowed-tools: Read(skills/webhand/SKILL.md), Read(skills/webhand/references/*), Bash(node research/webhand.ts:*), AskUserQuestion
 ---
 
 # webhand plain research run

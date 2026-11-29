@@ -2,7 +2,7 @@
 name: webhand-webarena-research
 description: Run a ServiceNow/webarena-verified benchmark task through webhand, recording network.har and agent_response.json for deterministic offline evaluation. Research repository only; not part of the plugin. Use when asked to run a WebArena-Verified benchmark task, such as /webhand-webarena-research 108.
 argument-hint: "[TASK_ID... | --sites SITE] [--out-dir DIR]"
-allowed-tools: Read(skills/webhand/SKILL.md), Read(.agents/skills/webhand-webarena-research/references/*), Bash(node research/webarena.ts:*), Bash(node research/batch.ts:*), AskUserQuestion
+allowed-tools: Read(skills/webhand/SKILL.md), Read(skills/webhand/references/*), Read(.agents/skills/webhand-webarena-research/references/*), Bash(node research/webarena.ts:*), Bash(node research/batch.ts:*), AskUserQuestion
 ---
 
 # webhand WebArena-Verified research run
