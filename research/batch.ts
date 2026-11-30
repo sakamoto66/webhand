@@ -2,10 +2,10 @@
  * Runs research tasks (tasks/ or WebArena-Verified), each in a new interactive host session (claude or agy), in a new
  * herdr tab with --parallel panes and a research/progress.ts pane, and appends one line per run to DIR/results.jsonl.
  * Not shipped. Run from the repository root:
- * `node research/batch.ts (--tasks A,B | --webarena 0,11) [--model MODEL] --out DIR [--agent claude|agy] [--repeat N]
+ * `node research/batch.ts (--tasks A,B | --webarena 0,11) [--model MODEL] --out DIR [--agent claude|agy|opencode] [--repeat N]
  * [--parallel N] [--serial A,B] [--full]`
- * When --agent is omitted, it is detected from the caller (Antigravity -> agy, Claude Code -> claude, else claude).
- * When --model is omitted, each agent uses its default model (claude: haiku, agy: gemini-4-hydrogen-medium).
+ * When --agent is omitted, it is detected from the caller (Antigravity -> agy, Claude Code -> claude, OpenCode -> opencode, else claude).
+ * When --model is omitted, each agent uses its default model (claude: haiku, agy: gemini-4-hydrogen-medium, opencode: none).
  * --serial names the tasks that run one at a time after all the others (those that change data a site shares).
  * It stops on uncommitted files, and when DIR/results.jsonl or the next run is not on the commit it started on.
  */
@@ -31,8 +31,15 @@ const CLAUDE_TOKENS = [
   "cache_read_input_tokens",
 ] as const;
 const AGY_TOKENS = ["input_tokens", "output_tokens", "cache_read_tokens"] as const;
+const OPENCODE_TOKENS = [
+  "tokens_input",
+  "tokens_output",
+  "tokens_reasoning",
+  "tokens_cache_read",
+  "tokens_cache_write",
+] as const;
 type TokenCounts = Record<string, number>;
-type AgentName = "claude" | "agy";
+type AgentName = "claude" | "agy" | "opencode";
 // biome-ignore lint/suspicious/noExplicitAny: log, transcript and result lines are untyped JSON.
 type Json = any;
 const AUTO_ANSWER = join(import.meta.dirname, "auto-answer.ts");
@@ -65,6 +72,7 @@ export function detectCallerAgent(
 ): AgentName {
   if (env.ANTIGRAVITY_SOURCE_METADATA) return "agy";
   if (env.CLAUDE_CODE_SESSION_ID || env.CLAUDECODE) return "claude";
+  if (env.OPENCODE || env.OPENCODE_SESSION_ID) return "opencode";
 
   const visited = new Set<number>();
   let pid = startPid;
@@ -80,6 +88,7 @@ export function detectCallerAgent(
     const comm = info.comm.trim();
     if (/^(?:agy(?:\..*)?|antigravity(?:-.*)?)$/.test(comm)) return "agy";
     if (/^claude(?:-.*)?$/.test(comm)) return "claude";
+    if (/^opencode(?:-.*)?$/.test(comm)) return "opencode";
     if (!Number.isInteger(info.ppid) || info.ppid <= 1 || info.ppid === pid) break;
     pid = info.ppid;
   }
@@ -110,6 +119,8 @@ export interface Deps {
   claudeVersion(): string;
   agyDir: string;
   agyVersion(): string;
+  opencodeDb: string;
+  opencodeVersion(): string;
   /** The IDs in the WebArena dataset. */
   webarenaIds(): number[];
   /** Runs research/webarena.ts and returns its output. */
@@ -127,6 +138,8 @@ const defaults: Deps = {
   claudeVersion: () => execFileSync("claude", ["--version"], { encoding: "utf8" }).trim(),
   agyDir: process.env.ANTIGRAVITY_APP_DATA_DIR || join(homedir(), ".gemini", "antigravity-cli"),
   agyVersion: () => execFileSync("agy", ["--version"], { encoding: "utf8" }).trim(),
+  opencodeDb: process.env.OPENCODE_DB || join(homedir(), ".local", "share", "opencode", "opencode.db"),
+  opencodeVersion: () => execFileSync("opencode", ["--version"], { encoding: "utf8" }).trim(),
   webarenaIds: () => {
     const { config } = loadConfig(null);
     return listTasksPublic(resolveDatasetPath(config, null), config).tasks.map((task) => task.task_id);
@@ -214,6 +227,29 @@ function agyTokens(agyDir: string, session: string | null): TokenCounts | null {
   return Object.fromEntries(AGY_TOKENS.map((key) => [key, sum(key)]));
 }
 
+/** OpenCode's usage from the session row in its SQLite database. */
+function opencodeTokens(db: string, session: string | null): TokenCounts | null {
+  if (!session) return null;
+  let row: Record<string, number> | null;
+  try {
+    row = JSON.parse(
+      execFileSync(
+        "sqlite3",
+        [
+          "-json",
+          db,
+          `SELECT tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write FROM session WHERE id='${session}';`,
+        ],
+        { encoding: "utf8" },
+      ),
+    )[0];
+  } catch {
+    return null;
+  }
+  if (!row) return null;
+  return Object.fromEntries(OPENCODE_TOKENS.map((key) => [key, row[key] ?? 0]));
+}
+
 /** The run_end lines of a run's log: DIR/ID/webhand.jsonl for WebArena, else HOME/runs/STAMP/TASK.jsonl. */
 function runEnds(job: Job, home: string, out: string): Json[] {
   const logs =
@@ -228,7 +264,7 @@ function runEnds(job: Job, home: string, out: string): Json[] {
 }
 
 interface Options {
-  model: string;
+  model: string | null;
   full: boolean;
   out: string;
 }
@@ -298,7 +334,8 @@ function agySettings(job: Job, env: Record<string, string>, { out }: Options): s
 
 interface AgentAdapter {
   name: AgentName;
-  defaultModel: string;
+  /** The default model; null names none, and the command passes no --model. */
+  defaultModel: string | null;
   tokenKeys: readonly string[];
   profile(full: boolean): "lean" | "full";
   version(deps: Deps): string;
@@ -325,7 +362,7 @@ const claudeAdapter: AgentAdapter = {
       "claude",
       prompt(job, options.out),
       "--model",
-      options.model,
+      options.model ?? "",
       "--session-id",
       session ?? "",
       "--strict-mcp-config",
@@ -350,14 +387,33 @@ const agyAdapter: AgentAdapter = {
   buildCommand: (job, env, _session, options) => [
     "env",
     ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
-    ...["agy", "-i", prompt(job, options.out), "--model", options.model, "--mode", "auto"],
+    ...["agy", "-i", prompt(job, options.out), "--model", options.model ?? "", "--mode", "auto"],
     ...["--settings", agySettings(job, env, options)],
   ],
   tokens: (deps, session) => agyTokens(deps.agyDir, session),
   autoAnswers: () => 0,
 };
 
-const ADAPTERS: Record<AgentName, AgentAdapter> = { claude: claudeAdapter, agy: agyAdapter };
+const opencodeAdapter: AgentAdapter = {
+  name: "opencode",
+  defaultModel: null,
+  tokenKeys: OPENCODE_TOKENS,
+  profile: () => "full",
+  version: (deps) => deps.opencodeVersion(),
+  createSession: () => null,
+  buildEnv: baseEnv,
+  buildCommand: (job, env, _session, options) => [
+    "env",
+    ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
+    ...["opencode", "run", prompt(job, options.out), "--auto"],
+    // A model is named only when the caller names one.
+    ...(options.model ? ["--model", options.model] : []),
+  ],
+  tokens: (deps, session) => opencodeTokens(deps.opencodeDb, session),
+  autoAnswers: () => 0,
+};
+
+const ADAPTERS: Record<AgentName, AgentAdapter> = { claude: claudeAdapter, agy: agyAdapter, opencode: opencodeAdapter };
 
 /** One run: starts the host session in the pane and waits for run_end or the time limit. The caller replaces the pane. */
 async function runTask(job: Job, home: string, pane: string, options: Options, adapter: AgentAdapter, deps: Deps) {
@@ -469,7 +525,7 @@ function cleanCommit(deps: Deps): string {
 }
 
 const USAGE =
-  "usage: node research/batch.ts (--tasks A,B | --webarena 0,11) [--model MODEL] --out DIR [--agent claude|agy] " +
+  "usage: node research/batch.ts (--tasks A,B | --webarena 0,11) [--model MODEL] --out DIR [--agent claude|agy|opencode] " +
   "[--repeat N] [--parallel N] [--serial A,B] [--full]";
 
 const split = (text: string | undefined) => (text ?? "").split(",").filter(Boolean);
@@ -503,7 +559,7 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
   });
   const { full } = values;
   const agentRaw = values.agent ?? deps.defaultAgent();
-  if (agentRaw !== "claude" && agentRaw !== "agy") throw new Error(USAGE);
+  if (agentRaw !== "claude" && agentRaw !== "agy" && agentRaw !== "opencode") throw new Error(USAGE);
   const agent: AgentName = agentRaw;
   const adapter = ADAPTERS[agent];
   const model = values.model ?? adapter.defaultModel;
@@ -511,7 +567,10 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
   const parallel = Number(values.parallel);
   const positive = (n: number) => Number.isInteger(n) && n >= 1;
   const given = [values.tasks, values.webarena].filter(Boolean).length;
-  if (given !== 1 || !model || !values.out || !positive(repeat) || !positive(parallel)) throw new Error(USAGE);
+  // An agent with a default model needs one; opencode omits it unless the caller names one.
+  const needsModel = adapter.defaultModel !== null;
+  if (given !== 1 || !values.out || !positive(repeat) || !positive(parallel) || (needsModel && !model))
+    throw new Error(USAGE);
   const webarena = split(values.webarena);
   if (webarena.length > 0 && repeat !== 1) {
     throw new Error("--repeat is not for --webarena: a task's output folder holds one run. Use another --out.");
@@ -575,6 +634,7 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
           const versions = {
             agent_version: version,
             ...(agent === "claude" ? { claude_version: version } : {}),
+            ...(agent === "opencode" ? { opencode_version: version } : {}),
             batch_node_version: process.version,
           };
           const run = await runTask(job, home, panes.slots[slot], { model, full, out }, adapter, deps);

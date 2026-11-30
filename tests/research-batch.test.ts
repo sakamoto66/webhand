@@ -46,6 +46,7 @@ const HEAD = "a".repeat(40);
 function fake(verified: Record<string, boolean>, status = "idle") {
   const claudeDir = tmpPath();
   const agyDir = tmpPath();
+  const opencodeDb = tmpPath();
   const calls: string[][] = [];
   const output: string[] = [];
   const scored: string[][] = [];
@@ -93,6 +94,8 @@ function fake(verified: Record<string, boolean>, status = "idle") {
     claudeVersion: () => "9.9.9 (Claude Code)",
     agyDir,
     agyVersion: () => "1.5.20",
+    opencodeDb,
+    opencodeVersion: () => "1.0.0",
     webarenaIds: () => [0, 11, 423],
     webarena(args) {
       scored.push(args);
