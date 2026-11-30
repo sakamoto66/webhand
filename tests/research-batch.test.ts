@@ -46,6 +46,7 @@ const HEAD = "a".repeat(40);
 function fake(verified: Record<string, boolean>, status = "idle") {
   const claudeDir = tmpPath();
   const agyDir = tmpPath();
+  const opencodeDb = tmpPath();
   const calls: string[][] = [];
   const output: string[] = [];
   const scored: string[][] = [];
@@ -89,10 +90,13 @@ function fake(verified: Record<string, boolean>, status = "idle") {
     },
     now: () => time,
     defaultAgent: () => "claude",
+    parentModel: () => null,
     claudeDir,
     claudeVersion: () => "9.9.9 (Claude Code)",
     agyDir,
     agyVersion: () => "1.5.20",
+    opencodeDb,
+    opencodeVersion: () => "1.0.0",
     webarenaIds: () => [0, 11, 423],
     webarena(args) {
       scored.push(args);
@@ -107,7 +111,7 @@ function fake(verified: Record<string, boolean>, status = "idle") {
     out: (text) => output.push(text),
   };
   const runs = () => calls.filter((args) => args[1] === "run").map((args) => args[3]);
-  const commands = () => runs().filter((command) => command.includes("'claude'") || command.includes("'agy'"));
+  const commands = () => runs().filter((command) => /'(?:claude|agy|opencode)'/.test(command));
   const board = () => runs().filter((command) => command.includes("research/progress.ts"));
   return { deps, calls, output, commands, board, scored, agyDir };
 }
@@ -589,6 +593,39 @@ describe("research/batch.ts", () => {
     );
     expect(agyOverride.commands()[0]).toContain("'--model' 'gemini-4-neon-medium'");
     expect(readEvents(join(outAgyOverride, "results.jsonl"))[0].model).toBe("gemini-4-neon-medium");
+  });
+
+  it("uses the parent's selected model for opencode unless --model is given", async () => {
+    const out = tmpPath();
+    const herdr = fake({ hotel_filter: true });
+    await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", out], {
+      ...herdr.deps,
+      parentModel: () => "opencode/big-pickle",
+    });
+    expect(herdr.commands()[0]).toContain(
+      "'opencode' 'run' '/webhand-research hotel_filter (session: new)' '--auto' '--model' 'opencode/big-pickle'",
+    );
+    expect(readEvents(join(out, "results.jsonl"))[0]).toMatchObject({
+      agent: "opencode",
+      model: "opencode/big-pickle",
+      opencode_version: "1.0.0",
+    });
+
+    const explicitOut = tmpPath();
+    const explicit = fake({ hotel_filter: true });
+    await batch(args(explicitOut, "--agent", "opencode", "--model", "strata/inkling-2-mini-sq-15"), {
+      ...explicit.deps,
+      parentModel: () => "opencode/big-pickle",
+    });
+    expect(explicit.commands()[0]).toContain("'--model' 'strata/inkling-2-mini-sq-15'");
+    expect(explicit.commands()[0]).not.toContain("opencode/big-pickle");
+    expect(readEvents(join(explicitOut, "results.jsonl"))[0].model).toBe("strata/inkling-2-mini-sq-15");
+  });
+
+  it("leaves --model unset for opencode when the caller has no selected model", async () => {
+    const herdr = fake({ hotel_filter: true });
+    await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", tmpPath()], herdr.deps);
+    expect(herdr.commands()[0]).not.toContain("'--model'");
   });
 });
 
