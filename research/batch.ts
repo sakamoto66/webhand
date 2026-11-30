@@ -5,7 +5,8 @@
  * `node research/batch.ts (--tasks A,B | --webarena 0,11) [--model MODEL] --out DIR [--agent claude|agy|opencode] [--repeat N]
  * [--parallel N] [--serial A,B] [--full]`
  * When --agent is omitted, it is detected from the caller (Antigravity -> agy, Claude Code -> claude, OpenCode -> opencode, else claude).
- * When --model is omitted, each agent uses its default model (claude: haiku, agy: gemini-4-hydrogen-medium, opencode: none).
+ * When --model is omitted, claude and agy use their default model; opencode uses the model its caller's session has
+ * selected when the batch starts (from /api/session/{OPENCODE_SESSION_ID}), or none when there is no caller session.
  * --serial names the tasks that run one at a time after all the others (those that change data a site shares).
  * It stops on uncommitted files, and when DIR/results.jsonl or the next run is not on the commit it started on.
  */
@@ -97,6 +98,26 @@ export function detectCallerAgent(
   return "claude";
 }
 
+/** The caller's selected OpenCode model in `provider/model#variant` form, for the child sessions. */
+function opencodeParentModel(env: Record<string, string | undefined> = process.env): string | null {
+  const session = env.OPENCODE_SESSION_ID;
+  if (!session) return null;
+  try {
+    const reply = JSON.parse(
+      execFileSync("opencode", ["api", "get", `/api/session/${encodeURIComponent(session)}`], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }),
+    );
+    const model = reply.data?.model;
+    if (typeof model?.id !== "string" || typeof model.providerID !== "string") return null;
+    const variant = typeof model.variant === "string" && model.variant !== "default" ? `#${model.variant}` : "";
+    return `${model.providerID}/${model.id}${variant}`;
+  } catch {
+    return null;
+  }
+}
+
 interface Job {
   /** The name in results.jsonl and in the run log: a tasks/ name, or webarena_ID. */
   task: string;
@@ -115,6 +136,7 @@ export interface Deps {
   sleep(ms: number): Promise<unknown>;
   now(): number;
   defaultAgent(): AgentName;
+  parentModel(): string | null;
   claudeDir: string;
   claudeVersion(): string;
   agyDir: string;
@@ -134,6 +156,7 @@ const defaults: Deps = {
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
   now: Date.now,
   defaultAgent: () => detectCallerAgent(),
+  parentModel: () => opencodeParentModel(),
   claudeDir: process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
   claudeVersion: () => execFileSync("claude", ["--version"], { encoding: "utf8" }).trim(),
   agyDir: process.env.ANTIGRAVITY_APP_DATA_DIR || join(homedir(), ".gemini", "antigravity-cli"),
@@ -562,7 +585,8 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
   if (agentRaw !== "claude" && agentRaw !== "agy" && agentRaw !== "opencode") throw new Error(USAGE);
   const agent: AgentName = agentRaw;
   const adapter = ADAPTERS[agent];
-  const model = values.model ?? adapter.defaultModel;
+  // Snapshot when verification starts, so the children use the model the parent has selected right now.
+  const model = values.model ?? (agent === "opencode" ? deps.parentModel() : adapter.defaultModel);
   const repeat = Number(values.repeat);
   const parallel = Number(values.parallel);
   const positive = (n: number) => Number.isInteger(n) && n >= 1;
