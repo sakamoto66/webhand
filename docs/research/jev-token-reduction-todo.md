@@ -45,7 +45,7 @@
 | ID | 対象ファイル | 対策概要 | 期待効果（Golden / 実測） | ステータス |
 | --- | --- | --- | --- | --- |
 | `J1` | `src/policies/jev-questions.ts` | `*_target` 質問から操作選択用の冗長な `rules` 重複を除去（`TARGET` 等のみ保持） | Golden: `hotel` -38.8%, `hotel_read` -42.4% / 実 Jev A/B: `in/call` **-21.4%**, 合計 **-15.1%** | `DONE` (`perf/jev-target-rules`) |
-| `J2` | `src/policies/jev-questions.ts` | `targetCriterion` を `SELECT` と同様に `[index] label` 形式へ簡略化（属性は `state.elements` 側で送信済み） | 増分 (`J1`→`J1+J2`): `dense` **-23.3%**, `settings_whole` **-19.9%**（累積 `main` 比 -26.6%〜-45.0%） | `DONE (ローカル検証済み)` (`perf/jev-compact-criteria`) |
+| `J2` | `src/policies/jev-questions.ts` | `targetCriterion` を `SELECT` と同様に `[index] label` 形式へ簡略化（属性は `state.elements` 側で送信済み） | Golden増分: `dense` **-23.3%**, `settings_whole` **-19.9%** / WebArena A/B (`J1`→`J2`): `choose in/call` **-17.3%**, 合計 **-50.0%** | `DONE` (`perf/jev-compact-criteria`) |
 | `J3` | `src/policies/base.ts` | `state.page.text` と `state.page.read.text` の重複排除、および `state.action_history` の重複 `url` 整理 | `state` ペイロード削減 | `TODO` |
 | `J4` | 調査・対策未定 | `shopping_admin`（OpenCode / `big-pickle`）での `STUCK`（3 回変化なし）・`NEEDS_VALUE` ループによる calls 増大の抑制 | `calls/run` 削減 | `TODO` |
 
@@ -81,4 +81,9 @@
     - `settings_whole`: `14,779 -> 11,844`（`-2,935 chars` / 増分 **`-19.9%`**、累積 `main` 比 **`-30.9%`**）
     - `hotel`: `11,205 -> 10,661`（`-544 chars` / 増分 **`-4.9%`**、累積 `main` 比 **`-41.8%`**）
     - `hotel_read`: `12,205 -> 11,661`（`-544 chars` / 増分 **`-4.5%`**、累積 `main` 比 **`-45.0%`**）
-  - 実 Jev A/B 計測はユーザー許可待ち。
+  - **実 Jev A/B 計測**（WebArena `0,11,119`, `--agent agy --model gemini-4-hydrogen-medium`, 記録: `runs/webarena/ab-j2-20261201/{j1,j2}/results.jsonl`）:
+    - 評価スコア（`webarena_verified_score`、独立 `verify()` とは別指標）: `J1` **2 / 3**（66.7%, 119 が 2 attempts で failure）→ `J2` **`3 / 3`**（100.0%, 全件 `done` / `attempt=1`、回帰なし）
+    - 合計 Jev（全 call）: calls `58 -> 38`（`-34.5%`）、**Jev 入力 `587,756 -> 287,503`（`-51.1%`）**、Jev 出力 `47,396 -> 29,828`（`-37.1%`）、**Jev 合計 `635,152 -> 317,331`（`-50.0%`）**
+    - 1 call あたり（`choose` のみ）: **`request_chars` `25,014.4 -> 20,958.3`（`-16.2%`）**、**`input_tokens / call` `10,133.7 -> 8,383.6`（`-17.3%`）**（全 call 平均は `10,133.7 -> 7,565.9` で `-25.3%`）
+    - タスク別（`choose` `in/call` / 合計 Jev 入力）: `webarena_0`（17→15 calls）`in/call -15.1%`・入力 `-25.1%`、`webarena_11`（5→9 calls）`in/call -9.7%`・入力 `+62.5%`、`webarena_119`（36→14 calls）`in/call -41.1%`・入力 `-77.1%`
+    - ホスト LLM 合計（3 タスク）: `491,150 -> 462,719`（`-5.8%`、3 タスクすべてで減少）
