@@ -50,7 +50,7 @@
 | `J4a` | `src/agent/guards.ts` | 汎用 `click`/`hover` ループ検知（同一 6 連続または `A↔B` 3 往復で `STUCK` 停止、`v2`） | `ATTEMPT_BUDGET` 30 calls 暴走を 6 calls へ抑止（`webarena_119` で `Edit↔Back` 3 往復を実地検知・停止） | `DONE` (`perf/jev-action-loop-guard`) |
 | `J4b` | `src/agent/guards.ts` | 同一 `hover`/`scroll` が `page_changed=false` で 2 連続時に即 `STUCK` 停止（`v2`、`click` は counter 保護のため除外） | 無変化 `hover`/`scroll` 3 連発を 2 回で停止 | `DONE` (`perf/jev-repeat-noop-guard`) |
 | `J4c` | `skills/webhand/SKILL.md`, `.agents/skills/webhand-webarena-research/SKILL.md` | 初回 `start --run` 時にゴール内の検索語・フィルタ値を `--value` へ渡す誘導強化 | WebArena 計測: 初回 `values>0` `2/3→3/3`, `NEEDS_VALUE` `1→0`, ホスト LLM **-7.3%** | `DONE` (`perf/jev-skill-upfront-values`) |
-| `J5` | `src/policies/base.ts` | `state.action_history` の `text: null` と現在ページと同一の `url` を省略（`page.text`/`read` 重複排除は `P2-2a` で実施済み） | Golden `action_history` **-9.6%**（`439→397`）、25 手同一 URL 試算 **-71.9%**（`6,829→1,921 chars`） | `DONE (ローカル検証済み)` (`perf/jev-compact-history`) |
+| `J5` | `src/policies/base.ts` | `state.action_history` の `text: null` と現在ページと同一の `url` を省略（`page.text`/`read` 重複排除は `P2-2a` で実施済み） | Golden **-9.6%**, 25手試算 **-71.9%** / WebArena A/B (`main`→`J5`): `3/3`, Jev合計 **-26.2%** | `DONE` (`perf/jev-compact-history`) |
 
 ---
 
@@ -140,4 +140,9 @@
   - Golden `action_history` 文字数変化（`main` `cd42c71` -> `J5`、`npm run test:golden:update` で更新・確認）:
     - `hotel` / `hotel_read` / `dense` / `settings_whole`: `action_history` `439 -> 397`（`-42 chars` / **`-9.6%`**、ボディ全体も各 `-42 chars`）
   - WebArena 相当の長い同一 URL（Magento フィルタ URL・25 手履歴、うち非入力 22 手＋入力 3 手）試算: `6,829 -> 1,921 chars`（`-4,908 chars` / **`-71.9%`**）。
-  - 実 Jev 計測・PR 作成はユーザー確認待ち。
+  - **実 Jev A/B 計測**（WebArena `0,11,119`, `--agent agy --model gemini-4-hydrogen-medium`, 記録: `runs/webarena/ab-j5-20261201/{main,j5}/results.jsonl`）:
+    - 評価スコア（`webarena_verified_score`、独立 `verify()` とは別指標）: `main` `2 / 3`（66.7%, `119` failure）→ `J5` **`3 / 3`**（100.0%, 全件 `done` / `attempt=1`、回帰なし）
+    - 合計 Jev（全 call）: calls `49 -> 37`（`-24.5%`）、**Jev 入力 `300,905 -> 221,145`（`-26.5%`）**、Jev 出力 `30,448 -> 23,261`（`-23.6%`）、**Jev 合計 `331,353 -> 244,406`（`-26.2%`）**
+    - 1 call あたり（`choose` のみ）: `input_tokens / call` `6,631.5 -> 6,622.7`（`-0.1%`）、`request_chars` `19,225.3 -> 19,561.7`（`+1.7%`）
+    - タスク別（Jev 入力 / `webarena_verified_score`）: `webarena_0`（21→9 calls, `1→1`）`138,768 -> 51,677`（**`-62.8%`**、`ch_in/call -13.1%`）、`webarena_11`（10→12 calls, `1→1`）`67,924 -> 83,196`（`+22.5%`）、`webarena_119`（18→16 calls, `0→1`）`94,213 -> 86,272`（`-8.4%`）
+    - ホスト LLM 合計（3 タスク）: `428,599 -> 581,466`（`+35.7%`、`119` でホスト側の回答往復が多かった影響）、所要時間 `210.5s -> 211.5s`（`+0.5%`）
