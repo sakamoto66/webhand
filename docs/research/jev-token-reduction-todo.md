@@ -47,9 +47,9 @@
 | `J1` | `src/policies/jev-questions.ts` | `*_target` 質問から操作選択用の冗長な `rules` 重複を除去（`TARGET` 等のみ保持） | Golden: `hotel` -38.8%, `hotel_read` -42.4% / 実 Jev A/B: `in/call` **-21.4%**, 合計 **-15.1%** | `DONE` (`perf/jev-target-rules`) |
 | `J2` | `src/policies/jev-questions.ts` | `targetCriterion` を `SELECT` と同様に `[index] label` 形式へ簡略化（属性は `state.elements` 側で送信済み） | Golden増分: `dense` **-23.3%**, `settings_whole` **-19.9%** / WebArena A/B (`J1`→`J2`): `choose in/call` **-17.3%**, 合計 **-50.0%** | `DONE` (`perf/jev-compact-criteria`) |
 | `J3` | `src/policies/base.ts` | `state.elements` を 1 行文字列形式（`[index] role "label" ... (OPS)`）に圧縮（非入力要素の空 `value:""` も省略） | Golden増分: `dense` **-35.3%** / WebArena A/B (`J2`→`J3`): `choose in/call` **-26.3%**, 合計 **-38.6%**（`J1`比 **-69.3%**） | `DONE` (`perf/jev-compact-elements`) |
-| `J4a` | `src/agent/guards.ts` | 汎用 `click`/`hover` ループ検知（同一 6 連続または `A↔B` 3 往復で `STUCK` 停止、`v2`） | `ATTEMPT_BUDGET` 30 calls 暴走を 6 calls へ抑止 | `DONE (ローカル検証済み)` (`perf/jev-action-loop-guard`) |
-| `J4b` | `src/agent/guards.ts` | 同一 `(kind, action, url)` が `page_changed=false` で 2 連続時に即 `STUCK` 停止（`v2`） | 無変化 3 連発（`STUCK` の 31.6%）を 2 回で停止 | `DONE (ローカル検証済み)` (`perf/jev-repeat-noop-guard`) |
-| `J4c` | `skills/webhand/SKILL.md`, `.agents/skills/webhand-webarena-research/SKILL.md` | 初回 `start --run` 時にゴール内の検索語・フィルタ値を `--value` へ渡す誘導強化 | `NEEDS_VALUE` 時の `values=0`（70.6%）削減 | `DONE (ローカル検証済み)` (`perf/jev-skill-upfront-values`) |
+| `J4a` | `src/agent/guards.ts` | 汎用 `click`/`hover` ループ検知（同一 6 連続または `A↔B` 3 往復で `STUCK` 停止、`v2`） | `ATTEMPT_BUDGET` 30 calls 暴走を 6 calls へ抑止（`webarena_119` で `Edit↔Back` 3 往復を実地検知・停止） | `DONE` (`perf/jev-action-loop-guard`) |
+| `J4b` | `src/agent/guards.ts` | 同一 `(kind, action, url)` が `page_changed=false` で 2 連続時に即 `STUCK` 停止（`v2`） | 無変化 3 連発（`STUCK` の 31.6%）を 2 回で停止 | `DONE` (`perf/jev-repeat-noop-guard`) |
+| `J4c` | `skills/webhand/SKILL.md`, `.agents/skills/webhand-webarena-research/SKILL.md` | 初回 `start --run` 時にゴール内の検索語・フィルタ値を `--value` へ渡す誘導強化 | WebArena 計測: 初回 `values>0` `2/3→3/3`, `NEEDS_VALUE` `1→0`, ホスト LLM **-7.3%** | `DONE` (`perf/jev-skill-upfront-values`) |
 | `J5` | `src/policies/base.ts` | `state.page.text` と `state.page.read.text` の重複排除、および `state.action_history` の重複 `url`/null 整理 | `state` ペイロード削減 | `TODO` |
 
 ---
@@ -121,7 +121,10 @@
   - 検証: `npm run check` / `npm run test:unit` PASS（25 ファイル / 353 テスト）。
 - **`J4b`（`perf/jev-repeat-noop-guard`）**:
   - `src/agent/guards.ts` に `repeatedNoEffect()` を追加し、`v2` で同一 `(kind, action, url)` の `page_changed=false` 2 連続時（`wait`/`missing` 等除外）に 3 回目を待たず `STUCK` 停止。
-  - 実 Jev A/B 計測はユーザー許可待ち。
 - **`J4c`（`perf/jev-skill-upfront-values`）**:
   - `skills/webhand/SKILL.md`（Values）および `.agents/skills/webhand-webarena-research/SKILL.md`（Fast startup）に、ゴール内の検索語・フィルタ値・名前・ID・メール・日付を初回 `start --run` の `--value` に必ず渡す指示（`--goal` / `--step` 内記述のみでは Jev が入力できず `NEEDS_VALUE` 往復になる旨）を追加。
-  - 検証: `npm run check` / `npm run test:unit`（`tests/manifests.test.ts` 含む）通過確認後、実 Jev 計測はユーザー許可待ち。
+- **`J4a`〜`J4c` 実 Jev 計測**（WebArena `0,11,119`, `--agent agy --model gemini-4-hydrogen-medium`, 記録: `runs/webarena/ab-j4-20261201/j4/results.jsonl` vs `J3`: `runs/webarena/ab-j3-20261201/j3/results.jsonl`）:
+  - 評価スコア（`webarena_verified_score`、独立 `verify()` とは別指標）: `J3` `2 / 3` → `J4` **`2 / 3`**（全件 `done` / `attempt=1`、`0`・`11` は success、`119` は failure で誤検知なし）。
+  - **`J4c` 効果**: 初回 `plan.values` 指定率 `2/3 -> 3/3`（`webarena_0` で `['From', 'To']` を初回付与し `NEEDS_VALUE` `1 -> 0`）、ホスト LLM 合計 `363,280 -> 336,685`（**`-7.3%`**、`webarena_0` 単体は `123,310 -> 100,574` で `-18.4%`）。
+  - **`J4a` 動作**: `webarena_119` で発生した `Edit ↔ Back`（ID 338）3 往復のループを step 25 で検出し、`ATTEMPT_BUDGET`（30 calls）到達前に `STUCK: repeated the same actions in a loop with nothing else done` で停止した。
+  - Jev 合計（3 タスク）: `webarena_119` で上記ループが起きたため calls `32 -> 48`、Jev 総トークン `194,782 -> 317,924`（`webarena_11` は 6→6 calls・`41,888 -> 41,891` と同一）。
