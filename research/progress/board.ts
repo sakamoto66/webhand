@@ -300,7 +300,7 @@ export function render(board: Board, options: Options, now: number, stable = fal
   lines.push(
     `webhand research progress${time(`  ${clock(first)} — ${clock(stop)} (${duration(stop - first)})${eta}`)}`,
   );
-  if (options.name) lines.push(`Plan: ${options.name}`);
+  if (options.plan) lines.push(`Plan: ${options.name ? `${options.name} ` : ""}(${options.plan.source})`);
 
   const count = (result: Run["result"]) => counted.filter((r) => r.result === result).length;
   const execDone = counted.filter((r) => r.state === "done" && r.status !== "blocked").length;

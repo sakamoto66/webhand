@@ -368,7 +368,7 @@ describe("progress board", () => {
     const { io, text } = capture();
     expect(await progress(["--dir", root, "--once", "--total", "2"], io, fixed)).toBe(0);
     expect(text()).toContain("[2 tasks] exec: done 0, running 1");
-    expect(text()).not.toContain("Plan:");
+    expect(text()).toContain("Plan: (--total 2)");
   });
 
   it("writes a new snapshot off a terminal only when something changed", async () => {
