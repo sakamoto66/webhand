@@ -311,7 +311,7 @@ export function render(board: Board, options: Options, now: number, stable = fal
     const results =
       skill === "research"
         ? `verify(): OK ${count("ok")}, NG ${count("ng")}${count("no_verify") ? `, no verify() ${count("no_verify")}` : ""}`
-        : `score: OK ${count("score_ok")}, NG ${count("score_ng")}, unscored ${count("unscored")}`;
+        : `exec: done ${mySlots.filter((s) => s.run && s.run.state === "done").length}, blocked ${mySlots.filter((s) => s.run && s.run.state === "interrupted").length} | eval: OK ${count("score_ok")}, NG ${count("score_ng")}, unscored ${count("unscored")}`;
     const extra = mine.filter((r) => r.extra).length;
     lines.push(
       `  ${SKILL_NAME[skill].padEnd(18)} ${plan}, running ${mine.filter((r) => r.state === "running").length}   ${results}${extra ? `   (${extra} not taking a plan slot)` : ""}`,
@@ -322,17 +322,26 @@ export function render(board: Board, options: Options, now: number, stable = fal
     lines.push(`  ${"either skill".padEnd(18)} plan ${any.length}, not started ${any.filter((s) => !s.run).length}`);
   }
 
-  const kinds = new Map<string, number>();
-  for (const run of runs) if (run.state !== "running" && run.kind) kinds.set(run.kind, (kinds.get(run.kind) ?? 0) + 1);
-  if (kinds.size) {
-    const sorted = [...kinds].sort((a, b) => b[1] - a[1]);
+  // Execution failures: runs that did not complete (interrupted or blocked).
+  const execFailKinds = new Map<string, number>();
+  for (const run of runs) {
+    if (run.state === "running") continue;
+    if (run.state === "interrupted" || run.result === "ng" || run.result === "score_ng") {
+      const key = run.state === "interrupted" ? "interrupted" : (run.kind ?? "failed");
+      execFailKinds.set(key, (execFailKinds.get(key) ?? 0) + 1);
+    }
+  }
+  if (execFailKinds.size) {
+    const sorted = [...execFailKinds].sort((a, b) => b[1] - a[1]);
     const shown = sorted
       .slice(0, 3)
-      .map(([kind, n]) => `${kind} ${n}`)
+      .map(([k, n]) => `${k} ${n}`)
       .join(" · ");
     const rest = sorted.length > 3 ? ` · ... ${sorted.length - 3} more` : "";
-    lines.push(`Not OK or unscored: ${shown}${rest}`);
+    lines.push(`Exec/eval failed: ${shown}${rest}`);
   }
+  const unscoredCount = runs.filter((r) => r.result === "unscored").length;
+  if (unscoredCount) lines.push(`Unscored (eval pending): ${unscoredCount}`);
   const waiting = slots.filter((s) => !s.run && s.task).map((s) => s.task as string);
   if (waiting.length >= 5) lines.push(`Not started: ${waiting.slice(0, 5).join(", ")}, ... ${waiting.length - 5} more`);
   else if (waiting.length) lines.push(`Not started: ${waiting.join(", ")}`);
