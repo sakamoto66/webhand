@@ -17,6 +17,7 @@ import { listTasksPublic, loadTaskPublic, resolveDatasetPath } from "./dataset.t
 import { writeHtmlReport } from "./html.ts";
 import { formatReportMarkdown, summarizeRunDir } from "./report.ts";
 import { validateAgentResponse } from "./response.ts";
+import { WebArenaError } from "./sites.ts";
 
 interface WebArenaSessionMeta {
   task_id: number;
@@ -443,6 +444,63 @@ async function commandEval(args: string[], io: IO): Promise<number> {
   return OK;
 }
 
+const DEFAULT_SHOPPING_ADMIN_CONTAINER = "webarena_verified_shopping_admin";
+const RESET_BOOKMARKS_SQL = "DELETE FROM ui_bookmark WHERE identifier = 'current'; SELECT ROW_COUNT();";
+
+type ExecDocker = (file: string, args: string[]) => string;
+
+const defaultExecDocker: ExecDocker = (file, args) =>
+  execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
+/**
+ * Clears Magento Admin's saved `ui_bookmark` (`identifier = 'current'`) rows so leftover grid filters,
+ * visible columns, or sort state from an earlier arm or task cannot leak into the next WebArena run.
+ */
+export function resetShoppingAdminBookmarks(options?: {
+  container?: string | null;
+  allowMissing?: boolean;
+  exec?: ExecDocker;
+}): { container: string; deleted: number } | null {
+  const container =
+    options?.container || process.env.WEBARENA_SHOPPING_ADMIN_CONTAINER || DEFAULT_SHOPPING_ADMIN_CONTAINER;
+  const exec = options?.exec ?? defaultExecDocker;
+  try {
+    const out = exec("docker", [
+      "exec",
+      container,
+      "mysql",
+      "-N",
+      "-B",
+      "-u",
+      "magentouser",
+      "-pMyPassword",
+      "magentodb",
+      "-e",
+      RESET_BOOKMARKS_SQL,
+    ]);
+    const lastLine = out
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .at(-1);
+    const parsed = lastLine ? Number.parseInt(lastLine, 10) : 0;
+    return { container, deleted: Number.isFinite(parsed) && parsed >= 0 ? parsed : 0 };
+  } catch (error) {
+    if (options?.allowMissing) return null;
+    const message = error instanceof Error ? error.message : String(error);
+    throw new WebArenaError(`Failed to reset Magento ui_bookmark in container ${container}: ${message}`);
+  }
+}
+
+async function commandResetBookmarks(args: string[], io: IO): Promise<number> {
+  const { values, rest } = takeOptions(args, ["container"]);
+  if (rest.length) throw new UsageError(`unrecognized arguments: ${rest.join(" ")}`);
+  const result = resetShoppingAdminBookmarks({ container: values.container, allowMissing: false });
+  if (result) io.out(`RESET_BOOKMARKS container=${result.container} deleted=${result.deleted}\n`);
+  return OK;
+}
+
 export const COMMANDS: Record<string, (args: string[], io: IO) => Promise<number>> = {
   info: commandInfo,
   list: commandList,
@@ -452,4 +510,5 @@ export const COMMANDS: Record<string, (args: string[], io: IO) => Promise<number
   start: commandStart,
   finish: commandFinish,
   eval: commandEval,
+  "reset-bookmarks": commandResetBookmarks,
 };
