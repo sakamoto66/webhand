@@ -51,23 +51,13 @@ const DEFINITIONS: CommandDef[] = [
 const BY_NAME = new Map<string, CommandDef>();
 for (const def of DEFINITIONS) {
   BY_NAME.set(def.name, def);
-  for (const alias of def.aliases ?? []) BY_NAME.set(alias, def);
 }
 
-/** Builds the CommandSpec table passed to args.parse(), expanding hidden backward-compatibility aliases. */
+/** Builds the CommandSpec table passed to args.parse(). */
 export function commandSpecs(): Record<string, CommandSpec> {
   const specs: Record<string, CommandSpec> = {};
   for (const def of DEFINITIONS) {
-    const base = def.spec();
-    specs[def.name] = { ...base, run: def.run };
-    for (const alias of def.aliases ?? []) {
-      specs[alias] = {
-        ...base,
-        help: `Alias for ${def.name} (kept for backward compatibility)`,
-        hidden: true,
-        run: def.run,
-      };
-    }
+    specs[def.name] = { ...def.spec(), run: def.run };
   }
   return specs;
 }

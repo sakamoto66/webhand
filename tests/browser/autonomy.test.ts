@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type Actor, Budget, runAgent } from "../../src/agent/index.ts";
+import { UsageError } from "../../src/args.ts";
 import { deps, OK } from "../../src/commands/context.ts";
 import { Recorder } from "../../src/core/metrics.ts";
 import {
@@ -493,8 +494,6 @@ describe("real Chrome CLI: drilldown and one-shot read-only query", () => {
       "Edit",
       "--fields",
       "Title,Rating",
-      "--chrome",
-      "linux",
     );
     expect(queried.code).toBe(OK);
     expect(queried.out).toContain("Too tight");
@@ -504,7 +503,7 @@ describe("real Chrome CLI: drilldown and one-shot read-only query", () => {
     expect(session.load()).toBeNull(); // Session auto-closed cleanly!
   });
 
-  test("webhand query supports --extract-kind, --answer-for block selection, and --auto-close on BLOCKED", async () => {
+  test("webhand query supports --extract-kind, --answer-for block selection, and rejects removed options", async () => {
     deps.policy = () =>
       ({
         name: "stub",
@@ -518,19 +517,7 @@ describe("real Chrome CLI: drilldown and one-shot read-only query", () => {
         },
       }) as unknown as Policy;
 
-    const tableQ = await cli(
-      "query",
-      "--goal",
-      "Read review table",
-      "--url",
-      listUrl,
-      "--extract-kind",
-      "table",
-      "--format",
-      "json",
-      "--chrome",
-      "linux",
-    );
+    const tableQ = await cli("query", "--goal", "Read review table", "--url", listUrl, "--extract-kind", "table");
     expect(tableQ.code).toBe(OK);
     expect(tableQ.out).toContain("Circe Fleece");
     expect(tableQ.out).toContain("FINISHED status=done");
@@ -544,8 +531,6 @@ describe("real Chrome CLI: drilldown and one-shot read-only query", () => {
       listUrl,
       "--answer-for",
       "total review count",
-      "--chrome",
-      "linux",
     );
     expect(blockQ.code).toBe(OK);
     expect(blockQ.out).toContain("QUERY ANSWER");
@@ -562,10 +547,17 @@ describe("real Chrome CLI: drilldown and one-shot read-only query", () => {
         },
       }) as unknown as Policy;
 
-    const blocked = await cli("query", "--goal", "Impossible", "--url", listUrl, "--auto-close", "--chrome", "linux");
-    expect(blocked.code).not.toBe(OK);
+    const blocked = await cli("query", "--goal", "Impossible", "--url", listUrl);
+    expect(blocked.code).toBe(OK);
     expect(blocked.out).toContain("OUTCOME BLOCKED");
-    expect(blocked.out).toContain("FINISHED status=blocked");
+    expect(session.load()).not.toBeNull();
+    await cli("finish", "--status", "blocked");
     expect(session.load()).toBeNull();
+
+    await expect(cli("query", "--goal", "x", "--url", listUrl, "--auto-close")).rejects.toThrow(UsageError);
+    await expect(cli("query", "--goal", "x", "--url", listUrl, "--no-recover")).rejects.toThrow(UsageError);
+    await expect(cli("query", "--goal", "x", "--url", listUrl, "--format", "json")).rejects.toThrow(UsageError);
+    await expect(cli("query", "--goal", "x", "--url", listUrl, "--chrome", "linux")).rejects.toThrow(UsageError);
+    await expect(cli("query", "--goal", "x", "--url", listUrl, "--service", "hotel")).rejects.toThrow(UsageError);
   });
 });

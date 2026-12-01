@@ -12,16 +12,11 @@ import { Recorder } from "../core/metrics.ts";
 import type { Policy } from "../core/types.ts";
 import {
   build as buildExtract,
-  FORMATS as EXTRACT_FORMATS,
   KINDS as EXTRACT_KINDS,
-  type Format as ExtractFormat,
   type Kind as ExtractKind,
   type Raw as ExtractRaw,
   expression as extractExpression,
   format as formatExtract,
-  ROWS,
-  type Rows,
-  WITHIN,
 } from "../extract/index.ts";
 import type { Driver } from "../ipc/remote.ts";
 import { DEFAULT_MAX_ITEMS, formatDrilldown, textBlocks } from "../scans/drilldown.ts";
@@ -30,16 +25,7 @@ import * as session from "../storage/session.ts";
 import { CliExit, deps, FAILED, OK, print } from "./context.ts";
 import { runDrilldown } from "./drilldown.ts";
 import { commandFinish } from "./finish.ts";
-import {
-  allowControlOption,
-  autonomyOptions,
-  chromeOption,
-  engineOption,
-  idOption,
-  moreOption,
-  valueOption,
-  viewOptions,
-} from "./options.ts";
+import { autonomyOptions, idOption, moreOption, valueOption } from "./options.ts";
 import { report } from "./report.ts";
 import { attach, browserView } from "./shared.ts";
 import { startSession } from "./start.ts";
@@ -69,31 +55,22 @@ async function produceCompactAnswer(
       maxItems: args.max_items ?? DEFAULT_MAX_ITEMS,
       more: args.more ?? null,
     });
-    const style = args.format === "table" || args.format === "markdown" ? args.format : "json";
-    print(formatDrilldown(result, style));
+    print(formatDrilldown(result, "json"));
     return true;
   }
 
   // 2. Optional structured page extraction (table/list/link/fields/text).
   if (args.extract_kind) {
     const kind = args.extract_kind as ExtractKind;
-    const within = (args.within as string | null) ?? null;
-    const columns = args.columns
-      ? String(args.columns)
-          .split(",")
-          .map((c) => c.trim())
-          .filter(Boolean)
-      : null;
-    const raw = (await browser.evaluate(extractExpression(kind, within))) as ExtractRaw;
+    const raw = (await browser.evaluate(extractExpression(kind, null))) as ExtractRaw;
     const extraction = buildExtract(kind, raw, {
-      columns,
-      index: args.table ?? null,
+      columns: null,
+      index: null,
       expectCount: null,
-      within,
-      rows: (args.rows ?? "raw") as Rows,
+      within: null,
+      rows: "raw",
     });
-    const style = (args.format ?? "json") as ExtractFormat;
-    print(formatExtract(extraction, style));
+    print(formatExtract(extraction, "json"));
     return true;
   }
 
@@ -131,10 +108,25 @@ async function commandQuery(args: Args): Promise<number> {
     file: [],
     download_dir: null,
     batch: null,
-    row: null,
     compare: null,
     collect: null,
-    recover: !args.no_recover,
+    more: null,
+    recover: true,
+    service: null,
+    runbook: null,
+    param: [],
+    allow_draft: false,
+    focus: [],
+    skip: [],
+    read: [],
+    allow_control: [],
+    har: null,
+    headed: false,
+    chrome: process.env.WEBHAND_CHROME ?? "auto",
+    engine: process.env.WEBHAND_ENGINE ?? "auto",
+    max_attempts: DEFAULT_ATTEMPTS,
+    max_actions: Budget.MAX_ACTIONS,
+    max_decisions: Budget.MAX_DECISIONS,
   };
   const { state } = await startSession(startArgs);
   const policy = deps.policy();
@@ -188,11 +180,6 @@ async function commandQuery(args: Args): Promise<number> {
   }
 
   const code = report(state, result);
-  if (args.auto_close) {
-    const status = result.outcome === agent.UNCERTAIN ? "error" : "blocked";
-    await commandFinish({ id: args.id, status, reason: `query stopped with ${result.outcome}` });
-    return code === OK ? FAILED : code;
-  }
   session.save(state);
   return code;
 }
@@ -208,19 +195,7 @@ export const queryCommand: CommandDef = {
       { name: "url", type: "string" },
       { name: "step", type: "string", multiple: true, help: "A plan step" },
       valueOption("Text Jev may type"),
-      allowControlOption(),
-      { name: "service", type: "string", help: "Saved service information to give Jev" },
-      { name: "runbook", type: "string", help: "A saved procedure (runbook)" },
-      { name: "param", type: "string", multiple: true, metavar: "KEY=VALUE", help: "A runbook parameter" },
-      { name: "allow-draft", type: "boolean", help: "Trial a draft runbook" },
-      ...viewOptions(),
-      moreOption(),
       ...autonomyOptions().filter((o) => o.name === "expect"),
-      {
-        name: "no-recover",
-        type: "boolean",
-        help: "Disable non-destructive tactical recovery (enabled by default in query)",
-      },
       {
         name: "answer-for",
         type: "string",
@@ -233,15 +208,6 @@ export const queryCommand: CommandDef = {
         choices: [...EXTRACT_KINDS],
         help: "After GOAL_REPORTED, run structured extract of this kind (table, list, link, fields, text)",
       },
-      {
-        name: "within",
-        type: "string",
-        metavar: "REGION",
-        help: `With --extract-kind, restrict to: ${WITHIN.join(", ")}`,
-      },
-      { name: "columns", type: "string", metavar: "A,B", help: "With --extract-kind table, select these columns" },
-      { name: "table", type: "int", metavar: "N", help: "With --extract-kind table, pick the Nth table" },
-      { name: "rows", type: "string", default: "raw", choices: [...ROWS] },
       {
         name: "drilldown-match",
         type: "string",
@@ -261,27 +227,9 @@ export const queryCommand: CommandDef = {
         help: "With drilldown, extract only detail fields matching these labels",
       },
       { name: "max-items", type: "int", default: DEFAULT_MAX_ITEMS, metavar: "N", help: "Max detail pages to visit" },
-      {
-        name: "format",
-        type: "string",
-        default: "json",
-        choices: [...EXTRACT_FORMATS],
-        help: "Output format for extraction/drilldown (default: json)",
-      },
-      {
-        name: "auto-close",
-        type: "boolean",
-        help: "Also close Chrome and finish as blocked/error if Jev does not reach GOAL_REPORTED",
-      },
-      { name: "har", type: "string", metavar: "PATH", help: "Record HTTP traffic to a HAR 1.2 file" },
+      moreOption(),
       { name: "session", type: "string", default: "new" },
       { name: "auth", type: "string", metavar: "NAME" },
-      chromeOption(),
-      engineOption(),
-      { name: "headed", type: "boolean" },
-      { name: "max-attempts", type: "int", default: DEFAULT_ATTEMPTS },
-      { name: "max-actions", type: "int", default: Budget.MAX_ACTIONS },
-      { name: "max-decisions", type: "int", default: Budget.MAX_DECISIONS },
     ],
     conflicts: [["auth", "id"]],
   }),

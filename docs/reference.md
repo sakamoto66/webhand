@@ -188,9 +188,9 @@ If the CLI is not installed globally, read `webhand` in the table below as `npx 
 
 | Command | Used by | Description |
 | --- | --- | --- |
-| `webhand catalog [--chrome ...]` | Agent / Person | Lists known services (with `allowed_domains`), runbooks, saved checks, saved profiles, and active sessions |
+| `webhand catalog [--service PREFIX] [--runbook NAME] [--match QUERY]` | Agent / Person | Lists known services (with `allowed_domains`), runbooks, saved checks, saved profiles, and active sessions |
 | `webhand doctor [--chrome ...] [--json]` | Person / Agent | Read-only environment check: Node.js (>= 22), `TYPESAFE_API_KEY` (never printed), Chrome/WSL, headless shell, and workspace health |
-| `webhand start --goal G --url U --step S ... [--runbook NAME --param K=V \| --batch ID [--row N]] [--service S] [--value L=V ...] [--file L=PATH ...] [--download-dir DIR] [--har PATH] [--read-only] [--explore --allow-domain H --max-total-actions N] --session ...` | Agent | Records the plan and opens the start URL in the chosen browser engine |
+| `webhand start --goal G --url U --step S ... [--runbook NAME --param K=V \| --batch ID[:N]] [--service S] [--value L=V ...] [--file L=PATH ...] [--download-dir DIR] [--har PATH] [--read-only] [--explore --allow-domain H --max-total-actions N] --session ...` | Agent | Records the plan and opens the start URL in the chosen browser engine |
 | `webhand run [--value L=V] [--human-done]` | Jev | Operates the page toward the GOAL until it stops and hands control back |
 | `webhand answer --note N [--value L=V] [--file L=PATH] [--url URL]` | Agent | Answers Jev in the same attempt and runs it again, so no `run` follows: keeps history and budget; respects `allowed_domains` on `--url` |
 | `webhand replan --reason R [--step ...] [--value ...] [--service S] [--focus ...] [--skip ...] [--read ...] [--restart \| --url URL]` | Agent | Revises the plan and starts the next attempt; respects `allowed_domains` on `--url`; `--service` adds service information to a session started without one |
@@ -202,10 +202,10 @@ If the CLI is not installed globally, read `webhand` in the table below as `npx 
 | `webhand extract KIND [--within R] [--columns A,B] [--table N] [--rows raw\|data] [--expect-count N] [--format table\|json\|csv\|markdown] [--out PATH]` | Agent | Deterministic read-only DOM extraction (`table`, `list`, `link`, `fields`, `text`); `--out` saves safely inside the current directory |
 | `webhand findings` | Agent | Prints anomaly candidates collected during an `--explore` session with the steps that led to them |
 | `webhand finish --status STATUS [--reason R]` | Agent | Runs independent verification (if hooked), updates any linked batch row, flushes HAR, writes `run_end`, and closes the browser |
-| `webhand record --name NAME --url URL [--scope project\|user] [--session profile:NAME]` | Person | Records a human demonstration in Chrome (legacy alias: `learn`) |
+| `webhand record --name NAME --url URL [--scope project\|user] [--session profile:NAME]` | Person | Records a human demonstration in Chrome |
 | `webhand auth save\|list\|delete [NAME]` | Agent / Person | Manages saved login snapshots (`~/.webhand/state/auth/`) for `start --auth NAME` |
-| `webhand batch init\|status\|list\|skip\|clear [NAME]` | Agent / Person | Manages multi-row CSV/JSON batch runs of an approved runbook (`start --batch ID [--row N]`) |
-| `webhand memory list\|show HOST\|clear [HOST]` | Person | Inspects or clears local site memory (`~/.webhand/memory/`; legacy alias: `knowledge`) |
+| `webhand batch init\|status\|list\|skip\|clear [NAME]` | Agent / Person | Manages multi-row CSV/JSON batch runs of an approved runbook (`start --batch ID[:N]`) |
+| `webhand memory list\|show HOST\|clear [HOST]` | Person | Inspects or clears local site memory (`~/.webhand/memory/`) |
 | `webhand runs list\|prune [--older-than DAYS] [--yes]` | Person | Lists run folders older than DAYS; `prune --yes` removes them |
 | `webhand profile login\|list\|delete [NAME]` | Person | Manages dedicated webhand Chrome profiles |
 
@@ -263,7 +263,7 @@ From a human demonstration, the service's source code, or the log of an earlier 
 
 ### Batch runs (`webhand batch`)
 
-`webhand batch init --runbook SERVICE/NAME --input FILE.csv|FILE.json [--allow-draft] [NAME]` validates every row upfront (rejecting missing/unknown params, unapproved `draft` runbooks, and credential-like column names such as `password`, `otp`, `cvv`, or `card_number`). Batch state is written to `~/.webhand/state/batches/<id>.json` (mode `0600`) with only the input file path, its SHA-256 digest, parameter key names, and per-row outcomes/log paths — **raw row values are never duplicated into state**. Each row runs through `webhand start --batch ID [--row N]` → `run` → verify → `finish`, which verifies the input digest has not drifted, records the outcome automatically, and refuses to re-run `done` or `uncertain` rows.
+`webhand batch init --runbook SERVICE/NAME --input FILE.csv|FILE.json [--allow-draft] [NAME]` validates every row upfront (rejecting missing/unknown params, unapproved `draft` runbooks, and credential-like column names such as `password`, `otp`, `cvv`, or `card_number`). Batch state is written to `~/.webhand/state/batches/<id>.json` (mode `0600`) with only the input file path, its SHA-256 digest, parameter key names, and per-row outcomes/log paths — **raw row values are never duplicated into state**. Each row runs through `webhand start --batch ID[:N]` → `run` → verify → `finish`, which verifies the input digest has not drifted, records the outcome automatically, and refuses to re-run `done` or `uncertain` rows.
 
 Both go in the project's `.webhand/` or the user's `~/.webhand/` (see [Where things are stored](#where-things-are-stored)). `record` prints the destination as `WRITE THE RUNBOOK TO ...`. A relative local-file path in `start_url` is resolved from the directory that contains that `.webhand/`.
 

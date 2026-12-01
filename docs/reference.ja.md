@@ -188,9 +188,9 @@ networkingMode=mirrored
 
 | コマンド | 担当 | 内容 |
 | --- | --- | --- |
-| `webhand catalog [--chrome ...]` | エージェント / 人 | 覚えたサービス情報（`allowed_domains` 含む）、手順書、保存確認、保存プロファイル、実行中セッションを一覧する |
+| `webhand catalog [--service PREFIX] [--runbook NAME] [--match QUERY]` | エージェント / 人 | 覚えたサービス情報（`allowed_domains` 含む）、手順書、保存確認、保存プロファイル、実行中セッションを一覧する |
 | `webhand doctor [--chrome ...] [--json]` | 人 / エージェント | 読み取り専用の環境診断。Node.js（>= 22）、`TYPESAFE_API_KEY`（値は非表示）、Chrome/WSL、headless shell、ワークスペース状態を確認する |
-| `webhand start --goal G --url U --step S ... [--runbook NAME --param K=V \| --batch ID [--row N]] [--service S] [--value L=V ...] [--file L=PATH ...] [--download-dir DIR] [--har PATH] [--read-only] [--explore --allow-domain H --max-total-actions N] --session ...` | エージェント | 計画を記録し、選んだブラウザエンジンで開始 URL を開く |
+| `webhand start --goal G --url U --step S ... [--runbook NAME --param K=V \| --batch ID[:N]] [--service S] [--value L=V ...] [--file L=PATH ...] [--download-dir DIR] [--har PATH] [--read-only] [--explore --allow-domain H --max-total-actions N] --session ...` | エージェント | 計画を記録し、選んだブラウザエンジンで開始 URL を開く |
 | `webhand run [--value L=V] [--human-done]` | Jev | GOAL に届くか助けが要るまでページを操作する |
 | `webhand answer --note N [--value L=V] [--file L=PATH] [--url URL]` | エージェント | 同じ試行の中で Jev に答え、そのまま Jev を再開する（後に `run` は不要）。履歴と予算を引き継ぎ、`--url` は `allowed_domains` に従う |
 | `webhand replan --reason R [--step ...] [--value ...] [--service S] [--focus ...] [--skip ...] [--read ...] [--restart \| --url URL]` | エージェント | 計画を見直して次の試行を始める。`--url` は `allowed_domains` に従う。`--service` は、サービスなしで始めたセッションにサービス情報を加える |
@@ -202,10 +202,10 @@ networkingMode=mirrored
 | `webhand extract KIND [--within R] [--columns A,B] [--table N] [--rows raw\|data] [--expect-count N] [--format table\|json\|csv\|markdown] [--out PATH]` | エージェント | 決定的な読み取り専用 DOM 抽出（`table`, `list`, `link`, `fields`, `text`）。`--out` はカレントディレクトリ配下へ安全に保存する |
 | `webhand findings` | エージェント | `--explore` セッションで記録した異常候補を再現手順つきで表示する |
 | `webhand finish --status STATUS [--reason R]` | エージェント | 独立検証（設定時）、バッチ行の結果反映、HAR 書き出し、`run_end` 記録、ブラウザ終了 |
-| `webhand record --name NAME --url URL [--scope project\|user] [--session profile:NAME]` | 人 | Chrome で人の実演操作を記録する（旧名 `learn`） |
+| `webhand record --name NAME --url URL [--scope project\|user] [--session profile:NAME]` | 人 | Chrome で人の実演操作を記録する |
 | `webhand auth save\|list\|delete [NAME]` | エージェント / 人 | `start --auth NAME` で使う保存ログイン（`~/.webhand/state/auth/`）を管理する |
-| `webhand batch init\|status\|list\|skip\|clear [NAME]` | エージェント / 人 | 承認済み手順書を CSV / JSON の各行で実行するバッチを管理する（`start --batch ID [--row N]`） |
-| `webhand memory list\|show HOST\|clear [HOST]` | 人 | 覚えたサイトの記憶（`~/.webhand/memory/`）を表示・消去する（旧名 `knowledge`） |
+| `webhand batch init\|status\|list\|skip\|clear [NAME]` | エージェント / 人 | 承認済み手順書を CSV / JSON の各行で実行するバッチを管理する（`start --batch ID[:N]`） |
+| `webhand memory list\|show HOST\|clear [HOST]` | 人 | 覚えたサイトの記憶（`~/.webhand/memory/`）を表示・消去する |
 | `webhand runs list\|prune [--older-than DAYS] [--yes]` | 人 | DAYS より古い実行フォルダを一覧する。`prune --yes` で削除する |
 | `webhand profile login\|list\|delete [NAME]` | 人 | webhand 専用の保存 Chrome プロファイルを管理する |
 
@@ -263,7 +263,7 @@ webhand が記憶するのは、`~/.webhand/memory/<host>.json` に置く、ペ�
 
 ### バッチ実行（`webhand batch`）
 
-`webhand batch init --runbook SERVICE/NAME --input FILE.csv|FILE.json [--allow-draft] [NAME]` はブラウザ起動前に全行を検証し、パラメータ不足・未知列・未承認の `draft` 手順書・資格情報っぽい列名（`password`・`otp`・`cvv`・`card_number` 等）を拒否します。状態ファイル `~/.webhand/state/batches/<id>.json`（権限 `0600`）には入力ファイルパス・SHA-256 ダイジェスト・パラメータ名・各行の結果とログパスのみを保存し、**生の行データは複製しません**。各行は `webhand start --batch ID [--row N]` → `run` → 実画面確認 → `finish` で実行され、入力ファイルの改変検知と `done` / `uncertain` 行の再実行防止を自動で行います。
+`webhand batch init --runbook SERVICE/NAME --input FILE.csv|FILE.json [--allow-draft] [NAME]` はブラウザ起動前に全行を検証し、パラメータ不足・未知列・未承認の `draft` 手順書・資格情報っぽい列名（`password`・`otp`・`cvv`・`card_number` 等）を拒否します。状態ファイル `~/.webhand/state/batches/<id>.json`（権限 `0600`）には入力ファイルパス・SHA-256 ダイジェスト・パラメータ名・各行の結果とログパスのみを保存し、**生の行データは複製しません**。各行は `webhand start --batch ID[:N]` → `run` → 実画面確認 → `finish` で実行され、入力ファイルの改変検知と `done` / `uncertain` 行の再実行防止を自動で行います。
 
 どちらも、プロジェクトの `.webhand/` かユーザーの `~/.webhand/` に置きます（「保存場所」）。`record` は書き込み先を `WRITE THE RUNBOOK TO ...` として表示します。`start_url` にローカルファイルの相対パスを書くと、その `.webhand/` を含むディレクトリからのパスになります。
 
