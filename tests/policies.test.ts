@@ -7,7 +7,7 @@ import { parse } from "../src/cli.ts";
 import { captured } from "../src/commands/context.ts";
 import { report } from "../src/commands/report.ts";
 import { summarize } from "../src/core/metrics.ts";
-import { modelCall, type Page, type Plan, PolicyError } from "../src/core/types.ts";
+import { type HistoryEntry, modelCall, type Page, type Plan, PolicyError } from "../src/core/types.ts";
 import {
   COMPACT_MAX_OPTIONS,
   COMPACT_RENDER_OPTIONS,
@@ -870,4 +870,16 @@ test("buildQuestions keeps operation rules on operation and scopes target rules 
   const [ctxQuestions] = buildQuestions(withContext, targets, controls, new Map()) as [any, unknown];
   expect(ctxQuestions.click_target.instructions.rules).toContain(COMPARED_RULES);
   expect(ctxQuestions.click_target.instructions.rules).toContain(INSTRUCTION_RULES);
+});
+
+test("modelState omits null text and current-page url in action_history while preserving non-empty differences", () => {
+  const history: HistoryEntry[] = [
+    { attempt: 1, action: "Go", kind: "click", text: null, url: PAGE.url, page_changed: true },
+    { attempt: 1, action: "City", kind: "fill", text: "Lisbon", url: "http://local/other", page_changed: false },
+  ];
+  const state = modelState(PAGE, history, PLAN) as { action_history: Record<string, unknown>[] };
+  expect(state.action_history).toEqual([
+    { attempt: 1, action: "Go", kind: "click", page_changed: true },
+    { attempt: 1, action: "City", kind: "fill", text: "Lisbon", url: "http://local/other", page_changed: false },
+  ]);
 });

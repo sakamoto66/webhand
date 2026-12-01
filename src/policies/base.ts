@@ -195,10 +195,17 @@ export function modelState(page: Page, history: HistoryEntry[], plan: Plan | nul
   }
   state.elements = actionSpace(page.actions)[0].map(compactElement);
   state.action_history = history.slice(-HISTORY_LIMIT).map((h) => {
-    const entry: Record<string, unknown> = {};
-    for (const key of ["attempt", "action", "kind", "text", "url", "page_changed"]) entry[key] = h[key] ?? null;
+    const entry: Record<string, unknown> = {
+      attempt: h.attempt ?? null,
+      action: h.action ?? null,
+      kind: h.kind ?? null,
+      page_changed: h.page_changed ?? null,
+    };
     // An upload's text is the file's path: Jev gets the label only, or nothing when the plan no longer names it.
-    if (h.kind === "upload") entry.text = plan?.files?.find((file) => file.value === h.text)?.label ?? null;
+    const text =
+      h.kind === "upload" ? (plan?.files?.find((file) => file.value === h.text)?.label ?? null) : (h.text ?? null);
+    if (text !== null) entry.text = text;
+    if (h.url != null && h.url !== page.url) entry.url = h.url;
     return entry;
   });
   return state;
