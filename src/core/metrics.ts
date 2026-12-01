@@ -25,7 +25,7 @@ export function summarize(calls: ModelCall[]): { providers: Record<string, Total
   return { providers };
 }
 
-export function gitState(): { commit: string | null; dirty: boolean } {
+export function gitState(): { branch: string | null; commit: string | null; dirty: boolean } {
   const git = (...args: string[]): string | null => {
     try {
       return execFileSync("git", args, { stdio: ["ignore", "pipe", "ignore"] })
@@ -35,7 +35,9 @@ export function gitState(): { commit: string | null; dirty: boolean } {
       return null;
     }
   };
-  return { commit: git("rev-parse", "HEAD"), dirty: Boolean(git("status", "--porcelain")) };
+  const rawBranch = git("rev-parse", "--abbrev-ref", "HEAD");
+  const branch = rawBranch && rawBranch !== "HEAD" ? rawBranch : null;
+  return { branch, commit: git("rev-parse", "HEAD"), dirty: Boolean(git("status", "--porcelain")) };
 }
 
 export type ScreenshotAfter = "start" | "action" | "restart";
