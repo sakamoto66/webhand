@@ -111,12 +111,37 @@ export function offscreen(page: Page): { above_px: number; below_px: number } {
   return { above_px: above, below_px: below };
 }
 
-/** A dropdown's options once each, as index -> option label. The element's label is not repeated. */
-export function compactOptions(element: Element): Element {
-  if (!("options" in element)) return element;
-  const options: Record<string, string> = {};
-  for (const option of element.options) options[option.index] = String(option.label).split(" → ").at(-1) as string;
-  return { ...element, options };
+/** Compact one-line representation of an element for Jev's state.elements, keeping all non-empty attributes. */
+export function compactElement(element: Element): string {
+  const parts: string[] = [`[${element.index}]`];
+  if (element.role) parts.push(String(element.role));
+  parts.push(JSON.stringify(String(element.label ?? "")));
+  const editable =
+    Array.isArray(element.operations) &&
+    (element.operations.includes("TYPE_TEXT") || element.operations.includes("SELECT"));
+  if ("value" in element && (element.value !== "" || editable)) {
+    parts.push(`value=${JSON.stringify(String(element.value ?? ""))}`);
+  }
+  for (const key of ["placeholder", "pattern", "at", "context"]) {
+    if (key in element && element[key] !== "" && element[key] !== null && element[key] !== undefined) {
+      parts.push(`${key}=${JSON.stringify(String(element[key]))}`);
+    }
+  }
+  for (const key of ["checked", "selected", "expanded"]) {
+    if (key in element && element[key] !== null && element[key] !== undefined) {
+      parts.push(`${key}=${String(element[key])}`);
+    }
+  }
+  if ("options" in element && Array.isArray(element.options)) {
+    const opts = element.options.map(
+      (o: { index: string; label: string }) => `${o.index}:${String(o.label).split(" → ").at(-1) as string}`,
+    );
+    parts.push(`options=[${opts.join(", ")}]`);
+  }
+  if (Array.isArray(element.operations) && element.operations.length > 0) {
+    parts.push(`(${element.operations.join(",")})`);
+  }
+  return parts.join(" ");
 }
 
 /**
@@ -169,7 +194,7 @@ export function modelState(page: Page, history: HistoryEntry[], plan: Plan | nul
       operations: page.known,
     };
   }
-  state.elements = actionSpace(page.actions)[0].map(compactOptions);
+  state.elements = actionSpace(page.actions)[0].map(compactElement);
   state.action_history = history.slice(-HISTORY_LIMIT).map((h) => {
     const entry: Record<string, unknown> = {};
     for (const key of ["attempt", "action", "kind", "text", "url", "page_changed"]) entry[key] = h[key] ?? null;
