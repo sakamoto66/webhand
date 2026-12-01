@@ -38,7 +38,7 @@
 | `P2-4` | P2 | 製品共通 | Jev `STUCK`（提示要素不在）＆ `NEEDS_VALUE`/誤列入力解消（列ラベル補完・フォールバック）＋ `act` 乱用抑制 | (a) -1.0〜1.8 回/sess (-60k〜-110k tok) / (b) act 群 -2.0〜3.5 回/sess (-50k〜-90k tok) | `DONE` | (a) `perf/table-column-label` / `402c5a7`, (b) `perf/act-override-discipline` / `d1c1e75` |
 | `P3-1` | P3 | 製品共通 | 連続同一 URL 時の `PAGE TEXT`/`READ`/`REGIONS` 差分省略 ＆ `REGIONS` 常時出力圧縮 | (a) `render()` -8〜12% / (b) `render()` -8〜9%（CLI 出力計 -10〜13%） | `DONE` | (a) `perf/render-same-url-dedup` / `da98753`, (b) `perf/compact-regions` / `b44655d` |
 | `P3-2` | P3 | 製品共通 | 早期 `GOAL_REPORTED`（69.2%）と確認用 `observe`（112回）の削減 | -0.7〜1.2 回/sess / 合計 -40k〜-70k tok (-10〜17%) | `DONE` | (a) `perf/p3-2a-goal-reported-skill` / `b35cbc3` |
-| `P3-3` | P3 | 製品共通 | 一覧→詳細の複数行巡回タスク対応（`drilldown` 積極誘導・反復計画ルール整備） | 該当タスク -10〜25 回/sess（全体平均 -0.6〜1.0 回/sess, -40k〜-70k tok） | `IN_PROGRESS` | `perf/p3-3-drilldown-guidance` / `bec3f80` |
+| `P3-3` | P3 | 製品共通 | 一覧→詳細の複数行巡回タスク対応（`drilldown` 積極誘導・反復計画ルール整備） | 該当タスク -10〜25 回/sess（全体平均 -0.6〜1.0 回/sess, -40k〜-70k tok） | `IN_PROGRESS` | `perf/p3-3-drilldown-guidance` / `bec3f80`（10件 A/B 記録済み・採否判断待ち） |
 | `HOLD-1` | HOLD | 研究限定 | `research/batch.ts` での静的プロンプト化＋スキル一覧/ツール削減 | 入力換算 -11k〜-15k tok / 合計 -28k〜-40k tok | `HOLD` | 要方針確認 |
 
 ---
@@ -299,7 +299,7 @@
 ---
 
 ### `P3-3`: 一覧→詳細の複数行巡回タスク対応（`drilldown` 積極誘導・反復計画ルール整備）
-- **ステータス**: `IN_PROGRESS`（ローカル実装・検証完了 / A/B 計測待ち）
+- **ステータス**: `IN_PROGRESS`（10タスク WebArena A/B 計測完了・採否判断待ち）
 - **区分**: 製品共通
 - **根拠**: worker-research-3 Sec 3[P2]・Sec 4[対策E]。一覧→詳細の複数行巡回・編集タスク（task `464`: 223 回, `771`: 85 回, `501`: 62 回）の 3 タスクだけで全 `act` の `58.5%`（`370/633`）を占める一方、読取専用 `drilldown` は全体で `10 回` しか使われていない。
 - **対象ファイルと変更方針**:
@@ -314,9 +314,9 @@
   ```markdown
   - branch: perf/p3-3-drilldown-guidance
   - commit: bec3f80
-  - 検証結果: npm run check PASS (277 files) / npm run test:unit PASS (25 files, 347 tests; golden 差分なし)
-  - 実測トークン変化: A/B 未実施（ユーザー許可待ち）
-  - メモ: skills/webhand/SKILL.md (Section 1 Collect 直後) に複数行→詳細ページ巡回・更新時の drilldown 誘導（1項目）を追記し、skills/webhand/references/advanced-options.md の webhand drilldown 節に取得した url を使った answer --url / replan --url による更新手順を追記。
+  - 検証結果: npm run check PASS (277 files) / npm run test:unit PASS (25 files, 347 tests; golden 差分なし) / 10タスク WebArena A/B (shopping_admin 0,11,62,112,119,213,243 + serial 464,501,771, agy gemini-4-hydrogen-medium, --full, arm間コンテナ再起動 + ui_bookmark リセット有効, main fe18b42 vs p3-3 18e4c7e): 10/10 run_end 到達、webarena_verified_score 9/10 -> 7/10（MUTATE 3件は 2/3->2/3 で同点: #464/#771 PASS, #501 両系 failure; RETRIEVE 7件は 7/7->5/7: #62 budget・#119 誤レビュー）
+  - 実測トークン変化（`ab-p3-3-20261201`）: 10タスク合計 Host total 3,471,058 -> 2,994,651 (-13.7%) / input 499,855 -> 488,740 (-2.2%) / cache_read 2,921,735 -> 2,460,637 (-15.8%) / output 49,468 -> 45,274 (-8.5%) / 入力換算 792,029 -> 734,804 (-7.2%) / Host USD $1.5591 -> $1.4418 (-7.5%) / Jev calls 288 -> 270 (-6.3%), input 2,624,238 -> 2,194,502 (-16.4%), Jev USD $0.1102 -> $0.0922 (-16.4%) / **合算 USD $1.6693 -> $1.5339 (-8.1%)** / handoffs 74 -> 63 (-14.9%) / **act 23 -> 10 (-56.5%)** / drilldown 3 -> 4 (+33.3%) / duration 1169.0s -> 1122.7s (-4.0%)。特に対象 MUTATE 3 タスク (`464,501,771`) では score 2/3 -> 2/3 同点、act **12 -> 3 (-75.0%)**、drilldown 1 -> 2、handoffs 35 -> 26 (-25.7%)、Jev トークン -44.1%、**合算 USD $0.6907 -> $0.5617 (-18.7%)**、duration 463.9s -> 378.2s (-18.5%)。
+  - メモ: `runs/webarena/ab-p3-3-20261201/{main,p3-3}`。`#771` で狙いどおり `drilldown` -> `answer --url` で対象 2 件を直接承認して act 6->0・合算 USD -28.8% (`$0.1992->$0.1418`)、`#464` でも `drilldown` 併用で attempts 3->2 を達成。一方 `#62` (budget, drilldown=0) と `#119` (両系で発生し得るレビュー抽出揺らぎ, drilldown=1) の 2 件失敗により 10 件スコアは 9/10 -> 7/10 となったため、採否判断はユーザー確認待ち。
   ```
 
 ---
