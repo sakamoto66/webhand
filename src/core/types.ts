@@ -79,25 +79,6 @@ export function modelCall(
   return { provider, model, purpose, latency_ms, input_tokens, output_tokens };
 }
 
-export interface AreaChunk {
-  id: string;
-  kind: string;
-  name: string;
-  breadcrumb: string;
-  position: string;
-  y: number;
-  pinned: boolean;
-  pin_reason?: string;
-  text: string;
-  text_chars: number;
-  action_nodes: number[];
-  action_count: number;
-  action_preview: string[];
-  parent_group?: string;
-  columns?: string[];
-  slice?: { index: number; total: number };
-}
-
 export class Decision {
   operation: string;
   /** null only for DONE, NEEDS_HUMAN, BLOCKED, and NOT_VISIBLE */
@@ -108,8 +89,6 @@ export class Decision {
   text: string | null;
   /** For NOT_VISIBLE: the operation whose target was not observed */
   wanted: string | null;
-  /** Scored context area summary (shown/total), attached only when context === "scored". */
-  context_areas?: { shown: number; total: number };
 
   constructor(
     operation: string,
@@ -118,7 +97,6 @@ export class Decision {
       confidence?: number | null;
       text?: string | null;
       wanted?: string | null;
-      context_areas?: { shown: number; total: number };
     } = {},
   ) {
     this.operation = operation;
@@ -126,7 +104,6 @@ export class Decision {
     this.confidence = options.confidence ?? null;
     this.text = options.text ?? null;
     this.wanted = options.wanted ?? null;
-    if (options.context_areas) this.context_areas = options.context_areas;
   }
 }
 
@@ -161,13 +138,8 @@ export interface Plan {
   } | null;
   /** Short verifiable claims checked by Jev before DONE escalates to Claude (--expect). */
   expects?: string[];
-  /** Coarse-to-fine 2-stage Jev selection (region first, then elements in that region). */
-  two_stage?: boolean;
-  /**
-   * What Jev is shown: "visible" (the viewport's elements first, the whole page when none serves), "whole" (the
-   * whole observation at once), or "scored" (2-axis noul area scoring). `start` always sets it; unset means "whole".
-   */
-  context?: "visible" | "whole" | "scored";
+  /** URLs where a previous attempt replanned without navigating away, so viewport-first is skipped on the retry; never sent to Jev. */
+  whole_urls?: string[];
   /** Allow Jev to pick a non-destructive tactical recovery strategy before stopping as STUCK. */
   recover?: boolean;
 }

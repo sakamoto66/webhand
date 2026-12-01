@@ -295,7 +295,7 @@ interface Options {
 function baseEnv(job: Job, home: string): Record<string, string> {
   const env: Record<string, string> = { WEBHAND_HOME: home };
   // A new pane does not get the caller's environment, so what the caller set is named here.
-  for (const name of ["WEBHAND_SCREENSHOTS", "WEBHAND_CONTEXT"]) {
+  for (const name of ["WEBHAND_SCREENSHOTS"]) {
     const value = process.env[name];
     if (value) env[name] = value;
   }

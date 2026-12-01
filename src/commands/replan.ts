@@ -1,7 +1,7 @@
 import * as agent from "../agent/index.ts";
 import type { Args } from "../args.ts";
 import { logOnce, safeUrl } from "../core/metrics.ts";
-import type { Plan, Value } from "../core/types.ts";
+import type { Value } from "../core/types.ts";
 import { engineFor } from "../engines/index.ts";
 import { ENFORCING_ENGINES } from "../engines/types.ts";
 import { hostAllowed } from "../explore.ts";
@@ -15,7 +15,6 @@ import {
   autonomyOptions,
   collectOption,
   compareOption,
-  contextOption,
   fileOption,
   idOption,
   moreOption,
@@ -23,16 +22,7 @@ import {
   viewOptions,
 } from "./options.ts";
 import { commandRun } from "./run.ts";
-import {
-  CONTEXTS,
-  mergeValues,
-  openPage,
-  parseFiles,
-  parseSteps,
-  parseValues,
-  requireSession,
-  resolveCliUrl,
-} from "./shared.ts";
+import { mergeValues, openPage, parseFiles, parseSteps, parseValues, requireSession, resolveCliUrl } from "./shared.ts";
 import type { CommandDef } from "./types.ts";
 
 /** A `replan` that cannot be taken: the message after "REJECTED: ". Nothing has been saved yet. */
@@ -119,14 +109,7 @@ function applyReplanPlan(args: Args, state: session.State): void {
     const expects = args.expect.map((c: string) => c.trim()).filter(Boolean);
     plan.expects = expects.length === 1 && expects[0] === "none" ? undefined : expects;
   }
-  if (args.two_stage) plan.two_stage = true;
   if (args.recover) plan.recover = true;
-  if (args.context) {
-    if (!CONTEXTS.includes(args.context)) {
-      throw new ReplanRejected(`--context must be one of: ${CONTEXTS.join(", ")}`);
-    }
-    plan.context = args.context as Plan["context"];
-  }
   if (plan.compare && plan.collect) {
     throw new ReplanRejected("use --compare or --collect, not both (turn one off with none)");
   }
@@ -209,17 +192,21 @@ async function commandReplan(args: Args): Promise<number> {
   try {
     if (args.url && args.restart) throw new ReplanRejected("use --url or --restart, not both");
     const added = applyReplanService(args, state); // Before --url, which must be inside its allowed_domains.
-    const prevContext = plan.context;
     url = replanUrl(args, state);
     applyReplanPlan(args, state);
-    viewChanged = applyReplanView(args, state) || added || plan.context !== prevContext;
+    viewChanged = applyReplanView(args, state) || added;
   } catch (error) {
     if (!(error instanceof ReplanRejected)) throw error;
     print(`REJECTED: ${error.message}`);
     return FAILED;
   }
   if (unused) reviseAttempt(args, state, url);
-  else startNextAttempt(args, state, url);
+  else {
+    if (!url && !args.restart && typeof state.page?.url === "string" && state.page.url) {
+      plan.whole_urls = [...new Set([...(plan.whole_urls ?? []), state.page.url])];
+    }
+    startNextAttempt(args, state, url);
+  }
   // Navigation only; no earlier mutation is repeated.
   if (url) await openPage(state, url, true);
   else if (args.restart) await openPage(state, state.start_url, true);
@@ -251,7 +238,6 @@ export const replanCommand: CommandDef = {
       collectOption(),
       moreOption(),
       ...autonomyOptions(),
-      contextOption(false),
       allowControlOption(),
       { name: "run", type: "boolean", help: "Hand to Jev right away for the next attempt in the same command" },
     ],

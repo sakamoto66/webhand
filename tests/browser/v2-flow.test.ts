@@ -129,8 +129,8 @@ test("v2: a whole page over Jev's token limit is fitted; the target a few screen
   const catalog = await loadTask("catalog_big");
   await browser.close();
   await open(catalog.startUrl(ROOT), { whole: true });
-  const plan = { goal: catalog.GOAL, steps: [], values: [] };
   const page = await browser.observe();
+  const plan = { goal: catalog.GOAL, steps: [], values: [], whole_urls: [page.url] };
   const [, targets, controls] = actionSpace(page.actions);
   const [questions] = buildQuestions(plan, targets, controls, valueChoices(plan));
   const whole = toJson({ model: "jev", state: modelState(page, [], plan), questions });

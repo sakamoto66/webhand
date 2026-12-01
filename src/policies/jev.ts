@@ -23,7 +23,6 @@ import { MATCH, NO, type Row } from "../scans/collect.ts";
 import { type Best, type Candidate, KEEP, NONE } from "../scans/compare.ts";
 import type { FieldMatch, LabelView, LinkView } from "../scans/drilldown.ts";
 import { actionSpace, fileChoices, modelState, resolve, valueChoices } from "./base.ts";
-import { ContextManager } from "./context-manager.ts";
 import { type Fetch, type Json, postJson, validateChoice, validateNoul } from "./jev-client.ts";
 import { estimateTokens, FIT_TRIES, fitChoose, OVER_LIMIT, requestSize, SHRINK, TOKEN_BUDGET } from "./jev-fit.ts";
 import {
@@ -36,11 +35,9 @@ import {
   buildNoulQuestions,
   buildQuestions,
   buildRecoveryQuestion,
-  buildRegionQuestion,
   buildVerifyClaims,
   compareState,
   NO_VALUE,
-  type RegionCandidate,
 } from "./jev-questions.ts";
 import {
   CLAIM_MET,
@@ -50,54 +47,15 @@ import {
   NOT_VISIBLE,
   OPERATIONS,
   RECOVERY_STRATEGIES,
-  REGION_ALL,
 } from "./prompts.ts";
 
 export { type Fetch, validateChoice, validateNoul };
 
-/** Minimum element count before 2-stage region narrowing activates (small pages go straight to 1-stage). */
-const TWO_STAGE_MIN_ELEMENTS = 16;
-/** If stage-2 region-narrowed choice falls below this confidence, double-check once against the full page. */
-const LOW_CONFIDENCE_THRESHOLD = 0.55;
-/** --context visible asks the whole page at once when fewer elements than this lie beyond the viewport. */
+/** Viewport-first asks the whole page at once when fewer elements than this lie beyond the viewport. */
 const MIN_HIDDEN_ELEMENTS = 20;
 /** Answers to the viewport alone that elements beyond it could change. */
 const ASK_WHOLE: string[] = [NOT_VISIBLE, "BLOCKED", ESCALATE];
 const CLAIM_VERDICTS: ClaimVerdict[] = [CLAIM_MET, CLAIM_NOT_MET, CLAIM_UNKNOWN];
-
-/** Groups interactive actions by their snapshot region key to build Stage-1 candidates. */
-function regionCandidates(page: Page): RegionCandidate[] {
-  const groups = new Map<string, string[]>();
-  for (const action of page.actions ?? []) {
-    if (!(action.kind in OPERATIONS)) continue;
-    const region = typeof action.region === "string" && action.region ? action.region : "page";
-    const labels = groups.get(region) ?? [];
-    const label = String(action.label ?? "").split(" → ")[0];
-    if (label && labels.length < 6 && !labels.includes(label)) labels.push(label);
-    groups.set(region, labels);
-  }
-  const counts = new Map<string, number>();
-  for (const action of page.actions ?? []) {
-    if (!(action.kind in OPERATIONS)) continue;
-    const region = typeof action.region === "string" && action.region ? action.region : "page";
-    counts.set(region, (counts.get(region) ?? 0) + 1);
-  }
-  return [...groups.entries()].map(([region, labels], i) => ({
-    key: String(i + 1),
-    region,
-    summary: `${counts.get(region) ?? 0} actions (${labels.join(", ")})`,
-  }));
-}
-
-/** Keeps controls (WAIT/SCROLL/TAB) plus interactive actions belonging to the chosen region (or its children). */
-function filterPageToRegion(page: Page, region: string): Page {
-  const actions = (page.actions ?? []).filter((action: Action) => {
-    if (!(action.kind in OPERATIONS)) return true;
-    const r = typeof action.region === "string" && action.region ? action.region : "page";
-    return r === region || r.startsWith(`${region}/`);
-  });
-  return { ...page, actions };
-}
 
 /**
  * The page with the elements in the viewport only, and how many were left out. Scrolling and waiting are not offered:
@@ -123,8 +81,7 @@ export class JevPolicy implements Policy {
   readonly model: string;
   private readonly fetchJson: Fetch;
   private readonly agent: Agent | null;
-  private readonly contextManager = new ContextManager();
-  /** --context visible: addresses where the viewport alone did not serve, asked about whole from then on. */
+  /** Addresses where the viewport alone did not serve, asked about whole from then on. */
   private readonly missedViewport = new Set<unknown>();
   /** Lowered for the rest of the run when Jev refuses a request over its limit. */
   private budget = TOKEN_BUDGET;
@@ -262,20 +219,6 @@ export class JevPolicy implements Policy {
     return scores;
   }
 
-  /** Stage-1 region selection for 2-stage Jev; returns chosen region key or null when whole page should be used. */
-  private async pickRegion(page: Page, plan: Plan, history: HistoryEntry[]): Promise<string | null> {
-    const candidates = regionCandidates(page);
-    if (candidates.length < 2) return null;
-    const state = modelState(page, history, plan);
-    delete state.elements;
-    const body = { model: this.model, state, questions: buildRegionQuestion(plan, candidates) };
-    const answers = (await this.post(body, "region")).answers ?? {};
-    const valid = [...candidates.map((c) => c.key), REGION_ALL];
-    const picked = validateChoice(answers.region ?? {}, valid);
-    if (picked.choice === REGION_ALL) return null;
-    return candidates.find((c) => c.key === picked.choice)?.region ?? null;
-  }
-
   private async post(body: unknown, purpose: string, extra: Partial<ModelCall> = {}): Promise<Json> {
     const started = performance.now();
     const result = await postJson(this.fetchJson, this.key, body);
@@ -297,37 +240,13 @@ export class JevPolicy implements Policy {
   }
 
   async choose(whole: Page, plan: Plan, history: HistoryEntry[]): Promise<Decision> {
-    if (plan.context === "scored") {
-      return this.chooseScored(whole, plan, history);
-    }
-    if (plan.two_stage && actionSpace(whole.actions ?? [])[0].length >= TWO_STAGE_MIN_ELEMENTS) {
-      const region = await this.pickRegion(whole, plan, history);
-      if (region) {
-        const narrowed = filterPageToRegion(whole, region);
-        const decision = await this.chooseFrom(narrowed, plan, history);
-        // Read-only fallback to the full page if the chosen region missed the target or confidence is low.
-        if (
-          decision.operation === NOT_VISIBLE ||
-          (decision.confidence !== null && decision.confidence < LOW_CONFIDENCE_THRESHOLD)
-        ) {
-          const full = await this.chooseFrom(whole, plan, history);
-          if (decision.operation === NOT_VISIBLE) return full;
-          return (full.confidence ?? 0) >= (decision.confidence ?? 0) ? full : decision;
-        }
-        return decision;
-      }
-    }
-    // Two-stage narrows the page its own way.
-    if (plan.context === "visible" && !plan.two_stage) {
-      return this.chooseVisibleFirst(whole, plan, history);
-    }
-    return this.chooseFrom(whole, plan, history);
+    return this.chooseVisibleFirst(whole, plan, history);
   }
 
   /**
-   * --context visible: asks about the elements in the viewport, and about the whole page only when the answer says
-   * nothing listed serves. A page with few elements beyond the viewport, or one at an address where that happened
-   * before, is asked about whole at once.
+   * Viewport-first: asks about the elements in the viewport, and about the whole page only when the answer says
+   * nothing listed serves. A page with few elements beyond the viewport, an address where that happened before,
+   * or an address where a previous attempt replanned without navigating away is asked about whole at once.
    */
   private async chooseVisibleFirst(whole: Page, plan: Plan, history: HistoryEntry[]): Promise<Decision> {
     const first = visibleOnly(whole);
@@ -335,6 +254,7 @@ export class JevPolicy implements Policy {
     let skipReason: string | null = null;
     if (hidden < MIN_HIDDEN_ELEMENTS) skipReason = "few_hidden";
     else if (this.missedViewport.has(whole.url)) skipReason = "missed_before";
+    else if (typeof whole.url === "string" && plan.whole_urls?.includes(whole.url)) skipReason = "replan_same_url";
     if (skipReason) {
       this.events.push({
         type: "context_visible",
@@ -360,78 +280,6 @@ export class JevPolicy implements Policy {
     return decision;
   }
 
-  private async chooseScored(whole: Page, plan: Plan, history: HistoryEntry[]): Promise<Decision> {
-    const prepared = await this.contextManager.prepare(this, whole, plan, history, this.budget);
-    if (prepared.skipped) {
-      this.events.push({
-        type: "context_score",
-        fields: {
-          total_areas: prepared.totalAreas,
-          shown_areas: prepared.totalAreas,
-          pinned_areas: prepared.pinnedAreas,
-          cache_hits: 0,
-          scored_areas: 0,
-          noul_calls: 0,
-          hierarchical: false,
-          fallback: false,
-          skipped: true,
-          skip_reason: prepared.skipReason ?? "small_page",
-        },
-      });
-      const decision = await this.chooseFrom(whole, plan, history);
-      if (prepared.totalAreas > 0) {
-        decision.context_areas = { shown: prepared.totalAreas, total: prepared.totalAreas };
-      }
-      return decision;
-    }
-
-    let decision = await this.chooseFrom(prepared.page, plan, history);
-    let shownAreas = prepared.shownAreas;
-    let omittedNodes = prepared.omittedNodes;
-    let fallback = false;
-    let fallbackReason: string | undefined;
-
-    if (
-      decision.operation === NOT_VISIBLE ||
-      (decision.confidence !== null && decision.confidence < LOW_CONFIDENCE_THRESHOLD)
-    ) {
-      fallback = true;
-      fallbackReason = decision.operation === NOT_VISIBLE ? "not_visible" : "low_confidence";
-      // Adding runner-up areas often left a missing target missing, so NOT_VISIBLE asks about the whole page.
-      const expanded =
-        decision.operation === NOT_VISIBLE
-          ? { page: whole, shownAreas: prepared.totalAreas, omittedNodes: 0 }
-          : this.contextManager.expand(prepared, whole, this.budget);
-      const retry = await this.chooseFrom(expanded.page, plan, history);
-      if (decision.operation === NOT_VISIBLE || (retry.confidence ?? 0) >= (decision.confidence ?? 0)) {
-        decision = retry;
-        shownAreas = expanded.shownAreas;
-        omittedNodes = expanded.omittedNodes;
-      }
-    }
-
-    this.events.push({
-      type: "context_score",
-      fields: {
-        total_areas: prepared.totalAreas,
-        shown_areas: shownAreas,
-        element_areas: prepared.elementShownIds.size,
-        text_areas: prepared.textShownIds.size,
-        pinned_areas: prepared.pinnedAreas,
-        cache_hits: prepared.cacheHits,
-        scored_areas: prepared.scoredAreas,
-        noul_calls: prepared.noulCalls,
-        hierarchical: prepared.hierarchical,
-        fallback,
-        skipped: false,
-        ...(omittedNodes ? { omitted_nodes: omittedNodes } : {}),
-        ...(fallbackReason ? { fallback_reason: fallbackReason } : {}),
-      },
-    });
-    decision.context_areas = { shown: shownAreas, total: prepared.totalAreas };
-    return decision;
-  }
-
   private async chooseFrom(whole: Page, plan: Plan, history: HistoryEntry[]): Promise<Decision> {
     const values = valueChoices(plan);
     const files = fileChoices(plan);
@@ -445,7 +293,6 @@ export class JevPolicy implements Policy {
         Boolean(page.read),
         Boolean(page.tabs),
         files,
-        Boolean(page.areas_map?.length),
         Boolean(page.hidden_elements),
       );
       return {

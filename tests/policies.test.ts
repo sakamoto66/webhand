@@ -166,6 +166,8 @@ const clickTwo = (request: any) => {
   return { status: 200, body: answer };
 };
 
+const WHOLE_PLAN: Plan = { ...PLAN, whole_urls: ["http://local"] };
+
 // biome-ignore lint/suspicious/noExplicitAny: a request body as JSON.
 const clickChoices = (body: any) => Object.keys(body.questions.click_target.criteria);
 
@@ -186,7 +188,7 @@ test("a small request goes to Jev whole", async () => {
 
 test("over 255 choices, the farthest elements beyond the viewport are left out", async () => {
   const { policy, sent } = jevPolicy(clickTwo);
-  const decision = await policy.choose(bigPage(5, 400), PLAN, []);
+  const decision = await policy.choose(bigPage(5, 400), WHOLE_PLAN, []);
   const choices = clickChoices(sent[0].body);
   expect(choices.length).toBeLessThanOrEqual(255);
   // biome-ignore lint/suspicious/noExplicitAny: a request body as JSON.
@@ -231,7 +233,7 @@ test("the breakdown of left-out elements counts both stages, in view and beyond,
   const page = bigPage(200, 100, (i) => `商品${i} ${"説明".repeat(150)}`);
   // Element 1 can be typed in and clicked: an element counts once in the total and once under each operation.
   page.actions.push({ id: "f300", kind: "fill", node: 300, role: "textbox", label: "Last", value: "" });
-  await policy.choose(page, PLAN, []);
+  await policy.choose(page, WHOLE_PLAN, []);
   // biome-ignore lint/suspicious/noExplicitAny: a request body as JSON.
   const asked = (sent[0].body as any).state.elements.length;
   const call = policy.calls[0];
@@ -256,7 +258,7 @@ const overLimit = { status: 400, body: { detail: { error_type: "max_tokens_excee
 test("refused over its limit, the request is fitted again to a lower budget, which the run keeps", async () => {
   let refusals = 1;
   const { policy, sent } = jevPolicy((request) => (refusals-- > 0 ? overLimit : clickTwo(request)));
-  const decision = await policy.choose(bigPage(5, 200), PLAN, []);
+  const decision = await policy.choose(bigPage(5, 200), WHOLE_PLAN, []);
   expect(decision.action?.label).toBe("Item 2");
   expect(sent).toHaveLength(2);
   const sizes = sent.map((s) => estimateTokens(JSON.stringify(s.body)));
@@ -272,13 +274,13 @@ test("refused over its limit, the request is fitted again to a lower budget, whi
       budget: 24_000,
     },
   ]);
-  await policy.choose(bigPage(5, 200), PLAN, []);
+  await policy.choose(bigPage(5, 200), WHOLE_PLAN, []);
   expect(estimateTokens(JSON.stringify(sent[2].body))).toBeLessThanOrEqual(sizes[1]);
 });
 
 test("refused over its limit three times, Jev's refusal stands and nothing is chosen", async () => {
   const { policy, sent } = jevPolicy(() => overLimit);
-  const error = (await policy.choose(bigPage(5, 200), PLAN, []).catch((e: unknown) => e)) as PolicyError;
+  const error = (await policy.choose(bigPage(5, 200), WHOLE_PLAN, []).catch((e: unknown) => e)) as PolicyError;
   expect(error.message).toMatch(/HTTP 400/);
   expect(sent).toHaveLength(3);
   expect(error.diagnostic?.refused).toHaveLength(3);
@@ -286,7 +288,7 @@ test("refused over its limit three times, Jev's refusal stands and nothing is ch
 
 test("another HTTP 400 is not fitted again", async () => {
   const { policy, sent } = jevPolicy(() => ({ status: 400, body: { detail: "bad" } }));
-  await expect(policy.choose(bigPage(5, 200), PLAN, [])).rejects.toThrow(/HTTP 400/);
+  await expect(policy.choose(bigPage(5, 200), WHOLE_PLAN, [])).rejects.toThrow(/HTTP 400/);
   expect(sent).toHaveLength(1);
 });
 

@@ -112,7 +112,7 @@ export function offscreen(page: Page): { above_px: number; below_px: number } {
 }
 
 /** Compact one-line representation of an element for Jev's state.elements, keeping all non-empty attributes. */
-export function compactElement(element: Element): string {
+function compactElement(element: Element): string {
   const parts: string[] = [`[${element.index}]`];
   if (element.role) parts.push(String(element.role));
   parts.push(JSON.stringify(String(element.label ?? "")));
@@ -183,7 +183,6 @@ export function modelState(page: Page, history: HistoryEntry[], plan: Plan | nul
   if (page.tabs) shown.tabs = page.tabs;
   if (page.regions?.length) shown.regions = page.regions;
   if (page.read) shown.read = { text: page.read.text, chars: page.read.chars };
-  if (page.areas_map?.length) shown.areas = page.areas_map;
   if (page.hidden_elements) shown.hidden_elements = page.hidden_elements;
   state.page = shown;
   if (page.known?.length) {
