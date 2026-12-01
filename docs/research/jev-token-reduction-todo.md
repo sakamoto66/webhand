@@ -45,7 +45,7 @@
 | ID | 対象ファイル | 対策概要 | 期待効果（Golden / 実測） | ステータス |
 | --- | --- | --- | --- | --- |
 | `J1` | `src/policies/jev-questions.ts` | `*_target` 質問から操作選択用の冗長な `rules` 重複を除去（`TARGET` 等のみ保持） | Golden: `hotel` -38.8%, `hotel_read` -42.4% / 実 Jev A/B: `in/call` **-21.4%**, 合計 **-15.1%** | `DONE` (`perf/jev-target-rules`) |
-| `J2` | `src/policies/jev-questions.ts` | `targetCriterion` を `SELECT` と同様に `[index] label` 形式へ簡略化（属性は `state.elements` 側で送信済み） | `dense` 約 -22%, `settings_whole` 約 -17% | `TODO` |
+| `J2` | `src/policies/jev-questions.ts` | `targetCriterion` を `SELECT` と同様に `[index] label` 形式へ簡略化（属性は `state.elements` 側で送信済み） | 増分 (`J1`→`J1+J2`): `dense` **-23.3%**, `settings_whole` **-19.9%**（累積 `main` 比 -26.6%〜-45.0%） | `DONE (ローカル検証済み)` (`perf/jev-compact-criteria`) |
 | `J3` | `src/policies/base.ts` | `state.page.text` と `state.page.read.text` の重複排除、および `state.action_history` の重複 `url` 整理 | `state` ペイロード削減 | `TODO` |
 | `J4` | 調査・対策未定 | `shopping_admin`（OpenCode / `big-pickle`）での `STUCK`（3 回変化なし）・`NEEDS_VALUE` ループによる calls 増大の抑制 | `calls/run` 削減 | `TODO` |
 
@@ -69,3 +69,16 @@
     - 1 call あたり: **`request_chars` `17,954.5 -> 12,280.1`（`-31.6%`）**、**`input_tokens / call` `5,302.7 -> 4,166.2`（`-21.4%`）**
     - タスク別 Jev 入力: `hotel_filter`（6→6 calls）`38,578 -> 26,522`（**`-31.3%`**）、`guest_add`（5→5 calls）`16,264 -> 11,994`（**`-26.3%`**）、`settings_long`（4→5 calls）`24,699 -> 28,144`（`+13.9%`、ただし `in/call` は `6,174.8 -> 5,628.8` で **`-8.8%`**）
     - ホスト LLM 合計（3 タスク）: `340,862 -> 319,318`（`-6.3%`）
+
+---
+
+### `J2`: `targetCriterion` の `[index] label` 形式への簡略化
+- **対象**: `src/policies/jev-questions.ts` の `targetCriterion()`。
+- **変更内容**: `SELECT` 以外の全操作でも `[index] label` 文字列のみを返し、`role` / `current_value` / `placeholder` / `at` / `context` 等の属性重複を除去する（同じ情報が `state.elements` 側に既に含まれているため）。
+- **作業記録**:
+  - Golden `choose` リクエストボディ文字数変化（`J1` -> `J1+J2` 増分、および `main` -> `J1+J2` 累積、`npm run test:golden:update` で更新・確認）:
+    - `dense`: `53,621 -> 41,121`（`-12,500 chars` / 増分 **`-23.3%`**、累積 `main` 比 **`-26.6%`**）
+    - `settings_whole`: `14,779 -> 11,844`（`-2,935 chars` / 増分 **`-19.9%`**、累積 `main` 比 **`-30.9%`**）
+    - `hotel`: `11,205 -> 10,661`（`-544 chars` / 増分 **`-4.9%`**、累積 `main` 比 **`-41.8%`**）
+    - `hotel_read`: `12,205 -> 11,661`（`-544 chars` / 増分 **`-4.5%`**、累積 `main` 比 **`-45.0%`**）
+  - 実 Jev A/B 計測はユーザー許可待ち。

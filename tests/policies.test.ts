@@ -484,7 +484,7 @@ test("when select choices exceed 255, fitChoose drops the largest select without
     const answer = jevAnswer();
     const clickKeys = Object.keys(req.questions.click_target.criteria);
     const saveKey = clickKeys.find((k) =>
-      req.questions.click_target.criteria[k]?.element?.includes("Save Order Address"),
+      String(req.questions.click_target.criteria[k]).includes("Save Order Address"),
     );
     answer.answers.click_target = {
       choice: saveKey,
@@ -543,8 +543,8 @@ test("HOVER and duplicate-element context propagate through actionSpace, render,
   expect("HOVER" in ops).toBe(true);
   // biome-ignore lint/suspicious/noExplicitAny: inspecting question structure.
   const q = questions as any;
-  expect(q.hover_target.criteria.get("1")).toMatchObject({ element: "[1] Repository", role: "link" });
-  expect(q.click_target.criteria.get("3")).toMatchObject({ element: "[3] Edit", context: "0 Reviewers" });
+  expect(q.hover_target.criteria.get("1")).toBe("[1] Repository");
+  expect(q.click_target.criteria.get("3")).toBe("[3] Edit");
 
   const resolved = resolve(page, "HOVER", "1");
   expect(resolved.action?.kind).toBe("hover");

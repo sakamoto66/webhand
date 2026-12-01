@@ -867,8 +867,8 @@ test("oversized parent_group sub-buckets in stage 1 and normalizes > breadcrumbs
           choiceResponse(
             req,
             "CLICK",
-            Object.entries(req.questions.click_target.criteria as Record<string, { element?: string }>).find(([, c]) =>
-              String(c.element ?? "").includes("Target 85"),
+            Object.entries(req.questions.click_target.criteria as Record<string, string>).find(([, c]) =>
+              String(c).includes("Target 85"),
             )?.[0] ?? "NOT_VISIBLE",
           ),
       };
