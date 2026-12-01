@@ -284,6 +284,11 @@ export function render(board: Board, options: Options, now: number, stable = fal
   const done = counted.filter((r) => r.state !== "running").length;
   const first = counted.length ? Math.min(...counted.map((r) => r.started)) : options.origin;
 
+  // Once nothing is running and the plan (if any) is complete, the clock stops at the last run's end.
+  const allDone =
+    counted.length > 0 && !counted.some((r) => r.state === "running") && (!options.plan || done >= planned);
+  const stop = allDone ? Math.max(...counted.map((r) => r.ended ?? r.started)) : now;
+
   let eta = "";
   if (options.plan) {
     if (done >= planned) eta = "  all done";
@@ -292,7 +297,9 @@ export function render(board: Board, options: Options, now: number, stable = fal
       eta = `  ETA ${clock(now + (planned - done) * per)} (+${duration((planned - done) * per)}; avg ${duration(per)}/run)`;
     } else eta = "  ETA after the first run is done";
   }
-  lines.push(`webhand research progress${time(`  ${clock(first)} — ${clock(now)} (${duration(now - first)})${eta}`)}`);
+  lines.push(
+    `webhand research progress${time(`  ${clock(first)} — ${clock(stop)} (${duration(stop - first)})${eta}`)}`,
+  );
   if (options.name) lines.push(`Plan: ${options.name}`);
 
   const count = (result: Run["result"]) => counted.filter((r) => r.result === result).length;
