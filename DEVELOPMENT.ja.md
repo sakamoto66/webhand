@@ -157,6 +157,7 @@ npm run smoke -- --task hotel_filter     # モデルなしの SCRIPT スモー�
 - `tests/helpers.ts` は `cli(...)`、`cliExit(...)`、`research(...)` / `researchExit(...)`、`readEvents(log)`、`tmpPath()`、`inDirectory(dir, fn)` を提供します。
 - ブラウザテストは実際の Linux Chrome を並列（`fileParallelism: true`、タイムアウト 60 秒）で動かします。Chrome がリークしないよう、必ず `isolate()` の `cleanup()` を呼んでください。
 - フィクスチャは `tasks/fixtures/` 配下のローカルファイルです。外部ネットワークや有料 API は使いません。
+- `node research/webhand.ts start --task NAME` はリポジトリ内のタスクページを loopback HTTP で自動配信するため、`file:` URL を開けないエンジンでも同じタスクを実行できます。ポートは OS が空きものを選び、`/` には `tasks/fixtures/` と `research/sites/` の HTML ページへのリンクを表示します。最後のアクティブなタスクが終わるとサーバも停止します。手動では `npm run research-web up` / `npm run research-web down` を使い、起動済みの手動サーバは再利用して終了時にも残します。
 
 ### golden 出力
 

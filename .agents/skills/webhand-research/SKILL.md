@@ -13,5 +13,6 @@ allowed-tools: Read(skills/webhand/SKILL.md), Read(skills/webhand/references/*),
 
 - Run every command from the repository root as `node research/webhand.ts` in place of `webhand` (same arguments). Do not use `npx`.
 - Pass `--task NAME` to `start`. The task supplies the GOAL and start URL, so do not pass `--goal` or `--url`. Write the steps and values as the skill says.
+- Local task pages are served over loopback HTTP automatically so every engine can open them; the OS chooses a free port and the server stops after the last active task finishes. `/` on that server lists the fixture pages. `npm run research-web up` and `npm run research-web down` manage it manually; a manual server is reused and left running.
 - Do not open or list `tasks/`: reading a task's source is refused by design, since `verify()` must stay independent. `start --task NAME` shows the GOAL and opens the start page; plan from that output. To discover available task names (for example, when asked to run all tasks), run `node research/webhand.ts tasks` instead of listing `tasks/`.
 - `finish` checks the final page with the task's `verify()`. Report `status`, `verified`, `attempts`, and the log path in one line. `verified` is the result; `status` is only your claim.
