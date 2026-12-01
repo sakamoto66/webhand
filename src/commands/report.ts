@@ -118,7 +118,6 @@ export function report(state: session.State, result: agent.AgentResult): number 
       ? render(state.page, { elements: false, compactRegions, ...baseline })
       : render(state.page, { ...COMPACT_RENDER_OPTIONS, compactRegions, ...baseline });
   print(`${recentActions(state)}\n${pageView}`);
-  if (result.context_areas) print(`AREAS: shown ${result.context_areas.shown}/${result.context_areas.total}`);
   if (ANSWERABLE.includes(outcome)) {
     print(`WHY: ${diagnose(state, outcome, result.detail)}`);
     print(

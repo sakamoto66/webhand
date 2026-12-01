@@ -36,9 +36,6 @@ import {
   READ_RULES_WHOLE,
   RECOVERY_RULES,
   RECOVERY_STRATEGIES,
-  REGION_ALL,
-  REGION_RULES,
-  SCORED_CONTEXT_RULES,
   TAB_RULES,
   TARGET,
   TERMINAL_HELP,
@@ -58,7 +55,7 @@ function taskBrief(plan: Plan): Record<string, unknown> {
 }
 
 /** A target choice is only its index and label: full element attributes live in state.elements. */
-export function targetCriterion(_operation: string, index: string, action: Action): string {
+function targetCriterion(_operation: string, index: string, action: Action): string {
   return `[${index}] ${action.label}`;
 }
 
@@ -75,7 +72,6 @@ export function buildQuestions(
   reading = false,
   tabbed = false,
   files: Map<string, Value> = new Map(),
-  scoredContext = false,
   visibleFirst = false,
 ): [Record<string, unknown>, Record<string, string>] {
   const brief = taskBrief(plan);
@@ -84,7 +80,6 @@ export function buildQuestions(
     next,
     ...(reading ? [READ_RULES_WHOLE] : []),
     ...(tabbed ? [TAB_RULES] : []),
-    ...(scoredContext ? [SCORED_CONTEXT_RULES] : []),
     ...(plan.compared ? [COMPARED_RULES] : []),
     ...(plan.instructions?.length ? [INSTRUCTION_RULES] : []),
     ESCALATE_RULES,
@@ -188,26 +183,6 @@ export function buildCollect(criterion: string, rows: Row[]): Record<string, unk
 export function compareState(page: Page, plan: Plan): Record<string, unknown> {
   const { page: _page, elements: _elements, action_history: _history, ...state } = modelState(page, [], plan);
   return state;
-}
-
-export interface RegionCandidate {
-  key: string;
-  region: string;
-  summary: string;
-}
-
-/** Stage-1 question for 2-stage Jev: pick one region to focus on, or ALL for the whole page. */
-export function buildRegionQuestion(plan: Plan, regions: RegionCandidate[]): Record<string, unknown> {
-  const criteria = new Map<string, string>();
-  for (const item of regions) criteria.set(item.key, `${item.region} — ${item.summary}`);
-  criteria.set(REGION_ALL, "Use the whole page (goal already satisfied, terminal choice, or unsure which region)");
-  return {
-    region: {
-      type: "choice",
-      criteria,
-      instructions: { ...taskBrief(plan), rules: REGION_RULES },
-    },
-  };
 }
 
 /** Parallel verification questions: one MET/NOT_MET/UNKNOWN choice per completion claim. */

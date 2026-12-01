@@ -1,10 +1,9 @@
 /**
  * Tests for Jev autonomy features:
- * 1. Two-stage Jev region narrowing + low-confidence full-page fallback
- * 2. Jev-as-a-Verifier (--expect completion claims)
- * 3. Non-destructive tactical recovery (--recover before STUCK)
- * 4. Read-only list-to-detail drilldown (`webhand drilldown`)
- * 5. Read-only one-shot query (`webhand query`)
+ * 1. Jev-as-a-Verifier (--expect completion claims)
+ * 2. Non-destructive tactical recovery (--recover before STUCK)
+ * 3. Read-only list-to-detail drilldown (`webhand drilldown`)
+ * 4. Read-only one-shot query (`webhand query`)
  */
 
 import { writeFileSync } from "node:fs";
@@ -70,96 +69,6 @@ function multiRegionPage(): Page {
     actions: [...navLinks, ...formButtons, { id: "wait", kind: "wait", label: "Wait" }],
   };
 }
-
-test("two-stage Jev narrows a multi-region page in stage 1 and chooses within that region in stage 2", async () => {
-  vi.stubEnv("TYPESAFE_API_KEY", "test");
-  const requests: Record<string, unknown>[] = [];
-  const fetch: Fetch = async (_url, init) => {
-    const req = JSON.parse(init.body);
-    requests.push(req);
-    if (req.questions.region) {
-      const keys = Object.keys(req.questions.region.criteria);
-      const formKey = keys.find((k) =>
-        String(req.questions.region.criteria[k]).includes("main/form:Filters"),
-      ) as string;
-      return { status: 200, json: async () => choiceResp({ region: { choice: formKey, keys } }) };
-    }
-    const opKeys = Object.keys(req.questions.operation.criteria);
-    const clickKeys = Object.keys(req.questions.click_target.criteria);
-    const applyKey = clickKeys.find((k) =>
-      JSON.stringify(req.questions.click_target.criteria[k]).includes("Apply Filters"),
-    ) as string;
-    return {
-      status: 200,
-      json: async () =>
-        choiceResp({
-          operation: { choice: "CLICK", keys: opKeys },
-          click_target: { choice: applyKey, keys: clickKeys },
-        }),
-    };
-  };
-  const policy = new JevPolicy({ fetch });
-  const plan: Plan = { goal: "Apply filters", steps: [], values: [], two_stage: true };
-  const decision = await policy.choose(multiRegionPage(), plan, []);
-
-  expect(decision.operation).toBe("CLICK");
-  expect(decision.action?.label).toBe("Apply Filters");
-  expect(requests).toHaveLength(2);
-  expect(policy.calls.map((c) => c.purpose)).toEqual(["region", "choose"]);
-  // Stage 2 only saw main/form:Filters elements, not the 10 nav links.
-  // biome-ignore lint/suspicious/noExplicitAny: inspecting request body.
-  const stage2Labels = (requests[1] as any).state.elements.map((e: string) =>
-    JSON.parse(/"(?:\\.|[^"])*"/.exec(e)?.[0] ?? '""'),
-  );
-  expect(stage2Labels).not.toContain("Nav 1");
-  expect(stage2Labels).toContain("Apply Filters");
-});
-
-test("two-stage Jev falls back read-only to the full page on low confidence or NOT_VISIBLE", async () => {
-  vi.stubEnv("TYPESAFE_API_KEY", "test");
-  let call = 0;
-  const fetch: Fetch = async (_url, init) => {
-    call += 1;
-    const req = JSON.parse(init.body);
-    if (req.questions.region) {
-      const keys = Object.keys(req.questions.region.criteria);
-      return { status: 200, json: async () => choiceResp({ region: { choice: keys[0], keys } }) };
-    }
-    const opKeys = Object.keys(req.questions.operation.criteria);
-    const clickKeys = Object.keys(req.questions.click_target.criteria);
-    if (call === 2) {
-      // Stage 2 in narrowed region has low confidence (0.3) -> triggers full-page fallback.
-      return {
-        status: 200,
-        json: async () =>
-          choiceResp({
-            operation: { choice: "CLICK", confidence: 0.3, keys: opKeys },
-            click_target: { choice: clickKeys[0], confidence: 0.3, keys: clickKeys },
-          }),
-      };
-    }
-    const applyKey = clickKeys.find((k) =>
-      JSON.stringify(req.questions.click_target.criteria[k]).includes("Apply Filters"),
-    ) as string;
-    return {
-      status: 200,
-      json: async () =>
-        choiceResp({
-          operation: { choice: "CLICK", confidence: 0.95, keys: opKeys },
-          click_target: { choice: applyKey, confidence: 0.95, keys: clickKeys },
-        }),
-    };
-  };
-  const policy = new JevPolicy({ fetch });
-  const decision = await policy.choose(
-    multiRegionPage(),
-    { goal: "Apply filters", steps: [], values: [], two_stage: true },
-    [],
-  );
-  expect(call).toBe(3); // region -> narrowed -> full fallback
-  expect(decision.action?.label).toBe("Apply Filters");
-  expect(decision.confidence).toBe(0.95);
-});
 
 test("JevPolicy.verifyClaims, recover, and selectBlocks validate parallel structured choices", async () => {
   vi.stubEnv("TYPESAFE_API_KEY", "test");
@@ -339,11 +248,9 @@ test("describePlan, drilldown helpers, and URL origin safety work as expected", 
     steps: [],
     values: [],
     expects: ["Filtered by Circe"],
-    two_stage: true,
     recover: true,
   });
   expect(planText).toContain("EXPECTS: Filtered by Circe");
-  expect(planText).toContain("TWO-STAGE: on");
   expect(planText).toContain("RECOVER: on");
 
   expect(isAllowedDetailUrl("http://localhost:7780/admin/review/edit/1", "http://localhost:7780/admin/review/")).toBe(

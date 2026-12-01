@@ -156,9 +156,8 @@ sequenceDiagram
 ## 図で省略したもの
 
 - `--compare` / `--collect` の一覧走査
-- `--two-stage`（領域を選んでから要素を選ぶ）と `--recover` の詳細
-- `--context scored`（`WEBHAND_CONTEXT=scored`。4 段階 DOM 認識エリア分割＋2 軸並列 `noul` 採点によるコンテキスト絞り込み）の流れ
-- `--context visible`（既定。画面内の要素を先に尋ね、必要ならページ全体を尋ね直す）と `--context whole`（最初からページ全体）の違い
+- `--recover` の詳細
+- 画面内の要素を先に尋ね、必要ならページ全体を尋ね直す流れ（`visible` 既定処理）の詳細
 - `act` による手動操作の詳細、バッチ実行、読み取り専用の `query` / `drilldown`
 - 他のエンジン（Lightpanda、Browser Run など）の接続方式
 
@@ -195,7 +194,7 @@ sequenceDiagram
 
 #### questions
 
-既定の操作ループで使う質問の型はすべて `choice`（選択肢から 1 つ）。`score` は使っておらず、`noul`（0〜1 の確率）は、操作ループの外の `catalog --match` と読み取り専用の `drilldown`（詳細リンクの有無、`--fields` の語に合う項目名の有無）のほか、`--context scored`（`WEBHAND_CONTEXT=scored`）指定時の操作ループ内での並列エリア採点（`context_score`）で使う。
+既定の操作ループで使う質問の型はすべて `choice`（選択肢から 1 つ）。`score` は使っておらず、`noul`（0〜1 の確率）は、操作ループの外の `catalog --match` と読み取り専用の `drilldown`（詳細リンクの有無、`--fields` の語に合う項目名の有無）で使う。
 
 | 質問 | 型 | 聞くこと | 選択肢 |
 | --- | --- | --- | --- |
@@ -208,10 +207,8 @@ sequenceDiagram
 
 | 質問 | 型 | 聞くこと | 条件 |
 | --- | --- | --- | --- |
-| `region` | `choice` | 次の手順の要素がある領域 | `--two-stage`（`WEBHAND_TWO_STAGE=1`）で、要素が 16 以上、領域が 2 つ以上 |
 | `claim_<n>` | `choice` | 完了条件を画面が満たすか（`MET` / `NOT_MET` / `UNKNOWN`） | `--expect` 指定で `DONE` が選ばれたとき。差し戻しは 1 試行 2 回まで |
 | `recovery` | `choice` | 停滞からの回復策 | `--recover`（`WEBHAND_RECOVER=1`）指定で停滞したとき。1 試行 2 回まで。見えない部分が原因の停滞は除く |
-| `grp_<n>` / `act_<n>` / `info_<n>`（`context_score`） | `noul`（0〜1） | 2 軸採点（`act`: 次の操作に関係するエリア、`info`: 必要情報・根拠があるエリア。60 エリア超は 8 チャンク単位の親バケット `grp_<n>` → 子エリアの 2 段階層化） | `--context scored`（`WEBHAND_CONTEXT=scored`）で小ページスキップ条件に当てはまらないとき（25 チャンク/バッチ・最大 4 並列、キャッシュ未ヒット分のみ） |
 
 パスは Jev に送らない。この質問の選択肢はラベルだけで、アップロード後の `action_history` でも `modelState()` が履歴の `text`（パス）をラベルに置き換える。
 
@@ -221,7 +218,7 @@ sequenceDiagram
 
 原文は英語で、`src/policies/prompts.ts` にある。以下は要約。
 
-共通（`NEXT_ACTION_WHOLE`、または `--context visible` の 1 回目は `NEXT_ACTION_VISIBLE_FIRST`）:
+共通（`NEXT_ACTION_WHOLE`、または画面内先行の 1 回目は `NEXT_ACTION_VISIBLE_FIRST`）:
 
 - 現在のページから、1 つの操作でゴール全体を進める。
 - 手順は順番に実行し、前の手順の完了が画面で確認できるまで次に進まない。
@@ -244,7 +241,6 @@ sequenceDiagram
 - `COMPARED_RULES`: 比較結果があるとき
 - `INSTRUCTION_RULES`: `claude_instructions` があるとき（手順と食い違う場合は最新の指示を優先）
 - `ESCALATE_RULES`: 依頼していない削除、支払い、送信、取り消せない操作や、想定外のページはホストに戻す
-- `SCORED_CONTEXT_RULES`: `--context scored` でエリア採点・絞り込みが働いたとき（`page.areas` に採用・除外の地図があり、必要な要素が除外エリアにありそうなら `NOT_VISIBLE` を選ぶよう指示する）
 
 対象の質問（`TARGET`）は上の rules に追加する。すでに目的の値が入っている欄や、効果がなかった要素は選ばず、該当がなければ `NOT_VISIBLE` を選ぶ。
 
@@ -267,11 +263,7 @@ CLI 側の処理:
 3. 使った回答のうち最も低い確信度を、その判断の確信度にする。
 4. 番号を観測済みの要素と値に対応づける。不正な回答は補正せず、何も実行しない。
 
-`--two-stage` 指定時で要素が 16 以上、領域が 2 つ以上のページでは、この前に領域を選ぶ質問が 1 回加わる。領域に絞った回答が `NOT_VISIBLE` か確信度 0.55 未満のときは、ページ全体でもう一度聞く。
-
-`--context scored`（`WEBHAND_CONTEXT=scored`）指定時は、`view.areas=true` で 4 段階の DOM 認識エリア分割を行い、スナップショット事前切り詰め上限を画面内 2,000・画面外 2,000（`AREAS_MAX_ACTIONS=2000` / `AREAS_MAX_BEYOND=2000`）へ緩和する。エリア数が 8 以下（かつ切り詰めなし、要素 40 以下、本文 3,500 文字以下、画面外テキスト 1,000 文字以下）の小ページでは採点をスキップしそのまま操作選択（`choose`）へ進む。大きいページでは `ContextManager` が 2 軸（`act` / `info`）の並列 `noul` 採点（25 チャンク/バッチ・最大 4 並列。60 エリア超は 8 チャンク単位の親バケットを絞る Stage 1 → 子エリアの Stage 2）を実行し、目標・URL・関連履歴（`NOT_VISIBLE` やスクロール等は除外）と `@ ...` 位置表記を除いたエリア内容ダイジェストでステップ間キャッシュを再利用する。dialog / alert / error / フォーカス中のエリアはピン留め保護したうえで、`elements`（ピン留め＋`act` 上位）と `page.text`（ピン留め＋`info` 上位、画面外テキストも含め上限 6,000 文字かつ 4,000 トークン）を別軸で詰めて `choose` へ渡す。`choose` が `NOT_VISIBLE` を返したときは既定（`default`）と同じページ全体で、確信度 0.55 未満のときは直近未採用の上位エリア等を足して、最大 1 回だけ再選択し、結果レポートに `AREAS: shown K/N` を出す。
-
-`--context visible`（既定。`--two-stage` 指定時は使わない。`--context whole` で無効）では、画面外の要素が 20 以上あるページで、まず画面内の要素だけを送る（スクロールと待機の操作は出さず、`page.hidden_elements` に外した要素数を入れ、ルールは「一覧になければ `NOT_VISIBLE`」に替える）。答えが `NOT_VISIBLE`・`BLOCKED`・`ESCALATE` のときだけ、既定と同じページ全体で 1 回尋ね直す。尋ね直しが起きた URL では、以後（同じプロセス内）は最初からページ全体で尋ねる。確信度による再選択はしない。ログには `context_visible` を残す。
+画面外の要素が 20 以上あるページでは、まず画面内の要素だけを送る（スクロールと待機の操作は出さず、`page.hidden_elements` に外した要素数を入れ、ルールは「一覧になければ `NOT_VISIBLE`」に替える）。答えが `NOT_VISIBLE`・`BLOCKED`・`ESCALATE` のときだけ、ページ全体で 1 回尋ね直す。尋ね直しが起きた URL（および `--url` / `--restart` なしで `replan` したときの同じ URL）では、以後最初からページ全体で尋ねる。確信度による再選択はしない。ログには `context_visible` を残す。
 
 ## Jev に送る state
 
@@ -314,12 +306,11 @@ noul を除き、`src/policies/base.ts` の `modelState()` が組み立てる内
 | --- | --- |
 | `url` | URL（クエリもそのまま） |
 | `title` | タイトル |
-| `text` | 画面内の本文（上限 6,000 文字。`--focus` / `--skip` 指定時は領域ごとに並ぶ）。`--context scored` では画面外エリアの本文もピン留め＋`info` 上位から上限 6,000 文字かつ 4,000 トークンまで詰める。v2 では iframe の本文が `[frame N] …` として追加される（最大 8 フレーム、各 1,500 文字） |
+| `text` | 画面内の本文（上限 6,000 文字。`--focus` / `--skip` 指定時は領域ごとに並ぶ）。v2 では iframe の本文が `[frame N] …` として追加される（最大 8 フレーム、各 1,500 文字） |
 | `offscreen` | `above_px`、`below_px` |
 | `status` | `kind`（`ready` / `error` / `check` / `sign_in` / `dialog`）、`http_status`、`signs`（CAPTCHA の種類）、`unseen`（`frames`、`canvases`、`objects` の数）。v2 のみ |
 | `tabs` | `count`、`current`。タブが複数のとき |
 | `regions` | 最大 40 領域。`key`、`position`、`text_chars`、`shown_chars`、`actions`、`shown_actions`、`offscreen_actions`、`view` |
-| `areas` | 最大 24 件のエリア地図（ピン留め → 採用 → 除外上位の順）＋省略件数を示す `_omitted` 1 件（`id`、`breadcrumb`、`position`、`action_count`、`text_chars`、`act`、`info`、`shown`、`pinned`）。`--context scored` で絞り込みが働いたときのみ含める |
 | `read` | `text`、`chars`（上限 12,000 文字）。`--read` 指定時 |
 
 ### elements（要素ごと）
@@ -360,10 +351,9 @@ password、hidden の入力欄は要素にならず、値も読まない。
 
 | 質問 | state |
 | --- | --- |
-| 操作選択（`choose`） | 上記の全体。観測の時点で画面内 250、v2 の画面外 200（近い順）が上限。さらに要素はトークン予算（約 24,000）や 1 質問 255 選択肢の上限で削られることがある。`--two-stage` では選んだ領域に絞り、`--context scored` では観測上限を 2,000 に緩めたうえで `elements`（ピン留め＋`act` 上位）と `page.text`（ピン留め＋`info` 上位）を別々に詰め、`page.areas` を添える |
-| エリア採点（`context_score`、`--context scored`） | `{ "plan", "page": { "url", "title" }, "recent_actions", "act_criteria", "info_criteria", "group_criteria", "rules" }` のみ（`elements` なし）。各 `noul` 質問の `instructions` に 1 エリア要約（`act` は最大 8 件の短い `action_preview` と最大 120 文字の `text_preview`、`info` は `action_preview` なしで最大 280 文字の `text_preview`）または Stage 1 の親バケット要約を入れる |
+| 操作選択（`choose`） | 上記の全体。観測の時点で画面内 250、v2 の画面外 200（近い順）が上限。さらに要素はトークン予算（約 24,000）や 1 質問 255 選択肢の上限で削られることがある |
 | `more` | `action_history` が空 |
-| `region`、`recovery` | `elements` なし |
+| `recovery` | `elements` なし |
 | `verify` | `elements` なし、`action_history` は空 |
 | `compare`、`collect`、`select_blocks` | `service` と `plan` のみ |
 | `noul`（`catalog --match`） | `{ "user_request": "<検索文>" }` のみ |

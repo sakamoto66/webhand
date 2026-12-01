@@ -237,8 +237,6 @@ export function describePlan(plan: Plan, view: runbook.View | null = null): stri
   if (plan.collect) lines.push(`COLLECT: ${plan.collect}`);
   if (plan.more) lines.push(`MORE: ${plan.more}`);
   if (plan.expects?.length) lines.push(`EXPECTS: ${plan.expects.join(" | ")}`);
-  if (plan.two_stage) lines.push("TWO-STAGE: on");
-  if (plan.context && plan.context !== "visible") lines.push(`CONTEXT: ${plan.context}`);
   if (plan.recover) lines.push("RECOVER: on");
   return lines.join("\n");
 }

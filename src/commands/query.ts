@@ -1,5 +1,5 @@
 /**
- * The `query` command: read-only one-shot execution (start read-only -> Jev run with 2-stage, self-verify, and
+ * The `query` command: read-only one-shot execution (start read-only -> Jev run with self-verify and
  * tactical recovery -> compact structured extraction or Jev-selected answer blocks -> automatic finish on GOAL_REPORTED
  * (blocked, not done, when no block matched the question).
  */
@@ -134,7 +134,6 @@ async function commandQuery(args: Args): Promise<number> {
     row: null,
     compare: null,
     collect: null,
-    two_stage: !args.no_two_stage,
     recover: !args.no_recover,
   };
   const { state } = await startSession(startArgs);
@@ -217,11 +216,6 @@ export const queryCommand: CommandDef = {
       ...viewOptions(),
       moreOption(),
       ...autonomyOptions().filter((o) => o.name === "expect"),
-      {
-        name: "no-two-stage",
-        type: "boolean",
-        help: "Disable 2-stage Jev region narrowing (enabled by default in query)",
-      },
       {
         name: "no-recover",
         type: "boolean",

@@ -25,7 +25,6 @@ import {
   chromeOption,
   collectOption,
   compareOption,
-  contextOption,
   engineOption,
   fileOption,
   idOption,
@@ -35,16 +34,7 @@ import {
 } from "./options.ts";
 import { commandRun } from "./run.ts";
 import { openLogs } from "./runs.ts";
-import {
-  attach,
-  browserView,
-  CONTEXTS,
-  defaultLog,
-  mergeValues,
-  parseFiles,
-  parseSteps,
-  parseValues,
-} from "./shared.ts";
+import { attach, browserView, defaultLog, mergeValues, parseFiles, parseSteps, parseValues } from "./shared.ts";
 import type { CommandDef } from "./types.ts";
 
 const DEFAULT_ATTEMPTS = 3;
@@ -194,12 +184,9 @@ function planStart(args: Args, target: StartTarget): { plan: Plan; goal: string;
   if (steps.some((step) => step.actor === "human") && !args.headed) {
     throw new CliExit("This plan has [person] steps. Add --headed so the person can see the window");
   }
-  const context = args.context || process.env.WEBHAND_CONTEXT || CONTEXTS[0];
-  if (!CONTEXTS.includes(context)) throw new CliExit(`WEBHAND_CONTEXT must be one of: ${CONTEXTS.join(", ")}`);
   if (!process.env.TYPESAFE_API_KEY) {
     throw new CliExit("TYPESAFE_API_KEY is not set. Set it as an environment variable");
   }
-  const twoStage = Boolean(args.two_stage || process.env.WEBHAND_TWO_STAGE === "1");
   const recover = Boolean(args.recover || process.env.WEBHAND_RECOVER === "1");
   const expects = (args.expect ?? []).map((c: string) => c.trim()).filter(Boolean);
   const plan: Plan = {
@@ -214,8 +201,6 @@ function planStart(args: Args, target: StartTarget): { plan: Plan; goal: string;
     ...(args.collect ? { collect: args.collect } : {}),
     ...(args.more ? { more: args.more } : {}),
     ...(expects.length ? { expects } : {}),
-    ...(twoStage ? { two_stage: true } : {}),
-    context: context as Plan["context"],
     ...(recover ? { recover: true } : {}),
   };
   if (plan.compare && plan.collect) throw new CliExit("Use --compare or --collect, not both");
@@ -310,7 +295,6 @@ async function openStartPage(
       runbook: state.runbook,
       service: serviceName,
       view: state.view,
-      ...(plan.context ? { context: plan.context } : {}),
       max_attempts: args.max_attempts,
       started_at: new Date().toISOString(),
     });
@@ -498,7 +482,6 @@ export const startCommand: CommandDef = {
       collectOption(),
       moreOption(),
       ...autonomyOptions(),
-      contextOption(),
       { name: "session", type: "string", default: "new", help: "new (temporary) or profile:NAME (saved sign-in)" },
       {
         name: "auth",

@@ -131,15 +131,10 @@ export function hasRegionFilter(state: session.State): boolean {
   return Boolean(state.view?.focus?.length || state.view?.skip?.length);
 }
 
-/** The snapshot's view: saved and Claude's regions, whole page, and with context scored, areas. */
+/** The snapshot's view: saved and Claude's regions, and whole page. */
 export function browserView(state: session.State): ViewChoice {
-  let view: ViewChoice = { ...(state.view ?? {}), whole: true };
-  if (state.plan?.context === "scored") view = { ...view, areas: true };
-  return view;
+  return { ...(state.view ?? {}), whole: true };
 }
-
-/** The first is the default of `start --context`. */
-export const CONTEXTS = ["visible", "whole", "scored"] as const;
 
 /** Actions left for an exploring session as a whole; null when the session is not exploring. */
 export function exploreActionsLeft(state: session.State): number | null {
