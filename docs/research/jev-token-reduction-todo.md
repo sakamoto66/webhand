@@ -50,7 +50,7 @@
 | `J4a` | `src/agent/guards.ts` | 汎用 `click`/`hover` ループ検知（同一 6 連続または `A↔B` 3 往復で `STUCK` 停止、`v2`） | `ATTEMPT_BUDGET` 30 calls 暴走を 6 calls へ抑止（`webarena_119` で `Edit↔Back` 3 往復を実地検知・停止） | `DONE` (`perf/jev-action-loop-guard`) |
 | `J4b` | `src/agent/guards.ts` | 同一 `hover`/`scroll` が `page_changed=false` で 2 連続時に即 `STUCK` 停止（`v2`、`click` は counter 保護のため除外） | 無変化 `hover`/`scroll` 3 連発を 2 回で停止 | `DONE` (`perf/jev-repeat-noop-guard`) |
 | `J4c` | `skills/webhand/SKILL.md`, `.agents/skills/webhand-webarena-research/SKILL.md` | 初回 `start --run` 時にゴール内の検索語・フィルタ値を `--value` へ渡す誘導強化 | WebArena 計測: 初回 `values>0` `2/3→3/3`, `NEEDS_VALUE` `1→0`, ホスト LLM **-7.3%** | `DONE` (`perf/jev-skill-upfront-values`) |
-| `J5` | `src/policies/base.ts` | `state.page.text` と `state.page.read.text` の重複排除、および `state.action_history` の重複 `url`/null 整理 | `state` ペイロード削減 | `TODO` |
+| `J5` | `src/policies/base.ts` | `state.action_history` の `text: null` と現在ページと同一の `url` を省略（`page.text`/`read` 重複排除は `P2-2a` で実施済み） | Golden `action_history` **-9.6%**（`439→397`）、25 手同一 URL 試算 **-71.9%**（`6,829→1,921 chars`） | `DONE (ローカル検証済み)` (`perf/jev-compact-history`) |
 
 ---
 
@@ -128,3 +128,16 @@
   - **`J4c` 効果**: 初回 `plan.values` 指定率 `2/3 -> 3/3`（`webarena_0` で `['From', 'To']` を初回付与し `NEEDS_VALUE` `1 -> 0`）、ホスト LLM 合計 `363,280 -> 336,685`（**`-7.3%`**、`webarena_0` 単体は `123,310 -> 100,574` で `-18.4%`）。
   - **`J4a` 動作**: `webarena_119` で発生した `Edit ↔ Back`（ID 338）3 往復のループを step 25 で検出し、`ATTEMPT_BUDGET`（30 calls）到達前に `STUCK: repeated the same actions in a loop with nothing else done` で停止した。
   - Jev 合計（3 タスク）: `webarena_119` で上記ループが起きたため calls `32 -> 48`、Jev 総トークン `194,782 -> 317,924`（`webarena_11` は 6→6 calls・`41,888 -> 41,891` と同一）。
+
+---
+
+### `J5`: `state.action_history` の `null text`・同一 URL 省略
+- **対象**: `src/policies/base.ts` の `modelState()`。
+- **変更内容**:
+  - `state.page.text` と `state.page.read.text` の重複排除は `P2-2a`（`9e67012`）にてスナップショット層で実装済みのため、`J5` は `state.action_history` の圧縮に絞る（1 実験 1 変数）。
+  - `text` が `null` の場合はキー自体を省略し、`url` も `null` または現在の `page.url` と一致する場合は省略する（異なるページでの履歴および非 `null` の入力値のみ残す）。
+- **作業記録**:
+  - Golden `action_history` 文字数変化（`main` `cd42c71` -> `J5`、`npm run test:golden:update` で更新・確認）:
+    - `hotel` / `hotel_read` / `dense` / `settings_whole`: `action_history` `439 -> 397`（`-42 chars` / **`-9.6%`**、ボディ全体も各 `-42 chars`）
+  - WebArena 相当の長い同一 URL（Magento フィルタ URL・25 手履歴、うち非入力 22 手＋入力 3 手）試算: `6,829 -> 1,921 chars`（`-4,908 chars` / **`-71.9%`**）。
+  - 実 Jev 計測・PR 作成はユーザー確認待ち。
