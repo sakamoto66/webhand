@@ -59,13 +59,14 @@ function actionLooping(history: HistoryEntry[], attempt = 1): boolean {
   );
 }
 
-const NON_REPEAT_KINDS = new Set(["wait", "human", "answer", "verify", "recovery", MISSING, STALE]);
+/** Kinds where two consecutive identical no-ops cannot be a stateful counter (unlike local clicks such as Add guest). */
+const NOOP_REPEAT_KINDS = new Set(["hover", "scroll"]);
 
-/** v2: the exact same executed action ran twice in a row on the same URL without changing the page. */
+/** v2: the exact same hover/scroll action ran twice in a row on the same URL without changing the page. */
 function repeatedNoEffect(history: HistoryEntry[], attempt = 1): boolean {
   const recent = sinceAnswer(history, attempt).slice(-2);
   if (recent.length < 2) return false;
-  if (!recent.every((h) => h.page_changed === false && !NON_REPEAT_KINDS.has(String(h.kind ?? "")))) return false;
+  if (!recent.every((h) => h.page_changed === false && NOOP_REPEAT_KINDS.has(String(h.kind ?? "")))) return false;
   return actionKey(recent[0]) === actionKey(recent[1]);
 }
 
