@@ -37,7 +37,7 @@
 | `P2-3` | P2 | 製品共通 | `catalog` のデフォルト出力簡略化 / スコープ分離 | `catalog` 出力 -70〜90% / CLI 出力 -5〜7% / 全体 -1.5〜2% | `DONE` | `perf/compact-catalog` / `333fa03` |
 | `P2-4` | P2 | 製品共通 | Jev `STUCK`（提示要素不在）＆ `NEEDS_VALUE`/誤列入力解消（列ラベル補完・フォールバック）＋ `act` 乱用抑制 | (a) -1.0〜1.8 回/sess (-60k〜-110k tok) / (b) act 群 -2.0〜3.5 回/sess (-50k〜-90k tok) | `DONE` | (a) `perf/table-column-label` / `402c5a7`, (b) `perf/act-override-discipline` / `d1c1e75` |
 | `P3-1` | P3 | 製品共通 | 連続同一 URL 時の `PAGE TEXT`/`READ`/`REGIONS` 差分省略 ＆ `REGIONS` 常時出力圧縮 | (a) `render()` -8〜12% / (b) `render()` -8〜9%（CLI 出力計 -10〜13%） | `DONE` | (a) `perf/render-same-url-dedup` / `da98753`, (b) `perf/compact-regions` / `b44655d` |
-| `P3-2` | P3 | 製品共通 | 早期 `GOAL_REPORTED`（69.2%）と確認用 `observe`（112回）の削減 | -0.7〜1.2 回/sess / 合計 -40k〜-70k tok (-10〜17%) | `TODO` | - |
+| `P3-2` | P3 | 製品共通 | 早期 `GOAL_REPORTED`（69.2%）と確認用 `observe`（112回）の削減 | -0.7〜1.2 回/sess / 合計 -40k〜-70k tok (-10〜17%) | `IN_PROGRESS` | (a) `perf/p3-2a-goal-reported-skill` / `2c9a63e` |
 | `P3-3` | P3 | 製品共通 | 一覧→詳細の複数行巡回タスク対応（`drilldown` 積極誘導・反復計画ルール整備） | 該当タスク -10〜25 回/sess（全体平均 -0.6〜1.0 回/sess, -40k〜-70k tok） | `TODO` | - |
 | `HOLD-1` | HOLD | 研究限定 | `research/batch.ts` での静的プロンプト化＋スキル一覧/ツール削減 | 入力換算 -11k〜-15k tok / 合計 -28k〜-40k tok | `HOLD` | 要方針確認 |
 
@@ -274,7 +274,7 @@
 ---
 
 ### `P3-2`: 早期 `GOAL_REPORTED`（69.2%）と確認用 `observe`（112回）の削減
-- **ステータス**: `TODO`
+- **ステータス**: `IN_PROGRESS`（`P3-2a` ローカル実装・検証完了 / A/B 計測待ち）
 - **区分**: 製品共通
 - **根拠**: worker-research-3 Sec 3[P3]・Sec 4[対策D]。`GOAL_REPORTED` `364 回` のうち `finish` 直行は `113 回 (30.8%)` のみで、残り `69.2%` は `observe`（112 回）・`answer`（75 回）・`replan`（40 回）・`act`（13 回）と判定情報不足や早期停止で追加往復している。
 - **対象ファイルと変更方針**:
@@ -288,11 +288,11 @@
   2. ユーザー許可後、`GOAL_REPORTED`→`finish` 直行率と総トークンを A/B 比較。
 - **作業記録欄**:
   ```markdown
-  - branch:
-  - commit:
-  - 検証結果:
-  - 実測トークン変化:
-  - メモ:
+  - branch: perf/p3-2a-goal-reported-skill
+  - commit: 2c9a63e
+  - 検証結果: npm run check PASS / npm run test:unit PASS（25 files, 343 tests; golden 差分なし）
+  - 実測トークン変化: A/B 未実施（ユーザー許可待ち）
+  - メモ: 先行する未マージ案 perf/goal-reported-evidence (6d6d58a..4079798; FIELD STATES: + --expect) は ab-p3-2-20261130 で webarena_verified_score 3/3->2/3（通過した task 0/11 も入力換算 +11.7%/+31.9%）、ab-p3-2-tasks-20261130 で verify() 3/3->3/3 ながら総トークン +9.9% と出力増が逆効果だった。P3-2a では FIELD STATES: を入れず、skills/webhand/SKILL.md L57（GOAL_REPORTED 行：出力済み PAGE TEXT で証明済みなら observe せず finish done、未達時は replan より先に answer を優先）のみを 1 変数として切り出した（--expect 誘導は P3-2b へ分離）。
   ```
 
 ---
