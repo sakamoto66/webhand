@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import { toJson } from "../core/format.ts";
 import type { Action, AreaChunk, HistoryEntry, Page, Plan } from "../core/types.ts";
-import { actionSpace, compactOptions, fileChoices, jevGoal, modelState, planText, valueChoices } from "./base.ts";
+import { actionSpace, compactElement, fileChoices, jevGoal, modelState, planText, valueChoices } from "./base.ts";
 import { estimateTokens } from "./jev-fit.ts";
 import { buildQuestions, targetCriterion } from "./jev-questions.ts";
 import { CONTEXT_SCORE_ACT_RULES, CONTEXT_SCORE_GROUP_RULES, CONTEXT_SCORE_INFO_RULES, OPERATIONS } from "./prompts.ts";
@@ -480,7 +480,7 @@ function nodeRequestTokens(nodeActions: Action[]): number {
   const criteria = [...targets].map(([operation, choices]) =>
     Object.fromEntries([...choices].map(([index, action]) => [index, targetCriterion(operation, index, action)])),
   );
-  return estimateTokens(toJson({ elements: elements.map(compactOptions), criteria }));
+  return estimateTokens(toJson({ elements: elements.map(compactElement), criteria }));
 }
 
 /**

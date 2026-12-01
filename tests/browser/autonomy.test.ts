@@ -108,7 +108,9 @@ test("two-stage Jev narrows a multi-region page in stage 1 and chooses within th
   expect(policy.calls.map((c) => c.purpose)).toEqual(["region", "choose"]);
   // Stage 2 only saw main/form:Filters elements, not the 10 nav links.
   // biome-ignore lint/suspicious/noExplicitAny: inspecting request body.
-  const stage2Labels = (requests[1] as any).state.elements.map((e: { label: string }) => e.label);
+  const stage2Labels = (requests[1] as any).state.elements.map((e: string) =>
+    JSON.parse(/"(?:\\.|[^"])*"/.exec(e)?.[0] ?? '""'),
+  );
   expect(stage2Labels).not.toContain("Nav 1");
   expect(stage2Labels).toContain("Apply Filters");
 });
