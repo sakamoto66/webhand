@@ -434,8 +434,29 @@ function detailExtractExpression(withText: boolean): string {
               ...document.querySelectorAll<HTMLInputElement>(`input[type="radio"][name="${CSS.escape(el.name)}"]`),
             ];
             if (group.length > 1) {
+              const isDescending = (nums: number[]) =>
+                nums.every((n, i) => Number.isFinite(n) && (i === 0 || nums[i - 1] > n));
+              const idNums = group.map((g) => {
+                const match = /(\d+)$/.exec(g.id);
+                return match ? Number(match[1]) : Number.NaN;
+              });
+              const valNums = group.map((g) => {
+                const trimmed = g.value.trim();
+                return trimmed ? Number(trimmed) : Number.NaN;
+              });
+              const lefts = group.map((g) => {
+                const label = g.id ? document.querySelector(`label[for="${CSS.escape(g.id)}"]`) : null;
+                const target = label && isVisible(label) ? label : isVisible(g) ? g : null;
+                return target ? target.getBoundingClientRect().left : Number.NaN;
+              });
+              // CSS star widgets (like Magento Admin) often order radios 5..1 in DOM for sibling selectors.
+              const reversed =
+                isDescending(idNums) || isDescending(valNums) || (document.dir !== "rtl" && isDescending(lefts));
               const idx = group.indexOf(el);
-              if (idx >= 0) groupPos = `${idx + 1}/${group.length}${el.id ? ` (${el.id})` : ""}`;
+              if (idx >= 0) {
+                const pos = reversed ? group.length - idx : idx + 1;
+                groupPos = `${pos}/${group.length}${el.id ? ` (${el.id})` : ""}`;
+              }
             }
           }
           const optLabel =

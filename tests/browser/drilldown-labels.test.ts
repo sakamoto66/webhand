@@ -96,4 +96,34 @@ describe("real Chrome CLI: drilldown option labels", () => {
       </fieldset>`);
     expect(fields).toEqual({ 評価: "2/2 (r2)" });
   });
+
+  test("counts descending DOM star-rating radios in ascending star order", async () => {
+    const low = await drillFields(`
+      <fieldset><legend>Rating</legend>
+        <input type="radio" name="ratings[4]" id="Rating_5" value="20"><label for="Rating_5">★</label>
+        <input type="radio" name="ratings[4]" id="Rating_4" value="19"><label for="Rating_4">★</label>
+        <input type="radio" name="ratings[4]" id="Rating_3" value="18"><label for="Rating_3">★</label>
+        <input type="radio" name="ratings[4]" id="Rating_2" value="17" checked><label for="Rating_2">★</label>
+        <input type="radio" name="ratings[4]" id="Rating_1" value="16"><label for="Rating_1">★</label>
+      </fieldset>`);
+    expect(low).toEqual({ Rating: "2/5 (Rating_2)" });
+
+    const high = await drillFields(`
+      <fieldset><legend>Rating</legend>
+        <input type="radio" name="ratings[4]" id="Rating_5" value="20"><label for="Rating_5">★</label>
+        <input type="radio" name="ratings[4]" id="Rating_4" value="19" checked><label for="Rating_4">★</label>
+        <input type="radio" name="ratings[4]" id="Rating_3" value="18"><label for="Rating_3">★</label>
+        <input type="radio" name="ratings[4]" id="Rating_2" value="17"><label for="Rating_2">★</label>
+        <input type="radio" name="ratings[4]" id="Rating_1" value="16"><label for="Rating_1">★</label>
+      </fieldset>`);
+    expect(high).toEqual({ Rating: "4/5 (Rating_4)" });
+
+    const ascending = await drillFields(`
+      <fieldset><legend>Stars</legend>
+        <input type="radio" name="stars" id="Star_1" value="1"><label for="Star_1">★</label>
+        <input type="radio" name="stars" id="Star_2" value="2" checked><label for="Star_2">★</label>
+        <input type="radio" name="stars" id="Star_3" value="3"><label for="Star_3">★</label>
+      </fieldset>`);
+    expect(ascending).toEqual({ Stars: "2/3 (Star_2)" });
+  });
 });
