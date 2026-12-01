@@ -19,6 +19,7 @@ import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { listTasks } from "./tasks.ts";
+import { resetShoppingAdminBookmarks } from "./webarena/commands.ts";
 import { loadConfig } from "./webarena/config.ts";
 import { listTasksPublic, resolveDatasetPath } from "./webarena/dataset.ts";
 
@@ -147,6 +148,8 @@ export interface Deps {
   webarenaIds(): number[];
   /** Runs research/webarena.ts and returns its output. */
   webarena(args: string[]): string;
+  /** Clears Magento Admin's persistent `ui_bookmark` grid state between WebArena arms/serial tasks. */
+  resetWebArenaBookmarks?: () => { container: string; deleted: number } | null;
   git(...args: string[]): string;
   out(text: string): void;
 }
@@ -168,6 +171,7 @@ const defaults: Deps = {
     return listTasksPublic(resolveDatasetPath(config, null), config).tasks.map((task) => task.task_id);
   },
   webarena: (args) => execFileSync("node", ["research/webarena.ts", ...args], { encoding: "utf8" }),
+  resetWebArenaBookmarks: () => resetShoppingAdminBookmarks({ allowMissing: true }),
   git: (...args) => execFileSync("git", args, { encoding: "utf8", stdio: "pipe" }).trim(),
   out: (text) => process.stdout.write(`${text}\n`),
 };
@@ -640,6 +644,14 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
   }
   const pending = [...queued, ...later];
   if (pending.length > 0) {
+    const resetBookmarks = () => {
+      const result = deps.resetWebArenaBookmarks?.();
+      if (result && result.deleted > 0) {
+        deps.out(`RESET_BOOKMARKS container=${result.container} deleted=${result.deleted}`);
+      }
+    };
+    let ranWebArenaTask = false;
+    if (webarena.length > 0) resetBookmarks();
     const since = new Date(deps.now()).toISOString();
     const names = pending.map(({ job }) => job.task).join(",");
     const board = ["node", "research/progress.ts", "--tasks", names, "--since", since, "--dir", out];
@@ -650,6 +662,10 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
       while (!failure && queue.length > 0) {
         const { job, key } = queue.shift() as (typeof queued)[number];
         try {
+          if (job.id !== null) {
+            if (ranWebArenaTask && (parallel === 1 || queue === later)) resetBookmarks();
+            ranWebArenaTask = true;
+          }
           // A new home for every run, so a log left by an interrupted run is never taken for this one.
           const home = join(out, "homes", `${job.task}-${key.n}-${randomUUID().slice(0, 8)}`);
           if (cleanCommit(deps) !== commit) throw new Error(`HEAD moved from ${commit} during the batch. Stopped.`);

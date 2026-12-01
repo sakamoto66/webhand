@@ -317,6 +317,49 @@ describe("research/batch.ts", () => {
     expect(readEvents(join(out, "results.jsonl"))[0]).toMatchObject({ status: "done", attempts: 1 });
   });
 
+  it("resets Magento ui_bookmarks before WebArena batches and between serial or parallel=1 runs, never for --tasks", async () => {
+    const resets: string[] = [];
+    const herdr1 = fake({});
+    await batch(["--webarena", "423,0,11", "--serial", "423", "--model", "m", "--out", tmpPath()], {
+      ...herdr1.deps,
+      resetWebArenaBookmarks: () => {
+        resets.push("serial");
+        return { container: "webarena_verified_shopping_admin", deleted: 2 };
+      },
+      out: (text) => {
+        if (text.startsWith("RESET_BOOKMARKS")) resets.push(text);
+      },
+    });
+    expect(resets).toEqual([
+      "serial",
+      "RESET_BOOKMARKS container=webarena_verified_shopping_admin deleted=2",
+      "serial",
+      "RESET_BOOKMARKS container=webarena_verified_shopping_admin deleted=2",
+    ]);
+
+    const seqResets: number[] = [];
+    const herdr2 = fake({});
+    await batch(["--webarena", "0,11", "--parallel", "1", "--model", "m", "--out", tmpPath()], {
+      ...herdr2.deps,
+      resetWebArenaBookmarks: () => {
+        seqResets.push(1);
+        return { container: "c", deleted: 0 };
+      },
+    });
+    expect(seqResets).toHaveLength(2);
+
+    const taskResets: number[] = [];
+    const herdr3 = fake({});
+    await batch(["--tasks", "hotel_filter", "--model", "m", "--out", tmpPath()], {
+      ...herdr3.deps,
+      resetWebArenaBookmarks: () => {
+        taskResets.push(1);
+        return { container: "c", deleted: 1 };
+      },
+    });
+    expect(taskResets).toHaveLength(0);
+  });
+
   it.each([
     [["--webarena", "7"], "Unknown WebArena task ID"],
     [["--webarena", "0", "--repeat", "2"], "--repeat is not for --webarena"],
