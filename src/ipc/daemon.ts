@@ -7,7 +7,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { chmodSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
-import { Browser } from "../browser/index.ts";
+import { Browser, DEFAULT_VIEWPORT } from "../browser/index.ts";
 import { sleep } from "../core/format.ts";
 import { engineFor } from "../engines/index.ts";
 import type { Engine } from "../engines/types.ts";
@@ -17,17 +17,24 @@ const STARTUP_MS = 15_000;
 type Serve = NonNullable<Engine["serve"]>;
 
 /** Attaches once the engine accepts connections. */
-async function attach(serve: Serve, port: number, child: ChildProcess): Promise<Browser> {
+async function attach(
+  serve: Serve,
+  port: number,
+  child: ChildProcess,
+  viewport: { width: number; height: number },
+): Promise<Browser> {
   const deadline = performance.now() + STARTUP_MS;
   for (;;) {
     try {
       // about:blank gives the run its own tab; Lightpanda's placeholder tab is not one.
-      return await Browser.open("about:blank", {
+      const browser = await Browser.open("about:blank", {
         port,
         rememberTab: false,
         trackWindows: true, // Neither engine opens a second window for target=_blank or window.open: the log should say so
         compat: serve.compat,
       });
+      await browser.setViewport(viewport.width, viewport.height);
+      return browser;
     } catch (error) {
       if (child.exitCode !== null || performance.now() > deadline) throw error;
       await sleep(50);
@@ -71,11 +78,17 @@ const HANDLERS: Record<Method, RpcHandler> = {
   },
 };
 
-async function run(socketPath: string, engine: string, executable: string, port: number): Promise<void> {
+async function run(
+  socketPath: string,
+  engine: string,
+  executable: string,
+  port: number,
+  viewport: { width: number; height: number },
+): Promise<void> {
   const serve = engineFor(engine).serve as Serve;
   const child = spawn(executable, serve.arguments(port), { stdio: "ignore" });
   child.on("exit", () => process.exit(1));
-  const browser = await attach(serve, port, child);
+  const browser = await attach(serve, port, child, viewport);
   const server = createServer();
 
   const stop = async () => {
@@ -123,5 +136,10 @@ async function run(socketPath: string, engine: string, executable: string, port:
   });
 }
 
-const [socketPath, engine, executable, port] = process.argv.slice(2);
-run(socketPath, engine, executable, Number.parseInt(port, 10)).catch(() => process.exit(1));
+const [socketPath, engine, executable, port, widthArg, heightArg] = process.argv.slice(2);
+const width = widthArg ? Number.parseInt(widthArg, 10) : DEFAULT_VIEWPORT.width;
+const height = heightArg ? Number.parseInt(heightArg, 10) : DEFAULT_VIEWPORT.height;
+run(socketPath, engine, executable, Number.parseInt(port, 10), {
+  width: Number.isInteger(width) ? width : DEFAULT_VIEWPORT.width,
+  height: Number.isInteger(height) ? height : DEFAULT_VIEWPORT.height,
+}).catch(() => process.exit(1));

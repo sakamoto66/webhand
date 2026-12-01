@@ -49,6 +49,7 @@
     "version": "node scripts/sync-version.ts",
     "smoke": "node research/smoke.ts",
     "verify:tasks": "node research/smoke.ts --all",
+    "research-web": "node research/web.ts",
     "prepare": "husky",
     "prepublishOnly": "npm run check && npm run build && npm run check:package"
   },

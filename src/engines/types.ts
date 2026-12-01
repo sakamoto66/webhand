@@ -1,6 +1,6 @@
 /** What an engine is: how it starts, stops, attaches, and what capabilities it supports. One file per engine implements this. */
 
-import type { ViewChoice } from "../browser/index.ts";
+import type { ViewChoice, Viewport } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import type { Driver } from "../ipc/remote.ts";
 import type { State } from "../storage/session.ts";
@@ -12,6 +12,8 @@ export interface StartOptions {
   chrome: string;
   /** How long the browser may take to start. */
   startupMs: number;
+  /** Resolved page viewport for the session. */
+  viewport?: Viewport;
 }
 
 interface EngineCapabilities {

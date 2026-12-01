@@ -418,6 +418,17 @@ describe("research/batch.ts", () => {
     vi.unstubAllEnvs();
   });
 
+  it("passes the selected engine and Obscura local-page settings to each session", async () => {
+    vi.stubEnv("WEBHAND_ENGINE", "obscura");
+    vi.stubEnv("WEBHAND_OBSCURA", "/opt/obscura");
+    vi.stubEnv("WEBHAND_OBSCURA_ALLOW_PRIVATE", "1");
+    const herdr = fake({ hotel_filter: true });
+    await batch(args(tmpPath()), herdr.deps);
+    expect(herdr.commands()[0]).toContain("'WEBHAND_ENGINE=obscura'");
+    expect(herdr.commands()[0]).toContain("'WEBHAND_OBSCURA=/opt/obscura'");
+    expect(herdr.commands()[0]).toContain("'WEBHAND_OBSCURA_ALLOW_PRIVATE=1'");
+  });
+
   it("refuses an empty model, an unknown agent, an unknown task, and an --out that git would track", async () => {
     const { deps, calls } = fake({});
     await expect(batch(["--tasks", "hotel_filter", "--model", "", "--out", tmpPath()], deps)).rejects.toThrow("usage:");

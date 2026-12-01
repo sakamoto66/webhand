@@ -7,6 +7,7 @@
  * without reading task sources. Every other command is passed through.
  */
 
+import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { UsageError } from "../src/args.ts";
 import type { Browser } from "../src/browser/index.ts";
@@ -14,6 +15,7 @@ import { type IO, main } from "../src/cli.ts";
 import { CliExit, type Hooks, OK } from "../src/commands/context.ts";
 import * as session from "../src/storage/session.ts";
 import { listTasks, loadTask, TaskError } from "./tasks.ts";
+import { acquireResearchWeb, type ResearchWebLease, releaseResearchWeb } from "./web.ts";
 
 /** Takes `--task NAME` or `--task=NAME` out of the arguments. */
 function takeTask(argv: string[]): [string | null, string[]] {
@@ -43,14 +45,37 @@ async function load(name: string) {
 }
 
 /**
- * A browser that cannot open file: URLs (Lightpanda) needs the fixtures over http. WEBHAND_RESEARCH_BASE_URL serves the
- * repository root; the page is the same, only its address differs, so both browsers can run from one address.
+ * A browser that cannot open file: URLs (Lightpanda) needs the fixtures over http. The server root is the repository
+ * root; the page is the same, only its address differs, so both browsers can run from one address.
  */
-function startUrl(url: string): string {
-  const base = process.env.WEBHAND_RESEARCH_BASE_URL;
+export function researchStartUrl(
+  url: string,
+  root = process.cwd(),
+  base = process.env.WEBHAND_RESEARCH_BASE_URL,
+): string {
   if (!base) return url;
-  const root = pathToFileURL(`${process.cwd()}/`).href;
-  return url.startsWith(root) ? `${base.replace(/\/$/, "")}/${url.slice(root.length)}` : url;
+  const prefix = pathToFileURL(`${resolve(root)}${sep}`).href;
+  return url.startsWith(prefix) ? `${base.replace(/\/$/, "")}/${url.slice(prefix.length)}` : url;
+}
+
+interface ResearchWebMeta {
+  pid: number;
+  base: string;
+}
+
+function output(io: IO | undefined, text: string): void {
+  (io?.out ?? ((part: string) => process.stdout.write(part)))(text);
+}
+
+/** Remembers the lease in the session so a separate finish process can release exactly that server. */
+function rememberLease(name: string, rest: string[], lease: ResearchWebLease, io: IO | undefined): boolean {
+  session.use(session.idFrom(rest));
+  const state = session.load();
+  if (state?.task !== name) return false;
+  const meta: ResearchWebMeta = { pid: lease.pid, base: lease.base };
+  session.save({ ...state, meta: { ...(state.meta ?? {}), research_web: meta } });
+  output(io, `RESEARCH_WEB: ${lease.base}\n`);
+  return true;
 }
 
 /**
@@ -88,14 +113,48 @@ export async function run(argv: string[], io?: IO): Promise<number> {
       throw new CliExit("A task supplies its own goal and start URL. Drop --goal and --url");
     }
     const task = await load(name);
-    const argv2 = ["start", "--goal", task.GOAL, "--url", startUrl(task.startUrl(process.cwd())), ...rest];
-    return main(argv2, io, { task: name });
+    const lease =
+      process.env.WEBHAND_RESEARCH_WEB === "0" || process.env.WEBHAND_RESEARCH_BASE_URL
+        ? null
+        : await acquireResearchWeb();
+    let opened = false;
+    let remembered = false;
+    try {
+      const argv2 = [
+        "start",
+        "--goal",
+        task.GOAL,
+        "--url",
+        researchStartUrl(task.startUrl(process.cwd()), process.cwd(), lease?.base),
+        ...rest,
+      ];
+      const code = await main(argv2, io, {
+        task: name,
+        beforeStart: async () => {
+          opened = true;
+        },
+      });
+      if (lease && opened) remembered = rememberLease(name, rest, lease, io);
+      return code;
+    } finally {
+      if (lease && !remembered) {
+        if (opened) remembered = rememberLease(name, rest, lease, io);
+        if (!remembered) await lease.release();
+      }
+    }
   }
   if (command === "finish") {
     session.use(session.idFrom(args));
-    const name = session.load()?.task;
+    const state = session.load();
+    const name = state?.task;
+    const researchWeb = state?.meta?.research_web as ResearchWebMeta | undefined;
     const hooks: Hooks = name ? { verify: async (browser) => (await loadTask(name)).verify(withContext(browser)) } : {};
-    return main(argv, io, hooks);
+    try {
+      return await main(argv, io, hooks);
+    } finally {
+      // Invalid finish arguments leave the session active; only release after finish actually closed it.
+      if (researchWeb && !session.load()) await releaseResearchWeb(process.cwd(), researchWeb.pid);
+    }
   }
   return main(argv, io);
 }

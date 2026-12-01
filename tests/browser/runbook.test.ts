@@ -267,6 +267,21 @@ test("an unknown region default is an error", async () => {
   });
 });
 
+test("service.toml supports optional viewport as string or table and prints it in catalog", async () => {
+  await elsewhere(async () => {
+    userFile("demo/service.toml", `viewport = "1440x900"\n${SERVICE}`);
+    expect(runbook.loadService("demo")?.viewport).toEqual({ width: 1440, height: 900 });
+    const out = await cli("catalog", "--service", "demo");
+    expect(out.out).toContain("viewport: 1440x900");
+
+    userFile("demo/service.toml", `${SERVICE}\n[viewport]\nwidth = 1024\nheight = 768\n`);
+    expect(runbook.loadService("demo")?.viewport).toEqual({ width: 1024, height: 768 });
+
+    userFile("demo/service.toml", `viewport = "bad"\n${SERVICE}`);
+    expect(() => runbook.loadService("demo")).toThrow(/WIDTHxHEIGHT/);
+  });
+});
+
 test("a runbook names regions to focus on and skip", () => {
   const loaded = book(`focus = ["form:Filter"]\nskip = ["nav"]\n${HUMAN}`)(values());
   expect([loaded.focus, loaded.skip]).toEqual([["form:Filter"], ["nav"]]);

@@ -1,6 +1,6 @@
 /** Browser Run on Cloudflare: a Chrome reached over CDP with the account's API key. Nothing runs locally. */
 
-import { Browser } from "../browser/index.ts";
+import { Browser, DEFAULT_VIEWPORT } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import type { State } from "../storage/session.ts";
 import { type Engine, rejectAllowedDomains, rejectWindowAndProfile, type StartOptions } from "./types.ts";
@@ -62,12 +62,14 @@ export function cloudflareEngine(spec: { id: string; label: string; query: strin
       if (typeof body?.sessionId !== "string" || typeof body.webSocketDebuggerUrl !== "string") {
         throw new SessionError(`${spec.label} did not start: the API gave no session`);
       }
+      const viewport = options.viewport ?? DEFAULT_VIEWPORT;
       return {
         profile: "",
         saved_profile: null,
         chrome: "linux",
         engine: spec.id,
         headed: false,
+        viewport: { width: viewport.width, height: viewport.height },
         session_id: body.sessionId,
         cdp: body.webSocketDebuggerUrl,
       };
@@ -91,7 +93,11 @@ export function cloudflareEngine(spec: { id: string; label: string; query: strin
     },
     async attach(state, url, view) {
       rejectAllowedDomains(spec.label, state);
-      return await Browser.open(url, { endpoint: { url: state.cdp, headers: browserRunHeaders() }, view });
+      return await Browser.open(url, {
+        endpoint: { url: state.cdp, headers: browserRunHeaders() },
+        view,
+        viewport: state.viewport ?? null,
+      });
     },
   };
 }

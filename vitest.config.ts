@@ -15,6 +15,8 @@ export default defineConfig({
     env: {
       WEBHAND_SETTLE_QUIET_MS: "40",
       WEBHAND_STARTUP_MS: "45000",
+      // Existing browser suites keep using file: fixtures; the research-web suite opts in explicitly.
+      WEBHAND_RESEARCH_WEB: "0",
       // Prevent parent shell API tokens from leaking into tests; tests that need a fake key stub it explicitly.
       TYPESAFE_API_KEY: "",
       CLOUDFLARE_API_TOKEN: "",

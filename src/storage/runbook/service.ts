@@ -1,6 +1,7 @@
 /** Service information (services/<service>/service.toml). */
 
 import { join } from "node:path";
+import { parseViewport, type Viewport } from "../../browser/viewport.ts";
 import { ExploreError, RunbookError } from "../../core/errors.ts";
 import { quote, show } from "../../core/format.ts";
 import { type Scope, scopeRoot } from "../../core/workspace.ts";
@@ -31,6 +32,7 @@ export interface ServiceInfo {
   description: string;
   base_url: string;
   allowed_domains?: string[];
+  viewport?: Viewport;
   login: { required: boolean; url: string | null };
   pages: { url: string; purpose: string; regions: Region[] }[];
   facts: string[];
@@ -93,6 +95,11 @@ function parseServiceDomains(file: string, raw: unknown): string[] {
   }
 }
 
+function parseServiceViewport(file: string, raw: unknown): Viewport | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  return parseViewport(raw, `${file}: viewport`, (message) => new RunbookError(message));
+}
+
 /** Service information for the agent's plan and Jev's state. null when none is saved. */
 export function loadService(service: string): ServiceInfo | null {
   const found = findScopedFile(SERVICES_DIR, join(checkService(service), SERVICE_FILE));
@@ -103,11 +110,13 @@ export function loadService(service: string): ServiceInfo | null {
   if (missing.length) throw new RunbookError(`${file}: missing ${missing.join(", ")}`);
   const login = getField(data, "login", {});
   const allowedDomains = parseServiceDomains(file, getField(data, "allowed_domains"));
+  const viewport = parseServiceViewport(file, getField(data, "viewport"));
   return {
     service: data.service,
     description: String(data.description).trim(),
     base_url: data.base_url,
     ...(allowedDomains.length ? { allowed_domains: allowedDomains } : {}),
+    ...(viewport ? { viewport } : {}),
     login: { required: !isBlank(getField(login, "required")), url: getField(login, "url", null) },
     pages: (getField(data, "pages", []) as TomlDoc[]).map((p) => ({
       url: getField(p, "url", ""),

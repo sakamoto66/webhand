@@ -163,11 +163,15 @@ test("a missing headless shell is an error, not a crash", async () => {
 
 test("the headless shell gets the page size and no --headless flag; Chrome keeps its window size", () => {
   const shell = chromeArgs("shell", "p", { headed: false, shell: true });
-  expect(shell).toContain("--window-size=1120,780");
+  expect(shell).toContain("--window-size=1280,720");
   expect(shell).not.toContain("--headless=new");
   const chrome = chromeArgs("chrome", "p", { headed: false });
-  expect(chrome).toContain("--window-size=1120,867");
+  expect(chrome).toContain("--window-size=1280,807");
   expect(chrome).toContain("--headless=new");
+  const custom = chromeArgs("chrome", "p", { headed: false, viewport: { width: 1000, height: 600 } });
+  expect(custom).toContain("--window-size=1000,687");
+  const customShell = chromeArgs("shell", "p", { headed: false, shell: true, viewport: { width: 1000, height: 600 } });
+  expect(customShell).toContain("--window-size=1000,600");
 });
 
 test("auto uses the headless shell for a run that needs no window or profile, and Chrome otherwise", () => {
