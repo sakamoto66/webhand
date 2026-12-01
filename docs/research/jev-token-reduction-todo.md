@@ -46,8 +46,9 @@
 | --- | --- | --- | --- | --- |
 | `J1` | `src/policies/jev-questions.ts` | `*_target` 質問から操作選択用の冗長な `rules` 重複を除去（`TARGET` 等のみ保持） | Golden: `hotel` -38.8%, `hotel_read` -42.4% / 実 Jev A/B: `in/call` **-21.4%**, 合計 **-15.1%** | `DONE` (`perf/jev-target-rules`) |
 | `J2` | `src/policies/jev-questions.ts` | `targetCriterion` を `SELECT` と同様に `[index] label` 形式へ簡略化（属性は `state.elements` 側で送信済み） | Golden増分: `dense` **-23.3%**, `settings_whole` **-19.9%** / WebArena A/B (`J1`→`J2`): `choose in/call` **-17.3%**, 合計 **-50.0%** | `DONE` (`perf/jev-compact-criteria`) |
-| `J3` | `src/policies/base.ts` | `state.page.text` と `state.page.read.text` の重複排除、および `state.action_history` の重複 `url` 整理 | `state` ペイロード削減 | `TODO` |
+| `J3` | `src/policies/base.ts` | `state.elements` を 1 行文字列形式（`[index] role "label" ... (OPS)`）に圧縮（非入力要素の空 `value:""` も省略） | Golden増分: `dense` **-35.3%**, `settings_whole` **-14.4%**（累積 `main` 比 **-40.9%〜-52.5%**） | `DONE (ローカル検証済み)` (`perf/jev-compact-elements`) |
 | `J4` | 調査・対策未定 | `shopping_admin`（OpenCode / `big-pickle`）での `STUCK`（3 回変化なし）・`NEEDS_VALUE` ループによる calls 増大の抑制 | `calls/run` 削減 | `TODO` |
+| `J5` | `src/policies/base.ts` | `state.page.text` と `state.page.read.text` の重複排除、および `state.action_history` の重複 `url`/null 整理 | `state` ペイロード削減 | `TODO` |
 
 ---
 
@@ -87,3 +88,16 @@
     - 1 call あたり（`choose` のみ）: **`request_chars` `25,014.4 -> 20,958.3`（`-16.2%`）**、**`input_tokens / call` `10,133.7 -> 8,383.6`（`-17.3%`）**（全 call 平均は `10,133.7 -> 7,565.9` で `-25.3%`）
     - タスク別（`choose` `in/call` / 合計 Jev 入力）: `webarena_0`（17→15 calls）`in/call -15.1%`・入力 `-25.1%`、`webarena_11`（5→9 calls）`in/call -9.7%`・入力 `+62.5%`、`webarena_119`（36→14 calls）`in/call -41.1%`・入力 `-77.1%`
     - ホスト LLM 合計（3 タスク）: `491,150 -> 462,719`（`-5.8%`、3 タスクすべてで減少）
+
+---
+
+### `J3`: `state.elements` の 1 行文字列形式への圧縮
+- **対象**: `src/policies/base.ts`（`compactElement`、`modelState`）および `src/policies/context-manager.ts`（`nodeRequestTokens`）。
+- **変更内容**: `state.elements` の冗長な JSON オブジェクト配列を、`render()` 相当の 1 行文字列形式（`[index] role "label" value=... attr=... options=[...] (OPS)`）へ置換する。非空属性と操作可能な要素の `value` はすべて保持しつつ、重複 JSON キー名と非入力要素の空 `value:""` を削減する。
+- **作業記録**:
+  - Golden `choose` リクエストボディ文字数変化（`J1+J2` -> `J1+J2+J3` 増分、および `main` -> `J1+J2+J3` 累積、`npm run test:golden:update` で更新・確認）:
+    - `dense`: `41,121 -> 26,621`（`-14,500 chars` / 増分 **`-35.3%`**、累積 `main` 比 **`-52.5%`**）
+    - `settings_whole`: `11,844 -> 10,140`（`-1,704 chars` / 増分 **`-14.4%`**、累積 `main` 比 **`-40.9%`**）
+    - `hotel`: `10,661 -> 10,086`（`-575 chars` / 増分 **`-5.4%`**、累積 `main` 比 **`-44.9%`**）
+    - `hotel_read`: `11,661 -> 11,086`（`-575 chars` / 増分 **`-4.9%`**、累積 `main` 比 **`-47.7%`**）
+  - 実 Jev A/B 計測はユーザー許可待ち。

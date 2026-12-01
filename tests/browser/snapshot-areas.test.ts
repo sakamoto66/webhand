@@ -426,7 +426,7 @@ test("end-to-end scored context packs bottom appendix text and top form separate
   expect(chooseRequests).toHaveLength(1);
   const packedState = chooseRequests[0].state;
   expect(String(packedState.page.text)).toContain("AUD-7492-QM");
-  expect(packedState.elements.some((el: { label: string }) => el.label === "Confirmation code")).toBe(true);
+  expect(packedState.elements.some((el: string) => el.includes('"Confirmation code"'))).toBe(true);
   expect(Array.isArray(packedState.page.areas)).toBe(true);
   expect(packedState.page.areas.length).toBeLessThanOrEqual(25);
   expect(packedState.page.areas.some((a: { id: string; shown: boolean }) => a.id === "_omitted" && !a.shown)).toBe(

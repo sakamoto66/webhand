@@ -20,6 +20,8 @@ import { type Fetch, JevPolicy } from "../src/policies/jev.ts";
 import { estimateTokens } from "../src/policies/jev-fit.ts";
 import { cliExit, readEvents, tmpPath } from "./helpers.ts";
 
+const elementLabel = (line: string): string => JSON.parse(/"(?:\\.|[^"])*"/.exec(line)?.[0] ?? '""');
+
 function makeArea(id: string, options: Partial<AreaChunk> & { nodes?: number[]; labels?: string[] } = {}): AreaChunk {
   const nodes = options.nodes ?? options.action_nodes ?? [];
   const labels = options.labels ?? options.action_preview ?? nodes.map((n) => `Action ${n}`);
@@ -223,7 +225,7 @@ test("pinned areas are always retained in elements, text, and page.areas even wh
   expect(decision.action?.label).toBe("Confirm 1");
   expect(chooseRequests).toHaveLength(1);
   const state = chooseRequests[0].state;
-  const elementLabels = state.elements.map((e: { label: string }) => e.label);
+  const elementLabels = state.elements.map(elementLabel);
   expect(elementLabels).toContain("Confirm 1");
   expect(elementLabels).toContain("Submit 2");
   expect(state.page.text).toContain("Critical confirmation required before proceeding.");
@@ -312,7 +314,7 @@ test("2-axis separation packs act-high into elements, info-high into text, and e
   expect(policy.calls.map((c) => c.purpose)).toEqual(["context_score", "choose"]);
 
   const stage2State = chooseRequests[0].state;
-  const elementLabels = stage2State.elements.map((e: { label: string }) => e.label);
+  const elementLabels = stage2State.elements.map(elementLabel);
   expect(elementLabels).toEqual(["SubmitBtn 1"]);
   expect(elementLabels).not.toContain("InfoOnlyLink 2");
 
