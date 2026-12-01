@@ -12,8 +12,8 @@
 3. `--no-verify` を使わずにローカル commit し、本ファイルの該当カードの「作業記録欄」・「進捗一覧」・「現在地」を更新する（実 Jev 計測は必ず事前見積もり＋ユーザー許可を得てから実施）。
 
 ### 現在地
-- **次の未着手項目**: **`P3-2`**（早期 `GOAL_REPORTED` と確認用 `observe` の削減）
-- **進捗**: 完了 `8 / 10`（`P1-1`〜`P2-4`・`P3-1(a)` マージ済み / `P3-1(b)` 実装・A/B 計測完了 / 保留 `1` 件: `HOLD-1`）
+- **次の未着手項目**: **`P3-3`**（一覧→詳細の複数行巡回・`drilldown` 誘導：ローカル実装完了・A/B 計測待ち）
+- **進捗**: 完了 `9 / 10`（`P1-1`〜`P3-2(a)` マージ済み / `P3-3` 実装・ローカル検証完了 / 保留 `1` 件: `HOLD-1`）
 
 ### 共通ルール（`AGENTS.md` 準拠）
 - **1 実験 1 変数**: 1 つの対策（複数サブ項目 `(a)`/`(b)` があるカードはそれぞれ独立）ごとに実装・計測する。
@@ -38,7 +38,7 @@
 | `P2-4` | P2 | 製品共通 | Jev `STUCK`（提示要素不在）＆ `NEEDS_VALUE`/誤列入力解消（列ラベル補完・フォールバック）＋ `act` 乱用抑制 | (a) -1.0〜1.8 回/sess (-60k〜-110k tok) / (b) act 群 -2.0〜3.5 回/sess (-50k〜-90k tok) | `DONE` | (a) `perf/table-column-label` / `402c5a7`, (b) `perf/act-override-discipline` / `d1c1e75` |
 | `P3-1` | P3 | 製品共通 | 連続同一 URL 時の `PAGE TEXT`/`READ`/`REGIONS` 差分省略 ＆ `REGIONS` 常時出力圧縮 | (a) `render()` -8〜12% / (b) `render()` -8〜9%（CLI 出力計 -10〜13%） | `DONE` | (a) `perf/render-same-url-dedup` / `da98753`, (b) `perf/compact-regions` / `b44655d` |
 | `P3-2` | P3 | 製品共通 | 早期 `GOAL_REPORTED`（69.2%）と確認用 `observe`（112回）の削減 | -0.7〜1.2 回/sess / 合計 -40k〜-70k tok (-10〜17%) | `DONE` | (a) `perf/p3-2a-goal-reported-skill` / `b35cbc3` |
-| `P3-3` | P3 | 製品共通 | 一覧→詳細の複数行巡回タスク対応（`drilldown` 積極誘導・反復計画ルール整備） | 該当タスク -10〜25 回/sess（全体平均 -0.6〜1.0 回/sess, -40k〜-70k tok） | `TODO` | - |
+| `P3-3` | P3 | 製品共通 | 一覧→詳細の複数行巡回タスク対応（`drilldown` 積極誘導・反復計画ルール整備） | 該当タスク -10〜25 回/sess（全体平均 -0.6〜1.0 回/sess, -40k〜-70k tok） | `IN_PROGRESS` | `perf/p3-3-drilldown-guidance` / `bec3f80` |
 | `HOLD-1` | HOLD | 研究限定 | `research/batch.ts` での静的プロンプト化＋スキル一覧/ツール削減 | 入力換算 -11k〜-15k tok / 合計 -28k〜-40k tok | `HOLD` | 要方針確認 |
 
 ---
@@ -299,7 +299,7 @@
 ---
 
 ### `P3-3`: 一覧→詳細の複数行巡回タスク対応（`drilldown` 積極誘導・反復計画ルール整備）
-- **ステータス**: `TODO`
+- **ステータス**: `IN_PROGRESS`（ローカル実装・検証完了 / A/B 計測待ち）
 - **区分**: 製品共通
 - **根拠**: worker-research-3 Sec 3[P2]・Sec 4[対策E]。一覧→詳細の複数行巡回・編集タスク（task `464`: 223 回, `771`: 85 回, `501`: 62 回）の 3 タスクだけで全 `act` の `58.5%`（`370/633`）を占める一方、読取専用 `drilldown` は全体で `10 回` しか使われていない。
 - **対象ファイルと変更方針**:
@@ -312,11 +312,11 @@
   2. ユーザー許可後、task `464, 771, 501` 等を含むベンチマークで `drilldown` 利用率・`act` 回数・`webarena_verified_score` を A/B 比較。
 - **作業記録欄**:
   ```markdown
-  - branch:
-  - commit:
-  - 検証結果:
-  - 実測トークン変化:
-  - メモ:
+  - branch: perf/p3-3-drilldown-guidance
+  - commit: bec3f80
+  - 検証結果: npm run check PASS (277 files) / npm run test:unit PASS (25 files, 347 tests; golden 差分なし)
+  - 実測トークン変化: A/B 未実施（ユーザー許可待ち）
+  - メモ: skills/webhand/SKILL.md (Section 1 Collect 直後) に複数行→詳細ページ巡回・更新時の drilldown 誘導（1項目）を追記し、skills/webhand/references/advanced-options.md の webhand drilldown 節に取得した url を使った answer --url / replan --url による更新手順を追記。
   ```
 
 ---
