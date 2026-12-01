@@ -46,7 +46,7 @@
 | --- | --- | --- | --- | --- |
 | `J1` | `src/policies/jev-questions.ts` | `*_target` 質問から操作選択用の冗長な `rules` 重複を除去（`TARGET` 等のみ保持） | Golden: `hotel` -38.8%, `hotel_read` -42.4% / 実 Jev A/B: `in/call` **-21.4%**, 合計 **-15.1%** | `DONE` (`perf/jev-target-rules`) |
 | `J2` | `src/policies/jev-questions.ts` | `targetCriterion` を `SELECT` と同様に `[index] label` 形式へ簡略化（属性は `state.elements` 側で送信済み） | Golden増分: `dense` **-23.3%**, `settings_whole` **-19.9%** / WebArena A/B (`J1`→`J2`): `choose in/call` **-17.3%**, 合計 **-50.0%** | `DONE` (`perf/jev-compact-criteria`) |
-| `J3` | `src/policies/base.ts` | `state.elements` を 1 行文字列形式（`[index] role "label" ... (OPS)`）に圧縮（非入力要素の空 `value:""` も省略） | Golden増分: `dense` **-35.3%**, `settings_whole` **-14.4%**（累積 `main` 比 **-40.9%〜-52.5%**） | `DONE (ローカル検証済み)` (`perf/jev-compact-elements`) |
+| `J3` | `src/policies/base.ts` | `state.elements` を 1 行文字列形式（`[index] role "label" ... (OPS)`）に圧縮（非入力要素の空 `value:""` も省略） | Golden増分: `dense` **-35.3%** / WebArena A/B (`J2`→`J3`): `choose in/call` **-26.3%**, 合計 **-38.6%**（`J1`比 **-69.3%**） | `DONE` (`perf/jev-compact-elements`) |
 | `J4` | 調査・対策未定 | `shopping_admin`（OpenCode / `big-pickle`）での `STUCK`（3 回変化なし）・`NEEDS_VALUE` ループによる calls 増大の抑制 | `calls/run` 削減 | `TODO` |
 | `J5` | `src/policies/base.ts` | `state.page.text` と `state.page.read.text` の重複排除、および `state.action_history` の重複 `url`/null 整理 | `state` ペイロード削減 | `TODO` |
 
@@ -100,4 +100,9 @@
     - `settings_whole`: `11,844 -> 10,140`（`-1,704 chars` / 増分 **`-14.4%`**、累積 `main` 比 **`-40.9%`**）
     - `hotel`: `10,661 -> 10,086`（`-575 chars` / 増分 **`-5.4%`**、累積 `main` 比 **`-44.9%`**）
     - `hotel_read`: `11,661 -> 11,086`（`-575 chars` / 増分 **`-4.9%`**、累積 `main` 比 **`-47.7%`**）
-  - 実 Jev A/B 計測はユーザー許可待ち。
+  - **実 Jev A/B 計測**（WebArena `0,11,119`, `--agent agy --model gemini-4-hydrogen-medium`, 記録: `runs/webarena/ab-j3-20261201/j3/results.jsonl` vs `runs/webarena/ab-j2-20261201/{j1,j2}/results.jsonl`）:
+    - 評価スコア（`webarena_verified_score`、独立 `verify()` とは別指標）: `J2` `3 / 3` → `J3` **`2 / 3`**（全件 `done` / `attempt=1`、`0`・`11` は success、`119` は failure）。`119/webhand.jsonl` を確認したところ、`J3` の Jev は 5 ステップ（`NEEDS_VALUE` 0 回）で正確に `Antonia Racer Tank` の絞り込み済みレビュー表へ到達しており、失敗原因は `STUCK` 後にホスト側が `Edit` を開かずに表の評価値を誤読したこと（`J3` の `state.elements` 形式とは無関係）。
+    - 合計 Jev（`J2` → `J3`、全 call）: calls `38 -> 32`（`-15.8%`）、**Jev 入力 `287,503 -> 175,473`（`-39.0%`）**、**Jev 合計 `317,331 -> 194,782`（`-38.6%`、`J1` 635,152 比では `-69.3%`）**
+    - 1 call あたり（`choose` のみ）: **`request_chars` `20,958.3 -> 17,921.6`（`-14.5%`）**、**`input_tokens / call` `8,383.6 -> 6,179.0`（`-26.3%`、`J1` 10,133.7 比では `-39.0%`）**
+    - タスク別（`choose` `in/call` / 合計 Jev 入力）: `webarena_0`（15→12 calls）`in/call -31.7%`・入力 `-45.3%`、`webarena_11`（9→6 calls）`in/call -26.6%`・入力 `-51.1%`、`webarena_119`（14→14 calls）`in/call -19.3%`・入力 `-18.8%`
+    - ホスト LLM 合計（3 タスク）: `462,719 -> 363,280`（`-21.5%`）、所要時間 `195.4s -> 150.2s`（`-23.1%`）
