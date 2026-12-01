@@ -325,7 +325,7 @@ describe("progress board", () => {
     expect(out).toContain("(in ~1h15m; 12m30s per run from 4 done)");
     expect(out).toMatch(/webhand-research +plan 5, done 2, not started 2, running 1 +verify\(\): OK 1, NG 1/);
     expect(out).toMatch(/webarena-research +plan 5, done 2, not started 2, running 1 +score: OK 1, NG 1, unscored 0/);
-    expect(out).toContain("Not OK or unscored, by kind: blocked/STUCK 1 · done/GOAL_REPORTED score 0 1");
+    expect(out).toContain("Not OK or unscored: blocked/STUCK 1 · done/GOAL_REPORTED score 0 1");
     expect(out).toMatch(/cookie_wall --id a .* moving: a webhand command runs/);
     expect(out).toMatch(/webarena_118 --id b .* STALLED\? no event for 9m00s and no webhand command running/);
     expect(out).toContain('last: step 1 (attempt 1): CLICK "Search" [jev]');

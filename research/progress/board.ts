@@ -325,12 +325,13 @@ export function render(board: Board, options: Options, now: number, stable = fal
   const kinds = new Map<string, number>();
   for (const run of runs) if (run.state !== "running" && run.kind) kinds.set(run.kind, (kinds.get(run.kind) ?? 0) + 1);
   if (kinds.size) {
-    lines.push(
-      `Not OK or unscored, by kind: ${[...kinds]
-        .sort((a, b) => b[1] - a[1])
-        .map(([kind, n]) => `${kind} ${n}`)
-        .join(" · ")}`,
-    );
+    const sorted = [...kinds].sort((a, b) => b[1] - a[1]);
+    const shown = sorted
+      .slice(0, 3)
+      .map(([kind, n]) => `${kind} ${n}`)
+      .join(" · ");
+    const rest = sorted.length > 3 ? ` · ... ${sorted.length - 3} more` : "";
+    lines.push(`Not OK or unscored: ${shown}${rest}`);
   }
   const waiting = slots.filter((s) => !s.run && s.task).map((s) => s.task as string);
   if (waiting.length >= 5) lines.push(`Not started: ${waiting.slice(0, 5).join(", ")}, ... ${waiting.length - 5} more`);
