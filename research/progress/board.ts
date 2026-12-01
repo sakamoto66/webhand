@@ -333,7 +333,8 @@ export function render(board: Board, options: Options, now: number, stable = fal
     );
   }
   const waiting = slots.filter((s) => !s.run && s.task).map((s) => s.task as string);
-  if (waiting.length) lines.push(`Not started: ${waiting.join(", ")}`);
+  if (waiting.length >= 5) lines.push(`Not started: ${waiting.slice(0, 5).join(", ")}, ... ${waiting.length - 5} more`);
+  else if (waiting.length) lines.push(`Not started: ${waiting.join(", ")}`);
 
   const open = runs.filter((r) => r.state === "running");
   lines.push("", `Running (${open.length})`);
