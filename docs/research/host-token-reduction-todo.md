@@ -12,8 +12,8 @@
 3. `--no-verify` を使わずにローカル commit し、本ファイルの該当カードの「作業記録欄」・「進捗一覧」・「現在地」を更新する（実 Jev 計測は必ず事前見積もり＋ユーザー許可を得てから実施）。
 
 ### 現在地
-- **次の未着手項目**: **`P3-2`**（早期 `GOAL_REPORTED` と確認用 `observe` の削減）
-- **進捗**: 完了 `8 / 10`（`P1-1`〜`P2-4`・`P3-1(a)` マージ済み / `P3-1(b)` 実装・A/B 計測完了 / 保留 `1` 件: `HOLD-1`）
+- **次の未着手項目**: 製品共通 TODO（`P1`〜`P3`）はすべて完了（残りは保留中の **`HOLD-1`** のみ）
+- **進捗**: 完了 `10 / 11`（`P1-1`〜`P3-2(a)` マージ済み / `P3-3` 実装・再 A/B 計測完了・PR 待ち / 保留 `1` 件: `HOLD-1`）
 
 ### 共通ルール（`AGENTS.md` 準拠）
 - **1 実験 1 変数**: 1 つの対策（複数サブ項目 `(a)`/`(b)` があるカードはそれぞれ独立）ごとに実装・計測する。
@@ -38,7 +38,7 @@
 | `P2-4` | P2 | 製品共通 | Jev `STUCK`（提示要素不在）＆ `NEEDS_VALUE`/誤列入力解消（列ラベル補完・フォールバック）＋ `act` 乱用抑制 | (a) -1.0〜1.8 回/sess (-60k〜-110k tok) / (b) act 群 -2.0〜3.5 回/sess (-50k〜-90k tok) | `DONE` | (a) `perf/table-column-label` / `402c5a7`, (b) `perf/act-override-discipline` / `d1c1e75` |
 | `P3-1` | P3 | 製品共通 | 連続同一 URL 時の `PAGE TEXT`/`READ`/`REGIONS` 差分省略 ＆ `REGIONS` 常時出力圧縮 | (a) `render()` -8〜12% / (b) `render()` -8〜9%（CLI 出力計 -10〜13%） | `DONE` | (a) `perf/render-same-url-dedup` / `da98753`, (b) `perf/compact-regions` / `b44655d` |
 | `P3-2` | P3 | 製品共通 | 早期 `GOAL_REPORTED`（69.2%）と確認用 `observe`（112回）の削減 | -0.7〜1.2 回/sess / 合計 -40k〜-70k tok (-10〜17%) | `DONE` | (a) `perf/p3-2a-goal-reported-skill` / `b35cbc3` |
-| `P3-3` | P3 | 製品共通 | 一覧→詳細の複数行巡回タスク対応（`drilldown` 積極誘導・反復計画ルール整備） | 該当タスク -10〜25 回/sess（全体平均 -0.6〜1.0 回/sess, -40k〜-70k tok） | `TODO` | - |
+| `P3-3` | P3 | 製品共通 | 一覧→詳細の複数行巡回タスク対応（`drilldown` 積極誘導・反復計画ルール整備） | 該当タスク -10〜25 回/sess（全体平均 -0.6〜1.0 回/sess, -40k〜-70k tok） | `DONE` | `perf/p3-3-drilldown-guidance` / `a173062` |
 | `HOLD-1` | HOLD | 研究限定 | `research/batch.ts` での静的プロンプト化＋スキル一覧/ツール削減 | 入力換算 -11k〜-15k tok / 合計 -28k〜-40k tok | `HOLD` | 要方針確認 |
 
 ---
@@ -299,7 +299,7 @@
 ---
 
 ### `P3-3`: 一覧→詳細の複数行巡回タスク対応（`drilldown` 積極誘導・反復計画ルール整備）
-- **ステータス**: `TODO`
+- **ステータス**: `DONE`（実装・再 A/B 計測完了 / PR 待ち）
 - **区分**: 製品共通
 - **根拠**: worker-research-3 Sec 3[P2]・Sec 4[対策E]。一覧→詳細の複数行巡回・編集タスク（task `464`: 223 回, `771`: 85 回, `501`: 62 回）の 3 タスクだけで全 `act` の `58.5%`（`370/633`）を占める一方、読取専用 `drilldown` は全体で `10 回` しか使われていない。
 - **対象ファイルと変更方針**:
@@ -312,11 +312,11 @@
   2. ユーザー許可後、task `464, 771, 501` 等を含むベンチマークで `drilldown` 利用率・`act` 回数・`webarena_verified_score` を A/B 比較。
 - **作業記録欄**:
   ```markdown
-  - branch:
-  - commit:
-  - 検証結果:
-  - 実測トークン変化:
-  - メモ:
+  - branch: perf/p3-3-drilldown-guidance
+  - commit: a173062（旧 bec3f80 を fix/drilldown-reverse-radio-order 70c370f 上へリベース）
+  - 検証結果: npm run check PASS (277 files) / npm run test:unit PASS (25 files, 347 tests; golden 差分なし) / 初回 10タスク WebArena A/B (0,11,62,112,119,213,243 + serial 464,501,771, main fe18b42 vs p3-3 18e4c7e): score 9/10 -> 7/10（#62 budget・#119 逆順ラジオバグ） / 再検証 6タスク WebArena A/B (`ab-p3-3-reverify-20261201`, 112,119,213,243 + serial 464,771, agy gemini-4-hydrogen-medium, --full, コンテナ再起動 + 逆順ラジオ修正 70c370f 両系適用 vs p3-3 d88d8a7): 6/6 run_end 到達、webarena_verified_score **5/6 -> 6/6 (100.0%)**（#119 両系 1回目 PASS、#771 0->1 改善）
+  - 実測トークン変化（再検証 6タスク `ab-p3-3-reverify-20261201`）: 6タスク合計 Host total 1,969,704 -> 1,422,929 (-27.8%) / input 305,057 -> 264,351 (-13.3%) / cache_read 1,636,751 -> 1,136,348 (-30.6%) / output 27,896 -> 22,230 (-20.3%) / 入力換算 468,732 -> 377,986 (-19.4%) / Host USD $0.9123 -> $0.7337 (-19.6%) / Jev calls 205 -> 142 (-30.7%), input 2,261,315 -> 1,150,198 (-49.1%), Jev USD $0.0950 -> $0.0483 (-49.1%) / **合算 USD $1.0073 -> $0.7820 (-22.4%)** / handoffs 41 -> 28 (-31.7%) / **act 9 -> 3 (-66.7%)** / drilldown 3 -> 5 (+66.7%) / duration 787.3s -> 583.6s (-25.9%)。内訳: RETRIEVE 4件 score 4/4->4/4, 合算 USD $0.5339->$0.4420 (-17.2%) / MUTATE 2件 (`464,771`) score 1/2->2/2, act 5->1 (-80.0%), 合算 USD $0.4734->$0.3400 (-28.2%)。（初回 10タスク `ab-p3-3-20261201`: Host total -13.7%, Jev -16.4%, 合算 USD $1.6693->$1.5339 (-8.1%), act 23->10 (-56.5%)）
+  - メモ: `runs/webarena/ab-p3-3-reverify-20261201/{baseline,p3-3}`。初回 #119 失敗は Magento Admin レビュー詳細の `<input type="radio">` 降順 DOM (`Rating_5..Rating_1`) による `drilldown.ts` の位置誤判定が原因と判明し、別ブランチ `fix/drilldown-reverse-radio-order` (`70c370f`) で修正。同修正を両系に入れた純粋 1 変数比較では、#119 は両系とも 1 試行で正答し、P3-3 は 6/6 全勝かつ合算 USD -22.4%・act -66.7%・所要時間 -25.9% を達成した。
   ```
 
 ---
