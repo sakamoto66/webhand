@@ -75,7 +75,7 @@ export async function openPage(
 ): Promise<void> {
   const view = browserView(state);
   // `read` is for this observation only: the session's saved view is not changed.
-  let effectiveView = view;
+  let effectiveView: ViewChoice | null = view;
   if (read.includes("none")) {
     effectiveView = withoutRead(view);
   } else if (read.length) {
@@ -131,15 +131,13 @@ export function hasRegionFilter(state: session.State): boolean {
   return Boolean(state.view?.focus?.length || state.view?.skip?.length);
 }
 
-/** The snapshot's view: saved and Claude's regions, and with flow v2 / context scored, whole / areas. */
-export function browserView(state: session.State): ViewChoice | null {
-  let view = (state.view ?? null) as ViewChoice | null;
-  if (state.plan?.flow === "v2") view = { ...(view ?? {}), whole: true };
-  if (state.plan?.context === "scored") view = { ...(view ?? {}), areas: true };
+/** The snapshot's view: saved and Claude's regions, whole page, and with context scored, areas. */
+export function browserView(state: session.State): ViewChoice {
+  let view: ViewChoice = { ...(state.view ?? {}), whole: true };
+  if (state.plan?.context === "scored") view = { ...view, areas: true };
   return view;
 }
 
-export const FLOWS = ["v1", "v2"];
 /** The first is the default of `start --context`. */
 export const CONTEXTS = ["visible", "whole", "scored"] as const;
 

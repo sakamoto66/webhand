@@ -154,7 +154,7 @@ webhand catalog                                           # list services, runbo
 webhand profile login work --url https://example.com/login # sign in once to a dedicated webhand profile
 webhand auth list                                         # list saved login snapshots (never prints contents)
 webhand batch status [BATCH_ID]                           # inspect multi-row batch progress & result table
-webhand memory show example.com                           # inspect or `clear` local flow-v2 site memory
+webhand memory show example.com                           # inspect or `clear` local site memory
 webhand record --name svc/proc --url https://example.com  # record a demonstration manually
 ```
 

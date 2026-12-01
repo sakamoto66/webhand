@@ -39,7 +39,7 @@ export interface HostMemory {
   pages: Record<string, PageMemory>;
 }
 
-/** Whether flow v2 records and offers site memory. Honors legacy WEBHAND_KNOWLEDGE=0 as well. */
+/** Whether site memory is recorded and offered. Honors legacy WEBHAND_KNOWLEDGE=0 as well. */
 export function memoryEnabled(): boolean {
   return process.env.WEBHAND_MEMORY !== "0" && process.env.WEBHAND_KNOWLEDGE !== "0";
 }

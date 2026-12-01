@@ -68,7 +68,7 @@ function jevAnswer(): any {
       operation: {
         choice: "CLICK",
         confidence: 0.9,
-        probabilities: { TYPE_TEXT: 0, CLICK: 1, SELECT: 0, WAIT: 0, DONE: 0, NEEDS_HUMAN: 0, BLOCKED: 0 },
+        probabilities: { TYPE_TEXT: 0, CLICK: 1, SELECT: 0, WAIT: 0, DONE: 0, NEEDS_HUMAN: 0, BLOCKED: 0, ESCALATE: 0 },
       },
       click_target: { choice: "2", confidence: 0.9, probabilities: { "1": 0, "2": 1, NOT_VISIBLE: 0 } },
     },
@@ -419,7 +419,7 @@ test("dropdown options reach Jev once each in short form", async () => {
   expect(actionSpace(PAGE.actions)[0][2].options[0].value).toBe("a");
 });
 
-test("Claude's answers reach Jev only when there are some, and ESCALATE is offered only in v2", () => {
+test("Claude's answers reach Jev only when there are some, and ESCALATE is offered", () => {
   const plan: Plan = { goal: "g", steps: [], values: [] };
   const page = { url: "u", title: "t", text: "x", actions: [] };
   expect("claude_instructions" in (modelState(page, [], plan).plan as object)).toBe(false);
@@ -427,10 +427,8 @@ test("Claude's answers reach Jev only when there are some, and ESCALATE is offer
   expect((modelState(page, [], answered).plan as { claude_instructions: string[] }).claude_instructions).toEqual([
     "Use the second tab",
   ]);
-  const [, v1] = buildQuestions(plan, new Map(), new Map(), new Map());
-  const [, v2] = buildQuestions({ ...plan, flow: "v2" }, new Map(), new Map(), new Map());
-  expect(Object.keys(v1)).not.toContain("ESCALATE");
-  expect(Object.keys(v2)).toContain("ESCALATE");
+  const [, ops] = buildQuestions(plan, new Map(), new Map(), new Map());
+  expect(Object.keys(ops)).toContain("ESCALATE");
 });
 
 test("what worked before on this kind of page reaches Jev's state only when there is something", () => {
@@ -672,7 +670,7 @@ test("render compresses REGIONS to a one-line summary in compact mode unless fil
 
   // 5. report() prints compact REGIONS when state.view has no focus/skip and full when focus/skip is active.
   const baseState = {
-    plan: { goal: "Inspect", steps: [], values: [], attempt: 1, flow: "v2" },
+    plan: { goal: "Inspect", steps: [], values: [], attempt: 1 },
     history: [],
     max_attempts: 3,
     page: makePage(),
@@ -816,7 +814,7 @@ test("report tracks and persists render baseline on state.last_render across con
     actions: [{ id: "e1", kind: "click", node: 1, role: "button", label: "Next", value: "" }],
   };
   const state = {
-    plan: { goal: "Inspect orders", steps: [], values: [], attempt: 1, flow: "v2" },
+    plan: { goal: "Inspect orders", steps: [], values: [], attempt: 1 },
     history: [],
     max_attempts: 3,
     page,

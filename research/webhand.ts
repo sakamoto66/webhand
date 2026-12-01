@@ -88,10 +88,7 @@ export async function run(argv: string[], io?: IO): Promise<number> {
       throw new CliExit("A task supplies its own goal and start URL. Drop --goal and --url");
     }
     const task = await load(name);
-    // An A/B of the flow sets it for the session, so Claude's instructions are the same in both conditions.
-    const flow = process.env.WEBHAND_RESEARCH_FLOW;
-    const forced = flow && !rest.some((arg) => /^--flow(=|$)/.test(arg)) ? ["--flow", flow] : [];
-    const argv2 = ["start", "--goal", task.GOAL, "--url", startUrl(task.startUrl(process.cwd())), ...forced, ...rest];
+    const argv2 = ["start", "--goal", task.GOAL, "--url", startUrl(task.startUrl(process.cwd())), ...rest];
     return main(argv2, io, { task: name });
   }
   if (command === "finish") {

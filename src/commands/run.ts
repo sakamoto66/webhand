@@ -50,9 +50,7 @@ function rejectRun(args: Args, state: session.State): number | null {
       outcome,
     )
   ) {
-    print(
-      `REJECTED: the attempt ended with ${outcome}. Run ${state.plan.flow === "v2" ? "answer, " : ""}replan, act, or finish`,
-    );
+    print(`REJECTED: the attempt ended with ${outcome}. Run answer, replan, act, or finish`);
     return FAILED;
   }
   return null;
@@ -193,8 +191,8 @@ async function runAttempt(ctx: RunScan): Promise<agent.AgentResult> {
       readOnly: inForce(state),
       page: state.page,
       decisions: state.attempt_decisions,
-      // v2 remembers what its operations did, for the next run on the site (WEBHAND_MEMORY=0 turns it off).
-      memory: state.plan.flow === "v2" && memoryEnabled() ? new SiteMemory(undefined, memoryUseEnabled()) : undefined,
+      // Remember what operations did, for the next run on the site (WEBHAND_MEMORY=0 turns it off).
+      memory: memoryEnabled() ? new SiteMemory(undefined, memoryUseEnabled()) : undefined,
       onChange: (page) => {
         state.page = page;
         session.save(state);

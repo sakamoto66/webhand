@@ -33,7 +33,7 @@ Codex CLI では、このディレクトリをローカルマーケットプレ�
 
 ### 開発・テスト用の環境変数
 
-ユーザー向けの全環境変数（`TYPESAFE_API_KEY`・`TYPESAFE_MODEL`・`WEBHAND_HOME`・`WEBHAND_CHROME`・`WEBHAND_ENGINE`・`WEBHAND_FLOW`・`WEBHAND_MEMORY`・`CLOUDFLARE_*` 等）は [リファレンス — 環境変数](docs/reference.ja.md#環境変数) を参照してください。開発・テスト専用の変数は次のとおりです：
+ユーザー向けの全環境変数（`TYPESAFE_API_KEY`・`TYPESAFE_MODEL`・`WEBHAND_HOME`・`WEBHAND_CHROME`・`WEBHAND_ENGINE`・`WEBHAND_MEMORY`・`CLOUDFLARE_*` 等）は [リファレンス — 環境変数](docs/reference.ja.md#環境変数) を参照してください。開発・テスト専用の変数は次のとおりです：
 
 | 変数 | 用途 |
 | --- | --- |

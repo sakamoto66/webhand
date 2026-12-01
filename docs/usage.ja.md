@@ -155,7 +155,7 @@ webhand catalog                                             # サービス・手
 webhand profile login work --url https://example.com/login  # 専用保存プロファイルへの初回ログイン
 webhand auth list                                           # 保存したログイン名の一覧（中身は表示しない）
 webhand batch status [BATCH_ID]                             # バッチ実行の進捗と結果表を表示
-webhand memory show example.com                             # flow v2 のサイト記憶を表示（`clear` で消去）
+webhand memory show example.com                             # サイト記憶を表示（`clear` で消去）
 webhand record --name svc/proc --url https://example.com    # 人の操作を手動で録画
 ```
 

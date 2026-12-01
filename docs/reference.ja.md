@@ -10,7 +10,7 @@
 
 | 場所 | パス | 内容 |
 | --- | --- | --- |
-| ユーザー | `~/.webhand/`（`WEBHAND_HOME` で変更可） | `services/<service>/`（個人用の `service.toml`、手順書 `runbooks/`、保存確認 `checks/`）、`memory/`（flow v2 のサイト記憶。旧 `knowledge/` は自動移行）、`runs/`（実行と実演の JSONL ログ・任意スクリーンショット）、`state/`（実行中セッション、保存プロファイル、`auth/` 保存ログイン、`batches/` バッチ状態） |
+| ユーザー | `~/.webhand/`（`WEBHAND_HOME` で変更可） | `services/<service>/`（個人用の `service.toml`、手順書 `runbooks/`、保存確認 `checks/`）、`memory/`（サイト記憶。旧 `knowledge/` は自動移行）、`runs/`（実行と実演の JSONL ログ・任意スクリーンショット）、`state/`（実行中セッション、保存プロファイル、`auth/` 保存ログイン、`batches/` バッチ状態） |
 | プロジェクト | 現在のディレクトリから上にたどって最初に見つかる `.webhand/`（ホームディレクトリで止まる） | `services/<service>/`（プロジェクトの `service.toml`、手順書 `runbooks/`、保存確認 `checks/`。git で共有できる） |
 
 - 手順書とサービス情報は、プロジェクト、ユーザーの順に探します。同じ名前ならプロジェクトのものを使います。`catalog` は両方を一覧し、それぞれの出所を `(project)` / `(user)` で示します。
@@ -44,7 +44,7 @@ flowchart LR
 | `NEEDS_VALUE` | 入力欄に合う値が計画にない | `run --value "ラベル=値"`。わからなければユーザーに聞く |
 | `NEEDS_HUMAN` | ログイン、認証コード、CAPTCHA、`[person]` の手順 | ユーザーに依頼し、`run --human-done` |
 | `BLOCKED` / `STUCK` / `ATTEMPT_BUDGET` | 進めなくなった | `replan` で再挑戦、`act` で1手補う、または `finish` |
-| `ESCALATE` | Jev が判断をエージェントに任せた（flow v2）。目的が求めていない、削除・支払い・送信・取り消せない手順の前、計画にないページで選べる操作がないときなど | `WHY:` を読み、`answer` で同じ試行を続ける |
+| `ESCALATE` | Jev が判断をエージェントに任せた。目的が求めていない、削除・支払い・送信・取り消せない手順の前、計画にないページで選べる操作がないときなど | `WHY:` を読み、`answer` で同じ試行を続ける |
 | `JEV_FAILED` | Jev の応答が使えない（何も実行していない） | もう一度 `run`、`replan`、または `act` |
 | `UNCERTAIN` | 操作が実行されたかどうか不明 | 繰り返さず、`finish --status error` |
 
@@ -192,7 +192,7 @@ networkingMode=mirrored
 | `webhand doctor [--chrome ...] [--json]` | 人 / エージェント | 読み取り専用の環境診断。Node.js（>= 22）、`TYPESAFE_API_KEY`（値は非表示）、Chrome/WSL、headless shell、ワークスペース状態を確認する |
 | `webhand start --goal G --url U --step S ... [--runbook NAME --param K=V \| --batch ID [--row N]] [--service S] [--value L=V ...] [--file L=PATH ...] [--context visible\|whole\|scored] [--download-dir DIR] [--har PATH] [--read-only] [--explore --allow-domain H --max-total-actions N] --session ...` | エージェント | 計画を記録し、選んだブラウザエンジンで開始 URL を開く |
 | `webhand run [--value L=V] [--human-done]` | Jev | GOAL に届くか助けが要るまでページを操作する |
-| `webhand answer --note N [--value L=V] [--file L=PATH] [--url URL]` | エージェント | 同じ試行の中で Jev に答え、そのまま Jev を再開する（flow v2 のみ。後に `run` は不要）。履歴と予算を引き継ぎ、`--url` は `allowed_domains` に従う |
+| `webhand answer --note N [--value L=V] [--file L=PATH] [--url URL]` | エージェント | 同じ試行の中で Jev に答え、そのまま Jev を再開する（後に `run` は不要）。履歴と予算を引き継ぎ、`--url` は `allowed_domains` に従う |
 | `webhand replan --reason R [--step ...] [--value ...] [--service S] [--context visible\|whole\|scored] [--focus ...] [--skip ...] [--read ...] [--restart \| --url URL]` | エージェント | 計画を見直して次の試行を始める。`--url` は `allowed_domains` に従う。`--service` は、サービスなしで始めたセッションにサービス情報を加える |
 | `webhand act OP [TARGET]` | エージェント | Jev の代わりに操作を 1 つ実行する（`CLICK`, `TYPE_TEXT`, `SELECT`, `UPLOAD_FILE`, `SCROLL_DOWN`, `SCROLL_UP`, `SCROLL_TO`, `WAIT`, `TAB_n`） |
 | `webhand observe [--all] [--read KIND ...]` | エージェント | 操作せずに現在のページを表示する（既定は画面外要素を省略し選択肢を 12 件に制限、`--all` で全件表示） |
@@ -205,11 +205,11 @@ networkingMode=mirrored
 | `webhand record --name NAME --url URL [--scope project\|user] [--session profile:NAME]` | 人 | Chrome で人の実演操作を記録する（旧名 `learn`） |
 | `webhand auth save\|list\|delete [NAME]` | エージェント / 人 | `start --auth NAME` で使う保存ログイン（`~/.webhand/state/auth/`）を管理する |
 | `webhand batch init\|status\|list\|skip\|clear [NAME]` | エージェント / 人 | 承認済み手順書を CSV / JSON の各行で実行するバッチを管理する（`start --batch ID [--row N]`） |
-| `webhand memory list\|show HOST\|clear [HOST]` | 人 | flow v2 が覚えたサイトの記憶（`~/.webhand/memory/`）を表示・消去する（旧名 `knowledge`） |
+| `webhand memory list\|show HOST\|clear [HOST]` | 人 | 覚えたサイトの記憶（`~/.webhand/memory/`）を表示・消去する（旧名 `knowledge`） |
 | `webhand runs list\|prune [--older-than DAYS] [--yes]` | 人 | DAYS より古い実行フォルダを一覧する。`prune --yes` で削除する |
 | `webhand profile login\|list\|delete [NAME]` | 人 | webhand 専用の保存 Chrome プロファイルを管理する |
 
-手順の先頭に `[person]` を付けると、人が行う手順になります（`--headed` が必須です）。`start` と `replan` の `--focus REGION` / `--skip REGION` で、観測する領域を選べます（下の「ページの領域」）。`--read KIND` で、画面の外の内容を足せます（下の「画面の外を読む」）。`--context` は Jev に見せる範囲を選びます。既定の `visible` は、flow v2 で画面外の要素が 20 以上あるページについて、まず画面内の要素だけで Jev に尋ね、答えが `NOT_VISIBLE`・`BLOCKED`・`ESCALATE` のときだけページ全体で 1 回尋ね直します。尋ね直した URL では、そのコマンドの間は最初からページ全体で尋ねます（`--two-stage` 指定時は使いません）。`--context whole` は最初からページ全体を送ります。`--context scored` は、flow v2 の大きいページで 2 軸並列 `noul` エリア採点とコンテキスト絞り込みを使います。`--runbook NAME --param k=v` を指定すると、手順書の GOAL、開始 URL、手順が既定値になり、params は入力値として Jev に渡されます。
+手順の先頭に `[person]` を付けると、人が行う手順になります（`--headed` が必須です）。`start` と `replan` の `--focus REGION` / `--skip REGION` で、観測する領域を選べます（下の「ページの領域」）。`--read KIND` で、画面の外の内容を足せます（下の「画面の外を読む」）。`--context` は Jev に見せる範囲を選びます。既定の `visible` は、画面外の要素が 20 以上あるページについて、まず画面内の要素だけで Jev に尋ね、答えが `NOT_VISIBLE`・`BLOCKED`・`ESCALATE` のときだけページ全体で 1 回尋ね直します。尋ね直した URL では、そのコマンドの間は最初からページ全体で尋ねます（`--two-stage` 指定時は使いません）。`--context whole` は最初からページ全体を送ります。`--context scored` は、大きいページで 2 軸並列 `noul` エリア採点とコンテキスト絞り込みを使います。`--runbook NAME --param k=v` を指定すると、手順書の GOAL、開始 URL、手順が既定値になり、params は入力値として Jev に渡されます。
 
 `start` に `--har PATH` を付けると（Chrome または `headless-shell` のみ）、セッションのあいだ CDP サイドカーが通信を記録し、`finish` で Chrome を閉じる直前に HAR 1.2 ファイルを原子的に書き出します（権限 `0600`）。コマンドをまたぐ通信、リダイレクト、新しいタブも記録し、Jev に渡す観測内容は変えません。HAR には Cookie、マスクなしのクエリ文字列、POST 本文、テキスト／JSON のレスポンス本文が含まれるため、機密情報として扱い、コミットや共有をしないでください。
 
@@ -238,9 +238,8 @@ networkingMode=mirrored
 | `WEBHAND_RUNS_KEEP_DAYS` | `30` | `start` が、この日数より古い実行フォルダを1日1回まで削除する。`0` ですべて残す |
 | `WEBHAND_CHROME` | `auto` | `--chrome` の既定値（`auto`, `linux`, `windows`） |
 | `WEBHAND_ENGINE` | `auto` | `--engine` の既定値（`auto`, `chrome`, `headless-shell`, `lightpanda`, `obscura`, `browser-run`, `kitesurf`） |
-| `WEBHAND_FLOW` | `v2` | `start --flow` の既定値（`v2` または `v1`） |
 | `WEBHAND_CONTEXT` | `visible` | `start --context` の既定値（`visible`: まず画面内の要素だけを送り、合うものがなければページ全体を送る。`whole`: 最初からページ全体を送る。`scored`: 大きいページで 2 軸並列 `noul` エリア採点とコンテキスト絞り込みを使う） |
-| `WEBHAND_MEMORY` | `1` | `0` で flow v2 のサイト記憶の記録と提示を停止（互換名: `WEBHAND_KNOWLEDGE`） |
+| `WEBHAND_MEMORY` | `1` | `0` でサイト記憶の記録と提示を停止（互換名: `WEBHAND_KNOWLEDGE`） |
 | `WEBHAND_MEMORY_USE` | `1` | `0` で記録は続けつつ Jev への提示だけを停止（互換名: `WEBHAND_KNOWLEDGE_USE`） |
 | `WEBHAND_SCREENSHOTS` | *(無効)* | `1` で実行ログの隣に PNG スクリーンショットを保存（入力値も写る。Jev には送らない） |
 | `WEBHAND_HEADLESS_SHELL` | *(自動検出)* | `chrome-headless-shell` バイナリの明示パス |
@@ -249,19 +248,9 @@ networkingMode=mirrored
 | `CLOUDFLARE_ACCOUNT_ID` | — | `--engine browser-run` / `kitesurf` で必須 |
 | `CLOUDFLARE_API_TOKEN` | — | `--engine browser-run` / `kitesurf` で必須（"Browser Rendering - Edit"） |
 
-### flow v1 と v2
+### サイト記憶
 
-`start --flow v2` が既定です。`--flow v1` または `WEBHAND_FLOW=v1` で、以前の流れを選べます。v1 は実験の基準として残しています。
-
-| | v2（既定） | v1 |
-| --- | --- | --- |
-| Jev に出すもの | ページ全体の操作（画面外の要素は操作前にスクロールして見せる）とフレーム内の要素 | 見えている範囲と、エージェントが `--focus` / `--read` で選んだ領域 |
-| Jev が進めないとき | Jev が `ESCALATE` もできる。エージェントが `answer`（`STUCK`、`BLOCKED`、`GOAL_REPORTED`、`JEV_FAILED` のあとも可）で答えると同じ試行が続く | 試行が `STUCK` か `BLOCKED` で終わり、エージェントが `replan` する |
-| 鮮度の確認 | 操作対象（ページのキーと対象の guard）だけ。スクロールと待機は断らない | 観測したページ全体 |
-| ページの状態 | `PAGE:` の行（`blocked`、`login`、`error` など）。対象が webhand に見えない部分（canvas、プラグイン）にあるときは止める | 出さない |
-| 過去の実行 | 各ページ形でのクリックと選択の結果を記録し、同じ種類のページで、`done` で終わった実行の操作を（最大5件）Jev に示す | 使わない |
-
-v2 が記憶するのは、`~/.webhand/memory/<host>.json` に置く、ページの種類（ID とクエリ値を除いたアドレス）と、そこで試した操作の種類とラベルだけです（旧 `~/.webhand/knowledge/` がある場合は初回アクセス時に自動で移行します）。入力した文、値、個人情報に見えるもの、リスト項目の中のコントロール（ラベルがページの内容）は残しません。`WEBHAND_MEMORY=0` で記録と提示を止め、`WEBHAND_MEMORY_USE=0` で Jev への提示だけを止め、`webhand memory clear` で消せます（旧名 `WEBHAND_KNOWLEDGE` / `WEBHAND_KNOWLEDGE_USE` も互換で有効）。
+webhand が記憶するのは、`~/.webhand/memory/<host>.json` に置く、ページの種類（ID とクエリ値を除いたアドレス）と、そこで試した操作の種類とラベルだけです（旧 `~/.webhand/knowledge/` がある場合は初回アクセス時に自動で移行します）。入力した文、値、個人情報に見えるもの、リスト項目の中のコントロール（ラベルがページの内容）は残しません。`WEBHAND_MEMORY=0` で記録と提示を止め、`WEBHAND_MEMORY_USE=0` で Jev への提示だけを止め、`webhand memory clear` で消せます（旧名 `WEBHAND_KNOWLEDGE` / `WEBHAND_KNOWLEDGE_USE` も互換で有効）。
 
 ## 使い方を教える（記録と手順書）
 
@@ -338,7 +327,7 @@ nav#2                                    # 名前のない同じ種類が並ぶ�
 - 観測結果の `regions` には、領域ごとに位置（`above` / `visible` / `below`）、テキストと操作の表示数と全数、画面外の操作の数が入ります。エージェントには `REGIONS`、Jev には `page.regions` として渡ります。何が切り捨てられたかがわかります。
 - `focus` の領域は先頭に並び、テキストはページ全体から取ります。`skip` の領域は要約にだけ出ます。どちらもないときは、画面内を DOM 順に取ります。開いた dialog は、view があるときは常に先頭です。
 - パターンはキーのどこに一致してもよく、一致した領域の内側も含みます。名前や番号のない段（`form`）は、その種類のどの領域にも一致します。focus と skip の両方に一致したら、深いほうが勝ちます（同じ深さなら focus）。
-- flow v1 では、操作の対象は view に関係なく画面内だけです（v2 は画面外の要素も出します）。鮮度の判定（`marker`、`page_key`、`guards`）は、view に関係なく同じ入力から計算します。
+- 操作の対象はページ全体で、画面外の要素も含みます。鮮度の判定（`marker`、`page_key`、`guards`）は、view に関係なく同じ入力から計算します。
 - view は、service.toml の `default`、手順書の `focus` / `skip`、エージェントの `--focus` / `--skip` の順に重ね、後のものが勝ちます。`run_start` と `plan` のイベントに `view` が残ります。
 
 ```toml
@@ -362,7 +351,7 @@ skip = ["header", "footer"]
 
 ## 画面の外を読む
 
-flow v1 では（文章は v2 でも）、Jev とエージェントは、ふだんページの見えている部分しか受け取りません。よくあるページでは文章が500字ほどで、ページ全体には数万字あることもあります。`start` か `replan` に `--read KIND`（複数可）を付けると、観測のたびに、ページ全体から選んだ種類の内容を読み取り層として足します。エージェントは `run` と `observe` の出力の `READ` で、Jev は `page.read` で受け取ります。
+文章については、Jev とエージェントは、ふだんページの見えている部分しか受け取りません。よくあるページでは文章が500字ほどで、ページ全体には数万字あることもあります。`start` か `replan` に `--read KIND`（複数可）を付けると、観測のたびに、ページ全体から選んだ種類の内容を読み取り層として足します。エージェントは `run` と `observe` の出力の `READ` で、Jev は `page.read` で受け取ります。
 
 | 種類 | 中身 |
 | --- | --- |
@@ -374,7 +363,7 @@ flow v1 では（文章は v2 でも）、Jev とエージェントは、ふだ�
 | `control` | 画面外のボタン、入力欄などの操作要素。役割と名前だけ |
 | `media` | 画像の代替テキストと図の説明 |
 
-- 読むためだけのものです。この中のものは操作できません。flow v1 では、操作の対象と鮮度の確認は、下の `SCROLL_TO` を除いて見えている部分だけで決まります（v2 は画面外の要素も操作の対象にします）。`@ below 1200px` のような行は、その後の行がどこにあるかを示します。Jev はこれを見て、正しい方向へスクロールできます。
+- 読むためだけのものです。この中のものは操作できません（画面外の要素は操作一覧で別に渡ります）。`@ below 1200px` のような行は、その後の行がどこにあるかを示します。Jev はこれを見て、正しい方向へスクロールできます。
 - 見えている部分にある本文、リストの項目、リンク、操作要素は入れません。画面内の文章と要素に、すでに入っているためです。見出しと表は、全体を入れます。
 - 読み取り層は最大12,000字です。種類ごとに同じ量を割り当て、少なくて済む種類の残りをほかの種類に回します。行は途中で切りません。切った種類の最後には `... N more characters` が付きます。
 - 読み取り層があるときは、画面外の要素（最大60個。近いものと遠いものを残す）を、`SCROLL_TO` の対象としてだけ、位置（`at="below 1200px"`）つきで渡します。`SCROLL_TO` はその要素を画面の中ほどまでスクロールするだけで、ほかには何もしません。次の観測で、その要素を操作できます。スクロールするたびに項目が増えるリストでは、最後の要素に `SCROLL_TO` すると次の項目が読み込まれます。エージェントも `webhand act SCROLL_TO N` で使えます。

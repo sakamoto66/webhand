@@ -1,6 +1,6 @@
 /** Progress tracking, stuck/looping detectors, page comparison, and attempt stop conditions. */
 
-import type { HistoryEntry, Page, Plan } from "../core/types.ts";
+import type { HistoryEntry, Page } from "../core/types.ts";
 import { ATTEMPT_BUDGET, type Budget, MISSING, STALE, STUCK } from "./outcomes.ts";
 
 /** Executed actions only, in every attempt: not a person's step, self-check, recovery, NOT_VISIBLE, or refused stale. */
@@ -70,7 +70,6 @@ export function samePage(a: Page, b: Page): boolean {
 
 /** Why the attempt stops before Jev is asked again: [outcome, detail], or null to go on. */
 export function stopReason(
-  plan: Plan,
   history: HistoryEntry[],
   page: Page,
   attempt: number,
@@ -78,11 +77,9 @@ export function stopReason(
   decisions: number,
 ): [string, string] | null {
   if (stuck(history, attempt)) return [STUCK, "three actions without a page change"];
-  if (plan.flow === "v2") {
-    if (looping(history, attempt)) return [STUCK, "scrolled up and down three times with nothing else done"];
-    if (missingInUnseen(history, page, attempt)) {
-      return [STUCK, "the needed element was not offered twice, and the page has parts webhand cannot see"];
-    }
+  if (looping(history, attempt)) return [STUCK, "scrolled up and down three times with nothing else done"];
+  if (missingInUnseen(history, page, attempt)) {
+    return [STUCK, "the needed element was not offered twice, and the page has parts webhand cannot see"];
   }
   const done = actionsIn(history, attempt).length;
   if (done >= budget.maxActions || decisions >= budget.maxDecisions) {

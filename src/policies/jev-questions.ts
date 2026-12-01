@@ -28,13 +28,11 @@ import {
   FILE,
   INSTRUCTION_RULES,
   MORE_RULES,
-  NEXT_ACTION,
   NEXT_ACTION_VISIBLE_FIRST,
   NEXT_ACTION_WHOLE,
   NOT_VISIBLE,
   NOT_VISIBLE_HELP,
   OPERATION_HELP,
-  READ_RULES,
   READ_RULES_WHOLE,
   RECOVERY_RULES,
   RECOVERY_STRATEGIES,
@@ -89,23 +87,21 @@ export function buildQuestions(
   visibleFirst = false,
 ): [Record<string, unknown>, Record<string, string>] {
   const brief = taskBrief(plan);
-  const whole = visibleFirst ? NEXT_ACTION_VISIBLE_FIRST : NEXT_ACTION_WHOLE;
-  const next = plan.flow === "v2" ? whole : NEXT_ACTION;
-  const readRules = plan.flow === "v2" ? READ_RULES_WHOLE : READ_RULES;
+  const next = visibleFirst ? NEXT_ACTION_VISIBLE_FIRST : NEXT_ACTION_WHOLE;
   const rules = [
     next,
-    ...(reading ? [readRules] : []),
+    ...(reading ? [READ_RULES_WHOLE] : []),
     ...(tabbed ? [TAB_RULES] : []),
     ...(scoredContext ? [SCORED_CONTEXT_RULES] : []),
     ...(plan.compared ? [COMPARED_RULES] : []),
     ...(plan.instructions?.length ? [INSTRUCTION_RULES] : []),
-    ...(plan.flow === "v2" ? [ESCALATE_RULES] : []),
+    ESCALATE_RULES,
   ].join("\n");
   const operations: Record<string, string> = {};
   for (const key of targets.keys()) operations[key] = OPERATION_HELP[key];
   for (const [key, value] of controls) operations[key] = value.label;
   Object.assign(operations, TERMINAL_HELP);
-  if (plan.flow === "v2") operations[ESCALATE] = ESCALATE_HELP;
+  operations[ESCALATE] = ESCALATE_HELP;
   const questions: Record<string, unknown> = {
     operation: { type: "choice", criteria: operations, instructions: { ...brief, rules } },
   };

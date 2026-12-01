@@ -17,7 +17,6 @@ const REPLAN_ONLY_TASKS = new Set(["canvas_seats", "item_moved"]);
 
 interface Options {
   headed: boolean;
-  flow: "v1" | "v2";
   maxActions: number;
   maxDecisions: number;
 }
@@ -43,20 +42,18 @@ async function runOnce(taskName: string, task: Task, repeat: number, folder: str
   let verdict: Verdict = { success: false, evidence: null };
   try {
     const policy = new ScriptedPolicy(task.SCRIPT);
-    const view = options.flow === "v2" ? { whole: true } : null;
-    browser = await Browser.open(task.startUrl(ROOT), { headless: !options.headed, view });
+    browser = await Browser.open(task.startUrl(ROOT), { headless: !options.headed, view: { whole: true } });
     recorder.event("run_start", {
       task: taskName,
       goal: task.GOAL,
       policy: "scripted",
-      flow: options.flow,
       repeat,
       config: policy.config(),
       chrome: browser.version,
       git: gitState(),
       started_at: new Date().toISOString(),
     });
-    const plan = { goal: task.GOAL, steps: [], values: [], ...(options.flow === "v2" ? { flow: "v2" as const } : {}) };
+    const plan = { goal: task.GOAL, steps: [], values: [] };
     const { page: _page, ...outcome } = await runAgent(
       browser,
       policy,
@@ -88,15 +85,12 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       tasks: { type: "string" },
       all: { type: "boolean", default: false },
       "include-remote": { type: "boolean", default: false },
-      flow: { type: "string", default: "v2" },
       repeat: { type: "string", default: "1" },
       headed: { type: "boolean", default: false },
       "max-actions": { type: "string", default: String(Budget.MAX_ACTIONS) },
       "max-decisions": { type: "string", default: String(Budget.MAX_DECISIONS) },
     },
   });
-  const flow = values.flow === "v1" ? "v1" : values.flow === "v2" ? "v2" : null;
-  if (!flow) throw new Error("--flow must be v1 or v2");
 
   const requested = values.task
     ? [values.task]
@@ -127,7 +121,6 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   const folder = join(ROOT, "runs", stamp());
   const options: Options = {
     headed: values.headed ?? false,
-    flow,
     maxActions: Number(values["max-actions"]),
     maxDecisions: Number(values["max-decisions"]),
   };

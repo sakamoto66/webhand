@@ -637,17 +637,6 @@ test("session --read is omitted from plain observe and standalone act, and clear
   expect((ScriptedJev.states.at(-1) as { page: object }).page).not.toHaveProperty("read");
 });
 
-test("WEBHAND_FLOW sets the default flow; an unknown flow is refused before Chrome starts", async () => {
-  vi.stubEnv("WEBHAND_FLOW", "v3");
-  expect(await researchExit("start", "--task", "hotel_filter", "--chrome", "linux")).toBe(
-    "WEBHAND_FLOW must be one of: v1, v2",
-  );
-  expect(session.load()).toBeNull();
-  vi.stubEnv("WEBHAND_FLOW", "v2");
-  expect((await research("start", "--task", "hotel_filter", "--chrome", "linux")).out).toContain("FLOW: v2");
-  expect(session.load()?.plan?.flow).toBe("v2");
-});
-
 test("replan --url opens another page for the next attempt; it is refused with --restart or a bad URL", async () => {
   await begin();
   const other = pathToFileURL(join(process.cwd(), "tasks", "fixtures", "dense.html")).href;
@@ -685,8 +674,8 @@ test("replan --url gives the Windows Chrome a local file by its Windows path, as
   expect(opened.mock.calls[0]?.[0]).toMatch(/^file:\/\/wsl\.localhost\/Ubuntu\/.+\/tasks\/fixtures\/dense\.html$/);
 });
 
-test("v2: ESCALATE stops with a diagnosis, and answer continues the same attempt", async () => {
-  await begin("--flow", "v2");
+test("ESCALATE stops with a diagnosis, and answer continues the same attempt", async () => {
+  await begin();
   ScriptedJev.moves = [
     ["TYPE_TEXT", "Destination", "Destination"],
     ["ESCALATE", null, null],
@@ -719,8 +708,8 @@ test.each([
   ["sign_in", "a password field"],
   ["check", "a bot check or CAPTCHA widget"],
   ["dialog", "an open dialog"],
-])("v2: GOAL_REPORTED on a page marked %s names the sign without claiming that it blocks", async (kind, sign) => {
-  await begin("--flow", "v2");
+])("GOAL_REPORTED on a page marked %s names the sign without claiming that it blocks", async (kind, sign) => {
+  await begin();
   const state = session.load() as session.State;
   state.page = { ...state.page, status: { kind, unseen: { frames: 0, canvases: 0, objects: 0 } } };
   session.save(state);
@@ -731,8 +720,8 @@ test.each([
   expect(out).toContain(`The page has ${sign}; check whether it blocks the goal`);
 });
 
-test("v2: GOAL_REPORTED on an error page still says it is an error page", async () => {
-  await begin("--flow", "v2");
+test("GOAL_REPORTED on an error page still says it is an error page", async () => {
+  await begin();
   const state = session.load() as session.State;
   state.page = { ...state.page, status: { kind: "error", unseen: { frames: 0, canvases: 0, objects: 0 } } };
   session.save(state);
@@ -746,46 +735,34 @@ test.each([
   ["STUCK", [], "the last three actions did not change the page"],
   ["BLOCKED", [["BLOCKED", null, null]], "Jev handed the decision to Claude"],
   ["ESCALATE", [["ESCALATE", null, null]], "Jev handed the decision to Claude"],
-])(
-  "v2: %s on a page marked sign_in keeps its own diagnosis and names the password field",
-  async (outcome, moves, why) => {
-    await begin("--flow", "v2");
-    const state = session.load() as session.State;
-    if (outcome === "STUCK") {
-      state.history = [1, 2, 3].map((step) => ({
-        step,
-        attempt: 1,
-        kind: "click",
-        operation: "CLICK",
-        action: "CLICK",
-        text: null,
-        url: "u",
-        page_changed: false,
-      }));
-    }
-    state.page = { ...state.page, status: { kind: "sign_in", unseen: { frames: 0, canvases: 0, objects: 0 } } };
-    session.save(state);
-    vi.spyOn(Browser.prototype, "fresh").mockResolvedValue(true);
-    ScriptedJev.moves = moves as typeof ScriptedJev.moves;
-    const { out } = await cli("run");
-    expect(out).toContain(`OUTCOME ${outcome}`);
-    expect(out).toContain(`WHY: ${why}`);
-    expect(out).toContain(". The page has a password field; check whether it blocks the goal");
-    expect(out).not.toContain("a person must sign in");
-  },
-);
-
-test("answer is for v2 only", async () => {
-  await begin("--flow", "v1");
-  ScriptedJev.moves = [["BLOCKED", null, null]];
-  await cli("run");
-  const { code, out } = await cli("answer", "--note", "x");
-  expect(code).toBe(FAILED);
-  expect(out).toContain("REJECTED: answer is for --flow v2");
+])("%s on a page marked sign_in keeps its own diagnosis and names the password field", async (outcome, moves, why) => {
+  await begin();
+  const state = session.load() as session.State;
+  if (outcome === "STUCK") {
+    state.history = [1, 2, 3].map((step) => ({
+      step,
+      attempt: 1,
+      kind: "click",
+      operation: "CLICK",
+      action: "CLICK",
+      text: null,
+      url: "u",
+      page_changed: false,
+    }));
+  }
+  state.page = { ...state.page, status: { kind: "sign_in", unseen: { frames: 0, canvases: 0, objects: 0 } } };
+  session.save(state);
+  vi.spyOn(Browser.prototype, "fresh").mockResolvedValue(true);
+  ScriptedJev.moves = moves as typeof ScriptedJev.moves;
+  const { out } = await cli("run");
+  expect(out).toContain(`OUTCOME ${outcome}`);
+  expect(out).toContain(`WHY: ${why}`);
+  expect(out).toContain(". The page has a password field; check whether it blocks the goal");
+  expect(out).not.toContain("a person must sign in");
 });
 
-test("v2: a STUCK run on a page with a canvas tells Claude the element may be inside it", async () => {
-  await begin("--flow", "v2");
+test("a STUCK run on a page with a canvas tells Claude the element may be inside it", async () => {
+  await begin();
   const state = session.load() as session.State;
   state.history = [1, 2, 3].map((step) => ({
     step,
@@ -806,8 +783,8 @@ test("v2: a STUCK run on a page with a canvas tells Claude the element may be in
   expect(out).toContain("Answering cannot reveal it");
 });
 
-test("v2: a scroll loop is named in WHY", async () => {
-  await begin("--flow", "v2");
+test("a scroll loop is named in WHY", async () => {
+  await begin();
   const state = session.load() as session.State;
   state.history = ["SCROLL_DOWN", "SCROLL_UP", "SCROLL_DOWN", "SCROLL_UP", "SCROLL_DOWN", "SCROLL_UP"].map(
     (operation, i) => ({
@@ -827,8 +804,8 @@ test("v2: a scroll loop is named in WHY", async () => {
   expect(out).toContain("WHY: Jev scrolled up and down three times");
 });
 
-test("v2: BLOCKED on a page whose target is drawn on a canvas says so, and offers another way", async () => {
-  expect((await research("start", "--task", "canvas_seats", "--chrome", "linux", "--flow", "v2")).code).toBe(OK);
+test("BLOCKED on a page whose target is drawn on a canvas says so, and offers another way", async () => {
+  expect((await research("start", "--task", "canvas_seats", "--chrome", "linux")).code).toBe(OK);
   ScriptedJev.moves = [["BLOCKED", null, null]];
   const { out } = await cli("run");
   expect(out).toContain("OUTCOME BLOCKED");
@@ -837,8 +814,8 @@ test("v2: BLOCKED on a page whose target is drawn on a canvas says so, and offer
   await research("finish", "--status", "abandoned");
 });
 
-test("v2: BLOCKED on a page with nothing hidden gets no canvas hint", async () => {
-  await begin("--flow", "v2");
+test("BLOCKED on a page with nothing hidden gets no canvas hint", async () => {
+  await begin();
   ScriptedJev.moves = [["BLOCKED", null, null]];
   const { out } = await cli("run");
   expect(out).toContain("OUTCOME BLOCKED");

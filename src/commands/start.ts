@@ -40,7 +40,6 @@ import {
   browserView,
   CONTEXTS,
   defaultLog,
-  FLOWS,
   mergeValues,
   parseFiles,
   parseSteps,
@@ -195,7 +194,6 @@ function planStart(args: Args, target: StartTarget): { plan: Plan; goal: string;
   if (steps.some((step) => step.actor === "human") && !args.headed) {
     throw new CliExit("This plan has [person] steps. Add --headed so the person can see the window");
   }
-  if (!FLOWS.includes(args.flow)) throw new CliExit(`WEBHAND_FLOW must be one of: ${FLOWS.join(", ")}`);
   const context = args.context || process.env.WEBHAND_CONTEXT || CONTEXTS[0];
   if (!CONTEXTS.includes(context)) throw new CliExit(`WEBHAND_CONTEXT must be one of: ${CONTEXTS.join(", ")}`);
   if (!process.env.TYPESAFE_API_KEY) {
@@ -219,7 +217,6 @@ function planStart(args: Args, target: StartTarget): { plan: Plan; goal: string;
     ...(twoStage ? { two_stage: true } : {}),
     context: context as Plan["context"],
     ...(recover ? { recover: true } : {}),
-    ...(args.flow === "v2" ? { flow: "v2" as const } : {}),
   };
   if (plan.compare && plan.collect) throw new CliExit("Use --compare or --collect, not both");
   if (plan.more && !plan.compare && !plan.collect) throw new CliExit("--more needs --compare or --collect");
@@ -313,7 +310,6 @@ async function openStartPage(
       runbook: state.runbook,
       service: serviceName,
       view: state.view,
-      ...(plan.flow ? { flow: plan.flow } : {}),
       ...(plan.context ? { context: plan.context } : {}),
       max_attempts: args.max_attempts,
       started_at: new Date().toISOString(),
@@ -503,13 +499,6 @@ export const startCommand: CommandDef = {
       moreOption(),
       ...autonomyOptions(),
       contextOption(),
-      {
-        name: "flow",
-        type: "string",
-        choices: [...FLOWS],
-        default: process.env.WEBHAND_FLOW || "v2",
-        help: "v2 (default): offer Jev the whole page; v1: only what is in view. Default: WEBHAND_FLOW, else v2",
-      },
       { name: "session", type: "string", default: "new", help: "new (temporary) or profile:NAME (saved sign-in)" },
       {
         name: "auth",

@@ -60,7 +60,7 @@ Add `--run` to `start` (or `replan` / `act`) to hand straight to Jev in the same
 | `ESCALATE` | Jev handed the decision to you. Read `WHY:`, then answer (section 4b) so the same attempt goes on. It is not the end of the goal: do not finish while parts of the goal are still undone |
 | `BLOCKED`, `STUCK` | Replan (section 4), or `act` once and `run` again. If the page is out of reach, section 5 |
 | `ATTEMPT_BUDGET` | The attempt used up its actions or decisions, and `run` cannot go on in it, even after `act`. Replan (section 4), or `finish`. If the page is out of reach, section 5 |
-| `READ_ONLY` | The read-only session refused the action Jev chose; nothing ran, and `run` is refused. Default flow v2: `answer --note` with a way that only reads. v1: `replan` (section 4). Either flow: `act` with an operation that only reads, then `run`; or `finish` |
+| `READ_ONLY` | The read-only session refused the action Jev chose; nothing ran, and `run` is refused. `answer --note` with a way that only reads; `act` with an operation that only reads, then `run`; `replan` (section 4); or `finish` |
 | `JEV_FAILED` | Nothing ran. `run` again once; if it repeats, replan or `act` |
 | `UNCERTAIN` | The action may have happened. Never repeat it or replan. Finish `error` |
 
@@ -74,7 +74,7 @@ webhand replan --reason "Search was never submitted; Find stays must be pressed"
 
 `--reason` reaches Jev, so state the fact it missed. A reason alone often does not change what Jev does next: also rewrite the steps with `--step`, putting what not to do first into the first step and the visible condition into the step that went wrong too early. For `--focus`/`--skip`, `--compare`, `--collect`, or `--more` on `replan`, read `references/advanced-options.md`. When Jev scrolled up and down on a long page looking for something, add `--read KIND` for that attempt; omitting `--read` on `replan` clears an earlier `--read` (`--read none` also clears a service/runbook read). Use `--restart` to open the start URL again when the page is in a bad state; leave it out to continue from the current page. Do not restart after something was submitted on a real service. `replan` starts the next attempt only when something ran in the current one (`run`, `act`, or `drilldown --more`, however it ended); before that it revises the plan and the attempt stays the same, so you may look at the start page first. `replan` refuses after the attempt limit (3 by default); then finish `blocked`.
 
-## 4b. Answer Jev (the default flow v2; not with `--flow v1` or `WEBHAND_FLOW=v1`)
+## 4b. Answer Jev
 
 When the outcome is `ESCALATE`, `STUCK`, `BLOCKED`, `READ_ONLY`, `GOAL_REPORTED`, or `JEV_FAILED`, webhand prints `WHY:` and the page. Answer in the same attempt instead of replanning:
 

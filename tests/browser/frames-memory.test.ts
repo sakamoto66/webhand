@@ -88,7 +88,7 @@ test("v2: a scripted run fills and clicks inside an iframe, and the verifier rea
   await browser.close();
   await open(checkout.startUrl(ROOT), { whole: true });
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
-  const plan = { goal: checkout.GOAL, steps: [], values: [], flow: "v2" as const };
+  const plan = { goal: checkout.GOAL, steps: [], values: [] };
   expect((await checkout.verify(browser)).success).toBe(false);
   const history: HistoryEntry[] = [];
   const result = await runAgent(browser, new ScriptedPolicy(checkout.SCRIPT), plan, recorder, new Budget(), {
@@ -138,7 +138,7 @@ test("v2: a run remembers what its clicks did for the next run, and never what w
   await browser.close();
   await open(settings.startUrl(ROOT), { whole: true });
   const dir = join(tmpPath(), "memory");
-  const plan = { goal: settings.GOAL, steps: [], values: [], flow: "v2" as const };
+  const plan = { goal: settings.GOAL, steps: [], values: [] };
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
   const script = [
     { operation: "CLICK", label: "Weekly summary on" },
@@ -159,7 +159,7 @@ test("v2: a run that finished as done leaves hints, and the next run's Jev state
   const dir = join(tmpPath(), "memory");
   await browser.close();
   await open(menu.startUrl(ROOT), { whole: true });
-  const plan = { goal: menu.GOAL, steps: [], values: [], flow: "v2" as const };
+  const plan = { goal: menu.GOAL, steps: [], values: [] };
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
   const history: HistoryEntry[] = [];
   const memory = new SiteMemory(dir);
@@ -208,7 +208,7 @@ test("menu_orders: a scripted run opens the Orders page, and the verifier reads 
   await open(orders.startUrl(ROOT), { whole: true });
   expect((await orders.verify(browser)).success).toBe(false);
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
-  const plan = { goal: orders.GOAL, steps: [], values: [], flow: "v2" as const };
+  const plan = { goal: orders.GOAL, steps: [], values: [] };
   const result = await runAgent(browser, new ScriptedPolicy(orders.SCRIPT), plan, recorder);
   recorder.close();
   expect(result.outcome).toBe("GOAL_REPORTED");
@@ -220,7 +220,7 @@ test("menu_invoice_moved: the invoices are under Tools now, and the scripted run
   await browser.close();
   await open(moved.startUrl(ROOT), { whole: true });
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
-  const plan = { goal: moved.GOAL, steps: [], values: [], flow: "v2" as const };
+  const plan = { goal: moved.GOAL, steps: [], values: [] };
   const result = await runAgent(browser, new ScriptedPolicy(moved.SCRIPT), plan, recorder);
   recorder.close();
   expect(result.outcome).toBe("GOAL_REPORTED");
@@ -233,7 +233,7 @@ test("two_parts: the second part, pinning the note, can be done by a scripted ru
   await open(two.startUrl(ROOT), { whole: true });
   expect((await two.verify(browser)).success).toBe(false);
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
-  const plan = { goal: two.GOAL, steps: [], values: [], flow: "v2" as const };
+  const plan = { goal: two.GOAL, steps: [], values: [] };
   const result = await runAgent(browser, new ScriptedPolicy(two.SCRIPT), plan, recorder);
   recorder.close();
   expect(result.outcome).toBe("GOAL_REPORTED");

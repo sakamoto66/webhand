@@ -778,22 +778,24 @@ test("CLI --context, WEBHAND_CONTEXT, browserView, describePlan, and report beha
   );
   vi.unstubAllEnvs();
 
-  // 3. browserView sets areas: true only when plan.context === "scored"
+  // 3. browserView sets whole: true always, and areas: true only when plan.context === "scored"
   expect(browserView({ view: { focus: ["main"], skip: [] }, plan: { goal: "g", steps: [], values: [] } })).toEqual({
     focus: ["main"],
     skip: [],
+    whole: true,
   });
   expect(
     browserView({ view: { focus: ["main"], skip: [] }, plan: { goal: "g", steps: [], values: [], context: "scored" } }),
   ).toEqual({
     focus: ["main"],
     skip: [],
+    whole: true,
     areas: true,
   });
   expect(
     browserView({
       view: null,
-      plan: { goal: "g", steps: [], values: [], flow: "v2", context: "scored" },
+      plan: { goal: "g", steps: [], values: [], context: "scored" },
     }),
   ).toEqual({
     whole: true,
@@ -809,7 +811,7 @@ test("CLI --context, WEBHAND_CONTEXT, browserView, describePlan, and report beha
 
   // 5. report prints AREAS: shown K/N only when result.context_areas is set
   const page: Page = { url: "http://local", title: "T", text: "Hello", actions: [] };
-  const state = { plan: { ...basePlan, attempt: 1, flow: "v2" }, history: [], max_attempts: 3, page };
+  const state = { plan: { ...basePlan, attempt: 1 }, history: [], max_attempts: 3, page };
 
   const withoutAreas = captured(() =>
     report(state, {
@@ -1124,7 +1126,7 @@ test("--context visible asks about the viewport first, and about the whole page 
     };
     const policy = new JevPolicy({ fetch });
     const page: Page = { url: "http://local/v", title: "V", text: "V", actions: actions(hidden) };
-    const plan: Plan = { goal: "g", steps: [], values: [], flow: "v2", context: "visible" };
+    const plan: Plan = { goal: "g", steps: [], values: [], context: "visible" };
     const decision = await policy.choose(page, plan, []);
     return { bodies, decision, fields: policy.events.at(-1)?.fields, policy, page, plan };
   };
@@ -1172,8 +1174,8 @@ test("--context visible asks about the viewport first, and about the whole page 
   expect(missed.bodies).toHaveLength(4);
   expect(missed.bodies[3].state.page.hidden_elements).toBe(20);
 
-  // Flow v1 and two-stage keep their own way of showing the page.
-  for (const other of [{ flow: "v1" }, { two_stage: true }] as Partial<Plan>[]) {
+  // Two-stage keeps its own way of showing the page.
+  for (const other of [{ two_stage: true }] as Partial<Plan>[]) {
     const unused = await run(20, [
       ["CLICK", "1"],
       ["CLICK", "3"],
