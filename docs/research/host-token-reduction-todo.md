@@ -37,7 +37,7 @@
 | `P2-3` | P2 | 製品共通 | `catalog` のデフォルト出力簡略化 / スコープ分離 | `catalog` 出力 -70〜90% / CLI 出力 -5〜7% / 全体 -1.5〜2% | `DONE` | `perf/compact-catalog` / `333fa03` |
 | `P2-4` | P2 | 製品共通 | Jev `STUCK`（提示要素不在）＆ `NEEDS_VALUE`/誤列入力解消（列ラベル補完・フォールバック）＋ `act` 乱用抑制 | (a) -1.0〜1.8 回/sess (-60k〜-110k tok) / (b) act 群 -2.0〜3.5 回/sess (-50k〜-90k tok) | `DONE` | (a) `perf/table-column-label` / `402c5a7`, (b) `perf/act-override-discipline` / `d1c1e75` |
 | `P3-1` | P3 | 製品共通 | 連続同一 URL 時の `PAGE TEXT`/`READ`/`REGIONS` 差分省略 ＆ `REGIONS` 常時出力圧縮 | (a) `render()` -8〜12% / (b) `render()` -8〜9%（CLI 出力計 -10〜13%） | `DONE` | (a) `perf/render-same-url-dedup` / `da98753`, (b) `perf/compact-regions` / `b44655d` |
-| `P3-2` | P3 | 製品共通 | 早期 `GOAL_REPORTED`（69.2%）と確認用 `observe`（112回）の削減 | -0.7〜1.2 回/sess / 合計 -40k〜-70k tok (-10〜17%) | `IN_PROGRESS` | (a) `perf/p3-2a-goal-reported-skill` / `47efd52`（公平 A/B 記録済み・採否判断待ち） |
+| `P3-2` | P3 | 製品共通 | 早期 `GOAL_REPORTED`（69.2%）と確認用 `observe`（112回）の削減 | -0.7〜1.2 回/sess / 合計 -40k〜-70k tok (-10〜17%) | `DONE` | (a) `perf/p3-2a-goal-reported-skill` / `b35cbc3` |
 | `P3-3` | P3 | 製品共通 | 一覧→詳細の複数行巡回タスク対応（`drilldown` 積極誘導・反復計画ルール整備） | 該当タスク -10〜25 回/sess（全体平均 -0.6〜1.0 回/sess, -40k〜-70k tok） | `TODO` | - |
 | `HOLD-1` | HOLD | 研究限定 | `research/batch.ts` での静的プロンプト化＋スキル一覧/ツール削減 | 入力換算 -11k〜-15k tok / 合計 -28k〜-40k tok | `HOLD` | 要方針確認 |
 
@@ -274,7 +274,7 @@
 ---
 
 ### `P3-2`: 早期 `GOAL_REPORTED`（69.2%）と確認用 `observe`（112回）の削減
-- **ステータス**: `IN_PROGRESS`（`P3-2a` `ui_bookmark` リセット済み公平 A/B 完了・採否判断待ち）
+- **ステータス**: `DONE`（`P3-2a` 実装・公平 A/B 計測・PR 作成）
 - **区分**: 製品共通
 - **根拠**: worker-research-3 Sec 3[P3]・Sec 4[対策D]。`GOAL_REPORTED` `364 回` のうち `finish` 直行は `113 回 (30.8%)` のみで、残り `69.2%` は `observe`（112 回）・`answer`（75 回）・`replan`（40 回）・`act`（13 回）と判定情報不足や早期停止で追加往復している。
 - **対象ファイルと変更方針**:
@@ -289,11 +289,11 @@
 - **作業記録欄**:
   ```markdown
   - branch: perf/p3-2a-goal-reported-skill
-  - commit: 47efd52（旧 main 基準 2c9a63e を ui_bookmark リセット修正 4e4a9b6 上へリベース）
-  - 検証結果: npm run check PASS / npm run test:unit PASS（25 files, 347 tests; golden 差分なし） / 公平 A/B (ui_bookmark リセット有効, shopping_admin 0,11,41,62,77,94,107,112,119,183, agy gemini-4-hydrogen-medium, --full, baseline 4e4a9b6 vs p3-2a 3808343): 10/10 run_end 到達、webarena_verified_score **8/10 -> 9/10**（`#119` 改善・`#183` 両系 failure）
+  - commit: b35cbc3（`main` `4a8fc8b` 基準; 計測時 47efd52 は PR #181 基盤上）
+  - 検証結果: npm run check PASS / npm run test:unit PASS（25 files, 343 tests; golden 差分なし） / 公平 A/B (ui_bookmark リセット有効, shopping_admin 0,11,41,62,77,94,107,112,119,183, agy gemini-4-hydrogen-medium, --full, baseline 4e4a9b6 vs p3-2a 3808343): 10/10 run_end 到達、webarena_verified_score **8/10 -> 9/10**（`#119` 改善・`#183` 両系 failure）
   - 実測トークン変化（公平 A/B `ab-p3-2a-fair-20261201`）: 10タスク合計 Host total 2,395,547 -> 2,766,651 (+15.5%) / input 388,082 -> 406,987 (+4.9%) / cache_read 1,969,101 -> 2,320,719 (+17.9%) / output 38,364 -> 38,945 (+1.5%) / 入力換算 584,992 -> 639,059 (+9.2%) / Host USD $1.1652 -> $1.2507 (+7.3%) / Jev calls 267 -> 178 (-33.3%), input 2,709,407 -> 1,324,123 (-51.1%), Jev USD $0.1138 -> $0.0556 / **合算 USD $1.2790 -> $1.3063 (+2.1%, +$0.0273)** / handoffs 45 -> 53 (+17.8%) / duration 854.8s -> 809.4s (-5.3%)。GOAL_REPORTED 挙動は finish 直行 **6/14 (42.9%) -> 7/9 (77.8%)**（+34.9pt）、observe **5 -> 1 (-80.0%)**、replan 1 -> 0、act 1 -> 0、answer 1 -> 1。タスク別では **8/10 タスクで合算 USD 削減**（#0 -7.6%, #11 -25.5%, #41 -8.3%, #62 -1.3%, #77 -7.9%, #94 -2.5%, #107 -0.2%, #183 -9.4%）、増加は #119（+$0.0687 で score 0->1 へ改善）と #112（+$0.0228）のみ。
   - 参考（初回 `ab-p3-2a-20261201`、ui_bookmark リセット導入前）: `p3-2a`→`main` の順で実行したため #62（Status=Complete + Customer Email 列）と #183（Quantity 1-20）のフィルタ状態が `main` へリークし、score 9/10->8/10、合算 USD $1.0690->$1.4482 (+35.5%) となっていた。
-  - メモ: `runs/webarena/ab-p3-2a-fair-20261201/{baseline,p3-2a}`。状態リークを排除した公平比較では、(1) `GOAL_REPORTED`→`finish` 直行率が 42.9%→77.8%、`observe` が 5→1 回へ大幅改善、(2) `webarena_verified_score` 8/10→9/10・所要時間 -5.3%・Jev トークン -51.1%、(3) 8/10 タスクで合算 USD が減少（全体 +2.1% は #119 の正答獲得に伴う追加手数分）。PR 採否または `ui_bookmark` リセット先行 PR についてユーザー判断待ち。
+  - メモ: `runs/webarena/ab-p3-2a-fair-20261201/{baseline,p3-2a}`。状態リークを排除した公平比較では、(1) `GOAL_REPORTED`→`finish` 直行率が 42.9%→77.8%、`observe` が 5→1 回へ大幅改善、(2) `webarena_verified_score` 8/10→9/10・所要時間 -5.3%・Jev トークン -51.1%、(3) 8/10 タスクで合算 USD が減少（全体 +2.1% は #119 の正答獲得に伴う追加手数分）。PR #181（ui_bookmark リセット）と独立した PR として提出。
   ```
 
 ---
