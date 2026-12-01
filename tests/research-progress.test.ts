@@ -323,10 +323,8 @@ describe("progress board", () => {
     expect(out).toContain("Plan 10 (--research 5 --webarena 5): done 4, running 2, not started 4");
     // 4 done in the 50 minutes since the first counted run: 6 left at 12m30s each.
     expect(out).toContain("(in ~1h15m; 12m30s per run from 4 done)");
-    expect(out).toMatch(/webhand-research +plan 5, done 2, not started 2, running 1 +verify\(\): OK 1, NG 1/);
-    expect(out).toMatch(
-      /webarena-research +plan 5, done 2, not started 2, running 1 +exec: done 2, blocked 0 \| eval: OK 1, NG 1, unscored 0/,
-    );
+    expect(out).toMatch(/webhand-research +verify\(\): OK 1, NG 1/);
+    expect(out).toMatch(/webarena-research +exec: done 2, blocked 0 \| eval: OK 1, NG 1, unscored 0/);
     expect(out).toContain("Exec/eval failed: blocked/STUCK 1 · done/GOAL_REPORTED score 0 1");
     expect(out).toMatch(/cookie_wall --id a .* moving: a webhand command runs/);
     expect(out).toMatch(/webarena_118 --id b .* STALLED\? no event for 9m00s and no webhand command running/);
@@ -339,7 +337,7 @@ describe("progress board", () => {
     const out = await board(mixed());
     expect(out).toContain("Plan: unknown");
     expect(out).not.toMatch(/ETA \d/);
-    expect(out).toMatch(/webhand-research +runs 3, running 1/);
+    expect(out).toMatch(/webhand-research +verify\(\): OK 1, NG 1/);
   });
 
   it("fills a task list in start order: re-runs and other tasks take no slot", async () => {

@@ -305,17 +305,12 @@ export function render(board: Board, options: Options, now: number, stable = fal
     const mySlots = slots.filter((s) => s.skill === skill || (s.skill === "any" && s.run?.skill === skill));
     if (!mine.length && !mySlots.length) continue;
     const count = (result: Run["result"]) => mine.filter((r) => r.result === result).length;
-    const plan = options.plan
-      ? `plan ${slots.filter((s) => s.skill === skill).length || "-"}, done ${mySlots.filter((s) => s.run && s.run.state !== "running").length}, not started ${slots.filter((s) => s.skill === skill && !s.run).length}`
-      : `runs ${mine.length}`;
     const results =
       skill === "research"
         ? `verify(): OK ${count("ok")}, NG ${count("ng")}${count("no_verify") ? `, no verify() ${count("no_verify")}` : ""}`
         : `exec: done ${mySlots.filter((s) => s.run && s.run.state === "done").length}, blocked ${mySlots.filter((s) => s.run && s.run.state === "interrupted").length} | eval: OK ${count("score_ok")}, NG ${count("score_ng")}, unscored ${count("unscored")}`;
     const extra = mine.filter((r) => r.extra).length;
-    lines.push(
-      `  ${SKILL_NAME[skill].padEnd(18)} ${plan}, running ${mine.filter((r) => r.state === "running").length}   ${results}${extra ? `   (${extra} not taking a plan slot)` : ""}`,
-    );
+    lines.push(`  ${SKILL_NAME[skill].padEnd(18)} ${results}${extra ? `   (${extra} not taking a plan slot)` : ""}`);
   }
   if (options.plan && slots.some((s) => s.skill === "any")) {
     const any = slots.filter((s) => s.skill === "any");
