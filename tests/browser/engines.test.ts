@@ -77,7 +77,7 @@ describe.each(["lightpanda", "obscura"])("%s", (engine) => {
       const first = await RemoteBrowser.connect(socket);
       await first.goto(start);
       const before = await first.observe();
-      expect([before.w, before.h]).toEqual([1120, 780]);
+      expect([before.w, before.h]).toEqual([1280, 720]);
       await first.close();
 
       // The next command finds the same page, not about:blank.
@@ -204,7 +204,7 @@ describe("headless-shell", () => {
     const task = await loadTask("hotel_filter");
     const first = await Browser.open(await serve(task.startUrl(ROOT)), { port: state.port });
     const page = await first.observe();
-    expect([page.w, page.h]).toEqual([1120, 780]); // Chrome's viewport: the shell's window is sized to match
+    expect([page.w, page.h]).toEqual([1280, 720]); // Chrome's viewport: the shell's window is sized to match
     await first.close();
     const second = await Browser.open(null, { port: state.port });
     try {
@@ -338,3 +338,45 @@ test.skipIf(!installed("obscura"))(
     expect(await remote.evaluate("document.title")).toBe("sent:Ann:Ann");
   },
 );
+
+test("WEBHAND_VIEWPORT configures the viewport across Lightpanda and headless-shell", async (context) => {
+  vi.stubEnv("WEBHAND_VIEWPORT", "1000x600");
+  try {
+    if (installed("lightpanda")) {
+      state = await session.startChrome({ engine: "lightpanda" });
+      const remote = await RemoteBrowser.connect(state.socket as string);
+      browser = remote;
+      await remote.goto(await serve(`file://${ROOT}/tasks/fixtures/hotel.html?scenario=travel`));
+      const seen = await remote.observe();
+      expect([seen.w, seen.h]).toEqual([1000, 600]);
+      await remote.close();
+      browser = null;
+      await session.stopChrome(state);
+      state = null;
+    }
+
+    let shellState: session.State | null = null;
+    try {
+      shellState = await session.startChrome({ engine: "headless-shell" });
+    } catch (error) {
+      if (!/was not found/.test(String(error))) throw error;
+    }
+    if (!shellState) {
+      if (!installed("lightpanda")) return context.skip();
+      return;
+    }
+    state = shellState;
+    const opened = await Browser.open(await serve(`file://${ROOT}/tasks/fixtures/hotel.html?scenario=travel`), {
+      port: state.port,
+      viewport: state.viewport,
+    });
+    try {
+      const seen = await opened.observe();
+      expect([seen.w, seen.h]).toEqual([1000, 600]);
+    } finally {
+      await opened.close();
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

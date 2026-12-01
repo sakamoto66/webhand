@@ -4,6 +4,7 @@
  * ipc/daemon.ts, ipc/remote.ts). Asks for a saved profile or a window fail here rather than being quietly dropped.
  */
 
+import { DEFAULT_VIEWPORT } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import { RemoteBrowser } from "../ipc/remote.ts";
 import { resolveSidecarScript, startSidecar } from "../ipc/sidecar.ts";
@@ -41,10 +42,11 @@ export function servedEngine(spec: {
       rejectWindowAndProfile(spec.label, options);
       const executable = binary(spec.id, spec.binaryVariable);
       if (!executable) throw new SessionError(`${spec.id} was not found on PATH`);
+      const viewport = options.viewport ?? DEFAULT_VIEWPORT;
       const port = await freePort();
       const sidecar = await startSidecar({
         script: resolveSidecarScript(import.meta.url, "../ipc/daemon"),
-        args: (socket) => [socket, spec.id, executable, String(port)],
+        args: (socket) => [socket, spec.id, executable, String(port), String(viewport.width), String(viewport.height)],
         tmpPrefix: "webhand-",
         socketName: "rpc.sock",
         startupMs: options.startupMs,
@@ -57,6 +59,7 @@ export function servedEngine(spec: {
         chrome: "linux",
         engine: spec.id,
         headed: false,
+        viewport: { width: viewport.width, height: viewport.height },
         socket: sidecar.socket,
       };
     },

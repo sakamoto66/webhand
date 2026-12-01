@@ -49,6 +49,7 @@ Create or update `SERVICES/<service>/service.toml`. Keep what is already there a
 service = "SERVICE"
 description = "What the service is for, in one sentence"
 base_url = "https://..."
+viewport = "1280x720"                # Optional per-service viewport ("WIDTHxHEIGHT"); overrides WEBHAND_VIEWPORT
 sources = ["code:<path>@<commit>"]   # Only when written from source code
 facts = ["A fact about how the service behaves that Jev could get wrong"]
 

@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { Browser, DEFAULT_VIEWPORT, type ViewChoice } from "../browser/index.ts";
+import { Browser, DEFAULT_VIEWPORT, type ViewChoice, type Viewport } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import { quote, sleep } from "../core/format.ts";
 import * as workspace from "../core/workspace.ts";
@@ -111,8 +111,9 @@ export function browserUrl(url: string, chrome: string): string {
 export function chromeArgs(
   executable: string,
   userDataDir: string,
-  options: { headed: boolean; shell?: boolean },
+  options: { headed: boolean; shell?: boolean; viewport?: Viewport },
 ): string[] {
+  const viewport = options.viewport ?? DEFAULT_VIEWPORT;
   const args = [
     executable,
     "--remote-debugging-port=0",
@@ -120,11 +121,11 @@ export function chromeArgs(
     "--no-first-run",
     "--no-default-browser-check",
     "--hide-crash-restore-bubble",
-    // Chrome's window includes 87px of browser UI, so 1120x867 shows a 1120x780 page. The headless shell has no UI:
+    // Chrome's window includes 87px of browser UI, so W x (H + 87) shows a W x H page. The headless shell has no UI:
     // its window is the page, so it takes the page size. The same viewport, or the two read different elements.
     options.shell
-      ? `--window-size=${DEFAULT_VIEWPORT.width},${DEFAULT_VIEWPORT.height}`
-      : `--window-size=${DEFAULT_VIEWPORT.width},${DEFAULT_VIEWPORT.height + 87}`,
+      ? `--window-size=${viewport.width},${viewport.height}`
+      : `--window-size=${viewport.width},${viewport.height + 87}`,
     "about:blank",
   ];
   if (!options.headed && !options.shell) args.splice(1, 0, "--headless=new");
@@ -134,6 +135,7 @@ export function chromeArgs(
 /** Starts a Chrome-family binary (Chrome, or the headless shell) on a fresh or saved profile and waits for its debugging port. */
 export async function launchChrome(executable: string, options: StartOptions & { shell?: boolean }): Promise<State> {
   const { headed, profile, chrome, shell } = options;
+  const viewport = options.viewport ?? DEFAULT_VIEWPORT;
   let folder: string;
   if (profile) {
     folder = profileDir(chrome, profile);
@@ -147,7 +149,7 @@ export async function launchChrome(executable: string, options: StartOptions & {
     folder = mkdtempSync(join(tmpdir(), "webhand-"));
   }
   const userDataDir = chrome === "windows" ? probes.toWindows(folder) : folder;
-  const [command, ...args] = chromeArgs(executable, userDataDir, { headed, shell });
+  const [command, ...args] = chromeArgs(executable, userDataDir, { headed, shell, viewport });
   const child = spawn(command, args, {
     detached: true, // its own process group, so it outlives this CLI call and stops as a group
     stdio: "ignore",
@@ -163,6 +165,7 @@ export async function launchChrome(executable: string, options: StartOptions & {
     saved_profile: profile,
     chrome,
     headed,
+    viewport: { width: viewport.width, height: viewport.height },
     ...(shell ? { engine: "headless-shell" } : {}),
   };
   const portFile = join(folder, "DevToolsActivePort");
@@ -244,6 +247,7 @@ export async function attachLocal(
     downloadDir: state.download_dir ?? null,
     explore: state.explore ?? null,
     allowedDomains: state.allowed_domains ?? null,
+    viewport: state.headed ? null : (state.viewport ?? null),
   });
 }
 

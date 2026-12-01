@@ -35,8 +35,9 @@ import { SentTracker } from "./sent.ts";
 import { asset, READ_STATE, readState, type ViewChoice } from "./snapshot.ts";
 import { readStorageState, restoreStorageState } from "./storage.ts";
 import { TabManager } from "./tabs.ts";
+import { DEFAULT_VIEWPORT, formatViewport, resolveViewport, type Viewport } from "./viewport.ts";
 
-export { asset, READ_STATE, type ViewChoice };
+export { asset, DEFAULT_VIEWPORT, formatViewport, READ_STATE, resolveViewport, type ViewChoice, type Viewport };
 
 /** What a run log needs to tell a block from a page that did not load. */
 export interface PageCheck {
@@ -45,9 +46,6 @@ export interface PageCheck {
   challenge: string[];
   text_chars: number; // Visible text length; near 0 is a blank or still-loading page.
 }
-
-/** The page viewport shared by Chrome, headless-shell, Lightpanda and Obscura. */
-export const DEFAULT_VIEWPORT = { width: 1120, height: 780 } as const;
 
 export interface OpenOptions {
   headless?: boolean;
@@ -71,6 +69,8 @@ export interface OpenOptions {
   allowedDomains?: string[] | null;
   /** Fill in what the engine lacks (Obscura: iterable select.selectedOptions) so snapshot reads the page as in Chrome. */
   compat?: boolean;
+  /** Override page viewport metrics (applied before initial navigation). */
+  viewport?: Viewport | null;
 }
 
 export class Browser {
@@ -126,19 +126,21 @@ export class Browser {
           const stale = instance.tabs.openTabs(instance.context);
           instance.page = await instance.context.newPage();
           for (const page of stale) await page.close();
-          await instance.page.goto(url, { waitUntil: "load" });
         } else {
           instance.page = await instance.tabs.rememberedTab(instance.context);
         }
         instance.cdp = await instance.context.newCDPSession(instance.page);
+        if (options.viewport) await instance.setViewport(options.viewport.width, options.viewport.height);
         instance.downloads.allow(instance.context);
         instance.sending.watch(instance.context);
+        if (url) await instance.page.goto(url, { waitUntil: "load" });
         await instance.tabs.rememberTab(instance.context, instance.page, instance.attached, instance.keepsTab);
         return instance;
       }
       // launch() uses a throwaway profile. Never point this at a signed-in profile.
+      const viewport = options.viewport ?? resolveViewport();
       instance.browser = await chromium.launch({ channel: "chrome", headless: options.headless ?? true });
-      instance.context = await instance.browser.newContext({ viewport: { ...DEFAULT_VIEWPORT } });
+      instance.context = await instance.browser.newContext({ viewport: { ...viewport } });
       instance.page = await instance.context.newPage();
       instance.cdp = await instance.context.newCDPSession(instance.page);
       instance.downloads.allow(instance.context);

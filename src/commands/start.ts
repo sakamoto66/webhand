@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import * as agent from "../agent/index.ts";
 import { Budget } from "../agent/index.ts";
 import type { Args } from "../args.ts";
+import { formatViewport, resolveViewport, type Viewport } from "../browser/index.ts";
 import { describeError, quote } from "../core/format.ts";
 import { gitState, maskUrls, pageEvent, Recorder, safeUrl } from "../core/metrics.ts";
 import type { Plan, Step, Value } from "../core/types.ts";
@@ -53,6 +54,7 @@ interface StartTarget {
   login: auth.SavedLogin | null;
   batchRow: batch.ResolvedBatchRow | null;
   resolvedParams: Record<string, string>;
+  viewport: Viewport;
 }
 
 /** The runbook, service, saved login, engine and Chrome the arguments ask for. Nothing is opened. */
@@ -95,7 +97,8 @@ function resolveTarget(args: Args): StartTarget {
   if (args.download_dir && chrome !== "linux") {
     throw new CliExit("--download-dir needs Chrome on this machine: the Windows Chrome cannot save to its paths");
   }
-  return { book, service, serviceName, profile, chrome, note, engine, login, batchRow, resolvedParams };
+  const viewport = resolveViewport(service?.viewport);
+  return { book, service, serviceName, profile, chrome, note, engine, login, batchRow, resolvedParams, viewport };
 }
 
 /**
@@ -293,6 +296,7 @@ async function openStartPage(
       runbook: state.runbook,
       service: serviceName,
       view: state.view,
+      viewport: formatViewport(target.viewport),
       max_attempts: args.max_attempts,
       started_at: new Date().toISOString(),
     });
@@ -392,6 +396,7 @@ export async function startSession(args: Args): Promise<{
     profile: target.profile,
     chrome: target.chrome,
     engine: target.engine.id,
+    viewport: target.viewport,
   });
   let harState: HarState | null = null;
   try {
