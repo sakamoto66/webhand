@@ -237,6 +237,8 @@ networkingMode=mirrored
 | `WEBHAND_HOME` | `~/.webhand` | ユーザーデータの保存ルート（`services/`, `memory/`, `runs/`, `state/`） |
 | `WEBHAND_RUNS_KEEP_DAYS` | `30` | `start` が、この日数より古い実行フォルダを1日1回まで削除する。`0` ですべて残す |
 | `WEBHAND_CHROME` | `auto` | `--chrome` の既定値（`auto`, `linux`, `windows`） |
+| `WEBHAND_CHROME_BIN` | *(PATH)* | `--engine chrome` / `auto` で `google-chrome` の代わりに使う Chromium 互換バイナリの明示パス |
+| `WEBHAND_CHROME_ARGS` | *(なし)* | Chromium バイナリに渡す追加のコマンドライン引数（空白区切り・クォート対応。例: `--fingerprint=... --no-sandbox`） |
 | `WEBHAND_ENGINE` | `auto` | `--engine` の既定値（`auto`, `chrome`, `headless-shell`, `lightpanda`, `obscura`, `browser-run`, `kitesurf`） |
 | `WEBHAND_MEMORY` | `1` | `0` でサイト記憶の記録と提示を停止（互換名: `WEBHAND_KNOWLEDGE`） |
 | `WEBHAND_MEMORY_USE` | `1` | `0` で記録は続けつつ Jev への提示だけを停止（互換名: `WEBHAND_KNOWLEDGE_USE`） |

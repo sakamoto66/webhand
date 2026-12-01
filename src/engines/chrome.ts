@@ -61,10 +61,57 @@ function windowsLocalAppData(): string {
   return run("wslpath", ["-u", folder]);
 }
 
+/** Returns the custom Chrome-family binary path from WEBHAND_CHROME_BIN, or null when unset/blank. */
+export function customChromeBin(): string | null {
+  return process.env.WEBHAND_CHROME_BIN?.trim() || null;
+}
+
+/** Splits WEBHAND_CHROME_ARGS into tokens without a shell, supporting quotes and backslash escapes outside '...'. */
+export function parseChromeArgs(raw: string | undefined): string[] {
+  if (!raw?.trim()) return [];
+  const tokens: string[] = [];
+  let current = "";
+  let inToken = false;
+  let activeQuote: "'" | '"' | null = null;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (activeQuote) {
+      if (ch === activeQuote) {
+        activeQuote = null;
+      } else if (activeQuote === '"' && ch === "\\" && i + 1 < raw.length) {
+        current += raw[++i];
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      activeQuote = ch;
+      inToken = true;
+    } else if (ch === "\\" && i + 1 < raw.length) {
+      current += raw[++i];
+      inToken = true;
+    } else if (/\s/.test(ch)) {
+      if (inToken) {
+        tokens.push(current);
+        current = "";
+        inToken = false;
+      }
+    } else {
+      current += ch;
+      inToken = true;
+    }
+  }
+  if (activeQuote) throw new SessionError("WEBHAND_CHROME_ARGS has an unclosed quote");
+  if (inToken) tokens.push(current);
+  return tokens;
+}
+
 /** Returns ['linux' or 'windows', a note for the person when auto fell back]. */
 export function chooseChrome(choice: string): [string, string | null] {
   if (!CHROMES.includes(choice)) throw new SessionError(`Unknown --chrome ${quote(choice)}`);
   if (choice === "linux") return ["linux", null];
+  if (choice === "auto" && customChromeBin()) return ["linux", null];
   let reason: string | null = null;
   if (!probes.onWsl()) reason = "not running on WSL";
   else if (!probes.windowsChrome()) reason = "chrome.exe was not found on Windows";
@@ -111,7 +158,7 @@ export function browserUrl(url: string, chrome: string): string {
 export function chromeArgs(
   executable: string,
   userDataDir: string,
-  options: { headed: boolean; shell?: boolean; viewport?: Viewport },
+  options: { headed: boolean; shell?: boolean; viewport?: Viewport; extraArgs?: string[] },
 ): string[] {
   const viewport = options.viewport ?? DEFAULT_VIEWPORT;
   const args = [
@@ -126,6 +173,7 @@ export function chromeArgs(
     options.shell
       ? `--window-size=${viewport.width},${viewport.height}`
       : `--window-size=${viewport.width},${viewport.height + 87}`,
+    ...(options.extraArgs ?? []),
     "about:blank",
   ];
   if (!options.headed && !options.shell) args.splice(1, 0, "--headless=new");
@@ -136,6 +184,7 @@ export function chromeArgs(
 export async function launchChrome(executable: string, options: StartOptions & { shell?: boolean }): Promise<State> {
   const { headed, profile, chrome, shell } = options;
   const viewport = options.viewport ?? DEFAULT_VIEWPORT;
+  const extraArgs = shell ? [] : parseChromeArgs(process.env.WEBHAND_CHROME_ARGS);
   let folder: string;
   if (profile) {
     folder = profileDir(chrome, profile);
@@ -149,7 +198,7 @@ export async function launchChrome(executable: string, options: StartOptions & {
     folder = mkdtempSync(join(tmpdir(), "webhand-"));
   }
   const userDataDir = chrome === "windows" ? probes.toWindows(folder) : folder;
-  const [command, ...args] = chromeArgs(executable, userDataDir, { headed, shell, viewport });
+  const [command, ...args] = chromeArgs(executable, userDataDir, { headed, shell, viewport, extraArgs });
   const child = spawn(command, args, {
     detached: true, // its own process group, so it outlives this CLI call and stops as a group
     stdio: "ignore",
@@ -261,8 +310,14 @@ export const chrome: Engine = {
       executable = probes.windowsChrome();
       if (!executable) throw new SessionError("chrome.exe was not found on Windows");
     } else {
-      executable = which("google-chrome");
-      if (!executable) throw new SessionError("google-chrome was not found");
+      const custom = customChromeBin();
+      if (custom) {
+        if (!isFile(custom)) throw new SessionError(`WEBHAND_CHROME_BIN was not found: ${quote(custom)}`);
+        executable = custom;
+      } else {
+        executable = which("google-chrome");
+        if (!executable) throw new SessionError("google-chrome was not found");
+      }
     }
     return launchChrome(executable, options);
   },

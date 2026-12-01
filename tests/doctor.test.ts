@@ -1,6 +1,7 @@
 /** Tests for `webhand doctor`: environment diagnostics without network calls or secret leakage. */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FAILED, OK } from "../src/commands/context.ts";
@@ -147,4 +148,24 @@ test("doctor marks missing headless shell as INFO and summarizes workspace and u
   expect(out).toContain("1 services, 1 runbooks (1 approved, 0 draft), 0 profiles, 1 logins, 0 active sessions");
   expect(out).toContain("1 unusable check file(s): broken/bad");
   expect(out).not.toContain("top-secret-cookie");
+});
+
+test("doctor validates WEBHAND_CHROME_BIN when set", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "webhand-doctor-bin-"));
+  const bin = join(dir, "cloak-chrome");
+  writeFileSync(bin, "");
+
+  vi.stubEnv("WEBHAND_CHROME_BIN", bin);
+  const ok = await cli("doctor");
+  expect(ok.code).toBe(OK);
+  expect(ok.out).toContain("[OK]   chrome");
+  expect(ok.out).toContain(`linux (${bin}) [WEBHAND_CHROME_BIN]`);
+
+  const missing = join(dir, "missing-chrome");
+  vi.stubEnv("WEBHAND_CHROME_BIN", missing);
+  const fail = await cli("doctor");
+  expect(fail.code).toBe(FAILED);
+  expect(fail.out).toContain("[FAIL] chrome");
+  expect(fail.out).toContain("WEBHAND_CHROME_BIN was not found");
+  expect(fail.out).toContain("fix:");
 });

@@ -237,6 +237,8 @@ With `--har PATH` on `start` (Chrome or `headless-shell` only), webhand runs a d
 | `WEBHAND_HOME` | `~/.webhand` | User data root (`services/`, `memory/`, `runs/`, `state/`) |
 | `WEBHAND_RUNS_KEEP_DAYS` | `30` | `start` removes run folders older than this many days, at most once a day. `0` keeps all |
 | `WEBHAND_CHROME` | `auto` | Default for `--chrome` (`auto`, `linux`, `windows`) |
+| `WEBHAND_CHROME_BIN` | *(PATH)* | Explicit path to a Chromium-compatible binary used by `--engine chrome` / `auto` instead of `google-chrome` |
+| `WEBHAND_CHROME_ARGS` | *(none)* | Extra command-line flags passed to the Chromium binary (whitespace-separated, quotes supported), e.g. `--fingerprint=... --no-sandbox` |
 | `WEBHAND_ENGINE` | `auto` | Default for `--engine` (`auto`, `chrome`, `headless-shell`, `lightpanda`, `obscura`, `browser-run`, `kitesurf`) |
 | `WEBHAND_MEMORY` | `1` | Set `0` to disable site-memory recording and offering (legacy: `WEBHAND_KNOWLEDGE`) |
 | `WEBHAND_MEMORY_USE` | `1` | Set `0` to keep recording but stop offering site memory to Jev (legacy: `WEBHAND_KNOWLEDGE_USE`) |

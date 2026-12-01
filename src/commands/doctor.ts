@@ -2,10 +2,16 @@
 
 import type { Args } from "../args.ts";
 import { SessionError } from "../core/errors.ts";
+import { quote } from "../core/format.ts";
 import { packageVersion } from "../core/fs.ts";
-import { probes as chromeProbes, listProfiles, chooseChrome as pickChrome } from "../engines/chrome.ts";
+import {
+  probes as chromeProbes,
+  customChromeBin,
+  listProfiles,
+  chooseChrome as pickChrome,
+} from "../engines/chrome.ts";
 import { shellProbe } from "../engines/headless-shell.ts";
-import { which } from "../engines/process.ts";
+import { isFile, which } from "../engines/process.ts";
 import * as auth from "../storage/auth.ts";
 import * as checkfile from "../storage/checkfile.ts";
 import * as runbook from "../storage/runbook/index.ts";
@@ -100,6 +106,22 @@ function checkChrome(choice: string): { check: DoctorCheck; resolved: string | n
         status: "FAIL",
         detail: "chrome.exe was not found on Windows",
         fix: "Install Google Chrome on Windows or pass --chrome linux.",
+      },
+    };
+  }
+
+  const custom = customChromeBin();
+  if (custom) {
+    if (isFile(custom)) {
+      return { resolved, check: { name: "chrome", status: "OK", detail: `linux (${custom}) [WEBHAND_CHROME_BIN]` } };
+    }
+    return {
+      resolved: null,
+      check: {
+        name: "chrome",
+        status: "FAIL",
+        detail: `WEBHAND_CHROME_BIN was not found: ${quote(custom)}`,
+        fix: "Set WEBHAND_CHROME_BIN to an existing Chromium-compatible binary, or unset it to use google-chrome.",
       },
     };
   }

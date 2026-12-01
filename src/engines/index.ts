@@ -1,7 +1,7 @@
 /** Every engine --engine can name, one file each. session.ts starts and stops them through this table. */
 
 import { browserRun } from "./browser-run.ts";
-import { chrome } from "./chrome.ts";
+import { chrome, customChromeBin } from "./chrome.ts";
 import { headlessShell, shellProbe } from "./headless-shell.ts";
 import { kitesurf } from "./kitesurf.ts";
 import { lightpanda } from "./lightpanda.ts";
@@ -28,16 +28,16 @@ export function hostName(id: string, chromeHost: string): string {
 
 /**
  * What auto means. A run that needs no window and no saved profile uses the headless shell when one is installed:
- * half the memory, the same results. A window or a profile keeps Chrome, and so does
+ * half the memory, the same results. A window, a profile, setting WEBHAND_CHROME_BIN, or
  * asking for the Windows Chrome (--chrome windows; --chrome auto only says "use it if you can", and a headless run
- * gains nothing from it). A missing shell falls back to Chrome quietly: that is what the run used before. A named
- * engine is taken as asked. `chrome` is what --chrome asked for, not where it resolved to.
+ * gains nothing from it) keeps Chrome. A missing shell falls back to Chrome quietly: that is what the run used before.
+ * A named engine is taken as asked. `chrome` is what --chrome asked for, not where it resolved to.
  */
 export function chooseEngine(
   engine: string,
   options: { headed: boolean; profile: string | null; chrome: string },
 ): string {
   if (engine !== "auto") return engine;
-  if (options.headed || options.profile || options.chrome === "windows") return "chrome";
+  if (options.headed || options.profile || options.chrome === "windows" || customChromeBin()) return "chrome";
   return shellProbe.binary() ? "headless-shell" : "chrome";
 }
