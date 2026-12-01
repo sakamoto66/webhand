@@ -44,7 +44,7 @@
 
 | ID | 対象ファイル | 対策概要 | 期待効果（Golden / 実測） | ステータス |
 | --- | --- | --- | --- | --- |
-| `J1` | `src/policies/jev-questions.ts` | `*_target` 質問から操作選択用の冗長な `rules` 重複を除去（`TARGET` 等のみ保持） | `hotel` -38.8%, `hotel_read` -42.4%, `settings_whole` -13.8%, `dense` -4.2% | `DONE (ローカル検証済み)` |
+| `J1` | `src/policies/jev-questions.ts` | `*_target` 質問から操作選択用の冗長な `rules` 重複を除去（`TARGET` 等のみ保持） | Golden: `hotel` -38.8%, `hotel_read` -42.4% / 実 Jev A/B: `in/call` **-21.4%**, 合計 **-15.1%** | `DONE` (`perf/jev-target-rules`) |
 | `J2` | `src/policies/jev-questions.ts` | `targetCriterion` を `SELECT` と同様に `[index] label` 形式へ簡略化（属性は `state.elements` 側で送信済み） | `dense` 約 -22%, `settings_whole` 約 -17% | `TODO` |
 | `J3` | `src/policies/base.ts` | `state.page.text` と `state.page.read.text` の重複排除、および `state.action_history` の重複 `url` 整理 | `state` ペイロード削減 | `TODO` |
 | `J4` | 調査・対策未定 | `shopping_admin`（OpenCode / `big-pickle`）での `STUCK`（3 回変化なし）・`NEEDS_VALUE` ループによる calls 増大の抑制 | `calls/run` 削減 | `TODO` |
@@ -62,4 +62,10 @@
     - `hotel_read`: `21,202 -> 12,205`（`-8,997 chars` / **`-42.4%`**）
     - `settings_whole`: `17,151 -> 14,779`（`-2,372 chars` / **`-13.8%`**）
     - `dense`: `55,993 -> 53,621`（`-2,372 chars` / **`-4.2%`**）
-  - 変更された Golden キーは `questions` / `body` / `questions_after` / `questions_read` のみ。実 Jev A/B 計測はユーザー許可待ち。
+  - 変更された Golden キーは `questions` / `body` / `questions_after` / `questions_read` のみ。
+  - **実 Jev A/B 計測**（`hotel_filter,guest_add,settings_long`, `--agent agy --model gemini-4-hydrogen-medium`, 記録: `runs/batch/ab-j1-20261201/{baseline,j1}/results.jsonl`）:
+    - 精度・完了率: Baseline `3/3 verified`（全件 `attempt=1`）→ `J1` **`3/3 verified`**（全件 `attempt=1`、回帰なし）
+    - 合計 Jev（全 call が `choose`）: calls `15 -> 16`、**Jev 入力 `79,541 -> 66,660`（`-16.2%`）**、Jev 出力 `3,192 -> 3,542`、**Jev 合計 `82,733 -> 70,202`（`-15.1%`）**
+    - 1 call あたり: **`request_chars` `17,954.5 -> 12,280.1`（`-31.6%`）**、**`input_tokens / call` `5,302.7 -> 4,166.2`（`-21.4%`）**
+    - タスク別 Jev 入力: `hotel_filter`（6→6 calls）`38,578 -> 26,522`（**`-31.3%`**）、`guest_add`（5→5 calls）`16,264 -> 11,994`（**`-26.3%`**）、`settings_long`（4→5 calls）`24,699 -> 28,144`（`+13.9%`、ただし `in/call` は `6,174.8 -> 5,628.8` で **`-8.8%`**）
+    - ホスト LLM 合計（3 タスク）: `340,862 -> 319,318`（`-6.3%`）
