@@ -59,6 +59,16 @@ function actionLooping(history: HistoryEntry[], attempt = 1): boolean {
   );
 }
 
+const NON_REPEAT_KINDS = new Set(["wait", "human", "answer", "verify", "recovery", MISSING, STALE]);
+
+/** v2: the exact same executed action ran twice in a row on the same URL without changing the page. */
+function repeatedNoEffect(history: HistoryEntry[], attempt = 1): boolean {
+  const recent = sinceAnswer(history, attempt).slice(-2);
+  if (recent.length < 2) return false;
+  if (!recent.every((h) => h.page_changed === false && !NON_REPEAT_KINDS.has(String(h.kind ?? "")))) return false;
+  return actionKey(recent[0]) === actionKey(recent[1]);
+}
+
 /** How many frames, canvases, and plugin objects the page has: parts webhand cannot see into. */
 export function unseenParts(page: Page): number {
   const unseen = (page.status?.unseen ?? {}) as Record<string, number>;
@@ -98,6 +108,7 @@ export function stopReason(
   if (plan.flow === "v2") {
     if (looping(history, attempt)) return [STUCK, "scrolled up and down three times with nothing else done"];
     if (actionLooping(history, attempt)) return [STUCK, "repeated the same actions in a loop with nothing else done"];
+    if (repeatedNoEffect(history, attempt)) return [STUCK, "repeated the same action twice without a page change"];
     if (missingInUnseen(history, page, attempt)) {
       return [STUCK, "the needed element was not offered twice, and the page has parts webhand cannot see"];
     }

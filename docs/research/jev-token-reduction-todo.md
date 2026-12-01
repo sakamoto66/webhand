@@ -47,7 +47,9 @@
 | `J1` | `src/policies/jev-questions.ts` | `*_target` 質問から操作選択用の冗長な `rules` 重複を除去（`TARGET` 等のみ保持） | Golden: `hotel` -38.8%, `hotel_read` -42.4% / 実 Jev A/B: `in/call` **-21.4%**, 合計 **-15.1%** | `DONE` (`perf/jev-target-rules`) |
 | `J2` | `src/policies/jev-questions.ts` | `targetCriterion` を `SELECT` と同様に `[index] label` 形式へ簡略化（属性は `state.elements` 側で送信済み） | Golden増分: `dense` **-23.3%**, `settings_whole` **-19.9%** / WebArena A/B (`J1`→`J2`): `choose in/call` **-17.3%**, 合計 **-50.0%** | `DONE` (`perf/jev-compact-criteria`) |
 | `J3` | `src/policies/base.ts` | `state.elements` を 1 行文字列形式（`[index] role "label" ... (OPS)`）に圧縮（非入力要素の空 `value:""` も省略） | Golden増分: `dense` **-35.3%** / WebArena A/B (`J2`→`J3`): `choose in/call` **-26.3%**, 合計 **-38.6%**（`J1`比 **-69.3%**） | `DONE` (`perf/jev-compact-elements`) |
-| `J4` | 調査・対策未定 | `shopping_admin`（OpenCode / `big-pickle`）での `STUCK`（3 回変化なし）・`NEEDS_VALUE` ループによる calls 増大の抑制 | `calls/run` 削減 | `TODO` |
+| `J4a` | `src/agent/guards.ts` | 汎用 `click`/`hover` ループ検知（同一 6 連続または `A↔B` 3 往復で `STUCK` 停止、`v2`） | `ATTEMPT_BUDGET` 30 calls 暴走を 6 calls へ抑止 | `DONE (ローカル検証済み)` (`perf/jev-action-loop-guard`) |
+| `J4b` | `src/agent/guards.ts` | 同一 `(kind, action, url)` が `page_changed=false` で 2 連続時に即 `STUCK` 停止（`v2`） | 無変化 3 連発（`STUCK` の 31.6%）を 2 回で停止 | `DONE (ローカル検証済み)` (`perf/jev-repeat-noop-guard`) |
+| `J4c` | スキル側 | 初回 `start --run` 時にゴール内の検索語・フィルタ値を `--value` へ渡す誘導強化 | `NEEDS_VALUE` 時の `values=0`（70.6%）削減 | `TODO` |
 | `J5` | `src/policies/base.ts` | `state.page.text` と `state.page.read.text` の重複排除、および `state.action_history` の重複 `url`/null 整理 | `state` ペイロード削減 | `TODO` |
 
 ---
@@ -106,3 +108,17 @@
     - 1 call あたり（`choose` のみ）: **`request_chars` `20,958.3 -> 17,921.6`（`-14.5%`）**、**`input_tokens / call` `8,383.6 -> 6,179.0`（`-26.3%`、`J1` 10,133.7 比では `-39.0%`）**
     - タスク別（`choose` `in/call` / 合計 Jev 入力）: `webarena_0`（15→12 calls）`in/call -31.7%`・入力 `-45.3%`、`webarena_11`（9→6 calls）`in/call -26.6%`・入力 `-51.1%`、`webarena_119`（14→14 calls）`in/call -19.3%`・入力 `-18.8%`
     - ホスト LLM 合計（3 タスク）: `462,719 -> 363,280`（`-21.5%`）、所要時間 `195.4s -> 150.2s`（`-23.1%`）
+
+---
+
+### `J4` 調査・実装（`shopping_admin` OpenCode / `big-pickle` ループ対策）
+- **フォレンジック調査結果**（`shopping_admin-all-2026-12-01-big-pickle` `v1` / `v2` / `v5` / `v6`）:
+  - `ATTEMPT_BUDGET`（106 回）: `page_changed=true` のクリック連打（`Purchase Date` 30 連発、`Customers` 26 回、`Edit ↔ Back` 15 往復、`Search ↔ Edit` 10 往復）がスクロール専用 `looping()` を素通りし毎回 30 calls 消費。
+  - `STUCK: three actions without a page change`（196 回）: **62 回（31.6%）** が全く同一アクションの 3 連発（`hover Marketing`/`Reports`/`Catalog`、`click Export`/`Open Nickname`/`Open From`/`Open to` 等）。
+  - `NEEDS_VALUE`（187 回）: **132 回（70.6%）** が `plan.values` 0 件での初回起動による停止。
+- **`J4a`（`perf/jev-action-loop-guard` / `perf/jev-repeat-noop-guard` に含む）**:
+  - `src/agent/guards.ts` に `actionLooping()` を追加し、`v2` で `click`/`hover` の同一 6 連続または `A↔B` 3 往復を検出時に `STUCK` 停止（`tasks/` 41 タスクの最大正当連続クリック `thermostat_set` 4 回には干渉しない）。
+  - 検証: `npm run check` / `npm run test:unit` PASS（25 ファイル / 353 テスト）。
+- **`J4b`（`perf/jev-repeat-noop-guard`）**:
+  - `src/agent/guards.ts` に `repeatedNoEffect()` を追加し、`v2` で同一 `(kind, action, url)` の `page_changed=false` 2 連続時（`wait`/`missing` 等除外）に 3 回目を待たず `STUCK` 停止。
+  - 実 Jev A/B 計測はユーザー許可待ち。

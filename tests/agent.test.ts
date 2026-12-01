@@ -570,6 +570,56 @@ test("v2: five identical clicks, answer resets, and fill actions do not trigger 
   expect(resFills.outcome).toBe("GOAL_REPORTED");
 });
 
+test("v2: two identical no-op actions on the same URL stop as STUCK, while different or non-action entries still wait for three", async () => {
+  const noop = (action: string, kind = "click", url = "u"): HistoryEntry => ({
+    ...entry(kind === "hover" ? "HOVER" : "CLICK", kind, false),
+    action,
+    url,
+  });
+
+  // 1. Two identical hover/click no-ops -> STUCK without asking Jev a 3rd time; v1 still waits for 3.
+  const sameTwo = [noop("Reports", "hover"), noop("Reports", "hover")];
+  const policy1 = new FakePolicy([]);
+  const v2Stop = await runAgent(new FakeBrowser(), policy1, { ...PLAN, flow: "v2" }, recorder, new Budget(), {
+    history: [...sameTwo],
+  });
+  expect(v2Stop.outcome).toBe("STUCK");
+  expect(v2Stop.detail).toContain("repeated the same action twice without a page change");
+  expect(policy1.calls).toHaveLength(0);
+
+  const v1Continue = await run(new FakeBrowser(), [new Decision("DONE")], new Budget(), [...sameTwo]);
+  expect(v1Continue.outcome).toBe("GOAL_REPORTED");
+
+  // 2. Two different no-op actions do not trigger repeatedNoEffect.
+  const diffTwo = [noop("Marketing", "hover"), noop("Reports", "hover")];
+  const resDiff = await runAgent(
+    new FakeBrowser(),
+    new FakePolicy([new Decision("DONE")]),
+    { ...PLAN, flow: "v2" },
+    recorder,
+    new Budget(),
+    { history: diffTwo },
+  );
+  expect(resDiff.outcome).toBe("GOAL_REPORTED");
+
+  // 3. wait and missing do not trigger repeatedNoEffect, and answer resets the window.
+  for (const ignored of [
+    [noop("WAIT", "wait"), noop("WAIT", "wait")],
+    [noop("NOT_VISIBLE", "missing"), noop("NOT_VISIBLE", "missing")],
+    [noop("Reports", "hover"), entry("ANSWER", "answer", true), noop("Reports", "hover")],
+  ]) {
+    const res = await runAgent(
+      new FakeBrowser(),
+      new FakePolicy([new Decision("DONE")]),
+      { ...PLAN, flow: "v2" },
+      recorder,
+      new Budget(),
+      { history: ignored },
+    );
+    expect(res.outcome).toBe("GOAL_REPORTED");
+  }
+});
+
 test("v2: two missing targets stop early on a page with a canvas, but not on a page without parts it cannot see", async () => {
   const missing = () => [entry("NOT_VISIBLE", "missing", false), entry("NOT_VISIBLE", "missing", false)];
   const withCanvas: Page = {
