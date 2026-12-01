@@ -77,6 +77,7 @@ describe.each(["lightpanda", "obscura"])("%s", (engine) => {
       const first = await RemoteBrowser.connect(socket);
       await first.goto(start);
       const before = await first.observe();
+      expect([before.w, before.h]).toEqual([1120, 780]);
       await first.close();
 
       // The next command finds the same page, not about:blank.

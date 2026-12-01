@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { Browser, type ViewChoice } from "../browser/index.ts";
+import { Browser, DEFAULT_VIEWPORT, type ViewChoice } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import { quote, sleep } from "../core/format.ts";
 import * as workspace from "../core/workspace.ts";
@@ -122,7 +122,9 @@ export function chromeArgs(
     "--hide-crash-restore-bubble",
     // Chrome's window includes 87px of browser UI, so 1120x867 shows a 1120x780 page. The headless shell has no UI:
     // its window is the page, so it takes the page size. The same viewport, or the two read different elements.
-    options.shell ? "--window-size=1120,780" : "--window-size=1120,867",
+    options.shell
+      ? `--window-size=${DEFAULT_VIEWPORT.width},${DEFAULT_VIEWPORT.height}`
+      : `--window-size=${DEFAULT_VIEWPORT.width},${DEFAULT_VIEWPORT.height + 87}`,
     "about:blank",
   ];
   if (!options.headed && !options.shell) args.splice(1, 0, "--headless=new");

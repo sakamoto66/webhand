@@ -7,7 +7,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { chmodSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
-import { Browser } from "../browser/index.ts";
+import { Browser, DEFAULT_VIEWPORT } from "../browser/index.ts";
 import { sleep } from "../core/format.ts";
 import { engineFor } from "../engines/index.ts";
 import type { Engine } from "../engines/types.ts";
@@ -22,12 +22,14 @@ async function attach(serve: Serve, port: number, child: ChildProcess): Promise<
   for (;;) {
     try {
       // about:blank gives the run its own tab; Lightpanda's placeholder tab is not one.
-      return await Browser.open("about:blank", {
+      const browser = await Browser.open("about:blank", {
         port,
         rememberTab: false,
         trackWindows: true, // Neither engine opens a second window for target=_blank or window.open: the log should say so
         compat: serve.compat,
       });
+      await browser.setViewport(DEFAULT_VIEWPORT.width, DEFAULT_VIEWPORT.height);
+      return browser;
     } catch (error) {
       if (child.exitCode !== null || performance.now() > deadline) throw error;
       await sleep(50);

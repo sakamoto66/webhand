@@ -46,6 +46,9 @@ export interface PageCheck {
   text_chars: number; // Visible text length; near 0 is a blank or still-loading page.
 }
 
+/** The page viewport shared by Chrome, headless-shell, Lightpanda and Obscura. */
+export const DEFAULT_VIEWPORT = { width: 1120, height: 780 } as const;
+
 export interface OpenOptions {
   headless?: boolean;
   /** Attach to the session Chrome on this port instead of launching a throwaway one. */
@@ -135,7 +138,7 @@ export class Browser {
       }
       // launch() uses a throwaway profile. Never point this at a signed-in profile.
       instance.browser = await chromium.launch({ channel: "chrome", headless: options.headless ?? true });
-      instance.context = await instance.browser.newContext({ viewport: { width: 1120, height: 780 } });
+      instance.context = await instance.browser.newContext({ viewport: { ...DEFAULT_VIEWPORT } });
       instance.page = await instance.context.newPage();
       instance.cdp = await instance.context.newCDPSession(instance.page);
       instance.downloads.allow(instance.context);
@@ -179,6 +182,16 @@ export class Browser {
   call(method: string, params: Record<string, unknown> = {}): Promise<any> {
     // biome-ignore lint/suspicious/noExplicitAny: see above.
     return this.cdp.send(method as any, params);
+  }
+
+  /** Makes a served engine report the same page geometry as Chrome. */
+  async setViewport(width = DEFAULT_VIEWPORT.width, height = DEFAULT_VIEWPORT.height): Promise<void> {
+    await this.cdp.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
   }
 
   /** Read-only evaluation. A navigation in progress surfaces as StalePage. */
