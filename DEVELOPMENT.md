@@ -33,7 +33,7 @@ User-scope runbooks are then read from the repository's `services/` (ignored by 
 
 ### Development & test environment variables
 
-For all user-facing environment variables (`TYPESAFE_API_KEY`, `TYPESAFE_MODEL`, `WEBHAND_HOME`, `WEBHAND_CHROME`, `WEBHAND_ENGINE`, `WEBHAND_FLOW`, `WEBHAND_MEMORY`, `CLOUDFLARE_*`, etc.), see [Reference — Environment variables](docs/reference.md#environment-variables). Variables used specifically during development and testing:
+For all user-facing environment variables (`TYPESAFE_API_KEY`, `TYPESAFE_MODEL`, `WEBHAND_HOME`, `WEBHAND_CHROME`, `WEBHAND_ENGINE`, `WEBHAND_MEMORY`, `CLOUDFLARE_*`, etc.), see [Reference — Environment variables](docs/reference.md#environment-variables). Variables used specifically during development and testing:
 
 | Variable | Purpose |
 | --- | --- |

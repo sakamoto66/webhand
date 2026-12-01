@@ -317,8 +317,8 @@ export class JevPolicy implements Policy {
         return decision;
       }
     }
-    // Flow v1 offers no operations beyond the viewport to leave out, and two-stage narrows the page its own way.
-    if (plan.context === "visible" && plan.flow === "v2" && !plan.two_stage) {
+    // Two-stage narrows the page its own way.
+    if (plan.context === "visible" && !plan.two_stage) {
       return this.chooseVisibleFirst(whole, plan, history);
     }
     return this.chooseFrom(whole, plan, history);

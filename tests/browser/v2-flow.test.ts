@@ -58,7 +58,7 @@ test("v2: choosing an element beyond the viewport scrolls to it, then acts on it
     { operation: "CLICK", label: "Weekly summary on" },
     { operation: "CLICK", label: "Save settings" },
   ];
-  const plan = { goal: settings.GOAL, steps: [], values: [], flow: "v2" as const };
+  const plan = { goal: settings.GOAL, steps: [], values: [] };
   const result = await runAgent(browser, new ScriptedPolicy(script), plan, recorder);
   recorder.close();
   expect(result.outcome).toBe("GOAL_REPORTED");
@@ -81,7 +81,6 @@ test("v1 refuses every action while the form's own text keeps changing; v2 check
     await open(signup.startUrl(ROOT), view);
     const log = join(tmpPath(), "run.jsonl");
     const recorder = new Recorder(log);
-    const v2 = view ? { ...plan, flow: "v2" as const } : plan;
     // Jev takes seconds to answer; here, longer than one tick of the page.
     const scripted = new ScriptedPolicy(signup.SCRIPT);
     const slow = {
@@ -93,7 +92,7 @@ test("v1 refuses every action while the form's own text keeps changing; v2 check
         return scripted.choose(...args);
       },
     };
-    const result = await runAgent(browser, slow, v2, recorder, new Budget(30, 6));
+    const result = await runAgent(browser, slow, plan, recorder, new Budget(30, 6));
     recorder.close();
     const stale = readFileSync(log, "utf8")
       .trim()
@@ -130,7 +129,7 @@ test("v2: a whole page over Jev's token limit is fitted; the target a few screen
   const catalog = await loadTask("catalog_big");
   await browser.close();
   await open(catalog.startUrl(ROOT), { whole: true });
-  const plan = { goal: catalog.GOAL, steps: [], values: [], flow: "v2" as const };
+  const plan = { goal: catalog.GOAL, steps: [], values: [] };
   const page = await browser.observe();
   const [, targets, controls] = actionSpace(page.actions);
   const [questions] = buildQuestions(plan, targets, controls, valueChoices(plan));

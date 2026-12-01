@@ -137,12 +137,10 @@ export interface Plan {
   /** Files Claude allows the run to upload: label and absolute path. Jev chooses a label, never a path. */
   files?: Value[];
   notes?: string[];
-  /** v2: Claude's answers to Jev's questions (`webhand answer`). They continue the same attempt, so Jev sees them. */
+  /** Claude's answers to Jev's questions (`webhand answer`). They continue the same attempt, so Jev sees them. */
   instructions?: string[];
   attempt?: number;
   service?: { description: string; facts: string[] } | null;
-  /** v2: the page is offered whole (elements beyond the viewport with their own operations). */
-  flow?: "v2" | null;
   /** Claude's criterion for choosing one item of a long list; the run compares before it acts. */
   compare?: string | null;
   /** What the comparison found in this attempt. */
@@ -166,7 +164,7 @@ export interface Plan {
   /** Coarse-to-fine 2-stage Jev selection (region first, then elements in that region). */
   two_stage?: boolean;
   /**
-   * What Jev is shown: "visible" (the viewport's elements first, the whole page when none serves; flow v2), "whole" (the
+   * What Jev is shown: "visible" (the viewport's elements first, the whole page when none serves), "whole" (the
    * whole observation at once), or "scored" (2-axis noul area scoring). `start` always sets it; unset means "whole".
    */
   context?: "visible" | "whole" | "scored";

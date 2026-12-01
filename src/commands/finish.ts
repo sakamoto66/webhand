@@ -77,8 +77,8 @@ export async function commandFinish(args: Args): Promise<number> {
     session.clear();
   }
   const plan = state.plan;
-  // v2: a run that finished as done marks its steps as the way that worked.
-  if (args.status === "done" && plan.flow === "v2" && memoryEnabled()) {
+  // A run that finished as done marks its steps as the way that worked.
+  if (args.status === "done" && memoryEnabled()) {
     new SiteMemory().confirm(state.history);
   }
   const outcomes = [...state.outcomes, { attempt: plan.attempt, outcome: state.outcome, reason: args.reason }];

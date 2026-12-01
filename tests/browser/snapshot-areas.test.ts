@@ -344,7 +344,6 @@ test("end-to-end scored context selects and executes deep card 420 on catalog_de
     goal: "Add Sage Cushion 420 to cart",
     steps: [{ actor: "jev", instruction: "Click Add Sage Cushion 420 to cart" }],
     values: [],
-    flow: "v2",
     context: "scored",
   };
 
@@ -418,7 +417,6 @@ test("end-to-end scored context packs bottom appendix text and top form separate
     goal: "Read the final confirmation code from the appendix and submit it in the top form",
     steps: [{ actor: "jev", instruction: "Enter confirmation code and submit" }],
     values: [{ label: "code", value: "AUD-7492-QM" }],
-    flow: "v2",
     context: "scored",
   };
 

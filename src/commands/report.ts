@@ -6,7 +6,7 @@ import type * as session from "../storage/session.ts";
 import { OK, print, UNCERTAIN } from "./context.ts";
 import { attemptLabel, hasRegionFilter } from "./shared.ts";
 
-/** Outcomes after which `answer` continues the same attempt (v2). */
+/** Outcomes after which `answer` continues the same attempt. */
 export const ANSWERABLE: string[] = [
   agent.ESCALATE,
   agent.STUCK,
@@ -30,10 +30,6 @@ const OUTCOME_DIAGNOSIS: Record<string, string> = {
 };
 
 const DEFAULT_NEXT_HINT = "NEXT: replan --reason '...' [--restart], act, or finish";
-const OUTCOME_NEXT_HINTS: Record<string, string> = {
-  [agent.GOAL_REPORTED]: "Check the page against the goal. If it is met: finish --status done. Otherwise: replan",
-  [agent.JEV_FAILED]: "Nothing was executed. Run again, replan, or act",
-};
 
 /**
  * What was found, since it comes from signs only and may not block the goal: always for sign_in (any password field
@@ -45,7 +41,7 @@ const PAGE_STATUS_SIGNS: Record<string, string> = {
   dialog: "an open dialog",
 };
 
-/** v2: parts of the page webhand cannot see into, said plainly so that Claude looks for another way. */
+/** Parts of the page webhand cannot see into, said plainly so that Claude looks for another way. */
 function unseenHint(page: Page): string {
   if (!agent.unseenParts(page)) return "";
   const unseen = (page.status?.unseen ?? {}) as Record<string, number>;
@@ -123,7 +119,7 @@ export function report(state: session.State, result: agent.AgentResult): number 
       : render(state.page, { ...COMPACT_RENDER_OPTIONS, compactRegions, ...baseline });
   print(`${recentActions(state)}\n${pageView}`);
   if (result.context_areas) print(`AREAS: shown ${result.context_areas.shown}/${result.context_areas.total}`);
-  if (state.plan.flow === "v2" && ANSWERABLE.includes(outcome)) {
+  if (ANSWERABLE.includes(outcome)) {
     print(`WHY: ${diagnose(state, outcome, result.detail)}`);
     print(
       "NEXT: answer --note '...' [--value 'LABEL=VALUE'] [--url URL] continues this attempt; replan changes the plan; " +
@@ -131,6 +127,6 @@ export function report(state: session.State, result: agent.AgentResult): number 
     );
     return OK;
   }
-  print(OUTCOME_NEXT_HINTS[outcome] ?? DEFAULT_NEXT_HINT);
+  print(DEFAULT_NEXT_HINT);
   return OK;
 }

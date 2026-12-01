@@ -11,14 +11,10 @@ import { commandRun } from "./run.ts";
 import { mergeValues, openPage, parseFiles, parseValues, requireSession, resolveCliUrl } from "./shared.ts";
 import type { CommandDef } from "./types.ts";
 
-/** v2: Claude answers Jev's question. The same attempt continues: history and budget are kept. */
+/** Claude answers Jev's question. The same attempt continues: history and budget are kept. */
 async function commandAnswer(args: Args): Promise<number> {
   const state = requireSession();
   const plan = state.plan;
-  if (plan.flow !== "v2") {
-    print("REJECTED: answer is for --flow v2. Use replan");
-    return FAILED;
-  }
   if (!ANSWERABLE.includes(state.outcome)) {
     print(
       `REJECTED: nothing is waiting for an answer (${state.outcome ?? "the run is not stopped"}). Run: webhand run`,

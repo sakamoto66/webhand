@@ -22,7 +22,7 @@ export interface RenderBaseline {
 export interface RenderOptions {
   /** Include the ELEMENTS list. When false (e.g. GOAL_REPORTED), prints a one-line count instead. */
   elements?: boolean;
-  /** Include offscreen elements (`at` set in flow v2). When false, summarizes them in one line. */
+  /** Include offscreen elements (`at` set). When false, summarizes them in one line. */
   offscreenElements?: boolean;
   /** Cap printed `<select>` options per dropdown (undefined prints all options). */
   maxOptions?: number;
@@ -240,7 +240,6 @@ export function describePlan(plan: Plan, view: runbook.View | null = null): stri
   if (plan.two_stage) lines.push("TWO-STAGE: on");
   if (plan.context && plan.context !== "visible") lines.push(`CONTEXT: ${plan.context}`);
   if (plan.recover) lines.push("RECOVER: on");
-  if (plan.flow) lines.push(`FLOW: ${plan.flow}`);
   return lines.join("\n");
 }
 

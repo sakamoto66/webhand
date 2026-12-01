@@ -192,7 +192,7 @@ export async function runAgent(
   };
 
   while (true) {
-    const stop = stopReason(plan, history, page, attempt, budget, decisions);
+    const stop = stopReason(history, page, attempt, budget, decisions);
     if (stop) {
       const stopped = await stopOrRecover(...stop);
       if (stopped) return stopped;

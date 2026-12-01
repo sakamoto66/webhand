@@ -41,7 +41,7 @@ import {
   viewOptions,
 } from "./options.ts";
 import { report } from "./report.ts";
-import { attach, browserView, FLOWS } from "./shared.ts";
+import { attach, browserView } from "./shared.ts";
 import { startSession } from "./start.ts";
 import type { CommandDef } from "./types.ts";
 
@@ -150,7 +150,7 @@ async function commandQuery(args: Args): Promise<number> {
       readOnly: inForce(state),
       page: state.page,
       decisions: state.attempt_decisions,
-      memory: state.plan.flow === "v2" && memoryEnabled() ? new SiteMemory(undefined, memoryUseEnabled()) : undefined,
+      memory: memoryEnabled() ? new SiteMemory(undefined, memoryUseEnabled()) : undefined,
       onChange: (page) => {
         state.page = page;
         session.save(state);
@@ -280,7 +280,6 @@ export const queryCommand: CommandDef = {
         help: "Also close Chrome and finish as blocked/error if Jev does not reach GOAL_REPORTED",
       },
       { name: "har", type: "string", metavar: "PATH", help: "Record HTTP traffic to a HAR 1.2 file" },
-      { name: "flow", type: "string", choices: [...FLOWS], default: process.env.WEBHAND_FLOW || "v2" },
       { name: "session", type: "string", default: "new" },
       { name: "auth", type: "string", metavar: "NAME" },
       chromeOption(),

@@ -456,28 +456,25 @@ const entry = (operation: string, kind: string, changed: boolean): HistoryEntry 
   page_changed: changed,
 });
 
-test("v2: three round trips of scrolling stop the run as STUCK, though every scroll changed the page", async () => {
+test("three round trips of scrolling stop the run as STUCK, though every scroll changed the page", async () => {
   const history = ["SCROLL_DOWN", "SCROLL_UP", "SCROLL_DOWN", "SCROLL_UP", "SCROLL_DOWN", "SCROLL_UP"].map((op) =>
     entry(op, "scroll", true),
   );
   const policy = new FakePolicy([]);
-  const v2 = await runAgent(new FakeBrowser(), policy, { ...PLAN, flow: "v2" }, recorder, new Budget(), { history });
-  expect(v2.outcome).toBe("STUCK");
-  expect(v2.detail).toContain("scrolled up and down");
+  const res = await runAgent(new FakeBrowser(), policy, { ...PLAN }, recorder, new Budget(), { history });
+  expect(res.outcome).toBe("STUCK");
+  expect(res.detail).toContain("scrolled up and down");
   expect(policy.calls).toHaveLength(0); // Jev was not asked again.
-  // v1 is unchanged: the same history is not a stop.
-  const v1 = await run(new FakeBrowser(), [new Decision("DONE")], new Budget(), [...history]);
-  expect(v1.outcome).toBe("GOAL_REPORTED");
 });
 
-test("v2: scrolling that is not a back and forth, or has another action between, is not a loop", async () => {
+test("scrolling that is not a back and forth, or has another action between, is not a loop", async () => {
   const down = ["SCROLL_DOWN", "SCROLL_DOWN", "SCROLL_UP", "SCROLL_DOWN", "SCROLL_UP", "SCROLL_DOWN"].map((op) =>
     entry(op, "scroll", true),
   );
   const result = await runAgent(
     new FakeBrowser(),
     new FakePolicy([new Decision("DONE")]),
-    { ...PLAN, flow: "v2" },
+    { ...PLAN },
     recorder,
     new Budget(),
     { history: down },
@@ -485,25 +482,22 @@ test("v2: scrolling that is not a back and forth, or has another action between,
   expect(result.outcome).toBe("GOAL_REPORTED");
 });
 
-test("v2: six identical click/hover actions or three A-B round trips stop as STUCK, even when page_changed is true", async () => {
+test("six identical click/hover actions or three A-B round trips stop as STUCK, even when page_changed is true", async () => {
   const clickEntry = (action: string, url = "u", kind = "click"): HistoryEntry => ({
     ...entry("CLICK", kind, true),
     action,
     url,
   });
 
-  // 1. Six identical clicks in a row -> STUCK without asking Jev; v1 is unaffected.
+  // 1. Six identical clicks in a row -> STUCK without asking Jev.
   const sameSix = Array.from({ length: 6 }, () => clickEntry("Purchase Date"));
   const policy1 = new FakePolicy([]);
-  const v2Same = await runAgent(new FakeBrowser(), policy1, { ...PLAN, flow: "v2" }, recorder, new Budget(), {
+  const sameRes = await runAgent(new FakeBrowser(), policy1, { ...PLAN }, recorder, new Budget(), {
     history: [...sameSix],
   });
-  expect(v2Same.outcome).toBe("STUCK");
-  expect(v2Same.detail).toContain("repeated the same actions in a loop");
+  expect(sameRes.outcome).toBe("STUCK");
+  expect(sameRes.detail).toContain("repeated the same actions in a loop");
   expect(policy1.calls).toHaveLength(0);
-
-  const v1Same = await run(new FakeBrowser(), [new Decision("DONE")], new Budget(), [...sameSix]);
-  expect(v1Same.outcome).toBe("GOAL_REPORTED");
 
   // 2. Three A <-> B round trips -> STUCK without asking Jev.
   const roundTrips = [
@@ -515,15 +509,15 @@ test("v2: six identical click/hover actions or three A-B round trips stop as STU
     clickEntry("Back", "u2"),
   ];
   const policy2 = new FakePolicy([]);
-  const v2Alt = await runAgent(new FakeBrowser(), policy2, { ...PLAN, flow: "v2" }, recorder, new Budget(), {
+  const altRes = await runAgent(new FakeBrowser(), policy2, { ...PLAN }, recorder, new Budget(), {
     history: roundTrips,
   });
-  expect(v2Alt.outcome).toBe("STUCK");
-  expect(v2Alt.detail).toContain("repeated the same actions in a loop");
+  expect(altRes.outcome).toBe("STUCK");
+  expect(altRes.detail).toContain("repeated the same actions in a loop");
   expect(policy2.calls).toHaveLength(0);
 });
 
-test("v2: five identical clicks, answer resets, and fill actions do not trigger actionLooping", async () => {
+test("five identical clicks, answer resets, and fill actions do not trigger actionLooping", async () => {
   const clickEntry = (action: string, kind = "click"): HistoryEntry => ({
     ...entry("CLICK", kind, true),
     action,
@@ -534,7 +528,7 @@ test("v2: five identical clicks, answer resets, and fill actions do not trigger 
   const resFive = await runAgent(
     new FakeBrowser(),
     new FakePolicy([new Decision("DONE")]),
-    { ...PLAN, flow: "v2" },
+    { ...PLAN },
     recorder,
     new Budget(),
     { history: five },
@@ -550,7 +544,7 @@ test("v2: five identical clicks, answer resets, and fill actions do not trigger 
   const resReset = await runAgent(
     new FakeBrowser(),
     new FakePolicy([new Decision("DONE")]),
-    { ...PLAN, flow: "v2" },
+    { ...PLAN },
     recorder,
     new Budget(),
     { history: afterAnswer },
@@ -562,7 +556,7 @@ test("v2: five identical clicks, answer resets, and fill actions do not trigger 
   const resFills = await runAgent(
     new FakeBrowser(),
     new FakePolicy([new Decision("DONE")]),
-    { ...PLAN, flow: "v2" },
+    { ...PLAN },
     recorder,
     new Budget(),
     { history: fills },
@@ -570,28 +564,25 @@ test("v2: five identical clicks, answer resets, and fill actions do not trigger 
   expect(resFills.outcome).toBe("GOAL_REPORTED");
 });
 
-test("v2: two identical no-op hover/scroll actions stop as STUCK, while counter clicks and non-matching entries wait for three", async () => {
+test("two identical no-op hover/scroll actions stop as STUCK, while counter clicks and non-matching entries wait for three", async () => {
   const noop = (action: string, kind = "click", url = "u"): HistoryEntry => ({
     ...entry(kind === "hover" ? "HOVER" : kind === "scroll" ? "SCROLL_DOWN" : "CLICK", kind, false),
     action,
     url,
   });
 
-  // 1. Two identical hover or scroll no-ops -> STUCK without asking Jev a 3rd time; v1 still waits for 3.
+  // 1. Two identical hover or scroll no-ops -> STUCK without asking Jev a 3rd time.
   for (const sameTwo of [
     [noop("Reports", "hover"), noop("Reports", "hover")],
     [noop("Scroll down", "scroll"), noop("Scroll down", "scroll")],
   ]) {
     const policy1 = new FakePolicy([]);
-    const v2Stop = await runAgent(new FakeBrowser(), policy1, { ...PLAN, flow: "v2" }, recorder, new Budget(), {
+    const stopRes = await runAgent(new FakeBrowser(), policy1, { ...PLAN }, recorder, new Budget(), {
       history: [...sameTwo],
     });
-    expect(v2Stop.outcome).toBe("STUCK");
-    expect(v2Stop.detail).toContain("repeated the same action twice without a page change");
+    expect(stopRes.outcome).toBe("STUCK");
+    expect(stopRes.detail).toContain("repeated the same action twice without a page change");
     expect(policy1.calls).toHaveLength(0);
-
-    const v1Continue = await run(new FakeBrowser(), [new Decision("DONE")], new Budget(), [...sameTwo]);
-    expect(v1Continue.outcome).toBe("GOAL_REPORTED");
   }
 
   // 2. Two different no-op actions do not trigger repeatedNoEffect.
@@ -599,7 +590,7 @@ test("v2: two identical no-op hover/scroll actions stop as STUCK, while counter 
   const resDiff = await runAgent(
     new FakeBrowser(),
     new FakePolicy([new Decision("DONE")]),
-    { ...PLAN, flow: "v2" },
+    { ...PLAN },
     recorder,
     new Budget(),
     { history: diffTwo },
@@ -616,7 +607,7 @@ test("v2: two identical no-op hover/scroll actions stop as STUCK, while counter 
     const res = await runAgent(
       new FakeBrowser(),
       new FakePolicy([new Decision("DONE")]),
-      { ...PLAN, flow: "v2" },
+      { ...PLAN },
       recorder,
       new Budget(),
       { history: ignored },
@@ -625,7 +616,7 @@ test("v2: two identical no-op hover/scroll actions stop as STUCK, while counter 
   }
 });
 
-test("v2: two missing targets stop early on a page with a canvas, but not on a page without parts it cannot see", async () => {
+test("two missing targets stop early on a page with a canvas, but not on a page without parts it cannot see", async () => {
   const missing = () => [entry("NOT_VISIBLE", "missing", false), entry("NOT_VISIBLE", "missing", false)];
   const withCanvas: Page = {
     ...page(),
@@ -636,23 +627,16 @@ test("v2: two missing targets stop early on a page with a canvas, but not on a p
       return withCanvas;
     }
   }
-  const stopped = await runAgent(
-    new CanvasBrowser(),
-    new FakePolicy([]),
-    { ...PLAN, flow: "v2" },
-    recorder,
-    new Budget(),
-    {
-      history: missing(),
-      page: withCanvas,
-    },
-  );
+  const stopped = await runAgent(new CanvasBrowser(), new FakePolicy([]), { ...PLAN }, recorder, new Budget(), {
+    history: missing(),
+    page: withCanvas,
+  });
   expect(stopped.outcome).toBe("STUCK");
   expect(stopped.detail).toContain("parts webhand cannot see");
   const plain = await runAgent(
     new FakeBrowser(),
     new FakePolicy([new Decision("DONE")]),
-    { ...PLAN, flow: "v2" },
+    { ...PLAN },
     recorder,
     new Budget(),
     { history: missing() },
@@ -660,7 +644,7 @@ test("v2: two missing targets stop early on a page with a canvas, but not on a p
   expect(plain.outcome).toBe("GOAL_REPORTED"); // Without unseen parts, it takes three, as before.
 });
 
-test("v2: after Claude's answer, the scroll loop and the missing target are counted again from that point", async () => {
+test("after Claude's answer, the scroll loop and the missing target are counted again from that point", async () => {
   const answer = (): HistoryEntry => ({ ...entry("ANSWER", "answer", true), operation: "ANSWER" });
   const loop = ["SCROLL_DOWN", "SCROLL_UP", "SCROLL_DOWN", "SCROLL_UP", "SCROLL_DOWN", "SCROLL_UP"].map((op) =>
     entry(op, "scroll", true),
@@ -669,7 +653,7 @@ test("v2: after Claude's answer, the scroll loop and the missing target are coun
   const result = await runAgent(
     new FakeBrowser(),
     new FakePolicy([new Decision("DONE")]),
-    { ...PLAN, flow: "v2" },
+    { ...PLAN },
     recorder,
     new Budget(),
     {
@@ -679,7 +663,7 @@ test("v2: after Claude's answer, the scroll loop and the missing target are coun
   expect(result.outcome).toBe("GOAL_REPORTED");
   expect(result.decisions).toBe(1); // Jev was asked once.
   // Three round trips after the answer stop again.
-  const again = await runAgent(new FakeBrowser(), new FakePolicy([]), { ...PLAN, flow: "v2" }, recorder, new Budget(), {
+  const again = await runAgent(new FakeBrowser(), new FakePolicy([]), { ...PLAN }, recorder, new Budget(), {
     history: [answer(), ...loop],
   });
   expect(again.outcome).toBe("STUCK");
@@ -694,7 +678,7 @@ test("v2: after Claude's answer, the scroll loop and the missing target are coun
   const asked2 = await runAgent(
     new CanvasBrowser(),
     new FakePolicy([new Decision("DONE")]),
-    { ...PLAN, flow: "v2" },
+    { ...PLAN },
     recorder,
     new Budget(),
     {
@@ -704,17 +688,10 @@ test("v2: after Claude's answer, the scroll loop and the missing target are coun
   );
   expect(asked2.outcome).toBe("GOAL_REPORTED"); // Two missing targets before the answer do not stop it.
   expect(asked2.decisions).toBe(1);
-  const stopped = await runAgent(
-    new CanvasBrowser(),
-    new FakePolicy([]),
-    { ...PLAN, flow: "v2" },
-    recorder,
-    new Budget(),
-    {
-      history: [answer(), ...missing()],
-      page: withCanvas,
-    },
-  );
+  const stopped = await runAgent(new CanvasBrowser(), new FakePolicy([]), { ...PLAN }, recorder, new Budget(), {
+    history: [answer(), ...missing()],
+    page: withCanvas,
+  });
   expect(stopped.outcome).toBe("STUCK"); // Two new ones after it do.
 });
 

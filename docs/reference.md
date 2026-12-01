@@ -10,7 +10,7 @@ webhand uses two locations: one per user (`~/.webhand/`) and one per project (`.
 
 | Scope | Path | Contents |
 | --- | --- | --- |
-| User | `~/.webhand/` (override with `WEBHAND_HOME`) | `services/<service>/` (personal `service.toml`, `runbooks/`, and saved `checks/`), `memory/` (flow v2 site memory; migrates legacy `knowledge/` automatically), `runs/` (run & demonstration JSONL logs and optional screenshots), `state/` (active sessions, saved profiles, `auth/` saved logins, and `batches/` batch queues) |
+| User | `~/.webhand/` (override with `WEBHAND_HOME`) | `services/<service>/` (personal `service.toml`, `runbooks/`, and saved `checks/`), `memory/` (site memory; migrates legacy `knowledge/` automatically), `runs/` (run & demonstration JSONL logs and optional screenshots), `state/` (active sessions, saved profiles, `auth/` saved logins, and `batches/` batch queues) |
 | Project | The first `.webhand/` found walking up from the current directory (stops at the home directory) | `services/<service>/` (the project's `service.toml`, `runbooks/`, and saved `checks/`, shared via git) |
 
 - Runbooks and service information are looked up in the project first, then the user folder. When names collide, the project's version wins. `catalog` lists both and marks each entry `(project)` or `(user)`.
@@ -44,7 +44,7 @@ Run folders older than 30 days are removed automatically (`WEBHAND_RUNS_KEEP_DAY
 | `NEEDS_VALUE` | No planned value fits an input field | `run --value "label=value"`; asks the user if unsure |
 | `NEEDS_HUMAN` | Login, verification code, CAPTCHA, or a `[person]` step | Asks the user, then `run --human-done` |
 | `BLOCKED` / `STUCK` / `ATTEMPT_BUDGET` | No way forward | `replan` to retry, `act` to fill in one action, or `finish` |
-| `ESCALATE` | Jev hands the decision to the agent (flow v2): a step the goal does not ask for that deletes, pays, sends, or cannot be undone, or a page the plan does not cover where nothing offered fits | Reads `WHY:`, then `answer` so the same attempt goes on |
+| `ESCALATE` | Jev hands the decision to the agent: a step the goal does not ask for that deletes, pays, sends, or cannot be undone, or a page the plan does not cover where nothing offered fits | Reads `WHY:`, then `answer` so the same attempt goes on |
 | `JEV_FAILED` | Jev's response was unusable (nothing was executed) | `run` again, `replan`, or `act` |
 | `UNCERTAIN` | Unknown whether an action took effect | Does not repeat it; `finish --status error` |
 
@@ -192,7 +192,7 @@ If the CLI is not installed globally, read `webhand` in the table below as `npx 
 | `webhand doctor [--chrome ...] [--json]` | Person / Agent | Read-only environment check: Node.js (>= 22), `TYPESAFE_API_KEY` (never printed), Chrome/WSL, headless shell, and workspace health |
 | `webhand start --goal G --url U --step S ... [--runbook NAME --param K=V \| --batch ID [--row N]] [--service S] [--value L=V ...] [--file L=PATH ...] [--context visible\|whole\|scored] [--download-dir DIR] [--har PATH] [--read-only] [--explore --allow-domain H --max-total-actions N] --session ...` | Agent | Records the plan and opens the start URL in the chosen browser engine |
 | `webhand run [--value L=V] [--human-done]` | Jev | Operates the page toward the GOAL until it stops and hands control back |
-| `webhand answer --note N [--value L=V] [--file L=PATH] [--url URL]` | Agent | Answers Jev in the same attempt (flow v2 only) and runs it again, so no `run` follows: keeps history and budget; respects `allowed_domains` on `--url` |
+| `webhand answer --note N [--value L=V] [--file L=PATH] [--url URL]` | Agent | Answers Jev in the same attempt and runs it again, so no `run` follows: keeps history and budget; respects `allowed_domains` on `--url` |
 | `webhand replan --reason R [--step ...] [--value ...] [--service S] [--context visible\|whole\|scored] [--focus ...] [--skip ...] [--read ...] [--restart \| --url URL]` | Agent | Revises the plan and starts the next attempt; respects `allowed_domains` on `--url`; `--service` adds service information to a session started without one |
 | `webhand act OP [TARGET]` | Agent | Performs a single action in Jev's place (`CLICK`, `TYPE_TEXT`, `SELECT`, `UPLOAD_FILE`, `SCROLL_DOWN`, `SCROLL_UP`, `SCROLL_TO`, `WAIT`, `TAB_n`) |
 | `webhand observe [--all] [--read KIND ...]` | Agent | Prints the current page observation without acting (omits offscreen elements and caps dropdown options at 12 by default; `--all` lists everything) |
@@ -205,11 +205,11 @@ If the CLI is not installed globally, read `webhand` in the table below as `npx 
 | `webhand record --name NAME --url URL [--scope project\|user] [--session profile:NAME]` | Person | Records a human demonstration in Chrome (legacy alias: `learn`) |
 | `webhand auth save\|list\|delete [NAME]` | Agent / Person | Manages saved login snapshots (`~/.webhand/state/auth/`) for `start --auth NAME` |
 | `webhand batch init\|status\|list\|skip\|clear [NAME]` | Agent / Person | Manages multi-row CSV/JSON batch runs of an approved runbook (`start --batch ID [--row N]`) |
-| `webhand memory list\|show HOST\|clear [HOST]` | Person | Inspects or clears local flow v2 site memory (`~/.webhand/memory/`; legacy alias: `knowledge`) |
+| `webhand memory list\|show HOST\|clear [HOST]` | Person | Inspects or clears local site memory (`~/.webhand/memory/`; legacy alias: `knowledge`) |
 | `webhand runs list\|prune [--older-than DAYS] [--yes]` | Person | Lists run folders older than DAYS; `prune --yes` removes them |
 | `webhand profile login\|list\|delete [NAME]` | Person | Manages dedicated webhand Chrome profiles |
 
-Prefix a step with `[person]` to make it a step a human performs (requires `--headed`). `--focus REGION` / `--skip REGION` on `start` and `replan` choose which regions are observed (see [Page regions](#page-regions)), and `--read KIND` adds content from beyond the viewport (see [Reading beyond the viewport](#reading-beyond-the-viewport)). `--context` chooses what Jev is shown. The default, `visible`, asks about the viewport's elements first on a flow v2 page with 20 or more elements beyond the viewport, and about the whole page once more only on `NOT_VISIBLE`, `BLOCKED`, or `ESCALATE`; after that, the same address is asked about whole at once for the rest of the command (not used with `--two-stage`). `--context whole` sends the whole page at once. `--context scored` turns on 2-axis parallel `noul` area scoring and context packing for large pages in flow v2. With `--runbook NAME --param k=v`, the runbook's GOAL, start URL, and steps become the defaults, and the params are passed to Jev as input values.
+Prefix a step with `[person]` to make it a step a human performs (requires `--headed`). `--focus REGION` / `--skip REGION` on `start` and `replan` choose which regions are observed (see [Page regions](#page-regions)), and `--read KIND` adds content from beyond the viewport (see [Reading beyond the viewport](#reading-beyond-the-viewport)). `--context` chooses what Jev is shown. The default, `visible`, asks about the viewport's elements first on a page with 20 or more elements beyond the viewport, and about the whole page once more only on `NOT_VISIBLE`, `BLOCKED`, or `ESCALATE`; after that, the same address is asked about whole at once for the rest of the command (not used with `--two-stage`). `--context whole` sends the whole page at once. `--context scored` turns on 2-axis parallel `noul` area scoring and context packing for large pages. With `--runbook NAME --param k=v`, the runbook's GOAL, start URL, and steps become the defaults, and the params are passed to Jev as input values.
 
 With `--har PATH` on `start` (Chrome or `headless-shell` only), webhand runs a detached CDP recorder for the life of the session and writes a HAR 1.2 file atomically (mode `0600`) when `finish` runs, before Chrome closes. It captures requests and responses across CLI commands, redirects, and new tabs without changing what Jev sees. HAR files contain cookies, unredacted query strings, POST payloads, and text/JSON response bodies: treat them as sensitive and never commit or share them.
 
@@ -238,9 +238,8 @@ With `--har PATH` on `start` (Chrome or `headless-shell` only), webhand runs a d
 | `WEBHAND_RUNS_KEEP_DAYS` | `30` | `start` removes run folders older than this many days, at most once a day. `0` keeps all |
 | `WEBHAND_CHROME` | `auto` | Default for `--chrome` (`auto`, `linux`, `windows`) |
 | `WEBHAND_ENGINE` | `auto` | Default for `--engine` (`auto`, `chrome`, `headless-shell`, `lightpanda`, `obscura`, `browser-run`, `kitesurf`) |
-| `WEBHAND_FLOW` | `v2` | Default for `start --flow` (`v2` or `v1`) |
 | `WEBHAND_CONTEXT` | `visible` | Default for `start --context` (`visible`: the elements in the viewport first, the whole page when none serves; `whole`: the whole page at once; or `scored`: 2-axis parallel `noul` area scoring and context packing for large pages) |
-| `WEBHAND_MEMORY` | `1` | Set `0` to disable flow v2 site-memory recording and offering (legacy: `WEBHAND_KNOWLEDGE`) |
+| `WEBHAND_MEMORY` | `1` | Set `0` to disable site-memory recording and offering (legacy: `WEBHAND_KNOWLEDGE`) |
 | `WEBHAND_MEMORY_USE` | `1` | Set `0` to keep recording but stop offering site memory to Jev (legacy: `WEBHAND_KNOWLEDGE_USE`) |
 | `WEBHAND_SCREENSHOTS` | *(off)* | Set `1` to save PNG screenshots alongside the run log (contains typed values; not sent to Jev) |
 | `WEBHAND_HEADLESS_SHELL` | *(auto-detect)* | Explicit path to the `chrome-headless-shell` binary |
@@ -249,19 +248,9 @@ With `--har PATH` on `start` (Chrome or `headless-shell` only), webhand runs a d
 | `CLOUDFLARE_ACCOUNT_ID` | — | Required for `--engine browser-run` / `kitesurf` |
 | `CLOUDFLARE_API_TOKEN` | — | Required for `--engine browser-run` / `kitesurf` ("Browser Rendering - Edit") |
 
-### Flow v1 and v2
+### Site memory
 
-`start --flow v2` is the default. `--flow v1` or `WEBHAND_FLOW=v1` selects the earlier flow, kept as the baseline of experiments.
-
-| | v2 (default) | v1 |
-| --- | --- | --- |
-| What Jev is offered | The actions of the whole page, including elements beyond the viewport (scrolled into view before acting), and elements inside frames | What is in view, plus the regions the agent chose with `--focus` / `--read` |
-| When Jev cannot go on | Jev can also `ESCALATE`; the agent answers with `answer` (also after `STUCK`, `BLOCKED`, `GOAL_REPORTED`, `JEV_FAILED`) and the same attempt continues | The attempt ends with `STUCK` or `BLOCKED`; the agent runs `replan` |
-| Freshness check | On the target (the page key and the target's guard); scrolls and waits are never refused | On the observed page |
-| Page state | `PAGE:` line (`blocked`, `login`, `error`, ...), and a stop when the target is in a part webhand cannot see (canvas, plugin) | Not reported |
-| Earlier runs | Records what clicks and selects did on each kind of page, and offers to Jev, on the same kind of page, the operations of runs that ended `done` (at most 5) | Not used |
-
-What v2 remembers is kept in `~/.webhand/memory/<host>.json` (migrating any legacy `~/.webhand/knowledge/` on first use): the kind of page (the address with ids and query values taken out) and the kind and label of the operations tried on it. Typed text, values, anything that reads as personal data, and controls inside list items (their labels are page content) are not kept. `WEBHAND_MEMORY=0` turns off recording and offering, `WEBHAND_MEMORY_USE=0` stops only the offering to Jev, and `webhand memory clear` deletes it (legacy `WEBHAND_KNOWLEDGE` / `WEBHAND_KNOWLEDGE_USE` also work).
+webhand stores site memory in `~/.webhand/memory/<host>.json` (migrating any legacy `~/.webhand/knowledge/` on first use): the kind of page (the address with ids and query values taken out) and the kind and label of the operations tried on it. Typed text, values, anything that reads as personal data, and controls inside list items (their labels are page content) are not kept. `WEBHAND_MEMORY=0` turns off recording and offering, `WEBHAND_MEMORY_USE=0` stops only the offering to Jev, and `webhand memory clear` deletes it (legacy `WEBHAND_KNOWLEDGE` / `WEBHAND_KNOWLEDGE_USE` also work).
 
 ## Teaching a service (recording and runbooks)
 
@@ -338,7 +327,7 @@ nav#2                                    # sibling regions of the same kind with
 - The `regions` field of an observation lists, per region, its position (`above` / `visible` / `below`), shown and total counts of text and actions, and the number of off-screen actions. The agent sees it as `REGIONS` and Jev as `page.regions`, so it is clear what was cut.
 - `focus` regions come first, and their text is taken from the whole page. `skip` regions appear only in the summary. With neither, the visible part of the page is taken in DOM order. An open dialog always comes first when a view is set.
 - A pattern may match anywhere in a key and includes everything inside the matched region. A segment without a name or number (`form`) matches any region of that kind. If a region matches both focus and skip, the deeper match wins (focus on a tie).
-- In flow v1, action targets are always limited to the visible part, regardless of the view (flow v2 also offers elements beyond the viewport). Freshness checks (`marker`, `page_key`, `guards`) are computed from the same input regardless of the view.
+- Action targets cover the whole page, including elements beyond the viewport. Freshness checks (`marker`, `page_key`, `guards`) are computed from the same input regardless of the view.
 - Views are layered in this order, later ones winning: `default` in service.toml, the runbook's `focus` / `skip`, then the agent's `--focus` / `--skip`. The `run_start` and `plan` events record the `view`.
 
 ```toml
@@ -362,7 +351,7 @@ For services without `verify()`, `verified` is `null`. A runbook's `done_when` i
 
 ## Reading beyond the viewport
 
-In flow v1 (and for text in both flows), Jev and the agent normally see only the visible part of the page: about 500 characters of text on a typical page, while the whole page may hold tens of thousands. With `--read KIND` (repeatable) on `start` or `replan`, each observation adds a read layer with the chosen kinds of content from the whole page. The agent sees it as `READ` in the `run` and `observe` output, and Jev as `page.read`.
+For page text, Jev and the agent normally see only the visible part of the page: about 500 characters of text on a typical page, while the whole page may hold tens of thousands. With `--read KIND` (repeatable) on `start` or `replan`, each observation adds a read layer with the chosen kinds of content from the whole page. The agent sees it as `READ` in the `run` and `observe` output, and Jev as `page.read`.
 
 | Kind | What it holds |
 | --- | --- |
@@ -374,7 +363,7 @@ In flow v1 (and for text in both flows), Jev and the agent normally see only the
 | `control` | Buttons, fields, and other controls outside the viewport: role and name only |
 | `media` | Image alternative text and figure captions |
 
-- It is for reading only. Nothing in it can be acted on; in flow v1, action targets and freshness checks stay limited to the visible part, apart from `SCROLL_TO` below (v2 also offers elements beyond the viewport). A line such as `@ below 1200px` says where the lines after it are, so Jev can scroll in the right direction.
+- It is for reading only. Nothing in it can be acted on; elements beyond the viewport are offered separately in the action list. A line such as `@ below 1200px` says where the lines after it are, so Jev can scroll in the right direction.
 - Text, list items, links, and controls in view are left out, since the viewport text and the elements already hold them. The outline and tables are kept whole.
 - The layer holds at most 12,000 characters. Each kind gets an equal share, and a kind that needs less leaves the rest to the others. Lines are kept whole. A cut kind ends with `... N more characters`.
 - With the layer on, the elements beyond the viewport (up to 60; the nearest and the farthest are kept) are offered for `SCROLL_TO` only, with where they are (`at="below 1200px"`). `SCROLL_TO` scrolls the element into the middle of the viewport and does nothing else; the next observation can then act on it. In a list that loads more items as it is scrolled, a `SCROLL_TO` on its last element loads the next items. The agent can also use it: `webhand act SCROLL_TO N`.
