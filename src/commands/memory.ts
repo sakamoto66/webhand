@@ -1,4 +1,4 @@
-/** The `memory` command (also callable via the hidden `knowledge` alias). */
+/** The `memory` command. */
 
 import type { Args } from "../args.ts";
 import { SiteMemory } from "../storage/memory.ts";
@@ -27,7 +27,6 @@ async function commandMemory(args: Args): Promise<number> {
 
 export const memoryCommand: CommandDef = {
   name: "memory",
-  aliases: ["knowledge"],
   spec: () => ({
     help: "What webhand remembers about sites from its own runs: list, show HOST, clear [HOST]",
     options: [],

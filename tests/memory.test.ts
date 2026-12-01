@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import { UsageError } from "../src/args.ts";
 import { home } from "../src/core/workspace.ts";
 import { memoryEnabled, memoryUseEnabled, pageShape, plainLabel, SiteMemory } from "../src/storage/memory.ts";
 import { tmpPath } from "./helpers.ts";
@@ -132,7 +133,7 @@ test("what is remembered can be listed, read and forgotten", () => {
   expect(memory.hosts()).toEqual([]);
 });
 
-test("the memory command (and legacy knowledge alias) lists, shows and clears remembered sites", async () => {
+test("the memory command lists, shows and clears remembered sites (legacy knowledge alias removed)", async () => {
   const { cli } = await import("./helpers.ts");
   expect((await cli("memory", "list")).out).toBe("REMEMBERED SITES: (none)\n");
   new SiteMemory().record({
@@ -143,7 +144,7 @@ test("the memory command (and legacy knowledge alias) lists, shows and clears re
     changed: true,
   });
   expect((await cli("memory", "list")).out).toBe("a.test: 1 pages, 1 operations, 0 that worked\n");
-  expect((await cli("knowledge", "list")).out).toBe("a.test: 1 pages, 1 operations, 0 that worked\n");
+  await expect(cli("knowledge", "list")).rejects.toThrow(UsageError);
   expect((await cli("memory", "show", "a.test")).out).toContain('CLICK "Go": tried 1');
   expect((await cli("memory", "show", "b.test")).code).toBe(1);
   expect((await cli("memory", "clear", "a.test")).out).toBe("FORGOT 1 site (a.test)\n");

@@ -213,13 +213,13 @@ test("matchCatalog 2-stage narrows services before scoring procedures", async ()
 
 test("catalog CLI supports deterministic --service / --runbook and Jev --match", async () => {
   // Deterministic prefix filter (no Jev call)
-  const svcRes = await cli("catalog", "--chrome", "linux", "--service", "hotel");
+  const svcRes = await cli("catalog", "--service", "hotel");
   expect(svcRes.code).toBe(OK);
   expect(svcRes.out).toContain('FILTER service prefix="hotel"');
   expect(svcRes.out).toContain("SERVICE hotel");
 
   // Deterministic exact runbook match
-  const rbRes = await cli("catalog", "--chrome", "linux", "--runbook", "hotel-demo/search");
+  const rbRes = await cli("catalog", "--runbook", "hotel-demo/search");
   expect(rbRes.code).toBe(OK);
   expect(rbRes.out).toContain('FILTER runbook="hotel-demo/search"');
 
@@ -227,9 +227,9 @@ test("catalog CLI supports deterministic --service / --runbook and Jev --match",
   await expect(cli("catalog", "--runbook", "a/b", "--match", "find")).rejects.toThrow(UsageError);
 
   // Validation errors
-  const badTop = await cliExit("catalog", "--chrome", "linux", "--match", "x", "--top", "0");
+  const badTop = await cliExit("catalog", "--match", "x", "--top", "0");
   expect(badTop).toContain("--top must be at least 1");
-  const badMin = await cliExit("catalog", "--chrome", "linux", "--match", "x", "--min-score", "1.5");
+  const badMin = await cliExit("catalog", "--match", "x", "--min-score", "1.5");
   expect(badMin).toContain("--min-score must be between 0 and 1");
 
   // --service + --match combined with stubbed policy
@@ -242,17 +242,7 @@ test("catalog CLI supports deterministic --service / --runbook and Jev --match",
     },
     scoreNoul: async (_state, items) => new Map(items.map((item, idx) => [item.key, idx === 0 ? 0.88 : 0.12])),
   });
-  const matchRes = await cli(
-    "catalog",
-    "--chrome",
-    "linux",
-    "--service",
-    "hotel",
-    "--match",
-    "find a hotel",
-    "--top",
-    "2",
-  );
+  const matchRes = await cli("catalog", "--service", "hotel", "--match", "find a hotel", "--top", "2");
   expect(matchRes.code).toBe(OK);
   expect(matchRes.out).toContain('FILTER service prefix="hotel"');
   expect(matchRes.out).toContain('MATCH "find a hotel"');
@@ -268,17 +258,7 @@ test("catalog CLI supports deterministic --service / --runbook and Jev --match",
     },
     scoreNoul: async (_state, items) => new Map(items.map((item) => [item.key, 0.05])),
   });
-  const lowRes = await cli(
-    "catalog",
-    "--chrome",
-    "linux",
-    "--service",
-    "hotel",
-    "--match",
-    "unrelated",
-    "--min-score",
-    "0.5",
-  );
+  const lowRes = await cli("catalog", "--service", "hotel", "--match", "unrelated", "--min-score", "0.5");
   expect(lowRes.code).toBe(OK);
   expect(lowRes.out).toContain("NO STRONG MATCH");
 });
@@ -308,8 +288,8 @@ test("matchCatalog lists a relevant service that has no runbook, with few servic
   expect(result.services.map((s) => s.entry.service)).not.toContain("unrelated");
 });
 
-test("catalog defaults to compact summaries and expands details with --all or --service", async () => {
-  const summary = await cli("catalog", "--chrome", "linux");
+test("catalog defaults to compact summaries, expands details with --service, and rejects --all/--chrome", async () => {
+  const summary = await cli("catalog");
   expect(summary.code).toBe(OK);
   expect(summary.out).toContain("SERVICE hotel (project) —");
   expect(summary.out).toContain("PROCEDURE hotel/filter [draft] (project)");
@@ -318,13 +298,10 @@ test("catalog defaults to compact summaries and expands details with --all or --
   expect(summary.out).not.toContain("    param ");
   expect(summary.out).toContain("Run `webhand catalog --service NAME`");
 
-  const full = await cli("catalog", "--chrome", "linux", "--all");
-  expect(full.code).toBe(OK);
-  expect(full.out).toContain("  fact: ");
-  expect(full.out).toContain("  page: ");
-  expect(full.out).toContain("    param ");
+  await expect(cli("catalog", "--all")).rejects.toThrow(UsageError);
+  await expect(cli("catalog", "--chrome", "linux")).rejects.toThrow(UsageError);
 
-  const scoped = await cli("catalog", "--chrome", "linux", "--service", "hotel-site");
+  const scoped = await cli("catalog", "--service", "hotel-site");
   expect(scoped.code).toBe(OK);
   expect(scoped.out).toContain("SERVICE hotel-site");
   expect(scoped.out).toContain("  fact: ");

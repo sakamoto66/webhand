@@ -91,10 +91,11 @@ async function commandBatch(args: Args): Promise<number> {
     }
 
     if (args.action === "skip") {
-      if (!args.name) throw new CliExit("batch skip needs a batch NAME");
-      if (args.row == null) throw new CliExit("batch skip needs --row N");
-      const entry = batch.skipRow(args.name, args.row, args.reason);
-      print(`SKIPPED batch=${args.name} row=${entry.row} reason=${entry.reason}`);
+      if (!args.name) throw new CliExit("batch skip needs NAME:ROW (1-based row number)");
+      const { id, row } = batch.parseBatchSpec(args.name);
+      if (row == null) throw new CliExit("batch skip needs NAME:ROW (1-based row number)");
+      const entry = batch.skipRow(id, row, args.reason);
+      print(`SKIPPED batch=${id} row=${entry.row} reason=${entry.reason}`);
       return OK;
     }
 
@@ -128,7 +129,6 @@ export const batchCommand: CommandDef = {
       { name: "runbook", type: "string", metavar: "SERVICE/NAME", help: "With init: runbook to execute for each row" },
       { name: "input", type: "string", metavar: "PATH", help: "With init: CSV or JSON file containing row params" },
       { name: "allow-draft", type: "boolean", help: "With init: allow a draft runbook" },
-      { name: "row", type: "int", metavar: "N", help: "With skip: 1-based row number to skip" },
       { name: "reason", type: "string", help: "With skip: reason for skipping the row" },
       { name: "json", type: "boolean", default: false, help: "Print output as JSON" },
     ],

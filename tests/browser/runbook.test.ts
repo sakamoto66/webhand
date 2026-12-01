@@ -316,7 +316,7 @@ test("a relative start_url in the user scope is a file next to the user folder",
 });
 
 test("catalog prints both service folders and the scope of each procedure", async () => {
-  const { out } = await cli("catalog", "--chrome", "linux");
+  const { out } = await cli("catalog");
   const lines = out.split("\n");
   expect(lines[0]).toBe(`SERVICES (project) ${join(process.cwd(), ".webhand", "services")}`);
   expect(lines[1]).toBe(`SERVICES (user) ${runbook.root("user")}`);

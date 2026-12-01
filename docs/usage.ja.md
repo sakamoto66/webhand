@@ -56,7 +56,7 @@ Claude Code では `/webhand` のようにスラッシュコマンドで呼び�
 2. **プライバシー保護と改変検知**: 生の行データ（個人情報等）は元の CSV/JSON にのみ置き、`~/.webhand/state/batches/` には複製しません。SHA-256 ダイジェストにより、実行途中のファイル変更による行ズレも防ぎます。
 3. **事前合意と 1 件ずつの確認**: バッチ概要に同意したあと、エージェントが 1 行ごとに通常の確認ループ（`start --batch ID` → `run` → 実画面確認 → `finish`）を回し、各行のステータスを自動記録します。
 4. **不確実な変更は再試行しない**: `UNCERTAIN` で止まった行は `uncertain` として記録され、`start --batch` は `done` 行および `uncertain` 行の再実行を自動拒否します。
-5. **進捗確認と再開**: `webhand batch status [ID] [--json]` で結果一覧表をいつでも確認でき、`webhand batch skip ID --row N` でスキップ、`webhand batch clear ID` で完了後に削除できます。
+5. **進捗確認と再開**: `webhand batch status [ID] [--json]` で結果一覧表をいつでも確認でき、`webhand batch skip ID:N` でスキップ、`webhand batch clear ID` で完了後に削除できます。
 
 ---
 

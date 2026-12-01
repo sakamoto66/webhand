@@ -107,7 +107,7 @@ test("two sessions run side by side, each with its own Chrome and state", async 
   );
   expect(second.code).toBe(OK);
   expect(second.out).toContain("NEXT: webhand run --id b");
-  const list = await cli("catalog", "--chrome", "linux");
+  const list = await cli("catalog");
   expect(list.out).toMatch(/ACTIVE SESSIONS[^\n]*\n {2}a: [^\n]*\n {2}b: /);
   // The default session was never started.
   expect(session.load()).toBeNull();
@@ -451,14 +451,14 @@ test("the research wrapper passes other commands through", async () => {
 });
 
 test("catalog lists known services and procedures", async () => {
-  const { code, out } = await cli("catalog", "--chrome", "linux");
+  const { code, out } = await cli("catalog");
   expect(code).toBe(OK);
   expect(out).toContain("SERVICE hotel-site");
   expect(out).toContain("PROCEDURE hotel-site/reserve [");
   expect(out).not.toContain("param check_in:");
   expect(out).toContain("SAVED PROFILES: (none)");
 
-  const detail = await cli("catalog", "--chrome", "linux", "--service", "hotel-site");
+  const detail = await cli("catalog", "--service", "hotel-site");
   expect(detail.code).toBe(OK);
   expect(detail.out).toContain("param check_in:");
 });

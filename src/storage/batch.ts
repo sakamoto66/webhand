@@ -309,7 +309,19 @@ export function removeBatch(id: string): boolean {
   return true;
 }
 
-/** Resolves the next pending row (or an explicit --row N), verifying the input file has not changed. */
+/** Parses `ID` or `ID:N` (1-based row number) for `start --batch` and `batch skip`. */
+export function parseBatchSpec(spec: string): { id: string; row?: number } {
+  const at = spec.indexOf(":");
+  if (at < 0) return { id: spec };
+  const id = spec.slice(0, at);
+  const tail = spec.slice(at + 1);
+  if (!id || !/^[1-9]\d*$/.test(tail)) {
+    throw new SessionError(`Expected batch ID or ID:ROW (1-based integer), got ${quote(spec)}`);
+  }
+  return { id, row: Number(tail) };
+}
+
+/** Resolves the next pending row (or an explicit ID:N row), verifying the input file has not changed. */
 export function resolveBatchRow(id: string, requestedRow?: number): ResolvedBatchRow {
   const state = loadBatch(id);
   const { digest, rows } = readInputFile(state.input_path);

@@ -57,14 +57,12 @@ interface StartTarget {
 
 /** The runbook, service, saved login, engine and Chrome the arguments ask for. Nothing is opened. */
 function resolveTarget(args: Args): StartTarget {
-  if (args.row != null && !args.batch) {
-    throw new CliExit("--row needs --batch");
-  }
   let book: runbook.Runbook | null = null;
   let batchRow: batch.ResolvedBatchRow | null = null;
   let resolvedParams: Record<string, string> = {};
   if (args.batch) {
-    batchRow = batch.resolveBatchRow(args.batch, args.row);
+    const { id, row } = batch.parseBatchSpec(args.batch);
+    batchRow = batch.resolveBatchRow(id, row);
     resolvedParams = { ...batchRow.params, ...runbook.parseValues(args.param) };
     book = runbook.load(batchRow.state.runbook, resolvedParams);
     if (book.status !== "approved" && !batchRow.state.allow_draft && !args.allow_draft) {
@@ -471,10 +469,9 @@ export const startCommand: CommandDef = {
       {
         name: "batch",
         type: "string",
-        metavar: "ID",
-        help: "Run the next pending row (or --row N) of a batch created by `webhand batch init`",
+        metavar: "ID[:N]",
+        help: "Run the next pending row of a batch (or ID:N for 1-based row N) created by `webhand batch init`",
       },
-      { name: "row", type: "int", metavar: "N", help: "With --batch, run this 1-based row number" },
       { name: "param", type: "string", multiple: true, metavar: "KEY=VALUE", help: "A runbook parameter" },
       { name: "allow-draft", type: "boolean", help: "Trial a runbook no person has approved yet" },
       ...viewOptions(),

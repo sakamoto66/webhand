@@ -1,4 +1,4 @@
-/** The `record` command (also callable via the hidden `learn` alias). */
+/** The `record` command. */
 
 import type { Args } from "../args.ts";
 import { Browser } from "../browser/index.ts";
@@ -66,7 +66,6 @@ async function commandRecord(args: Args): Promise<number> {
 
 export const recordCommand: CommandDef = {
   name: "record",
-  aliases: ["learn"],
   spec: () => ({
     help: "Record a person demonstrating a procedure",
     options: [

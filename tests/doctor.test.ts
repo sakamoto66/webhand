@@ -23,6 +23,7 @@ beforeEach(() => {
   vi.spyOn(shellProbe, "binary").mockReturnValue("/opt/chrome-headless-shell");
   vi.stubEnv("TYPESAFE_API_KEY", "ts_secret_should_never_be_printed");
   vi.stubEnv("TYPESAFE_MODEL", "");
+  vi.stubEnv("WEBHAND_CHROME", "auto");
 });
 
 afterEach(() => {

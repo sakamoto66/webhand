@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { UsageError } from "../../src/args.ts";
 import { FAILED, OK } from "../../src/commands/context.ts";
 import * as batch from "../../src/storage/batch.ts";
 import * as runbook from "../../src/storage/runbook/index.ts";
@@ -147,7 +148,7 @@ test("batch runs multiple rows end-to-end on real Chrome, blocks retries on done
   expect(f1.out).toContain("batch=hotels row=1/2 next=2");
 
   // Refuses to re-run already done row 1
-  expect(await cliExit("start", "--batch", "hotels", "--row", "1", "--chrome", "linux")).toContain("already done");
+  expect(await cliExit("start", "--batch", "hotels:1", "--chrome", "linux")).toContain("already done");
 
   // Row 2: simulate UNCERTAIN -> finish records uncertain -> refuses retry
   const s2 = await cli("start", "--batch", "hotels", "--chrome", "linux");
@@ -163,7 +164,7 @@ test("batch runs multiple rows end-to-end on real Chrome, blocks retries on done
   expect(f2.code).toBe(OK);
   expect(f2.out).toContain("batch=hotels row=2/2 batch_done=true");
 
-  expect(await cliExit("start", "--batch", "hotels", "--row", "2", "--chrome", "linux")).toContain("ended UNCERTAIN");
+  expect(await cliExit("start", "--batch", "hotels:2", "--chrome", "linux")).toContain("ended UNCERTAIN");
   expect(await cliExit("start", "--batch", "hotels", "--chrome", "linux")).toContain("no pending rows left");
 
   // Status table + JSON
@@ -196,14 +197,18 @@ test("batch list, skip, clear, and option validation work cleanly", async () => 
   expect(emptyList.code).toBe(OK);
   expect(emptyList.out).toContain("BATCHES: (none)");
 
-  expect(await cliExit("start", "--row", "1")).toContain("--row needs --batch");
+  await expect(cli("start", "--row", "1")).rejects.toThrow(UsageError);
+  expect(await cliExit("start", "--batch", "jobs:0")).toContain("Expected batch ID or ID:ROW");
+  expect(await cliExit("start", "--batch", "jobs:abc")).toContain("Expected batch ID or ID:ROW");
 
   await cli("batch", "init", "jobs", "--runbook", "stay/search", "--input", csv);
   const listed = await cli("batch", "list");
   expect(listed.out).toContain("jobs");
   expect(listed.out).toContain("pending=2");
 
-  const skipped = await cli("batch", "skip", "jobs", "--row", "1", "--reason", "duplicate");
+  await expect(cli("batch", "skip", "jobs", "--row", "1")).rejects.toThrow(UsageError);
+  expect(await cliExit("batch", "skip", "jobs")).toContain("batch skip needs NAME:ROW");
+  const skipped = await cli("batch", "skip", "jobs:1", "--reason", "duplicate");
   expect(skipped.code).toBe(OK);
   expect(skipped.out).toContain("SKIPPED batch=jobs row=1 reason=duplicate");
 

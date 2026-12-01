@@ -47,17 +47,7 @@ describe("real Chrome CLI: query with no matching block", () => {
   };
 
   const query = (url: string) =>
-    cli(
-      "query",
-      "--goal",
-      "Find the refund policy",
-      "--url",
-      url,
-      "--answer-for",
-      "refund policy",
-      "--chrome",
-      "linux",
-    );
+    cli("query", "--goal", "Find the refund policy", "--url", url, "--answer-for", "refund policy");
 
   test("says there is no answer, finishes as blocked, and does not exit with success", async () => {
     const asked: number[] = [];

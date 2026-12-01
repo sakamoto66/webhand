@@ -56,7 +56,7 @@ How the safe batch workflow runs:
 2. **Privacy & drift guard**: Raw row values stay only in your CSV/JSON file (never copied into `~/.webhand/state/batches/`). A SHA-256 digest detects if the file changes mid-batch.
 3. **Consent once, verify every row**: After you approve the batch summary, the agent runs each row through the normal loop (`start --batch ID` → `run` → verify actual page → `finish`), updating row status automatically.
 4. **Never retry uncertain mutations**: Any row that ends `UNCERTAIN` is recorded as `uncertain`, and `start --batch` refuses to re-run `done` or `uncertain` rows.
-5. **Resume & report**: Inspect progress anytime with `webhand batch status [ID] [--json]`, skip a row with `webhand batch skip ID --row N`, and clean up with `webhand batch clear ID`.
+5. **Resume & report**: Inspect progress anytime with `webhand batch status [ID] [--json]`, skip a row with `webhand batch skip ID:N`, and clean up with `webhand batch clear ID`.
 
 ---
 

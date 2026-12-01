@@ -13,7 +13,6 @@ import * as checkfile from "../storage/checkfile.ts";
 import * as runbook from "../storage/runbook/index.ts";
 import * as session from "../storage/session.ts";
 import { CliExit, deps, OK, print } from "./context.ts";
-import { chromeOption } from "./options.ts";
 import { chooseChrome } from "./shared.ts";
 import type { CommandDef } from "./types.ts";
 
@@ -93,8 +92,8 @@ function printCheckSummary(entry: checkfile.Listed): void {
   print(`CHECKS ${file.name} [${file.status}] env=${file.env} (${file.scope}) (${file.checks.length} checks)`);
 }
 
-function printFooter(args: Args): void {
-  const [chrome, note] = chooseChrome(args.chrome);
+function printFooter(): void {
+  const [chrome, note] = chooseChrome(process.env.WEBHAND_CHROME ?? "auto");
   const profiles = listProfiles(chrome);
   print(`CHROME: ${chrome}${note ? ` (${note})` : ""}`);
   print(`SAVED PROFILES: ${profiles.length ? profiles.join(", ") : "(none)"}`);
@@ -132,7 +131,7 @@ async function commandCatalog(args: Args): Promise<number> {
     }
     if (!scoped.length) {
       print("NO MATCHING SERVICES.");
-      printFooter(args);
+      printFooter();
       return OK;
     }
     const policy = deps.policy();
@@ -167,7 +166,7 @@ async function commandCatalog(args: Args): Promise<number> {
     } finally {
       await policy.close?.();
     }
-    printFooter(args);
+    printFooter();
     return OK;
   }
 
@@ -186,23 +185,19 @@ async function commandCatalog(args: Args): Promise<number> {
     for (const entry of filterCheckfiles(checkfile.catalog(), { service: servicePrefix, runbook: runbookName })) {
       printCheckEntry(entry);
     }
-    printFooter(args);
+    printFooter();
     return OK;
   }
 
-  const showAll = Boolean(args.all);
   const checks = checkfile.catalog();
   if (!allServices.length && !checks.length) {
     print("NO SAVED SERVICES YET. Plan from the request, or teach a service with /webhand-teach");
-  } else if (showAll) {
-    for (const entry of allServices) printService(entry);
-    for (const entry of checks) printCheckEntry(entry);
   } else {
     for (const entry of allServices) printServiceSummary(entry);
     for (const entry of checks) printCheckSummary(entry);
-    print("Run `webhand catalog --service NAME` (or `--runbook SERVICE/NAME`, `--all`) for pages, facts, and params.");
+    print("Run `webhand catalog --service NAME` (or `--runbook SERVICE/NAME`) for pages, facts, and params.");
   }
-  printFooter(args);
+  printFooter();
   return OK;
 }
 
@@ -211,12 +206,6 @@ export const catalogCommand: CommandDef = {
   spec: () => ({
     help: "List known services, runbooks, and saved profiles",
     options: [
-      chromeOption(),
-      {
-        name: "all",
-        type: "boolean",
-        help: "Show full details (pages, regions, facts, params) for all services and checks",
-      },
       {
         name: "service",
         type: "string",
