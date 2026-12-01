@@ -397,4 +397,73 @@ describe("progress board", () => {
     expect(await progress(["--tasks", "a", "--total", "2"], io, fixed)).toBe(2);
     expect(await progress(["--since", "yesterday"], io, fixed)).toBe(2);
   });
+
+  it("displays git branch@commit and batch arm (A/B) in the header and run rows", async () => {
+    const root = tmpPath();
+    const waLog = join(root, "runs", "webarena", "ab-j5-20261201", "j5", "0", "webhand.jsonl");
+    mkdirSync(dirname(waLog), { recursive: true });
+    writeFileSync(
+      waLog,
+      [
+        line({
+          ...START,
+          task: "webarena_0",
+          started_at: new Date(ago(5)).toISOString(),
+          git: { branch: "perf/jev-compact-history", commit: "b3fad18327d1", dirty: false },
+        }),
+        line(end("done", "GOAL_REPORTED", null, 3)),
+      ].join(""),
+    );
+    writeFileSync(join(dirname(waLog), "eval_result.json"), JSON.stringify({ score: 1, status: "success" }));
+    utimesSync(waLog, new Date(ago(1)), new Date(ago(1)));
+
+    const batchLog = join(
+      root,
+      "runs",
+      "batch",
+      "ab-j1-20261201",
+      "baseline",
+      "homes",
+      "hotel_filter-1",
+      "runs",
+      "20261201",
+      "hotel_filter.jsonl",
+    );
+    mkdirSync(dirname(batchLog), { recursive: true });
+    writeFileSync(
+      batchLog,
+      [
+        line({
+          ...START,
+          task: "hotel_filter",
+          started_at: new Date(ago(3)).toISOString(),
+          git: { commit: "cd42c7164bbd", dirty: false },
+        }),
+        line(end("done", "GOAL_REPORTED", true, 1)),
+      ].join(""),
+    );
+    utimesSync(batchLog, new Date(ago(1)), new Date(ago(1)));
+
+    const { io, text } = capture();
+    const code = await progress(
+      [
+        "--dir",
+        join(root, "runs", "webarena", "ab-j5-20261201"),
+        "--dir",
+        join(root, "runs", "batch", "ab-j1-20261201", "baseline", "homes"),
+        "--since",
+        "2h",
+        "--once",
+      ],
+      io,
+      fixed,
+    );
+    expect(code).toBe(0);
+    const out = text();
+    expect(out).toContain(
+      "Target: ab-j5-20261201/j5 (perf/jev-compact-history@b3fad18), ab-j1-20261201/baseline (cd42c71)",
+    );
+    expect(out).toMatch(/webarena_0 .* \[ab-j5-20261201\/j5 perf\/jev-compact-history@b3fad18\]/);
+    expect(out).toMatch(/hotel_filter .* \[ab-j1-20261201\/baseline cd42c71\]/);
+  });
 });
