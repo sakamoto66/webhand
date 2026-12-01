@@ -24,7 +24,7 @@ import { collect, type Options, type Plan, parseTaskList, render } from "./progr
 import { type Deps, events, type IO } from "./progress/events.ts";
 import { defaultRoots, findSessions } from "./progress/records.ts";
 
-const USAGE = `usage: node research/progress.ts [--tasks LIST | --research N --webarena N | --total N] [--since WHEN]
+const USAGE = `usage: node research/progress.ts [--tasks LIST | --research N --webarena N | --total N] [--name NAME] [--since WHEN]
                                  [--stall MIN] [--dir DIR]... [--once] [--events | --log FILE]
 
 Shows the progress of /webhand-research and /webhand-webarena-research runs, from another terminal. The board
@@ -35,6 +35,7 @@ Shows the progress of /webhand-research and /webhand-webarena-research runs, fro
   --research N    planned /webhand-research runs (any task); with --webarena N for WebArena runs
   --total N       planned runs of either skill
                   With no plan, the board shows no totals, not started, or ETA.
+  --name NAME     optional label for the plan, shown as a "Plan:" line (left out when not given)
   --since WHEN    count runs started since WHEN: 30m, 2h, 14:05, or an ISO time. Default: when this started
                   (runs whose session is already open are counted too)
   --stall MIN     an open run with no new event for MIN minutes is shown as stalled (default 5)
@@ -73,6 +74,7 @@ export async function progress(argv: string[], io: IO, deps: Deps = realDeps): P
   const given: string[] = [];
   let since: number | null = null;
   let stallMs = 5 * 60_000;
+  let name: string | null = null;
   const fail = (message: string) => {
     io.out(`${message}\n${USAGE}`);
     return 2;
@@ -86,6 +88,7 @@ export async function progress(argv: string[], io: IO, deps: Deps = realDeps): P
     }
     if (arg === "--once") once = true;
     else if (arg === "--events") eventsView = true;
+    else if (arg === "--name" && value) name = argv[++i].trim() || null;
     else if (arg === "--dir" && value) dirs.push(resolve(argv[++i]));
     else if (arg === "--log" && value) logArg = resolve(argv[++i]);
     else if (arg === "--tasks" && value) {
@@ -114,6 +117,7 @@ export async function progress(argv: string[], io: IO, deps: Deps = realDeps): P
   const options: Options = {
     roots,
     plan,
+    name,
     origin: since ?? started,
     originSource: since === null ? "when this started; --since to change" : "--since",
     stallMs,

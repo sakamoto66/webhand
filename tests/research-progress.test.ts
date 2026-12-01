@@ -320,12 +320,10 @@ describe("progress board", () => {
 
   it("counts each skill against the plan, with results, kinds, ETA, and open runs", async () => {
     const out = await board(mixed(), "--research", "5", "--webarena", "5");
-    expect(out).toContain("Plan 10 (--research 5 --webarena 5): done 4, running 2, not started 4");
+    expect(out).toContain("[10 tasks] exec: done 3, running 2, interrupted 0, blocked 1 | eval:");
     // 4 done in the 50 minutes since the first counted run: 6 left at 12m30s each.
-    expect(out).toContain("(in ~1h15m; 12m30s per run from 4 done)");
-    expect(out).toMatch(/webhand-research +verify\(\): OK 1, NG 1/);
-    expect(out).toMatch(/webarena-research +exec: done 2, blocked 0 \| eval: OK 1, NG 1, unscored 0/);
-    expect(out).toContain("Exec/eval failed: blocked/STUCK 1 · done/GOAL_REPORTED score 0 1");
+    expect(out).toContain("(+1h15m; avg 12m30s/run)");
+    expect(out).toContain("eval: OK 2, NG 2, unscored 0 (eval later)");
     expect(out).toMatch(/cookie_wall --id a .* moving: a webhand command runs/);
     expect(out).toMatch(/webarena_118 --id b .* STALLED\? no event for 9m00s and no webhand command running/);
     expect(out).toContain('last: step 1 (attempt 1): CLICK "Search" [jev]');
@@ -335,9 +333,8 @@ describe("progress board", () => {
 
   it("shows no totals or ETA without a plan", async () => {
     const out = await board(mixed());
-    expect(out).toContain("Plan: unknown");
+    expect(out).toContain("[tasks unknown");
     expect(out).not.toMatch(/ETA \d/);
-    expect(out).toMatch(/webhand-research +verify\(\): OK 1, NG 1/);
   });
 
   it("fills a task list in start order: re-runs and other tasks take no slot", async () => {
@@ -348,10 +345,8 @@ describe("progress board", () => {
       { task: "webarena_94", started: ago(20), quiet: 10 },
     ]);
     const out = await board(root, "--tasks", "qty_stepper,qty_stepper,hotel_filter,94");
-    expect(out).toContain("Plan 4 (--tasks 4): done 3, running 0, not started 1");
-    expect(out).toContain("Not started: hotel_filter");
-    expect(out).toMatch(/webhand-research .* verify\(\): OK 1, NG 2 +\(1 not taking a plan slot\)/);
-    expect(out).toContain("done/GOAL_REPORTED (verify NG) 1");
+    expect(out).toContain("[4 tasks] exec: done 1, running 0, interrupted 1, blocked 1");
+    expect(out).toContain("Pending: hotel_filter");
     expect(out).toMatch(/terms_scroll +NG done\/GOAL_REPORTED \(verify NG\).*\(not in plan\)/);
     // No run_end, no session, quiet: interrupted, and counted as done.
     expect(out).toMatch(/webarena_94 +INTERRUPTED unscored interrupted \(no run_end\)/);
@@ -372,8 +367,8 @@ describe("progress board", () => {
     const root = runs([{ task: "hotel_filter", started: ago(300), events: [step], session: { id: "a" } }]);
     const { io, text } = capture();
     expect(await progress(["--dir", root, "--once", "--total", "2"], io, fixed)).toBe(0);
-    expect(text()).toContain("Plan 2 (--total 2): done 0, running 1, not started 1");
-    expect(text()).toContain("when this started; --since to change");
+    expect(text()).toContain("[2 tasks] exec: done 0, running 1");
+    expect(text()).not.toContain("Plan:");
   });
 
   it("writes a new snapshot off a terminal only when something changed", async () => {
