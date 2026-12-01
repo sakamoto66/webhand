@@ -50,6 +50,8 @@ export interface Options {
   /** Epoch ms: runs that started before it are not counted, unless their session was open then. */
   origin: number;
   originSource: string;
+  /** Optional label for the plan, shown on its own line only when given. */
+  name?: string | null;
   stallMs: number;
 }
 
@@ -76,6 +78,7 @@ interface Run {
   result: "ok" | "ng" | "score_ok" | "score_ng" | "unscored" | "no_verify" | null;
   kind: string | null;
   attempts: number | null;
+  status: string | null;
   session: Session | null;
   last: Event | null;
   quietMs: number;
@@ -195,6 +198,7 @@ export function collect(options: Options, logs: Map<string, LogState>, now: numb
       result: null,
       kind: null,
       attempts: state.end && typeof state.end.attempts === "number" ? state.end.attempts : (session?.attempt ?? null),
+      status: state.end && typeof state.end.status === "string" ? state.end.status : null,
       session,
       last: state.last,
       quietMs,
@@ -270,76 +274,48 @@ function resultText(run: Run): string {
   }
 }
 
-const SKILL_NAME: Record<Skill, string> = { research: "webhand-research", webarena: "webarena-research" };
-
 /** The board as text. `stable` leaves out the times that change every second, to tell when anything else changed. */
 export function render(board: Board, options: Options, now: number, stable = false): string {
   const { runs, slots } = board;
   const lines: string[] = [];
   const time = (text: string) => (stable ? "" : text);
-  lines.push(
-    `webhand research progress${time(`  ${clock(now)}`)}  —  runs since ${clock(options.origin)} (${options.originSource})`,
-  );
-
+  const counted = options.plan ? slots.flatMap((s) => (s.run ? [s.run] : [])) : runs;
   const planned = slots.length;
-  const done = slots.filter((s) => s.run && s.run.state !== "running").length;
-  const running = runs.filter((r) => r.state === "running").length;
+  const done = counted.filter((r) => r.state !== "running").length;
+  const first = counted.length ? Math.min(...counted.map((r) => r.started)) : options.origin;
+
+  // Once nothing is running and the plan (if any) is complete, the clock stops at the last run's end.
+  const allDone =
+    counted.length > 0 && !counted.some((r) => r.state === "running") && (!options.plan || done >= planned);
+  const stop = allDone ? Math.max(...counted.map((r) => r.ended ?? r.started)) : now;
+
+  let eta = "";
   if (options.plan) {
-    let eta = "ETA: after the first planned run is done";
-    const counted = slots.filter((s) => s.run).map((s) => s.run as Run);
-    if (done >= planned) eta = "all planned runs are done";
+    if (done >= planned) eta = "  all done";
     else if (done > 0) {
-      const first = Math.min(...counted.map((r) => r.started));
       const per = (now - first) / done;
-      eta = `ETA ${clock(now + (planned - done) * per)} (in ~${duration((planned - done) * per)}; ${duration(per)} per run from ${done} done)`;
-    }
-    lines.push(
-      `Plan ${planned} (${options.plan.source}): done ${done}, running ${slots.filter((s) => s.run?.state === "running").length}, not started ${planned - done - slots.filter((s) => s.run?.state === "running").length}${time(`   ${eta}`)}`,
-    );
-  } else {
-    lines.push(`Plan: unknown (give --tasks or --research/--webarena/--total for totals and ETA). Running ${running}`);
+      eta = `  ETA ${clock(now + (planned - done) * per)} (+${duration((planned - done) * per)}; avg ${duration(per)}/run)`;
+    } else eta = "  ETA after the first run is done";
   }
+  lines.push(
+    `webhand research progress${time(`  ${clock(first)} — ${clock(stop)} (${duration(stop - first)})${eta}`)}`,
+  );
+  if (options.plan) lines.push(`Plan: ${options.name ? `${options.name} ` : ""}(${options.plan.source})`);
 
-  for (const skill of ["research", "webarena"] as const) {
-    const mine = runs.filter((r) => r.skill === skill);
-    const mySlots = slots.filter((s) => s.skill === skill || (s.skill === "any" && s.run?.skill === skill));
-    if (!mine.length && !mySlots.length) continue;
-    const count = (result: Run["result"]) => mine.filter((r) => r.result === result).length;
-    const results =
-      skill === "research"
-        ? `verify(): OK ${count("ok")}, NG ${count("ng")}${count("no_verify") ? `, no verify() ${count("no_verify")}` : ""}`
-        : `exec: done ${mySlots.filter((s) => s.run && s.run.state === "done").length}, blocked ${mySlots.filter((s) => s.run && s.run.state === "interrupted").length} | eval: OK ${count("score_ok")}, NG ${count("score_ng")}, unscored ${count("unscored")}`;
-    const extra = mine.filter((r) => r.extra).length;
-    lines.push(`  ${SKILL_NAME[skill].padEnd(18)} ${results}${extra ? `   (${extra} not taking a plan slot)` : ""}`);
-  }
-  if (options.plan && slots.some((s) => s.skill === "any")) {
-    const any = slots.filter((s) => s.skill === "any");
-    lines.push(`  ${"either skill".padEnd(18)} plan ${any.length}, not started ${any.filter((s) => !s.run).length}`);
-  }
-
-  // Execution failures: runs that did not complete (interrupted or blocked).
-  const execFailKinds = new Map<string, number>();
-  for (const run of runs) {
-    if (run.state === "running") continue;
-    if (run.state === "interrupted" || run.result === "ng" || run.result === "score_ng") {
-      const key = run.state === "interrupted" ? "interrupted" : (run.kind ?? "failed");
-      execFailKinds.set(key, (execFailKinds.get(key) ?? 0) + 1);
-    }
-  }
-  if (execFailKinds.size) {
-    const sorted = [...execFailKinds].sort((a, b) => b[1] - a[1]);
-    const shown = sorted
-      .slice(0, 3)
-      .map(([k, n]) => `${k} ${n}`)
-      .join(" · ");
-    const rest = sorted.length > 3 ? ` · ... ${sorted.length - 3} more` : "";
-    lines.push(`Exec/eval failed: ${shown}${rest}`);
-  }
-  const unscoredCount = runs.filter((r) => r.result === "unscored").length;
-  if (unscoredCount) lines.push(`Unscored (eval pending): ${unscoredCount}`);
+  const count = (result: Run["result"]) => counted.filter((r) => r.result === result).length;
+  const execDone = counted.filter((r) => r.state === "done" && r.status !== "blocked").length;
+  const blocked = counted.filter((r) => r.state === "done" && r.status === "blocked").length;
+  const interrupted = counted.filter((r) => r.state === "interrupted").length;
+  const evalOk = count("ok") + count("score_ok");
+  const evalNg = count("ng") + count("score_ng");
+  const unscored = count("unscored") + count("no_verify");
+  const total = options.plan ? `[${planned} tasks]` : "[tasks unknown: give --tasks or --total]";
+  lines.push(
+    `${total} exec: done ${execDone}, running ${counted.filter((r) => r.state === "running").length}, interrupted ${interrupted}, blocked ${blocked} | eval: OK ${evalOk}, NG ${evalNg}, unscored ${unscored} (eval later)`,
+  );
   const waiting = slots.filter((s) => !s.run && s.task).map((s) => s.task as string);
-  if (waiting.length >= 5) lines.push(`Not started: ${waiting.slice(0, 5).join(", ")}, ... ${waiting.length - 5} more`);
-  else if (waiting.length) lines.push(`Not started: ${waiting.join(", ")}`);
+  if (waiting.length > 5) lines.push(`Pending: ${waiting.slice(0, 5).join(", ")}, ... ${waiting.length - 5} more`);
+  else if (waiting.length) lines.push(`Pending: ${waiting.join(", ")}`);
 
   const open = runs.filter((r) => r.state === "running");
   lines.push("", `Running (${open.length})`);
