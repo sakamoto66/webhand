@@ -305,35 +305,41 @@ export function render(board: Board, options: Options, now: number, stable = fal
     const mySlots = slots.filter((s) => s.skill === skill || (s.skill === "any" && s.run?.skill === skill));
     if (!mine.length && !mySlots.length) continue;
     const count = (result: Run["result"]) => mine.filter((r) => r.result === result).length;
-    const plan = options.plan
-      ? `plan ${slots.filter((s) => s.skill === skill).length || "-"}, done ${mySlots.filter((s) => s.run && s.run.state !== "running").length}, not started ${slots.filter((s) => s.skill === skill && !s.run).length}`
-      : `runs ${mine.length}`;
     const results =
       skill === "research"
         ? `verify(): OK ${count("ok")}, NG ${count("ng")}${count("no_verify") ? `, no verify() ${count("no_verify")}` : ""}`
-        : `score: OK ${count("score_ok")}, NG ${count("score_ng")}, unscored ${count("unscored")}`;
+        : `exec: done ${mySlots.filter((s) => s.run && s.run.state === "done").length}, blocked ${mySlots.filter((s) => s.run && s.run.state === "interrupted").length} | eval: OK ${count("score_ok")}, NG ${count("score_ng")}, unscored ${count("unscored")}`;
     const extra = mine.filter((r) => r.extra).length;
-    lines.push(
-      `  ${SKILL_NAME[skill].padEnd(18)} ${plan}, running ${mine.filter((r) => r.state === "running").length}   ${results}${extra ? `   (${extra} not taking a plan slot)` : ""}`,
-    );
+    lines.push(`  ${SKILL_NAME[skill].padEnd(18)} ${results}${extra ? `   (${extra} not taking a plan slot)` : ""}`);
   }
   if (options.plan && slots.some((s) => s.skill === "any")) {
     const any = slots.filter((s) => s.skill === "any");
     lines.push(`  ${"either skill".padEnd(18)} plan ${any.length}, not started ${any.filter((s) => !s.run).length}`);
   }
 
-  const kinds = new Map<string, number>();
-  for (const run of runs) if (run.state !== "running" && run.kind) kinds.set(run.kind, (kinds.get(run.kind) ?? 0) + 1);
-  if (kinds.size) {
-    lines.push(
-      `Not OK or unscored, by kind: ${[...kinds]
-        .sort((a, b) => b[1] - a[1])
-        .map(([kind, n]) => `${kind} ${n}`)
-        .join(" · ")}`,
-    );
+  // Execution failures: runs that did not complete (interrupted or blocked).
+  const execFailKinds = new Map<string, number>();
+  for (const run of runs) {
+    if (run.state === "running") continue;
+    if (run.state === "interrupted" || run.result === "ng" || run.result === "score_ng") {
+      const key = run.state === "interrupted" ? "interrupted" : (run.kind ?? "failed");
+      execFailKinds.set(key, (execFailKinds.get(key) ?? 0) + 1);
+    }
   }
+  if (execFailKinds.size) {
+    const sorted = [...execFailKinds].sort((a, b) => b[1] - a[1]);
+    const shown = sorted
+      .slice(0, 3)
+      .map(([k, n]) => `${k} ${n}`)
+      .join(" · ");
+    const rest = sorted.length > 3 ? ` · ... ${sorted.length - 3} more` : "";
+    lines.push(`Exec/eval failed: ${shown}${rest}`);
+  }
+  const unscoredCount = runs.filter((r) => r.result === "unscored").length;
+  if (unscoredCount) lines.push(`Unscored (eval pending): ${unscoredCount}`);
   const waiting = slots.filter((s) => !s.run && s.task).map((s) => s.task as string);
-  if (waiting.length) lines.push(`Not started: ${waiting.join(", ")}`);
+  if (waiting.length >= 5) lines.push(`Not started: ${waiting.slice(0, 5).join(", ")}, ... ${waiting.length - 5} more`);
+  else if (waiting.length) lines.push(`Not started: ${waiting.join(", ")}`);
 
   const open = runs.filter((r) => r.state === "running");
   lines.push("", `Running (${open.length})`);
