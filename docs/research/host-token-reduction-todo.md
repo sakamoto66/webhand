@@ -37,7 +37,7 @@
 | `P2-3` | P2 | 製品共通 | `catalog` のデフォルト出力簡略化 / スコープ分離 | `catalog` 出力 -70〜90% / CLI 出力 -5〜7% / 全体 -1.5〜2% | `DONE` | `perf/compact-catalog` / `333fa03` |
 | `P2-4` | P2 | 製品共通 | Jev `STUCK`（提示要素不在）＆ `NEEDS_VALUE`/誤列入力解消（列ラベル補完・フォールバック）＋ `act` 乱用抑制 | (a) -1.0〜1.8 回/sess (-60k〜-110k tok) / (b) act 群 -2.0〜3.5 回/sess (-50k〜-90k tok) | `DONE` | (a) `perf/table-column-label` / `402c5a7`, (b) `perf/act-override-discipline` / `d1c1e75` |
 | `P3-1` | P3 | 製品共通 | 連続同一 URL 時の `PAGE TEXT`/`READ`/`REGIONS` 差分省略 ＆ `REGIONS` 常時出力圧縮 | (a) `render()` -8〜12% / (b) `render()` -8〜9%（CLI 出力計 -10〜13%） | `DONE` | (a) `perf/render-same-url-dedup` / `da98753`, (b) `perf/compact-regions` / `b44655d` |
-| `P3-2` | P3 | 製品共通 | 早期 `GOAL_REPORTED`（69.2%）と確認用 `observe`（112回）の削減 | -0.7〜1.2 回/sess / 合計 -40k〜-70k tok (-10〜17%) | `IN_PROGRESS` | (a) `perf/p3-2a-goal-reported-skill` / `2c9a63e` |
+| `P3-2` | P3 | 製品共通 | 早期 `GOAL_REPORTED`（69.2%）と確認用 `observe`（112回）の削減 | -0.7〜1.2 回/sess / 合計 -40k〜-70k tok (-10〜17%) | `IN_PROGRESS` | (a) `perf/p3-2a-goal-reported-skill` / `2c9a63e`（10件 A/B 記録済み・採否判断待ち） |
 | `P3-3` | P3 | 製品共通 | 一覧→詳細の複数行巡回タスク対応（`drilldown` 積極誘導・反復計画ルール整備） | 該当タスク -10〜25 回/sess（全体平均 -0.6〜1.0 回/sess, -40k〜-70k tok） | `TODO` | - |
 | `HOLD-1` | HOLD | 研究限定 | `research/batch.ts` での静的プロンプト化＋スキル一覧/ツール削減 | 入力換算 -11k〜-15k tok / 合計 -28k〜-40k tok | `HOLD` | 要方針確認 |
 
@@ -274,7 +274,7 @@
 ---
 
 ### `P3-2`: 早期 `GOAL_REPORTED`（69.2%）と確認用 `observe`（112回）の削減
-- **ステータス**: `IN_PROGRESS`（`P3-2a` ローカル実装・検証完了 / A/B 計測待ち）
+- **ステータス**: `IN_PROGRESS`（`P3-2a` 10タスク WebArena A/B 計測完了・採否判断待ち）
 - **区分**: 製品共通
 - **根拠**: worker-research-3 Sec 3[P3]・Sec 4[対策D]。`GOAL_REPORTED` `364 回` のうち `finish` 直行は `113 回 (30.8%)` のみで、残り `69.2%` は `observe`（112 回）・`answer`（75 回）・`replan`（40 回）・`act`（13 回）と判定情報不足や早期停止で追加往復している。
 - **対象ファイルと変更方針**:
@@ -290,9 +290,9 @@
   ```markdown
   - branch: perf/p3-2a-goal-reported-skill
   - commit: 2c9a63e
-  - 検証結果: npm run check PASS / npm run test:unit PASS（25 files, 343 tests; golden 差分なし）
-  - 実測トークン変化: A/B 未実施（ユーザー許可待ち）
-  - メモ: 先行する未マージ案 perf/goal-reported-evidence (6d6d58a..4079798; FIELD STATES: + --expect) は ab-p3-2-20261130 で webarena_verified_score 3/3->2/3（通過した task 0/11 も入力換算 +11.7%/+31.9%）、ab-p3-2-tasks-20261130 で verify() 3/3->3/3 ながら総トークン +9.9% と出力増が逆効果だった。P3-2a では FIELD STATES: を入れず、skills/webhand/SKILL.md L57（GOAL_REPORTED 行：出力済み PAGE TEXT で証明済みなら observe せず finish done、未達時は replan より先に answer を優先）のみを 1 変数として切り出した（--expect 誘導は P3-2b へ分離）。
+  - 検証結果: npm run check PASS / npm run test:unit PASS（25 files, 343 tests; golden 差分なし） / 10タスク WebArena A/B (shopping_admin 0,11,41,62,77,94,107,112,119,183, agy gemini-4-hydrogen-medium, --full, main 4a8fc8b vs p3-2a 2ac7ad6): 10/10 run_end 到達、webarena_verified_score 9/10 -> 8/10（#119 failure・GR 0 回; #183 両系 failure・null は正答で status=not_found_error 未出力）
+  - 実測トークン変化: 10タスク合計 Host total 1,882,842 -> 2,984,847 (+58.5%) / input 365,949 -> 501,096 (+36.9%) / cache_read 1,483,124 -> 2,449,327 (+65.1%) / output 33,769 -> 34,424 (+1.9%) / 入力換算 514,261 -> 746,029 (+45.1%) / Host USD $1.0247 -> $1.3772 (+34.4%) / Jev calls 142 -> 175, input 1,056,198 -> 1,688,798 (+59.9%), Jev USD $0.0444 -> $0.0709 / 合算 USD $1.0690 -> $1.4482 (+35.5%) / handoffs 36 -> 47 (+30.6%) / duration 667.9s -> 766.2s (+14.7%)。GOAL_REPORTED 挙動は finish 直行 6/15 (40.0%) -> 7/11 (63.6%)、observe 7 -> 3、replan 2 -> 0、answer 0 -> 1 に改善。なお #62 外れ値（p3-2a が STUCK 後 act+observe 24往復で $0.2632->$0.6030, +$0.3398 と全体悪化の 89.6% を占有）を除く 9 件では合算 USD $0.8058 -> $0.8452 (+4.9%, handoffs 24 -> 23)、#62・#183 除く 8 件では合算 USD $0.7211 -> $0.6463 (-10.4%, handoffs 22 -> 18)
+  - メモ: baseline runs/webarena/ab-p3-2a-20261201/main vs runs/webarena/ab-p3-2a-20261201/p3-2a。先行する未マージ案 perf/goal-reported-evidence (6d6d58a..4079798; FIELD STATES: + --expect) とは別に、P3-2a では skills/webhand/SKILL.md L57（GOAL_REPORTED 行）のみを変更。狙いどおり GOAL_REPORTED 直後の observe は半減以下（7->3）で finish 直行率も +23.6pt 改善した一方、answer/replan ループ（#183）や別要因の act ループ（#62）により 10 件全体ではスコア 9/10->8/10・合算コスト +35.5% となり、このままの採用は保留（要方針判断）。
   ```
 
 ---
