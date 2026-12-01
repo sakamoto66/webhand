@@ -966,7 +966,7 @@ test("area map capping, CJK text token cap, and zero dropped elements on 120-are
         y: i * 120,
         nodes: [node],
         labels: [label],
-        text: `日本語の説明文テスト ${i} ` + "これは長い日本語の商品詳細説明テキストです。".repeat(30),
+        text: `日本語の説明文テスト ${i} ${"これは長い日本語の商品詳細説明テキストです。".repeat(30)}`,
       }),
     );
     actions.push({ id: `e${node}`, kind: "click", node, role: "button", label, value: "" });
