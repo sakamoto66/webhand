@@ -485,6 +485,146 @@ test("v2: scrolling that is not a back and forth, or has another action between,
   expect(result.outcome).toBe("GOAL_REPORTED");
 });
 
+test("v2: six identical click/hover actions or three A-B round trips stop as STUCK, even when page_changed is true", async () => {
+  const clickEntry = (action: string, url = "u", kind = "click"): HistoryEntry => ({
+    ...entry("CLICK", kind, true),
+    action,
+    url,
+  });
+
+  // 1. Six identical clicks in a row -> STUCK without asking Jev; v1 is unaffected.
+  const sameSix = Array.from({ length: 6 }, () => clickEntry("Purchase Date"));
+  const policy1 = new FakePolicy([]);
+  const v2Same = await runAgent(new FakeBrowser(), policy1, { ...PLAN, flow: "v2" }, recorder, new Budget(), {
+    history: [...sameSix],
+  });
+  expect(v2Same.outcome).toBe("STUCK");
+  expect(v2Same.detail).toContain("repeated the same actions in a loop");
+  expect(policy1.calls).toHaveLength(0);
+
+  const v1Same = await run(new FakeBrowser(), [new Decision("DONE")], new Budget(), [...sameSix]);
+  expect(v1Same.outcome).toBe("GOAL_REPORTED");
+
+  // 2. Three A <-> B round trips -> STUCK without asking Jev.
+  const roundTrips = [
+    clickEntry("Edit", "u1"),
+    clickEntry("Back", "u2"),
+    clickEntry("Edit", "u1"),
+    clickEntry("Back", "u2"),
+    clickEntry("Edit", "u1"),
+    clickEntry("Back", "u2"),
+  ];
+  const policy2 = new FakePolicy([]);
+  const v2Alt = await runAgent(new FakeBrowser(), policy2, { ...PLAN, flow: "v2" }, recorder, new Budget(), {
+    history: roundTrips,
+  });
+  expect(v2Alt.outcome).toBe("STUCK");
+  expect(v2Alt.detail).toContain("repeated the same actions in a loop");
+  expect(policy2.calls).toHaveLength(0);
+});
+
+test("v2: five identical clicks, answer resets, and fill actions do not trigger actionLooping", async () => {
+  const clickEntry = (action: string, kind = "click"): HistoryEntry => ({
+    ...entry("CLICK", kind, true),
+    action,
+  });
+
+  // Five identical clicks (e.g. thermostat stepping) are allowed.
+  const five = Array.from({ length: 5 }, () => clickEntry("Warmer"));
+  const resFive = await runAgent(
+    new FakeBrowser(),
+    new FakePolicy([new Decision("DONE")]),
+    { ...PLAN, flow: "v2" },
+    recorder,
+    new Budget(),
+    { history: five },
+  );
+  expect(resFive.outcome).toBe("GOAL_REPORTED");
+
+  // An answer entry resets the window.
+  const afterAnswer = [
+    ...Array.from({ length: 3 }, () => clickEntry("Warmer")),
+    entry("ANSWER", "answer", true),
+    ...Array.from({ length: 5 }, () => clickEntry("Warmer")),
+  ];
+  const resReset = await runAgent(
+    new FakeBrowser(),
+    new FakePolicy([new Decision("DONE")]),
+    { ...PLAN, flow: "v2" },
+    recorder,
+    new Budget(),
+    { history: afterAnswer },
+  );
+  expect(resReset.outcome).toBe("GOAL_REPORTED");
+
+  // Six fill actions do not trigger click/hover loop detection.
+  const fills = Array.from({ length: 6 }, () => clickEntry("Search", "fill"));
+  const resFills = await runAgent(
+    new FakeBrowser(),
+    new FakePolicy([new Decision("DONE")]),
+    { ...PLAN, flow: "v2" },
+    recorder,
+    new Budget(),
+    { history: fills },
+  );
+  expect(resFills.outcome).toBe("GOAL_REPORTED");
+});
+
+test("v2: two identical no-op hover/scroll actions stop as STUCK, while counter clicks and non-matching entries wait for three", async () => {
+  const noop = (action: string, kind = "click", url = "u"): HistoryEntry => ({
+    ...entry(kind === "hover" ? "HOVER" : kind === "scroll" ? "SCROLL_DOWN" : "CLICK", kind, false),
+    action,
+    url,
+  });
+
+  // 1. Two identical hover or scroll no-ops -> STUCK without asking Jev a 3rd time; v1 still waits for 3.
+  for (const sameTwo of [
+    [noop("Reports", "hover"), noop("Reports", "hover")],
+    [noop("Scroll down", "scroll"), noop("Scroll down", "scroll")],
+  ]) {
+    const policy1 = new FakePolicy([]);
+    const v2Stop = await runAgent(new FakeBrowser(), policy1, { ...PLAN, flow: "v2" }, recorder, new Budget(), {
+      history: [...sameTwo],
+    });
+    expect(v2Stop.outcome).toBe("STUCK");
+    expect(v2Stop.detail).toContain("repeated the same action twice without a page change");
+    expect(policy1.calls).toHaveLength(0);
+
+    const v1Continue = await run(new FakeBrowser(), [new Decision("DONE")], new Budget(), [...sameTwo]);
+    expect(v1Continue.outcome).toBe("GOAL_REPORTED");
+  }
+
+  // 2. Two different no-op actions do not trigger repeatedNoEffect.
+  const diffTwo = [noop("Marketing", "hover"), noop("Reports", "hover")];
+  const resDiff = await runAgent(
+    new FakeBrowser(),
+    new FakePolicy([new Decision("DONE")]),
+    { ...PLAN, flow: "v2" },
+    recorder,
+    new Budget(),
+    { history: diffTwo },
+  );
+  expect(resDiff.outcome).toBe("GOAL_REPORTED");
+
+  // 3. click (e.g. local counter Add guest), wait, and missing do not trigger repeatedNoEffect, and answer resets the window.
+  for (const ignored of [
+    [noop("Add guest", "click"), noop("Add guest", "click")],
+    [noop("WAIT", "wait"), noop("WAIT", "wait")],
+    [noop("NOT_VISIBLE", "missing"), noop("NOT_VISIBLE", "missing")],
+    [noop("Reports", "hover"), entry("ANSWER", "answer", true), noop("Reports", "hover")],
+  ]) {
+    const res = await runAgent(
+      new FakeBrowser(),
+      new FakePolicy([new Decision("DONE")]),
+      { ...PLAN, flow: "v2" },
+      recorder,
+      new Budget(),
+      { history: ignored },
+    );
+    expect(res.outcome).toBe("GOAL_REPORTED");
+  }
+});
+
 test("v2: two missing targets stop early on a page with a canvas, but not on a page without parts it cannot see", async () => {
   const missing = () => [entry("NOT_VISIBLE", "missing", false), entry("NOT_VISIBLE", "missing", false)];
   const withCanvas: Page = {

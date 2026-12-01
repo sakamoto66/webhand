@@ -42,6 +42,34 @@ export function looping(history: HistoryEntry[], attempt = 1): boolean {
   );
 }
 
+const LOOP_ACTION_KINDS = new Set(["click", "hover"]);
+const actionKey = (h: HistoryEntry): string => JSON.stringify([h.kind ?? null, h.action ?? null, h.url ?? null]);
+
+/**
+ * v2: repeated click/hover loop with nothing else done between (6 identical actions in a row, or 3 round trips of
+ * two alternating actions). Each click may change the page (sort toggle, Edit/Back), so stuck() never sees it.
+ */
+function actionLooping(history: HistoryEntry[], attempt = 1): boolean {
+  const recent = sinceAnswer(history, attempt).slice(-6);
+  if (recent.length < 6 || !recent.every((h) => LOOP_ACTION_KINDS.has(String(h.kind ?? "")))) return false;
+  const keys = recent.map(actionKey);
+  if (keys.every((k) => k === keys[0])) return true;
+  return (
+    keys[0] !== keys[1] && keys[0] === keys[2] && keys[2] === keys[4] && keys[1] === keys[3] && keys[3] === keys[5]
+  );
+}
+
+/** Kinds where two consecutive identical no-ops cannot be a stateful counter (unlike local clicks such as Add guest). */
+const NOOP_REPEAT_KINDS = new Set(["hover", "scroll"]);
+
+/** v2: the exact same hover/scroll action ran twice in a row on the same URL without changing the page. */
+function repeatedNoEffect(history: HistoryEntry[], attempt = 1): boolean {
+  const recent = sinceAnswer(history, attempt).slice(-2);
+  if (recent.length < 2) return false;
+  if (!recent.every((h) => h.page_changed === false && NOOP_REPEAT_KINDS.has(String(h.kind ?? "")))) return false;
+  return actionKey(recent[0]) === actionKey(recent[1]);
+}
+
 /** How many frames, canvases, and plugin objects the page has: parts webhand cannot see into. */
 export function unseenParts(page: Page): number {
   const unseen = (page.status?.unseen ?? {}) as Record<string, number>;
@@ -80,6 +108,8 @@ export function stopReason(
   if (stuck(history, attempt)) return [STUCK, "three actions without a page change"];
   if (plan.flow === "v2") {
     if (looping(history, attempt)) return [STUCK, "scrolled up and down three times with nothing else done"];
+    if (actionLooping(history, attempt)) return [STUCK, "repeated the same actions in a loop with nothing else done"];
+    if (repeatedNoEffect(history, attempt)) return [STUCK, "repeated the same action twice without a page change"];
     if (missingInUnseen(history, page, attempt)) {
       return [STUCK, "the needed element was not offered twice, and the page has parts webhand cannot see"];
     }
