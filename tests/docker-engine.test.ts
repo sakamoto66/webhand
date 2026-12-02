@@ -50,6 +50,7 @@ test("cloakbrowser launches cloakhq/cloakbrowser cloakserve on loopback 9222 and
   expect(runArgs).toContain("-d");
   expect(runArgs).toContain("--rm");
   expect(runArgs).toContain("--shm-size=1g");
+  expect(runArgs).toContain("webhand-cloakbrowser-cache:/root/.cloakbrowser");
   expect(runArgs).toContain("--memory=2g");
   expect(runArgs).toContain("-e");
   expect(runArgs).toContain("CLOAKBROWSER_LICENSE_KEY");
@@ -72,6 +73,7 @@ test("cloakbrowser launches cloakhq/cloakbrowser cloakserve on loopback 9222 and
   }
 
   const sidecarOpts = startSidecar.mock.calls[0][0];
+  expect(sidecarOpts.startupMs).toBeGreaterThanOrEqual(60_000);
   const daemonArgs = sidecarOpts.args("/tmp/test.sock");
   expect(daemonArgs.slice(1, 4)).toEqual(["cloakbrowser", "--endpoint", `http://127.0.0.1:${hostPort}`]);
   expect(state).toMatchObject({ engine: "cloakbrowser", saved_profile: null, headed: false });

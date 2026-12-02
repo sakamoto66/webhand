@@ -1,9 +1,15 @@
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SessionError } from "../core/errors.ts";
 import { dockerEngine } from "./docker.ts";
+import { alive } from "./process.ts";
 
 const SESSION_COUNT_URL = "https://cloakbrowser.dev/api/license/session/count";
 const DEFAULT_SEAT_WAIT_MS = 300_000;
 const SEAT_POLL_MS = 5_000;
+const START_LOCK_POLL_MS = 500;
+const MIN_STARTUP_MS = 60_000;
 
 /** Host probes replaced in unit tests so CloakBrowser seat waiting never hits the network. */
 export const cloakbrowserProbes = {
@@ -32,6 +38,39 @@ export const cloakbrowserProbes = {
   },
   jitterMs(): number {
     return Math.floor(Math.random() * 1000);
+  },
+  async withStartLock<T>(fn: () => Promise<T>): Promise<T> {
+    if (process.env.VITEST) return fn();
+    const lockPath = join(tmpdir(), "webhand-cloakbrowser-start.lock");
+    const deadline = cloakbrowserProbes.now() + seatWaitMs() + 120_000;
+    for (;;) {
+      try {
+        writeFileSync(lockPath, String(process.pid), { flag: "wx" });
+        break;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        let ownerAlive = false;
+        try {
+          const pid = Number.parseInt(readFileSync(lockPath, "utf8").trim(), 10);
+          ownerAlive = Number.isInteger(pid) && pid > 0 && alive(pid);
+        } catch {
+          ownerAlive = false;
+        }
+        if (!ownerAlive) {
+          rmSync(lockPath, { force: true });
+          continue;
+        }
+        if (cloakbrowserProbes.now() >= deadline) {
+          throw new SessionError("CloakBrowser (Docker) timed out waiting for another local start to finish");
+        }
+        await cloakbrowserProbes.sleep(START_LOCK_POLL_MS);
+      }
+    }
+    try {
+      return await fn();
+    } finally {
+      rmSync(lockPath, { force: true });
+    }
   },
 };
 
@@ -86,11 +125,13 @@ export const cloakbrowser = dockerEngine({
   hostNetworkArgs: () => ["--network", "host"],
   hostNetworkCommand: (port) => ["cloakserve", `--port=${port}`],
   gracefulStopSeconds: 12,
+  minStartupMs: MIN_STARTUP_MS,
+  wrapStart: (fn) => cloakbrowserProbes.withStartLock(fn),
   beforeStart: async () => {
     await waitForAvailableSeat();
   },
   onStartFailure: async () => waitForAvailableSeat(),
-  defaultDockerArgs: ["--shm-size=1g"],
+  defaultDockerArgs: ["--shm-size=1g", "-v", "webhand-cloakbrowser-cache:/root/.cloakbrowser"],
   passEnv: ["CLOAKBROWSER_LICENSE_KEY"],
   endpoint: (port) => `http://127.0.0.1:${port}`,
   env: {

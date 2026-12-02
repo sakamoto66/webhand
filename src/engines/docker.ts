@@ -130,6 +130,10 @@ export interface DockerEngineSpec {
   hostNetworkCommand?: (hostPort: number) => string[];
   /** Seconds to wait for graceful `docker stop` before `docker rm -f` (e.g. so CloakBrowser releases its license seat). */
   gracefulStopSeconds?: number;
+  /** Minimum startup timeout in ms for managed containers (e.g. cold binary download on first launch). */
+  minStartupMs?: number;
+  /** Optional wrapper around managed container startup (e.g. a host-local mutex to serialize cold downloads and seat acquisition). */
+  wrapStart?: <T>(fn: () => Promise<T>) => Promise<T>;
   /** Optional hook called before starting a managed container (e.g. to wait for a license seat). */
   beforeStart?: () => Promise<void>;
   /** Optional hook called when a managed container fails to attach; returns true to retry starting. */
@@ -241,77 +245,82 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
         }
       }
 
-      if (spec.beforeStart) await spec.beforeStart();
-
+      const startupMs = Math.max(options.startupMs, spec.minStartupMs ?? 0);
       const hostArgsFn = process.platform === "linux" && !hasNetworkFlag(extraArgs) ? spec.hostNetworkArgs : undefined;
       const useUserHostNetwork = !hostArgsFn && usesHostNetwork(extraArgs);
 
-      for (;;) {
-        const hostPort = await freePort();
-        const container = `webhand-${spec.id}-${randomBytes(4).toString("hex")}`;
-        const commandArgs = commandOverride
-          ? parseDockerArgs(commandOverride)
-          : hostArgsFn && spec.hostNetworkCommand
-            ? spec.hostNetworkCommand(hostPort)
-            : (spec.command ?? []);
-        const networkArgs = hostArgsFn
-          ? hostArgsFn(hostPort)
-          : useUserHostNetwork
-            ? []
-            : ["-p", `127.0.0.1:${hostPort}:${containerPort}`];
-        const endpointPort = useUserHostNetwork ? containerPort : hostPort;
-        const runArgs = [
-          "run",
-          "-d",
-          "--rm",
-          "--name",
-          container,
-          ...networkArgs,
-          ...(spec.defaultDockerArgs ?? []),
-          ...passEnvArgs,
-          ...extraArgs,
-          image,
-          ...commandArgs,
-        ];
+      const launch = async (): Promise<State> => {
+        if (spec.beforeStart) await spec.beforeStart();
 
-        await dockerProbes.runContainer(dockerBin, runArgs, Math.max(options.startupMs, 60_000));
-
-        const cdpUrl = spec.endpoint(endpointPort);
-        try {
-          const sidecar = await dockerProbes.startSidecar({
-            script: resolveSidecarScript(import.meta.url, "../ipc/daemon"),
-            args: (socket) => [
-              socket,
-              spec.id,
-              "--endpoint",
-              cdpUrl,
-              String(viewport.width),
-              String(viewport.height),
-              String(options.startupMs),
-            ],
-            tmpPrefix: "webhand-",
-            socketName: "rpc.sock",
-            startupMs: options.startupMs,
-            failureMessage: `${spec.label} did not start`,
-          });
-
-          return {
-            pid: sidecar.pid,
-            profile: sidecar.dir,
-            saved_profile: null,
-            chrome: "linux",
-            engine: spec.id,
-            headed: false,
-            viewport: { width: viewport.width, height: viewport.height },
-            socket: sidecar.socket,
+        for (;;) {
+          const hostPort = await freePort();
+          const container = `webhand-${spec.id}-${randomBytes(4).toString("hex")}`;
+          const commandArgs = commandOverride
+            ? parseDockerArgs(commandOverride)
+            : hostArgsFn && spec.hostNetworkCommand
+              ? spec.hostNetworkCommand(hostPort)
+              : (spec.command ?? []);
+          const networkArgs = hostArgsFn
+            ? hostArgsFn(hostPort)
+            : useUserHostNetwork
+              ? []
+              : ["-p", `127.0.0.1:${hostPort}:${containerPort}`];
+          const endpointPort = useUserHostNetwork ? containerPort : hostPort;
+          const runArgs = [
+            "run",
+            "-d",
+            "--rm",
+            "--name",
             container,
-          };
-        } catch (error) {
-          await dockerProbes.removeContainer(dockerBin, container);
-          if (spec.onStartFailure && (await spec.onStartFailure(error))) continue;
-          throw error;
+            ...networkArgs,
+            ...(spec.defaultDockerArgs ?? []),
+            ...passEnvArgs,
+            ...extraArgs,
+            image,
+            ...commandArgs,
+          ];
+
+          await dockerProbes.runContainer(dockerBin, runArgs, Math.max(startupMs, 60_000));
+
+          const cdpUrl = spec.endpoint(endpointPort);
+          try {
+            const sidecar = await dockerProbes.startSidecar({
+              script: resolveSidecarScript(import.meta.url, "../ipc/daemon"),
+              args: (socket) => [
+                socket,
+                spec.id,
+                "--endpoint",
+                cdpUrl,
+                String(viewport.width),
+                String(viewport.height),
+                String(startupMs),
+              ],
+              tmpPrefix: "webhand-",
+              socketName: "rpc.sock",
+              startupMs,
+              failureMessage: `${spec.label} did not start`,
+            });
+
+            return {
+              pid: sidecar.pid,
+              profile: sidecar.dir,
+              saved_profile: null,
+              chrome: "linux",
+              engine: spec.id,
+              headed: false,
+              viewport: { width: viewport.width, height: viewport.height },
+              socket: sidecar.socket,
+              container,
+            };
+          } catch (error) {
+            await dockerProbes.removeContainer(dockerBin, container);
+            if (spec.onStartFailure && (await spec.onStartFailure(error))) continue;
+            throw error;
+          }
         }
-      }
+      };
+
+      return spec.wrapStart ? spec.wrapStart(launch) : launch();
     },
     async stop(state: State): Promise<void> {
       await stopLocal(state);
