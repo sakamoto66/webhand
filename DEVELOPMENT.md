@@ -33,7 +33,7 @@ User-scope runbooks are then read from the repository's `services/` (ignored by 
 
 ### Development & test environment variables
 
-For all user-facing environment variables (`TYPESAFE_API_KEY`, `TYPESAFE_MODEL`, `WEBHAND_HOME`, `WEBHAND_CHROME`, `WEBHAND_ENGINE`, `WEBHAND_MEMORY`, `CLOUDFLARE_*`, etc.), see [Reference — Environment variables](docs/reference.md#environment-variables). Variables used specifically during development and testing:
+For all user-facing environment variables (`TYPESAFE_API_KEY`, `TYPESAFE_MODEL`, `WEBHAND_HOME`, `WEBHAND_ENGINE`, `WEBHAND_MEMORY`, `CLOUDFLARE_*`, etc.), see [Reference — Environment variables](docs/reference.md#environment-variables). Variables used specifically during development and testing:
 
 | Variable | Purpose |
 | --- | --- |
@@ -60,7 +60,7 @@ src/                 the CLI (shipped as dist/ after `npm run build`)
                      `act`, `observe`, `check`, `extract`, `findings`, `checklast`, `finish`, `record`,
                      `auth`, `batch`, `memory`, `profile`), registered in `commands/index.ts`
   core/              shared errors, types, formatting, atomic fs, JSONL metrics, workspace paths
-  engines/           browser engines (`chrome`, `headless-shell`, `lightpanda`, `obscura`, `browser-run`, `kitesurf`)
+  engines/           browser engines (`chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:*`, `docker:*`)
   extract/           deterministic DOM extractors (`table`, `list`, `link`, `fields`, `text`) and formatters (`table`, `json`, `csv`, `markdown`)
   har/               detached CDP HAR 1.2 recorder for sessions (`--har`)
   ipc/               daemon + unix-socket remote driver for stateless engines (Lightpanda, Obscura)

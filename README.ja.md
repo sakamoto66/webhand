@@ -169,12 +169,12 @@ flowchart LR
 
 | `--engine` | 概要 |
 | --- | --- |
-| `auto` | 既定。窓・保存プロファイル不要で導入済みなら `headless-shell`、それ以外は `chrome` |
-| `chrome` | ローカルの Google Chrome（Linux / WSL Windows）。`--headed`・`[person]`・`record`・保存プロファイル対応 |
+| `auto` | 既定。窓・保存プロファイル不要で導入済みなら `headless-shell`、それ以外は Linux の `chrome` |
+| `chrome`, `chrome:windows` | ローカルの Google Chrome（Linux / WSL Windows）。`--headed`・`[person]`・`record`・保存プロファイル対応 |
 | `headless-shell` | ローカルの `chrome-headless-shell`（メモリ約半分、Chrome 互換レイアウト） |
 | `lightpanda`, `obscura` | 常駐プロセス経由の軽量ローカルエンジン |
-| `browser-run`, `kitesurf` | Cloudflare Browser Run 上のリモート実行（Chromium / Kitesurf） |
-| `cloakbrowser`, `kitesurf-docker`, `docker` | ローカル Docker CDP コンテナ（セッション自動管理、または `WEBHAND_*_URL` 接続） |
+| `cloudflare:chrome`, `cloudflare:kitesurf` | Cloudflare Browser Run 上のリモート実行（Chromium / Kitesurf） |
+| `docker:cloakbrowser`, `docker:kitesurf`, `docker` | ローカル Docker CDP コンテナ（セッション自動管理、または `WEBHAND_*_URL` 接続） |
 
 各エンジンの比較表、環境変数、制約の詳細は [ブラウザエンジン](docs/engines.ja.md) を参照してください。
 

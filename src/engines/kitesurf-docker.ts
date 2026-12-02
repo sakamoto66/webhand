@@ -2,7 +2,7 @@ import { dockerEngine } from "./docker.ts";
 
 /** Kitesurf running locally in Docker (`ghcr.io/cloudflare/kitesurf`) over CDP WebSocket on port 8787. */
 export const kitesurfDocker = dockerEngine({
-  id: "kitesurf-docker",
+  id: "docker:kitesurf",
   label: "Kitesurf (Docker)",
   image: "ghcr.io/cloudflare/kitesurf",
   containerPort: 8787,

@@ -6,7 +6,7 @@ import { formatViewport, resolveViewport, type Viewport } from "../browser/index
 import { describeError, quote } from "../core/format.ts";
 import { gitState, maskUrls, pageEvent, Recorder, safeUrl } from "../core/metrics.ts";
 import type { Plan, Step, Value } from "../core/types.ts";
-import { browserUrl, chooseChrome as pickChrome } from "../engines/chrome.ts";
+import { browserUrl } from "../engines/chrome.ts";
 import { chooseEngine, engineFor, hostName } from "../engines/index.ts";
 import { ENFORCING_ENGINES, type Engine } from "../engines/types.ts";
 import { hostAllowed, parseAllow } from "../explore.ts";
@@ -23,7 +23,6 @@ import { CliExit, deps, getContext, named, OK, print } from "./context.ts";
 import {
   allowControlOption,
   autonomyOptions,
-  chromeOption,
   collectOption,
   compareOption,
   engineOption,
@@ -35,7 +34,16 @@ import {
 } from "./options.ts";
 import { commandRun } from "./run.ts";
 import { openLogs } from "./runs.ts";
-import { attach, browserView, defaultLog, mergeValues, parseFiles, parseSteps, parseValues } from "./shared.ts";
+import {
+  attach,
+  browserView,
+  defaultLog,
+  mergeValues,
+  parseFiles,
+  parseSteps,
+  parseValues,
+  resolveChromeHost,
+} from "./shared.ts";
 import type { CommandDef } from "./types.ts";
 
 const DEFAULT_ATTEMPTS = 3;
@@ -47,9 +55,8 @@ interface StartTarget {
   serviceName: string | null;
   /** The saved profile, or null for a new session. */
   profile: string | null;
-  /** Where Chrome runs, and the note for the person when auto fell back. */
-  chrome: string;
-  note: string | null;
+  /** Where Chrome runs ('linux' or 'windows'). */
+  chrome: "linux" | "windows";
   engine: Engine;
   login: auth.SavedLogin | null;
   batchRow: batch.ResolvedBatchRow | null;
@@ -83,22 +90,25 @@ function resolveTarget(args: Args): StartTarget {
   const service = serviceName ? runbook.loadService(serviceName) : null;
   const profile = session.parseSession(args.session);
   const login = args.auth ? loadLogin(args.auth, profile) : null;
-  const engineId = chooseEngine(args.engine, { headed: args.headed, profile, chrome: args.chrome });
+  const engineId = chooseEngine(args.engine, { headed: args.headed, profile });
   const engine = engineFor(engineId);
-  // --chrome says where Chrome runs; the other engines have no such choice.
-  const [chrome, note] = engine.id === "chrome" ? pickChrome(args.chrome) : ["linux", null];
+  const chrome = resolveChromeHost(engine.id);
   checkExplore(args, profile, engine, chrome);
   if ((args.download_dir || args.file.length) && !engine.capabilities.localFiles) {
-    throw new CliExit("--file and --download-dir need a local Chrome (--engine chrome or headless-shell)");
+    throw new CliExit(
+      "--file and --download-dir need a local Chrome (--engine chrome, chrome:windows, or headless-shell)",
+    );
   }
   if (args.har && !engine.capabilities.har) {
-    throw new CliExit("--har needs Chrome or headless-shell (--engine chrome or headless-shell)");
+    throw new CliExit("--har needs Chrome or headless-shell (--engine chrome, chrome:windows, or headless-shell)");
   }
   if (args.download_dir && chrome !== "linux") {
-    throw new CliExit("--download-dir needs Chrome on this machine: the Windows Chrome cannot save to its paths");
+    throw new CliExit(
+      "--download-dir needs Linux Chrome (--engine chrome or headless-shell): the Windows Chrome cannot save to its paths",
+    );
   }
   const viewport = resolveViewport(service?.viewport);
-  return { book, service, serviceName, profile, chrome, note, engine, login, batchRow, resolvedParams, viewport };
+  return { book, service, serviceName, profile, chrome, engine, login, batchRow, resolvedParams, viewport };
 }
 
 /**
@@ -120,9 +130,7 @@ function checkExplore(args: Args, profile: string | null, engine: Engine, chrome
   }
   if (args.read_only) throw new CliExit("--explore and --read-only are different postures: use one");
   if (!engine.capabilities.explore || chrome !== "linux") {
-    throw new CliExit(
-      "--explore needs a local Chrome on this machine (--engine chrome or headless-shell, --chrome linux)",
-    );
+    throw new CliExit("--explore needs a local Linux Chrome (--engine chrome or headless-shell)");
   }
   if (args.max_total_actions == null || args.max_total_actions < 1) {
     throw new CliExit("--explore needs --max-total-actions N: how many actions the whole session may take");
@@ -337,8 +345,7 @@ async function openStartPage(
 
 /** What `start` tells the person once the page is open. */
 function printStarted(args: Args, target: StartTarget, plan: Plan, state: session.State, skipped: string[]): void {
-  const { note, engine, chrome } = target;
-  if (note) print(`NOTE: ${note}`);
+  const { engine } = target;
   if (engine.notes?.start) print(`NOTE: ${engine.notes.start}`);
   if (args.auth) {
     print(`SIGNED IN with saved login ${args.auth}. Pages opened signed in are sent to Jev`);
@@ -347,7 +354,7 @@ function printStarted(args: Args, target: StartTarget, plan: Plan, state: sessio
   }
   if (!args.run) {
     print(
-      `${describePlan(plan, state.view)}\nSESSION: ${args.session} (${hostName(engine.id, chrome)})\n${headline(state.page)}`,
+      `${describePlan(plan, state.view)}\nSESSION: ${args.session} (${hostName(engine.id)})\n${headline(state.page)}`,
     );
   }
   if (state.read_only) {
@@ -394,7 +401,6 @@ export async function startSession(args: Args): Promise<{
   const chromeState = await deps.startChrome({
     headed: args.headed,
     profile: target.profile,
-    chrome: target.chrome,
     engine: target.engine.id,
     viewport: target.viewport,
   });
@@ -491,7 +497,6 @@ export const startCommand: CommandDef = {
         metavar: "NAME",
         help: "Start signed in with a login saved by `auth save`. For a new session only: not with --id or profile:NAME",
       },
-      chromeOption(),
       engineOption(),
       { name: "headed", type: "boolean" },
       {

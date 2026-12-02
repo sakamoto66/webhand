@@ -3,6 +3,7 @@ import { formatViewport } from "../browser/index.ts";
 import { quote, show } from "../core/format.ts";
 import * as workspace from "../core/workspace.ts";
 import { listProfiles } from "../engines/chrome.ts";
+import { defaultChromeEngine } from "../engines/index.ts";
 import {
   DEFAULT_MIN_SCORE,
   DEFAULT_TOP,
@@ -14,7 +15,7 @@ import * as checkfile from "../storage/checkfile.ts";
 import * as runbook from "../storage/runbook/index.ts";
 import * as session from "../storage/session.ts";
 import { CliExit, deps, OK, print } from "./context.ts";
-import { chooseChrome } from "./shared.ts";
+import { resolveChromeHost } from "./shared.ts";
 import type { CommandDef } from "./types.ts";
 
 function printServiceHeader(entry: runbook.CatalogEntry, score?: number): void {
@@ -95,9 +96,9 @@ function printCheckSummary(entry: checkfile.Listed): void {
 }
 
 function printFooter(): void {
-  const [chrome, note] = chooseChrome(process.env.WEBHAND_CHROME ?? "auto");
+  const chrome = resolveChromeHost(defaultChromeEngine());
   const profiles = listProfiles(chrome);
-  print(`CHROME: ${chrome}${note ? ` (${note})` : ""}`);
+  print(`CHROME: ${chrome}`);
   print(`SAVED PROFILES: ${profiles.length ? profiles.join(", ") : "(none)"}`);
   const open = session.active();
   if (open.length) {

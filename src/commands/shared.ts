@@ -10,7 +10,7 @@ import { isDir } from "../core/fs.ts";
 import { logOnce, Recorder } from "../core/metrics.ts";
 import { PolicyError, type Value } from "../core/types.ts";
 import * as workspace from "../core/workspace.ts";
-import { chooseChrome as pickChrome } from "../engines/chrome.ts";
+import { resolveChromeHost as pickChromeHost } from "../engines/chrome.ts";
 import { engineFor } from "../engines/index.ts";
 import { dedupe, type Finding, isDeadEnd, plainUrl } from "../explore.ts";
 import type { Driver } from "../ipc/remote.ts";
@@ -19,9 +19,9 @@ import { CliExit, getContext } from "./context.ts";
 
 export { mergeValues, parseFiles, parseSteps, parseValues, resolveCliUrl } from "./validation.ts";
 
-export function chooseChrome(choice: string): [string, string | null] {
+export function resolveChromeHost(engine: string): "linux" | "windows" {
   try {
-    return pickChrome(choice);
+    return pickChromeHost(engine);
   } catch (error) {
     if (error instanceof session.SessionError) throw new CliExit(error.message);
     throw error;
@@ -50,7 +50,7 @@ export async function attach(
   view?: ViewChoice | null,
   log: string = state.log,
 ): Promise<Driver> {
-  const engineId = state.engine ?? (state.cdp ? "browser-run" : state.socket ? "lightpanda" : "chrome");
+  const engineId = state.engine ?? (state.cdp ? "cloudflare:chrome" : state.socket ? "lightpanda" : "chrome");
   return await engineFor(engineId).attach(state, url, view, (count) => {
     const tabs = count === 1 ? "1 tab" : `${count} tabs`;
     getContext().err(`NOTE: closed ${tabs} that never loaded, to reconnect to the browser. Nothing was repeated.\n`);

@@ -110,7 +110,7 @@ export async function verify() { return { success: true, evidence: "unused" }; }
     vi.stubEnv("TYPESAFE_API_KEY", "");
     vi.stubEnv("WEBHAND_HOME", tmpPath());
     await inDirectory(root, async () => {
-      await expect(run(["start", "--task", "demo", "--chrome", "linux"])).rejects.toThrow("TYPESAFE_API_KEY");
+      await expect(run(["start", "--task", "demo"])).rejects.toThrow("TYPESAFE_API_KEY");
     });
     expect(existsSync(join(root, "runs", "research-web", "server.json"))).toBe(false);
   });
@@ -132,7 +132,7 @@ export async function verify() { return { success: true, evidence: "unused" }; }
     vi.stubEnv("TYPESAFE_API_KEY", "test");
     vi.stubEnv("WEBHAND_HOME", home);
     await inDirectory(root, async () => {
-      await expect(run(["start", "--task", "demo", "--chrome", "linux"])).rejects.toThrow("A session is active");
+      await expect(run(["start", "--task", "demo"])).rejects.toThrow("A session is active");
     });
     expect(existsSync(join(root, "runs", "research-web", "server.json"))).toBe(false);
     expect(JSON.parse(readFileSync(join(home, "state", "session.json"), "utf8")).meta).toBeUndefined();

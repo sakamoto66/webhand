@@ -30,7 +30,7 @@ From the request and the catalog, write:
 - **On-demand references** (read the matching file under this skill's directory only when needed):
   - `references/advanced-options.md`: when choosing the best item (`--compare`), collecting all matching items (`--collect`), paginating (`--more`), uploading/downloading files (`--file`, `--download-dir`), focusing/skipping noisy regions (`--focus`, `--skip`), scanning list-to-detail rows (`webhand drilldown`), running one-shot read-only extraction (`webhand query`), or tuning autonomy (`--expect`, `--recover`).
   - `references/batch-and-runbooks.md`: when using a known `--service` or handling stale catalog facts, searching a large catalog (`--match`/`--runbook`), suggesting `/webhand-teach`, or repeating a runbook over CSV/JSON (`webhand batch`).
-  - `references/session-auth.md`: when using a saved profile (`profile:NAME`), saved login (`--auth NAME`), or WSL Windows Chrome (`--chrome auto`).
+  - `references/session-auth.md`: when using a saved profile (`profile:NAME`), saved login (`--auth NAME`), or WSL Windows Chrome (`--engine chrome:windows`).
 
 If a needed value is missing, ask the user (using your question tool if available). Never invent personal information. Never ask for passwords, codes, or card numbers: make that a `[person]` step.
 
@@ -41,7 +41,7 @@ If the goal changes data on a real service (booking, sending, purchasing, deleti
 Ask the user (using your question tool if available), unless the request already says:
 
 - **new**: a temporary profile, signed out, deleted at the end. The default.
-- For `profile:NAME`, `--auth NAME`, or WSL `--chrome auto`, read `references/session-auth.md` (always tell the user before using a signed-in session that signed-in pages go to Jev, and never print, paste, or commit a saved login file).
+- For `profile:NAME`, `--auth NAME`, or WSL `--engine chrome:windows`, read `references/session-auth.md` (always tell the user before using a signed-in session that signed-in pages go to Jev, and never print, paste, or commit a saved login file).
 
 ## 3. Start and run
 

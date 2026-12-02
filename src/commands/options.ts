@@ -1,8 +1,8 @@
 /** Shared CLI option builders reused across multiple command definitions. */
 
 import type { OptionSpec } from "../args.ts";
-import { CHROMES } from "../engines/chrome.ts";
-import { ENGINE_CHOICES } from "../engines/index.ts";
+import { CHROME_ENGINE_CHOICES } from "../engines/chrome.ts";
+import { defaultChromeEngine, ENGINE_CHOICES } from "../engines/index.ts";
 import * as runbook from "../storage/runbook/index.ts";
 import * as session from "../storage/session.ts";
 
@@ -15,13 +15,13 @@ export function idOption(): OptionSpec {
   };
 }
 
-export function chromeOption(): OptionSpec {
+export function chromeEngineOption(): OptionSpec {
   return {
-    name: "chrome",
+    name: "engine",
     type: "string",
-    choices: [...CHROMES].sort(),
-    default: process.env.WEBHAND_CHROME ?? "auto",
-    help: "auto uses the Windows Chrome on WSL when it is reachable",
+    choices: [...CHROME_ENGINE_CHOICES],
+    default: defaultChromeEngine(),
+    help: "Which Chrome to use: chrome (Linux, default) or chrome:windows (Windows Chrome on WSL with mirrored networking)",
   };
 }
 
@@ -31,7 +31,7 @@ export function engineOption(): OptionSpec {
     type: "string",
     choices: [...ENGINE_CHOICES],
     default: process.env.WEBHAND_ENGINE ?? "auto",
-    help: "What runs the browser. auto (default) uses the headless shell when it is installed and the run needs no window or saved profile, else Chrome. headless-shell, lightpanda, obscura, browser-run, kitesurf, cloakbrowser, kitesurf-docker and docker have no window and no saved profile, and --chrome does not apply to them. browser-run runs on Cloudflare (CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN; kitesurf is its stateless agent browser), so the pages it opens are sent there. cloakbrowser, kitesurf-docker and docker run in local Docker containers over CDP (or attach to WEBHAND_*_URL). Default: WEBHAND_ENGINE, else auto",
+    help: "What runs the browser. auto (default) uses the headless shell when it is installed and the run needs no window or saved profile, else Linux Chrome. chrome:windows uses Windows Chrome on WSL (mirrored networking). headless-shell, lightpanda, obscura, cloudflare:chrome, cloudflare:kitesurf, docker:cloakbrowser, docker:kitesurf and docker have no window and no saved profile. cloudflare:chrome runs on Cloudflare (CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN; cloudflare:kitesurf is its stateless agent browser), so the pages it opens are sent there. docker:cloakbrowser, docker:kitesurf and docker run in local Docker containers over CDP (or attach to WEBHAND_*_URL). Default: WEBHAND_ENGINE, else auto",
   };
 }
 

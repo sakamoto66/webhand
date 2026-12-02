@@ -33,7 +33,7 @@ Codex CLI では、このディレクトリをローカルマーケットプレ�
 
 ### 開発・テスト用の環境変数
 
-ユーザー向けの全環境変数（`TYPESAFE_API_KEY`・`TYPESAFE_MODEL`・`WEBHAND_HOME`・`WEBHAND_CHROME`・`WEBHAND_ENGINE`・`WEBHAND_MEMORY`・`CLOUDFLARE_*` 等）は [リファレンス — 環境変数](docs/reference.ja.md#環境変数) を参照してください。開発・テスト専用の変数は次のとおりです：
+ユーザー向けの全環境変数（`TYPESAFE_API_KEY`・`TYPESAFE_MODEL`・`WEBHAND_HOME`・`WEBHAND_ENGINE`・`WEBHAND_MEMORY`・`CLOUDFLARE_*` 等）は [リファレンス — 環境変数](docs/reference.ja.md#環境変数) を参照してください。開発・テスト専用の変数は次のとおりです：
 
 | 変数 | 用途 |
 | --- | --- |
@@ -60,7 +60,7 @@ src/                 CLI 本体（`npm run build` で dist/ として配布）
                      `act`, `observe`, `check`, `extract`, `findings`, `checklast`, `finish`, `record`,
                      `auth`, `batch`, `memory`, `profile`）。`commands/index.ts` に登録
   core/              共通エラー、型、整形、原子的ファイル書込、JSONL メトリクス、ワークスペース解決
-  engines/           ブラウザエンジン（`chrome`, `headless-shell`, `lightpanda`, `obscura`, `browser-run`, `kitesurf`）
+  engines/           ブラウザエンジン（`chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:*`, `docker:*`）
   extract/           決定的な DOM 抽出器（`table`, `list`, `link`, `fields`, `text`）と出力形式（`table`, `json`, `csv`, `markdown`）
   har/               セッション単位の常駐 CDP HAR 1.2 記録（`--har`）
   ipc/               ステートレスエンジン（Lightpanda・Obscura）向けの常駐デーモン＋Unix ソケット

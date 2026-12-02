@@ -472,7 +472,7 @@ async function runTask(job: Job, home: string, pane: string, options: Options, a
     mkdirSync(home, { recursive: true });
     const env = adapter.buildEnv(job, home);
     if (
-      process.env.WEBHAND_ENGINE === "cloakbrowser" &&
+      process.env.WEBHAND_ENGINE === "docker:cloakbrowser" &&
       !process.env.WEBHAND_CLOAKBROWSER_URL &&
       deps.startCloakBrowser
     ) {

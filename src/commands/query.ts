@@ -122,7 +122,6 @@ async function commandQuery(args: Args): Promise<number> {
     allow_control: [],
     har: null,
     headed: false,
-    chrome: process.env.WEBHAND_CHROME ?? "auto",
     engine: process.env.WEBHAND_ENGINE ?? "auto",
     max_attempts: DEFAULT_ATTEMPTS,
     max_actions: Budget.MAX_ACTIONS,

@@ -580,17 +580,7 @@ describe("research/webarena CLI integration", () => {
     expect(info.out).toContain("Get top product name");
     expect(info.out).not.toContain("AgentResponseEvaluator");
 
-    const started = await wa(
-      "start",
-      "--task-id",
-      "44",
-      "--config",
-      configPath,
-      "--out-dir",
-      outDir,
-      "--chrome",
-      "linux",
-    );
+    const started = await wa("start", "--task-id", "44", "--config", configPath, "--out-dir", outDir);
     expect(started.code).toBe(0);
     expect(started.out).toContain("Admin Dashboard");
     expect(started.out).toContain("AUTO_LOGIN: pre-authenticated shopping_admin");
@@ -672,31 +662,11 @@ describe("research/webarena CLI integration", () => {
       }),
     );
 
-    const started = await wa(
-      "start",
-      "--task-id",
-      "44",
-      "--config",
-      configPath,
-      "--out-dir",
-      outDir,
-      "--chrome",
-      "linux",
-    );
+    const started = await wa("start", "--task-id", "44", "--config", configPath, "--out-dir", outDir);
     expect(started.code).toBe(0);
 
     // Starting another task on the same session id fails without creating an empty task directory.
-    const dup = await waExit(
-      "start",
-      "--task-id",
-      "45",
-      "--config",
-      configPath,
-      "--out-dir",
-      outDir,
-      "--chrome",
-      "linux",
-    );
+    const dup = await waExit("start", "--task-id", "45", "--config", configPath, "--out-dir", outDir);
     expect(dup).toContain("A session is active");
     expect(existsSync(join(outDir, "45"))).toBe(false);
 
@@ -751,34 +721,14 @@ describe("research/webarena CLI integration", () => {
       }),
     );
 
-    const bad = await waExit(
-      "start",
-      "--task-id",
-      "47",
-      "--config",
-      badConfigPath,
-      "--out-dir",
-      outDir,
-      "--chrome",
-      "linux",
-    );
+    const bad = await waExit("start", "--task-id", "47", "--config", badConfigPath, "--out-dir", outDir);
     expect(bad).toContain("Form pre-login failed for shopping");
     expect(bad).toContain("post=302");
     expect(bad).toContain("final=");
     expect(bad).not.toContain("wrong");
     expect(session.load()).toBeNull();
 
-    const started = await wa(
-      "start",
-      "--task-id",
-      "47",
-      "--config",
-      configPath,
-      "--out-dir",
-      outDir,
-      "--chrome",
-      "linux",
-    );
+    const started = await wa("start", "--task-id", "47", "--config", configPath, "--out-dir", outDir);
     expect(started.code).toBe(0);
     expect(started.out).toContain("My Account");
     expect(started.out).toContain("AUTO_LOGIN: pre-authenticated shopping (form)");

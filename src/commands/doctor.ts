@@ -1,9 +1,8 @@
 /** Read-only environment diagnostic command (`webhand doctor`). Checks prerequisites without calling paid APIs or printing secrets. */
 
 import type { Args } from "../args.ts";
-import { SessionError } from "../core/errors.ts";
 import { packageVersion } from "../core/fs.ts";
-import { probes as chromeProbes, listProfiles, chooseChrome as pickChrome } from "../engines/chrome.ts";
+import { checkWindowsChrome, probes as chromeProbes, listProfiles } from "../engines/chrome.ts";
 import { shellProbe } from "../engines/headless-shell.ts";
 import { which } from "../engines/process.ts";
 import * as auth from "../storage/auth.ts";
@@ -11,7 +10,7 @@ import * as checkfile from "../storage/checkfile.ts";
 import * as runbook from "../storage/runbook/index.ts";
 import * as session from "../storage/session.ts";
 import { FAILED, OK, print } from "./context.ts";
-import { chromeOption } from "./options.ts";
+import { chromeEngineOption } from "./options.ts";
 import type { CommandDef } from "./types.ts";
 
 const MIN_NODE_MAJOR = 22;
@@ -70,28 +69,23 @@ function checkApiKey(): DoctorCheck {
   };
 }
 
-function checkChrome(choice: string): { check: DoctorCheck; resolved: string | null } {
-  let resolved: string;
-  let note: string | null;
-  try {
-    [resolved, note] = pickChrome(choice);
-  } catch (error) {
-    const message = error instanceof SessionError ? error.message : String(error);
-    return {
-      resolved: null,
-      check: {
-        name: "chrome",
-        status: "FAIL",
-        detail: message,
-        fix: "Use --chrome auto or --chrome linux, or enable mirrored networking on WSL for Windows Chrome.",
-      },
-    };
-  }
-
-  if (resolved === "windows") {
+function checkChrome(engine: string): { check: DoctorCheck; resolved: string | null } {
+  if (engine === "chrome:windows") {
+    const reason = checkWindowsChrome();
+    if (reason !== null) {
+      return {
+        resolved: null,
+        check: {
+          name: "chrome",
+          status: "FAIL",
+          detail: `Cannot use the Windows Chrome: ${reason}`,
+          fix: "Use --engine chrome, or enable mirrored networking on WSL for Windows Chrome.",
+        },
+      };
+    }
     const exe = chromeProbes.windowsChrome();
     if (exe) {
-      return { resolved, check: { name: "chrome", status: "OK", detail: `windows (${exe})` } };
+      return { resolved: "windows", check: { name: "chrome", status: "OK", detail: `windows (${exe})` } };
     }
     return {
       resolved: null,
@@ -99,22 +93,20 @@ function checkChrome(choice: string): { check: DoctorCheck; resolved: string | n
         name: "chrome",
         status: "FAIL",
         detail: "chrome.exe was not found on Windows",
-        fix: "Install Google Chrome on Windows or pass --chrome linux.",
+        fix: "Install Google Chrome on Windows or pass --engine chrome.",
       },
     };
   }
 
   const bin = doctorProbes.linuxChrome();
   if (bin) {
-    const suffix = chromeProbes.onWsl() && note ? ` — ${note}` : "";
-    return { resolved, check: { name: "chrome", status: "OK", detail: `linux (${bin})${suffix}` } };
+    return { resolved: "linux", check: { name: "chrome", status: "OK", detail: `linux (${bin})` } };
   }
 
-  const detail = chromeProbes.onWsl() && note ? `google-chrome was not found (${note})` : "google-chrome was not found";
   const fix = chromeProbes.onWsl()
-    ? "Install google-chrome in WSL, or install Chrome on Windows with networkingMode=mirrored in %USERPROFILE%\\.wslconfig."
+    ? "Install google-chrome in WSL, or use --engine chrome:windows with networkingMode=mirrored in %USERPROFILE%\\.wslconfig."
     : "Install Google Chrome so `google-chrome` is available on PATH.";
-  return { resolved: null, check: { name: "chrome", status: "FAIL", detail, fix } };
+  return { resolved: null, check: { name: "chrome", status: "FAIL", detail: "google-chrome was not found", fix } };
 }
 
 function checkHeadlessShell(): DoctorCheck {
@@ -167,10 +159,10 @@ function checkWorkspace(resolvedChrome: string | null): DoctorCheck {
   return { name: "workspace", status: "OK", detail: parts.join(", ") };
 }
 
-function runDoctor(chromeChoice: string): DoctorReport {
+function runDoctor(engine: string): DoctorReport {
   const node = checkNode();
   const apiKey = checkApiKey();
-  const { check: chrome, resolved } = checkChrome(chromeChoice);
+  const { check: chrome, resolved } = checkChrome(engine);
   const shell = checkHeadlessShell();
   const ws = checkWorkspace(resolved);
   const checks = [node, apiKey, chrome, shell, ws];
@@ -196,7 +188,7 @@ function formatReport(report: DoctorReport): void {
 }
 
 async function commandDoctor(args: Args): Promise<number> {
-  const report = runDoctor(args.chrome);
+  const report = runDoctor(args.engine);
   if (args.json) {
     print(JSON.stringify(report, null, 2));
   } else {
@@ -210,7 +202,10 @@ export const doctorCommand: CommandDef = {
   session: "none",
   spec: () => ({
     help: "Check Node.js, Chrome, TYPESAFE_API_KEY, and local workspace readiness",
-    options: [chromeOption(), { name: "json", type: "boolean", default: false, help: "Print the report as JSON" }],
+    options: [
+      chromeEngineOption(),
+      { name: "json", type: "boolean", default: false, help: "Print the report as JSON" },
+    ],
   }),
   run: commandDoctor,
 };

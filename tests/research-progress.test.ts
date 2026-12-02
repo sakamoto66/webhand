@@ -508,8 +508,8 @@ describe("progress board", () => {
       }
     };
 
-    batchLog("hotel_filter", { engine: "kitesurf-docker" }, true);
-    batchLog("qty_stepper", { engine: "kitesurf-docker" }, false, "k1");
+    batchLog("hotel_filter", { engine: "docker:kitesurf" }, true);
+    batchLog("qty_stepper", { engine: "docker:kitesurf" }, false, "k1");
 
     const single = capture();
     expect(
@@ -521,7 +521,8 @@ describe("progress board", () => {
     ).toBe(0);
     const singleOut = single.text();
     expect(singleOut).toContain("Target: single-run (feat/docker-engines@adfa461)");
-    expect(singleOut).toContain("Engine: kitesurf-docker");
+    expect(singleOut).toContain("Engine: docker:kitesurf");
+    expect(singleOut).not.toContain("Engine: docker:kitesurf,");
     expect(singleOut).toMatch(/qty_stepper --id k1 .*\n/);
     expect(singleOut).not.toMatch(/qty_stepper --id k1 .*\[/);
     expect(singleOut).not.toMatch(/hotel_filter .*\[/);
@@ -537,9 +538,9 @@ describe("progress board", () => {
       ),
     ).toBe(0);
     const mixedOut = mixedEngines.text();
-    expect(mixedOut).toContain("Engine: kitesurf-docker, chrome");
-    expect(mixedOut).toMatch(/qty_stepper --id k1 .* \[kitesurf-docker\]$/m);
-    expect(mixedOut).toMatch(/hotel_filter .* \[kitesurf-docker\]$/m);
+    expect(mixedOut).toContain("Engine: docker:kitesurf, chrome");
+    expect(mixedOut).toMatch(/qty_stepper --id k1 .* \[docker:kitesurf\]$/m);
+    expect(mixedOut).toMatch(/hotel_filter .* \[docker:kitesurf\]$/m);
     expect(mixedOut).toMatch(/search_exact .* \[chrome\]$/m);
   });
 });

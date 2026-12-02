@@ -27,7 +27,7 @@ describe("real Chrome CLI: drilldown option labels", () => {
       `<title>一覧</title><main><table><tbody><tr><td>記事</td><td><a href="detail.html">編集</a></td></tr></tbody></table></main>`,
     );
     const url = pathToFileURL(join(dir, "list.html")).href;
-    expect((await cli("start", "--goal", "設定を確認する", "--url", url, "--chrome", "linux")).code).toBe(OK);
+    expect((await cli("start", "--goal", "設定を確認する", "--url", url)).code).toBe(OK);
     const drilled = await cli("drilldown", "--format", "json");
     expect(drilled.code).toBe(OK);
     await cli("finish", "--status", "done");

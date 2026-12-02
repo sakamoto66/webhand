@@ -354,7 +354,7 @@ describe("real Chrome CLI: drilldown and one-shot read-only query", () => {
         },
       }) as unknown as Policy;
 
-    const started = await cli("start", "--goal", "Check Circe reviews", "--url", listUrl, "--chrome", "linux");
+    const started = await cli("start", "--goal", "Check Circe reviews", "--url", listUrl);
     expect(started.code).toBe(OK);
 
     const drilled = await cli(
@@ -400,7 +400,7 @@ describe("real Chrome CLI: drilldown and one-shot read-only query", () => {
       `<title>一覧</title><main><table><tbody><tr><td>記事</td><td><a href="detail-ja.html">編集</a></td></tr></tbody></table></main>`,
     );
     const url = pathToFileURL(join(dir, "list-ja.html")).href;
-    expect((await cli("start", "--goal", "設定を確認する", "--url", url, "--chrome", "linux")).code).toBe(OK);
+    expect((await cli("start", "--goal", "設定を確認する", "--url", url)).code).toBe(OK);
 
     const drilled = await cli("drilldown", "--format", "json");
     expect(drilled.code).toBe(OK);
@@ -415,7 +415,7 @@ describe("real Chrome CLI: drilldown and one-shot read-only query", () => {
       `<title>List</title><main><table><tbody><tr><td>Item</td><td><a href="detail-box.html">Open</a></td></tr></tbody></table></main>`,
     );
     const url = pathToFileURL(join(dir, "list-box.html")).href;
-    expect((await cli("start", "--goal", "Read the settings", "--url", url, "--chrome", "linux")).code).toBe(OK);
+    expect((await cli("start", "--goal", "Read the settings", "--url", url)).code).toBe(OK);
     const drilled = await cli("drilldown", "--format", "json");
     expect(drilled.code).toBe(OK);
     await cli("finish", "--status", "done");

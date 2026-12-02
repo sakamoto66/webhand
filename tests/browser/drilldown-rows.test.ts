@@ -25,7 +25,7 @@ describe("real Chrome CLI: drilldown rows", () => {
     for (const name of details) writeFileSync(join(dir, `${name}.html`), `<title>${name}</title><main>${name}</main>`);
     writeFileSync(join(dir, "list.html"), `<title>一覧</title>${list}`);
     const url = pathToFileURL(join(dir, "list.html")).href;
-    expect((await cli("start", "--goal", "商品を調べる", "--url", url, "--chrome", "linux")).code).toBe(OK);
+    expect((await cli("start", "--goal", "商品を調べる", "--url", url)).code).toBe(OK);
     const drilled = await cli("drilldown", "--format", "json");
     expect(drilled.code).toBe(OK);
     await cli("finish", "--status", "done");

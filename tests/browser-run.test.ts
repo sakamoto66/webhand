@@ -28,27 +28,34 @@ test("start creates a session with the longest keep_alive and saves no key", asy
   const fetchMock = vi
     .spyOn(globalThis, "fetch")
     .mockResolvedValue(reply({ sessionId: "s1", webSocketDebuggerUrl: `wss://x/${"s1"}` }));
-  const state = await session.startChrome({ engine: "browser-run" });
+  const state = await session.startChrome({ engine: "cloudflare:chrome" });
   const [url, init] = fetchMock.mock.calls[0];
   expect(String(url)).toBe(`${API}?keep_alive=1200000`);
   expect(init?.method).toBe("POST");
   expect(init?.headers).toEqual({ Authorization: "Bearer secret-token" });
-  expect(state).toMatchObject({ engine: "browser-run", session_id: "s1", cdp: "wss://x/s1", saved_profile: null });
+  expect(state).toMatchObject({
+    engine: "cloudflare:chrome",
+    session_id: "s1",
+    cdp: "wss://x/s1",
+    saved_profile: null,
+  });
   expect(state.pid).toBeUndefined();
   expect(JSON.stringify(state)).not.toContain("secret-token");
 });
 
 test("it has no saved profile and no window", async () => {
   const fetchMock = vi.spyOn(globalThis, "fetch");
-  await expect(session.startChrome({ engine: "browser-run", profile: "work" })).rejects.toThrow(/no saved profile/);
-  await expect(session.startChrome({ engine: "browser-run", headed: true })).rejects.toThrow(/no window/);
+  await expect(session.startChrome({ engine: "cloudflare:chrome", profile: "work" })).rejects.toThrow(
+    /no saved profile/,
+  );
+  await expect(session.startChrome({ engine: "cloudflare:chrome", headed: true })).rejects.toThrow(/no window/);
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
 test("without the account and key it is an error before any request", async () => {
   vi.stubEnv("CLOUDFLARE_API_TOKEN", "");
   const fetchMock = vi.spyOn(globalThis, "fetch");
-  await expect(session.startChrome({ engine: "browser-run" })).rejects.toThrow(/CLOUDFLARE_API_TOKEN/);
+  await expect(session.startChrome({ engine: "cloudflare:chrome" })).rejects.toThrow(/CLOUDFLARE_API_TOKEN/);
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
@@ -57,29 +64,29 @@ test.each([
   ["an answer with no session", () => reply({ result: 1 }), /gave no session/],
 ])("a start that fails: %s", async (_name, answer, message) => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(answer());
-  await expect(session.startChrome({ engine: "browser-run" })).rejects.toThrow(message);
+  await expect(session.startChrome({ engine: "cloudflare:chrome" })).rejects.toThrow(message);
 });
 
 test("an unreachable API is a SessionError", async () => {
   vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
-  await expect(session.startChrome({ engine: "browser-run" })).rejects.toThrow(session.SessionError);
+  await expect(session.startChrome({ engine: "cloudflare:chrome" })).rejects.toThrow(session.SessionError);
 });
 
 test("stop deletes the session and never throws", async () => {
   const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(reply({ status: "closing" }));
-  await session.stopChrome({ engine: "browser-run", session_id: "s1" });
+  await session.stopChrome({ engine: "cloudflare:chrome", session_id: "s1" });
   const [url, init] = fetchMock.mock.calls[0];
   expect(String(url)).toBe(`${API}/s1`);
   expect(init?.method).toBe("DELETE");
   fetchMock.mockRejectedValue(new Error("offline"));
-  await expect(session.stopChrome({ engine: "browser-run", session_id: "s1" })).resolves.toBeUndefined();
+  await expect(session.stopChrome({ engine: "cloudflare:chrome", session_id: "s1" })).resolves.toBeUndefined();
 });
 
 test("auto never chooses it, and a named engine is taken as asked", () => {
-  const options = { headed: false, profile: null, chrome: "auto" };
-  expect(chooseEngine("browser-run", options)).toBe("browser-run");
-  expect(chooseEngine("auto", options)).not.toBe("browser-run");
-  expect(hostName("browser-run", "linux")).toBe("Cloudflare Browser Run");
+  const options = { headed: false, profile: null };
+  expect(chooseEngine("cloudflare:chrome", options)).toBe("cloudflare:chrome");
+  expect(chooseEngine("auto", options)).not.toBe("cloudflare:chrome");
+  expect(hostName("cloudflare:chrome")).toBe("Cloudflare Browser Run");
 });
 
 test("a connection carries the key in the handshake, built from the environment", async () => {
@@ -105,18 +112,20 @@ test("a rate-limited start says to wait", async () => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(
     new Response("{}", { status: 429, headers: { "retry-after": "20" } }),
   );
-  await expect(session.startChrome({ engine: "browser-run" })).rejects.toThrow(/answered 429.*wait 20 seconds/);
+  await expect(session.startChrome({ engine: "cloudflare:chrome" })).rejects.toThrow(/answered 429.*wait 20 seconds/);
 });
 
-test("kitesurf asks for browser=kitesurf and no keep_alive, and is stopped like Browser Run", async () => {
+test("cloudflare:kitesurf asks for browser=kitesurf and no keep_alive, and is stopped like Browser Run", async () => {
   const fetchMock = vi
     .spyOn(globalThis, "fetch")
     .mockResolvedValue(reply({ sessionId: "k1", webSocketDebuggerUrl: "wss://x/k1" }));
-  const state = await session.startChrome({ engine: "kitesurf" });
+  const state = await session.startChrome({ engine: "cloudflare:kitesurf" });
   expect(String(fetchMock.mock.calls[0][0])).toBe(`${API}?browser=kitesurf`);
-  expect(state).toMatchObject({ engine: "kitesurf", cdp: "wss://x/k1" });
-  await expect(session.startChrome({ engine: "kitesurf", profile: "work" })).rejects.toThrow(/no saved profile/);
+  expect(state).toMatchObject({ engine: "cloudflare:kitesurf", cdp: "wss://x/k1" });
+  await expect(session.startChrome({ engine: "cloudflare:kitesurf", profile: "work" })).rejects.toThrow(
+    /no saved profile/,
+  );
   await session.stopChrome(state);
   expect(fetchMock.mock.calls.at(-1)?.[1]?.method).toBe("DELETE");
-  expect(hostName("kitesurf", "linux")).toContain("Kitesurf");
+  expect(hostName("cloudflare:kitesurf")).toContain("Kitesurf");
 });

@@ -122,10 +122,15 @@ describe.each(["lightpanda", "obscura"])("%s", (engine) => {
     },
   );
 
-  test("--chrome no longer takes an engine, and a window or profile is refused", async () => {
-    await expect(cli("start", "--chrome", engine, "--goal", "g", "--url", "http://127.0.0.1/")).rejects.toThrow(
-      /argument --chrome/,
+  test("--chrome and legacy engine names are rejected, and a window or profile is refused", async () => {
+    await expect(cli("start", "--chrome", "linux", "--goal", "g", "--url", "http://127.0.0.1/")).rejects.toThrow(
+      /unrecognized arguments: --chrome/,
     );
+    for (const legacy of ["browser-run", "kitesurf", "cloakbrowser", "kitesurf-docker"]) {
+      await expect(cli("start", "--engine", legacy, "--goal", "g", "--url", "http://127.0.0.1/")).rejects.toThrow(
+        /argument --engine/,
+      );
+    }
     vi.stubEnv("TYPESAFE_API_KEY", "test");
     expect(
       await cliExit("start", "--engine", engine, "--headed", "--goal", "g", "--url", "http://127.0.0.1/"),
@@ -236,7 +241,7 @@ describe("headless-shell", () => {
     const plain = await cli("start", "--goal", "Look", "--url", url);
     expect(plain.out).toContain("(Chrome headless shell)");
     await cli("finish", "--status", "abandoned", "--reason", "test");
-    const forced = await cli("start", "--engine", "chrome", "--chrome", "linux", "--goal", "Look", "--url", url);
+    const forced = await cli("start", "--engine", "chrome", "--goal", "Look", "--url", url);
     expect(forced.out).toContain("(linux Chrome)");
     await cli("finish", "--status", "abandoned", "--reason", "test");
     vi.unstubAllEnvs();

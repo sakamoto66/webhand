@@ -6,4 +6,4 @@
 
 Before using a signed-in profile or `--auth`, tell the user that the signed-in pages are sent to Jev (TypeSafe). This is never the user's everyday Chrome profile. A saved login file is the sign-in itself: never print, paste or commit it.
 
-On WSL, `--chrome auto` uses the Windows Chrome when it is reachable. If `start` prints a `NOTE` about falling back to Linux, pass it on once.
+On WSL, `--engine chrome:windows` uses the Windows Chrome (mirrored networking required). Use `--engine chrome` (default) for Linux Chrome.

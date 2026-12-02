@@ -6,15 +6,14 @@ import { isDir } from "../core/fs.ts";
 import { browserUrl, listProfiles, profileDir } from "../engines/chrome.ts";
 import * as session from "../storage/session.ts";
 import { CliExit, FAILED, getContext, OK, print } from "./context.ts";
-import { chromeOption } from "./options.ts";
-import { chooseChrome } from "./shared.ts";
+import { chromeEngineOption } from "./options.ts";
+import { resolveChromeHost } from "./shared.ts";
 import { stopSignals } from "./signals.ts";
 import type { CommandDef } from "./types.ts";
 
 /** Saved webhand profiles. A person signs in here directly; nothing is recorded or sent to Jev. */
 async function commandProfile(args: Args): Promise<number> {
-  const [chrome, note] = chooseChrome(args.chrome);
-  if (note) print(`NOTE: ${note}`);
+  const chrome = resolveChromeHost(args.engine);
   if (args.action === "list") {
     const profiles = listProfiles(chrome);
     print(`SAVED PROFILES (${chrome}): ${profiles.length ? profiles.join(", ") : "(none)"}`);
@@ -35,7 +34,7 @@ async function commandProfile(args: Args): Promise<number> {
   if (session.active().some(([, state]) => state.saved_profile === args.name)) {
     throw new CliExit(`Profile ${args.name} is in use by an active run. Finish it first`);
   }
-  const chromeState = await session.startChrome({ headed: true, profile: args.name, chrome });
+  const chromeState = await session.startChrome({ headed: true, profile: args.name, engine: args.engine });
   const deadline = performance.now() + args.max_minutes * 60_000;
   const signals = stopSignals();
   try {
@@ -55,7 +54,11 @@ export const profileCommand: CommandDef = {
   name: "profile",
   spec: () => ({
     help: "Saved profiles: list, login NAME --url URL, delete NAME",
-    options: [{ name: "url", type: "string" }, chromeOption(), { name: "max-minutes", type: "float", default: 15 }],
+    options: [
+      { name: "url", type: "string" },
+      chromeEngineOption(),
+      { name: "max-minutes", type: "float", default: 15 },
+    ],
     positionals: [
       { name: "action", choices: ["list", "login", "delete"] },
       { name: "name", optional: true },

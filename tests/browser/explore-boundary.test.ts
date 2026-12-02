@@ -82,7 +82,7 @@ describe.each([
 ])("$engine", ({ engine, missing }) => {
   const explore = (url: string) =>
     cli(
-      ...["start", "--engine", engine, "--chrome", "linux", "--goal", "Look for faults", "--step", "Wait"],
+      ...["start", "--engine", engine, "--goal", "Look for faults", "--step", "Wait"],
       ...["--url", url, "--explore", "--allow-domain", host, "--allow-domain", host.replace("127.0.0.1", "localhost")],
       ...["--max-total-actions", "9", "--max-attempts", "9"],
     );

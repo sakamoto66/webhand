@@ -252,7 +252,8 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
 
         for (;;) {
           const hostPort = await freePort();
-          const container = `webhand-${spec.id}-${randomBytes(4).toString("hex")}`;
+          const safeId = spec.id.replace(/[^a-zA-Z0-9_.-]/g, "-");
+          const container = `webhand-${safeId}-${randomBytes(4).toString("hex")}`;
           const commandArgs = commandOverride ? parseDockerArgs(commandOverride) : (spec.command ?? []);
           const networkArgs = hostArgsFn
             ? hostArgsFn(hostPort)

@@ -153,7 +153,7 @@ describe.each(["headless-shell", "obscura", "lightpanda"])(
         vi.stubEnv("TYPESAFE_API_KEY", "test");
         const base = await site();
         // Sign in on Chrome (the login page sets both), and save it from that session.
-        await cli("start", "--engine", "chrome", "--chrome", "linux", "--goal", "Sign in", "--url", `${base}/login`);
+        await cli("start", "--engine", "chrome", "--goal", "Sign in", "--url", `${base}/login`);
         const saved = (await cli("auth", "save", "work")).out;
         expect(saved).toContain("SAVED login work (1 cookies, 1 localStorage items;");
         expect(saved).not.toContain("abc");

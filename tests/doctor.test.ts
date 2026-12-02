@@ -23,7 +23,6 @@ beforeEach(() => {
   vi.spyOn(shellProbe, "binary").mockReturnValue("/opt/chrome-headless-shell");
   vi.stubEnv("TYPESAFE_API_KEY", "ts_secret_should_never_be_printed");
   vi.stubEnv("TYPESAFE_MODEL", "");
-  vi.stubEnv("WEBHAND_CHROME", "auto");
 });
 
 afterEach(() => {
@@ -74,39 +73,45 @@ test("doctor fails when Node.js is below 22 or TYPESAFE_API_KEY is missing", asy
   expect(out).toContain("NOT READY: 2 check(s) failed.");
 });
 
-test("doctor reports missing Linux Chrome and failed --chrome windows clearly", async () => {
+test("doctor reports missing Linux Chrome and failed --engine chrome:windows clearly", async () => {
   vi.spyOn(doctorProbes, "linuxChrome").mockReturnValue(null);
-  const linux = await cli("doctor", "--chrome", "linux");
+  const linux = await cli("doctor", "--engine", "chrome");
   expect(linux.code).toBe(FAILED);
   expect(linux.out).toContain("[FAIL] chrome");
   expect(linux.out).toContain("google-chrome was not found");
   expect(linux.out).toContain("fix:");
 
-  const windows = await cli("doctor", "--chrome", "windows");
+  const windows = await cli("doctor", "--engine", "chrome:windows");
   expect(windows.code).toBe(FAILED);
   expect(windows.out).toContain("Cannot use the Windows Chrome: not running on WSL");
 });
 
-test("doctor handles WSL mirrored Windows Chrome and WSL fallback to Linux Chrome", async () => {
+test("doctor handles --engine chrome:windows on WSL mirrored and non-mirrored networking", async () => {
   vi.spyOn(chromeProbes, "onWsl").mockReturnValue(true);
   vi.spyOn(chromeProbes, "windowsChrome").mockReturnValue("/mnt/c/Program Files/Google/Chrome/Application/chrome.exe");
   vi.spyOn(chromeProbes, "networkingMode").mockReturnValue("mirrored");
-  const mirrored = await cli("doctor", "--json");
+  const mirrored = await cli("doctor", "--engine", "chrome:windows", "--json");
   expect(mirrored.code).toBe(OK);
   const mirroredReport = JSON.parse(mirrored.out) as DoctorReport;
   expect(mirroredReport.checks.find((c) => c.name === "chrome")?.detail).toContain("windows (");
 
   vi.spyOn(chromeProbes, "networkingMode").mockReturnValue("nat");
-  const fallback = await cli("doctor", "--json");
-  expect(fallback.code).toBe(OK);
-  const fallbackReport = JSON.parse(fallback.out) as DoctorReport;
-  expect(fallbackReport.checks.find((c) => c.name === "chrome")?.detail).toContain("WSL networking is not mirrored");
+  const notMirrored = await cli("doctor", "--engine", "chrome:windows", "--json");
+  expect(notMirrored.code).toBe(FAILED);
+  const notMirroredReport = JSON.parse(notMirrored.out) as DoctorReport;
+  expect(notMirroredReport.checks.find((c) => c.name === "chrome")?.detail).toContain("WSL networking is not mirrored");
+
+  // Default (--engine chrome) checks Linux Chrome directly without WSL auto-switching.
+  const linuxOk = await cli("doctor", "--json");
+  expect(linuxOk.code).toBe(OK);
+  const linuxOkReport = JSON.parse(linuxOk.out) as DoctorReport;
+  expect(linuxOkReport.checks.find((c) => c.name === "chrome")?.detail).toContain("linux (/usr/bin/google-chrome)");
 
   vi.spyOn(doctorProbes, "linuxChrome").mockReturnValue(null);
-  const neither = await cli("doctor", "--json");
-  expect(neither.code).toBe(FAILED);
-  const neitherReport = JSON.parse(neither.out) as DoctorReport;
-  expect(neitherReport.checks.find((c) => c.name === "chrome")?.fix).toContain("networkingMode=mirrored");
+  const linuxMissing = await cli("doctor", "--json");
+  expect(linuxMissing.code).toBe(FAILED);
+  const linuxMissingReport = JSON.parse(linuxMissing.out) as DoctorReport;
+  expect(linuxMissingReport.checks.find((c) => c.name === "chrome")?.fix).toContain("--engine chrome:windows");
 });
 
 test("doctor marks missing headless shell as INFO and summarizes workspace and unusable checks", async () => {

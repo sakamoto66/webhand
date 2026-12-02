@@ -8,8 +8,6 @@ import type { State } from "../storage/session.ts";
 export interface StartOptions {
   headed: boolean;
   profile: string | null;
-  /** Where Chrome runs: "linux" or "windows". Only Chrome has the choice. */
-  chrome: string;
   /** How long the browser may take to start. */
   startupMs: number;
   /** Resolved page viewport for the session. */
@@ -30,8 +28,8 @@ interface EngineCapabilities {
 export interface Engine {
   /** The --engine value. */
   id: string;
-  /** How output names it ("Lightpanda"). null reads as "linux Chrome" / "windows Chrome". */
-  label: string | null;
+  /** How output names it ("Lightpanda", "linux Chrome", "windows Chrome"). */
+  label: string;
   capabilities: EngineCapabilities;
   start(options: StartOptions): Promise<State>;
   stop(state: State): Promise<void>;
@@ -56,7 +54,7 @@ export interface Engine {
 }
 
 /** What a refusal over allowed_domains tells Claude to do instead. */
-export const ENFORCING_ENGINES = "Use --engine chrome, headless-shell or lightpanda";
+export const ENFORCING_ENGINES = "Use --engine chrome, chrome:windows, headless-shell or lightpanda";
 
 /** A session saved with allowed_domains is not attached by an engine that cannot enforce them. */
 export function rejectAllowedDomains(label: string, state: State): void {

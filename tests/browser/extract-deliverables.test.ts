@@ -53,18 +53,7 @@ test("extract --format markdown --out saves cleanly under cwd and rejects unsafe
   vi.spyOn(process, "cwd").mockReturnValue(workdir);
 
   const fixtureUrl = pathToFileURL(join(ROOT, "tasks", "fixtures", "plans.html")).href;
-  const started = await cli(
-    "start",
-    "--goal",
-    "Read plans",
-    "--url",
-    fixtureUrl,
-    "--step",
-    "Wait",
-    "--read-only",
-    "--chrome",
-    "linux",
-  );
+  const started = await cli("start", "--goal", "Read plans", "--url", fixtureUrl, "--step", "Wait", "--read-only");
   expect(started.code).toBe(OK);
 
   // Rejects path traversal, .env files, and webhand state directory.

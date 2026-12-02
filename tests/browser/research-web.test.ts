@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 test("start --task serves the fixture over HTTP and finish stops the automatic server", async () => {
-  const started = await research("start", "--task", "hotel_filter", "--chrome", "linux");
+  const started = await research("start", "--task", "hotel_filter");
   expect(started.code).toBe(OK);
   const state = session.load();
   if (!state) throw new Error("start did not save a session");

@@ -4,7 +4,7 @@ import { cloudflareEngine } from "./cloudflare.ts";
 const KEEP_ALIVE_MS = 1_200_000;
 
 export const browserRun = cloudflareEngine({
-  id: "browser-run",
+  id: "cloudflare:chrome",
   label: "Cloudflare Browser Run",
   query: `keep_alive=${KEEP_ALIVE_MS}`,
   notes: {
