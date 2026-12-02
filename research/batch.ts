@@ -18,6 +18,7 @@ import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { startCloakBrowserContainer } from "../src/engines/index.ts";
 import { listTasks } from "./tasks.ts";
 import { resetShoppingAdminBookmarks } from "./webarena/commands.ts";
 import { loadConfig } from "./webarena/config.ts";
@@ -150,6 +151,10 @@ export interface Deps {
   webarena(args: string[]): string;
   /** Clears Magento Admin's persistent `ui_bookmark` grid state between WebArena arms/serial tasks. */
   resetWebArenaBookmarks?: () => { container: string; deleted: number } | null;
+  /** Starts a parent-managed disposable CloakBrowser container so license secrets stay out of child panes. */
+  startCloakBrowser?: (options?: {
+    fixtureDirs?: { hostPath: string; mountPath: string }[];
+  }) => Promise<{ url: string; fixtureBaseUrl?: string; stop(): Promise<void> }>;
   git(...args: string[]): string;
   out(text: string): void;
 }
@@ -172,6 +177,7 @@ const defaults: Deps = {
   },
   webarena: (args) => execFileSync("node", ["research/webarena.ts", ...args], { encoding: "utf8" }),
   resetWebArenaBookmarks: () => resetShoppingAdminBookmarks({ allowMissing: true }),
+  startCloakBrowser: (options) => startCloakBrowserContainer(options),
   git: (...args) => execFileSync("git", args, { encoding: "utf8", stdio: "pipe" }).trim(),
   out: (text) => process.stdout.write(`${text}\n`),
 };
@@ -299,7 +305,17 @@ interface Options {
 function baseEnv(job: Job, home: string): Record<string, string> {
   const env: Record<string, string> = { WEBHAND_HOME: home };
   // A new pane does not get the caller's environment, so what the caller set is named here.
-  for (const name of ["WEBHAND_SCREENSHOTS", "WEBHAND_ENGINE", "WEBHAND_OBSCURA", "WEBHAND_OBSCURA_ALLOW_PRIVATE"]) {
+  for (const name of [
+    "WEBHAND_SCREENSHOTS",
+    "WEBHAND_ENGINE",
+    "WEBHAND_OBSCURA",
+    "WEBHAND_OBSCURA_ALLOW_PRIVATE",
+    "WEBHAND_CLOAKBROWSER_URL",
+    "WEBHAND_CLOAKBROWSER_IMAGE",
+    "WEBHAND_CLOAKBROWSER_ARGS",
+    "WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS",
+    "WEBHAND_STARTUP_MS",
+  ]) {
     const value = process.env[name];
     if (value) env[name] = value;
   }
@@ -451,9 +467,25 @@ async function runTask(job: Job, home: string, pane: string, options: Options, a
   let blocked = false;
   let reason = "timeout";
   let error: string | undefined;
+  let managedBrowser: { url: string; fixtureBaseUrl?: string; stop(): Promise<void> } | null = null;
   try {
     mkdirSync(home, { recursive: true });
     const env = adapter.buildEnv(job, home);
+    if (
+      process.env.WEBHAND_ENGINE === "cloakbrowser" &&
+      !process.env.WEBHAND_CLOAKBROWSER_URL &&
+      deps.startCloakBrowser
+    ) {
+      const fixtureDirs =
+        job.id === null && !process.env.WEBHAND_RESEARCH_BASE_URL
+          ? ["tasks/fixtures", "research/sites"]
+              .filter((dir) => existsSync(resolve(dir)))
+              .map((dir) => ({ hostPath: resolve(dir), mountPath: dir }))
+          : [];
+      managedBrowser = await deps.startCloakBrowser(fixtureDirs.length > 0 ? { fixtureDirs } : undefined);
+      env.WEBHAND_CLOAKBROWSER_URL = managedBrowser.url;
+      if (managedBrowser.fixtureBaseUrl) env.WEBHAND_RESEARCH_BASE_URL = managedBrowser.fixtureBaseUrl;
+    }
     const command = adapter.buildCommand(job, env, session, options);
     // An earlier, interrupted run of a WebArena task leaves its log in the same folder.
     const before = runEnds(job, home, options.out).length;
@@ -484,6 +516,8 @@ async function runTask(job: Job, home: string, pane: string, options: Options, a
   } catch (caught) {
     if (!end) reason = launched ? "herdr_error" : "launch_failed";
     error = caught instanceof Error ? caught.message : String(caught);
+  } finally {
+    if (managedBrowser) await managedBrowser.stop();
   }
   return {
     verified: end?.verified ?? null,

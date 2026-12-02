@@ -39,6 +39,8 @@ export function hostName(id: string, chromeHost: string): string {
   return BY_ID.get(id)?.label ?? `${chromeHost} Chrome`;
 }
 
+export { startCloakBrowserContainer } from "./cloakbrowser.ts";
+
 /**
  * What auto means. A run that needs no window and no saved profile uses the headless shell when one is installed:
  * half the memory, the same results. A window or a profile keeps Chrome, and so does

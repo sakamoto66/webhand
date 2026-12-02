@@ -429,6 +429,50 @@ describe("research/batch.ts", () => {
     expect(herdr.commands()[0]).toContain("'WEBHAND_OBSCURA_ALLOW_PRIVATE=1'");
   });
 
+  it("manages CloakBrowser in the parent process when WEBHAND_CLOAKBROWSER_URL is unset and never leaks license keys", async () => {
+    vi.stubEnv("WEBHAND_ENGINE", "cloakbrowser");
+    vi.stubEnv("WEBHAND_CLOAKBROWSER_ARGS", "--memory=2g");
+    vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_test_key");
+    vi.stubEnv("WEBHAND_STARTUP_MS", "30000");
+    let started = 0;
+    let stopped = 0;
+    const herdr = fake({ hotel_filter: true });
+    herdr.deps.startCloakBrowser = async () => {
+      started++;
+      return {
+        url: "http://127.0.0.1:19222",
+        fixtureBaseUrl: "http://127.0.0.1:18080",
+        stop: async () => {
+          stopped++;
+        },
+      };
+    };
+    await batch(args(tmpPath()), herdr.deps);
+    expect(started).toBe(1);
+    expect(stopped).toBe(1);
+    expect(herdr.commands()[0]).toContain("'WEBHAND_ENGINE=cloakbrowser'");
+    expect(herdr.commands()[0]).toContain("'WEBHAND_CLOAKBROWSER_URL=http://127.0.0.1:19222'");
+    expect(herdr.commands()[0]).toContain("'WEBHAND_RESEARCH_BASE_URL=http://127.0.0.1:18080'");
+    expect(herdr.commands()[0]).toContain("'WEBHAND_CLOAKBROWSER_ARGS=--memory=2g'");
+    expect(herdr.commands()[0]).toContain("'WEBHAND_STARTUP_MS=30000'");
+    expect(herdr.commands()[0]).not.toContain("cb_test_key");
+    expect(herdr.commands()[0]).not.toContain("CLOAKBROWSER_LICENSE_KEY");
+    expect(herdr.commands()[0]).not.toContain(".env.secret");
+
+    vi.stubEnv("WEBHAND_CLOAKBROWSER_URL", "http://127.0.0.1:9222");
+    let startedWithPresetUrl = 0;
+    const herdrExternal = fake({ hotel_filter: true });
+    herdrExternal.deps.startCloakBrowser = async () => {
+      startedWithPresetUrl++;
+      return { url: "http://127.0.0.1:19223", stop: async () => {} };
+    };
+    await batch(args(tmpPath()), herdrExternal.deps);
+    expect(startedWithPresetUrl).toBe(0);
+    expect(herdrExternal.commands()[0]).toContain("'WEBHAND_CLOAKBROWSER_URL=http://127.0.0.1:9222'");
+    expect(herdrExternal.commands()[0]).not.toContain("cb_test_key");
+    expect(herdrExternal.commands()[0]).not.toContain("CLOAKBROWSER_LICENSE_KEY");
+  });
+
   it("refuses an empty model, an unknown agent, an unknown task, and an --out that git would track", async () => {
     const { deps, calls } = fake({});
     await expect(batch(["--tasks", "hotel_filter", "--model", "", "--out", tmpPath()], deps)).rejects.toThrow("usage:");
