@@ -22,7 +22,15 @@ import {
   viewOptions,
 } from "./options.ts";
 import { commandRun } from "./run.ts";
-import { mergeValues, openPage, parseFiles, parseSteps, parseValues, requireSession, resolveCliUrl } from "./shared.ts";
+import {
+  mergeValues,
+  openPage,
+  parseFiles,
+  parseSteps,
+  parseValues,
+  requireSession,
+  resolveSessionUrl,
+} from "./shared.ts";
 import type { CommandDef } from "./types.ts";
 
 /** A `replan` that cannot be taken: the message after "REJECTED: ". Nothing has been saved yet. */
@@ -68,14 +76,8 @@ function applyReplanService(args: Args, state: session.State): boolean {
 /** The page --url names, as the browser opens it. null without --url. */
 function replanUrl(args: Args, state: session.State): string | null {
   if (!args.url) return null;
-  const resolved = resolveCliUrl(args.url, state.chrome ?? "linux");
+  const resolved = resolveSessionUrl(args.url, state);
   if (!resolved.ok) throw new ReplanRejected(resolved.reason);
-  if (state.allowed_domains?.length && !hostAllowed(resolved.url, state.allowed_domains)) {
-    throw new ReplanRejected(`--url is outside allowed_domains (${state.allowed_domains.join(", ")})`);
-  }
-  if (state.explore && !hostAllowed(resolved.url, state.explore.allow)) {
-    throw new ReplanRejected(`--url is outside --allow-domain (${state.explore.allow.join(", ")})`);
-  }
   return resolved.url;
 }
 

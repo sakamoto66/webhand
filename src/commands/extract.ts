@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { basename, dirname, relative, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import type { Args } from "../args.ts";
 import { writeFileAtomic } from "../core/fs.ts";
 import { logOnce } from "../core/metrics.ts";
@@ -21,28 +21,24 @@ import { CHECK_FAIL, CHECK_INCONCLUSIVE, CliExit, EXTRACT_PARTIAL, OK, print } f
 import { idOption } from "./options.ts";
 import { attach, browserView, requireSession } from "./shared.ts";
 import type { CommandDef } from "./types.ts";
-
-function insideDir(parent: string, child: string): boolean {
-  const rel = relative(parent, child);
-  return rel === "" || (!rel.startsWith("..") && !rel.startsWith("/"));
-}
+import { inside } from "./validation.ts";
 
 export function resolveOutPath(rawOut: string): string {
   const target = resolve(rawOut);
   const cwd = realpathSync(process.cwd());
-  if (!insideDir(cwd, target)) {
+  if (!inside(cwd, target)) {
     throw new CliExit("--out must be a path under the current directory");
   }
   const parent = dirname(target);
   try {
-    if (!insideDir(cwd, realpathSync(parent))) {
+    if (!inside(cwd, realpathSync(parent))) {
       throw new CliExit("--out must be a path under the current directory");
     }
   } catch (error) {
     if (error instanceof CliExit) throw error;
     // Parent folder does not exist yet; checked via lexical containment above.
   }
-  if (insideDir(resolve(workspace.stateHome()), target)) {
+  if (inside(resolve(workspace.stateHome()), target)) {
     throw new CliExit("--out cannot write inside webhand's saved state");
   }
   if (basename(target).startsWith(".env")) {

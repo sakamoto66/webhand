@@ -13,10 +13,11 @@ import * as workspace from "../core/workspace.ts";
 import { engineFor } from "../engines/index.ts";
 import { dedupe, type Finding, isDeadEnd, plainUrl } from "../explore.ts";
 import type { Driver } from "../ipc/remote.ts";
+import { type RenderOptions, render } from "../output.ts";
 import * as session from "../storage/session.ts";
 import { CliExit, getContext } from "./context.ts";
 
-export { mergeValues, parseFiles, parseSteps, parseValues, resolveCliUrl } from "./validation.ts";
+export { mergeValues, parseFiles, parseSteps, parseValues, resolveSessionUrl } from "./validation.ts";
 
 /** What a log may name for the values and files of a plan: labels, never the text or the path. */
 export function loggable(plan: { values: Value[]; files?: Value[] }): Value[] {
@@ -125,6 +126,20 @@ export function hasRegionFilter(state: session.State): boolean {
 /** The snapshot's view: saved and Claude's regions, and whole page. */
 export function browserView(state: session.State): ViewChoice {
   return { ...(state.view ?? {}), whole: true };
+}
+
+/**
+ * Renders the session's page and keeps what the next render compares with. Sections unchanged since the last render are
+ * left out unless dedupe is false.
+ */
+export function renderForSession(state: session.State, options: RenderOptions = {}, dedupe = true): string {
+  return render(state.page, {
+    ...options,
+    previous: dedupe ? (state.last_render ?? null) : null,
+    onBaseline: (baseline) => {
+      state.last_render = baseline;
+    },
+  });
 }
 
 /** Actions left for an exploring session as a whole; null when the session is not exploring. */

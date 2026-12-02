@@ -6,7 +6,9 @@ import { quote } from "../core/format.ts";
 import type { Step, Value } from "../core/types.ts";
 import * as workspace from "../core/workspace.ts";
 import { browserUrl } from "../engines/chrome.ts";
+import { hostAllowed } from "../explore.ts";
 import * as runbook from "../storage/runbook/index.ts";
+import type * as session from "../storage/session.ts";
 import { CliExit } from "./context.ts";
 
 const PERSON = "[person]";
@@ -20,8 +22,8 @@ export function parseValues(pairs: string[]): Value[] {
   });
 }
 
-/** Whether child is inside parent (or is it). Both real paths. */
-function inside(parent: string, child: string): boolean {
+/** Whether child is inside parent (or is it). Both absolute paths. */
+export function inside(parent: string, child: string): boolean {
   const path = relative(parent, child);
   return path === "" || (!path.startsWith("..") && !path.startsWith("/"));
 }
@@ -81,14 +83,10 @@ function openableUrl(url: string): boolean {
   }
 }
 
-/**
- * Resolves a CLI `--url` (http/https/file URL or local file path) to the URL the session's browser opens.
- * Returns either `{ ok: true, url }` or `{ ok: false, reason }` so callers can reject or throw as needed.
- */
-export function resolveCliUrl(
-  rawUrl: string,
-  chrome: string,
-): { ok: true; url: string } | { ok: false; reason: string } {
+type CliUrl = { ok: true; url: string } | { ok: false; reason: string };
+
+/** Resolves a CLI `--url` (http/https/file URL or local file path) to the URL the session's browser opens. */
+function resolveCliUrl(rawUrl: string, chrome: string): CliUrl {
   let url: string;
   try {
     url = runbook.resolveUrl(rawUrl);
@@ -100,4 +98,20 @@ export function resolveCliUrl(
     return { ok: false, reason: "--url needs an http, https, or file URL, or a local file path" };
   }
   return { ok: true, url: browserUrl(url, chrome) };
+}
+
+/**
+ * `--url` of replan and answer: the URL the session's browser opens, which must be inside the hosts the session may
+ * visit. Either `{ ok: true, url }` or `{ ok: false, reason }`, so each caller rejects in its own way.
+ */
+export function resolveSessionUrl(rawUrl: string, state: session.State): CliUrl {
+  const resolved = resolveCliUrl(rawUrl, state.chrome ?? "linux");
+  if (!resolved.ok) return resolved;
+  if (state.allowed_domains?.length && !hostAllowed(resolved.url, state.allowed_domains)) {
+    return { ok: false, reason: `--url is outside allowed_domains (${state.allowed_domains.join(", ")})` };
+  }
+  if (state.explore && !hostAllowed(resolved.url, state.explore.allow)) {
+    return { ok: false, reason: `--url is outside --allow-domain (${state.explore.allow.join(", ")})` };
+  }
+  return resolved;
 }

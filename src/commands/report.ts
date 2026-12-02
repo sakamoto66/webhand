@@ -1,10 +1,10 @@
 import * as agent from "../agent/index.ts";
 import { show, toJson } from "../core/format.ts";
 import type { HistoryEntry, Page } from "../core/types.ts";
-import { COMPACT_RENDER_OPTIONS, headline, type RenderBaseline, recentActions, render } from "../output.ts";
+import { COMPACT_RENDER_OPTIONS, headline, recentActions } from "../output.ts";
 import type * as session from "../storage/session.ts";
 import { OK, print, UNCERTAIN } from "./context.ts";
-import { attemptLabel, hasRegionFilter } from "./shared.ts";
+import { attemptLabel, hasRegionFilter, renderForSession } from "./shared.ts";
 
 /** Outcomes after which `answer` continues the same attempt. */
 export const ANSWERABLE: string[] = [
@@ -107,16 +107,10 @@ export function report(state: session.State, result: agent.AgentResult): number 
     return OK;
   }
   const compactRegions = !hasRegionFilter(state);
-  const baseline = {
-    previous: state.last_render ?? null,
-    onBaseline: (b: RenderBaseline) => {
-      state.last_render = b;
-    },
-  };
   const pageView =
     outcome === agent.GOAL_REPORTED
-      ? render(state.page, { elements: false, compactRegions, ...baseline })
-      : render(state.page, { ...COMPACT_RENDER_OPTIONS, compactRegions, ...baseline });
+      ? renderForSession(state, { elements: false, compactRegions })
+      : renderForSession(state, { ...COMPACT_RENDER_OPTIONS, compactRegions });
   print(`${recentActions(state)}\n${pageView}`);
   if (ANSWERABLE.includes(outcome)) {
     print(`WHY: ${diagnose(state, outcome, result.detail)}`);
