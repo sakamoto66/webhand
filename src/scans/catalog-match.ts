@@ -24,7 +24,7 @@ export interface NoulScorer {
   scoreNoul(state: Record<string, unknown>, items: NoulItem[]): Promise<Map<string, number>>;
 }
 
-export interface CatalogFilterOptions {
+interface CatalogFilterOptions {
   /** Prefix match on service name. */
   service?: string | null;
   /** Exact match on procedure full name ("service/name"), or procedure stem ("name") when paired with --service. */
@@ -79,7 +79,7 @@ interface MatchedProcedure {
   score: number;
 }
 
-export interface CatalogMatchOptions {
+interface CatalogMatchOptions {
   top?: number;
   minScore?: number;
   batchSize?: number;
@@ -87,11 +87,9 @@ export interface CatalogMatchOptions {
   serviceStageThreshold?: number;
 }
 
-export interface CatalogMatchResult {
-  query: string;
+interface CatalogMatchResult {
   stages: 1 | 2;
   calls: number;
-  totalServices: number;
   totalProcedures: number;
   evaluatedServices: number;
   evaluatedProcedures: number;
@@ -186,7 +184,6 @@ export async function matchCatalog(
   const concurrency = options.concurrency ?? CATALOG_CONCURRENCY;
   const serviceStageThreshold = options.serviceStageThreshold ?? SERVICE_STAGE_THRESHOLD;
 
-  const totalServices = entries.length;
   const totalProcedures = entries.reduce((sum, e) => sum + e.procedures.length, 0);
   const state = { user_request: query };
 
@@ -263,10 +260,8 @@ export async function matchCatalog(
   const factsMatch = services.some((s) => !s.entry.procedures.length && s.score >= minScore);
 
   return {
-    query,
     stages,
     calls,
-    totalServices,
     totalProcedures,
     evaluatedServices,
     evaluatedProcedures: candidatePairs.length,

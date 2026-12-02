@@ -64,8 +64,7 @@ export async function collectScan(
       for (let start = 0; start < fresh.length; start += BATCH) {
         const rows = fresh.slice(start, start + BATCH).map((text, i) => ({ key: String(start + i + 1), text }));
         const keys = await collector.collect(page, plan, criterion, rows);
-        for (const call of collector.calls) recorder.call(call);
-        collector.calls.length = 0;
+        recorder.flushCalls(collector);
         for (const row of rows) {
           if (!keys.has(row.key)) continue;
           found += 1;

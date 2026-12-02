@@ -289,6 +289,10 @@ const counted: Judge = {
 const calls: ModelCall[] = [];
 const recorder = {
   call: (call: ModelCall) => calls.push(call),
+  flushCalls: (source: { calls: ModelCall[] }) => {
+    calls.push(...source.calls);
+    source.calls.length = 0;
+  },
   event: (type: string, fields: Record<string, unknown>) => {
     if (run && type !== "drilldown_end") console.log(JSON.stringify({ type, ...fields }));
   },

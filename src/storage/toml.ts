@@ -48,15 +48,12 @@ export function findScopedFile(subdir: string, relative: string): ScopedFile | n
 }
 
 /** Reads and parses a UTF-8 TOML file, returning its parsed data and 16-char SHA-256 digest. */
-export function readTomlFile(
-  file: string,
-  wrapError: (message: string) => Error,
-): { raw: Buffer; data: TomlDoc; digest: string } {
+export function readTomlFile(file: string, wrapError: (message: string) => Error): { data: TomlDoc; digest: string } {
   const raw = readFileSync(file);
   try {
     const data = parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)) as TomlDoc;
     const digest = createHash("sha256").update(raw).digest("hex").slice(0, 16);
-    return { raw, data, digest };
+    return { data, digest };
   } catch (error) {
     throw wrapError(`${file}: ${error instanceof Error ? error.message : String(error)}`);
   }

@@ -76,10 +76,6 @@ export async function compareScan(
   options: { attempt?: number; maxScrolls?: number; loadMore?: LoadMore | null } = {},
 ): Promise<{ compared: Compared; page: Page }> {
   const attempt = options.attempt ?? plan.attempt ?? 1;
-  const flush = () => {
-    for (const call of comparer.calls) recorder.call(call);
-    comparer.calls.length = 0;
-  };
   let best: Best | null = null;
   const scan = await scanList(
     browser,
@@ -87,7 +83,7 @@ export async function compareScan(
     async (page, round) => {
       const items = await candidates(browser, page);
       const choice = await comparer.compare(page, plan, criterion, best, items);
-      flush();
+      recorder.flushCalls(comparer);
       const chosen = items.find((item) => item.key === choice);
       if (chosen) {
         best = { label: chosen.action.label, context: chosen.context, y: page.scroll.y, url: page.url, round };

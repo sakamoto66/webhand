@@ -83,6 +83,12 @@ export class Recorder {
     this.event("call", { ...call });
   }
 
+  /** Writes the calls a Jev client has gathered, then empties its list. */
+  flushCalls(source: { calls: ModelCall[] }): void {
+    for (const call of source.calls) this.call(call);
+    source.calls.length = 0;
+  }
+
   close(): void {
     if (this.fd !== null) closeSync(this.fd);
     this.fd = null;
