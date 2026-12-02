@@ -12,7 +12,8 @@ import { type Comparer, compareScan, type Reader } from "../scans/compare.ts";
 import { loadMore, type MoreChooser } from "../scans/more.ts";
 import * as session from "../storage/session.ts";
 import { runSessionAgent } from "./attempt.ts";
-import { BUDGET, CliExit, deps, FAILED, OK, print, UNCERTAIN } from "./context.ts";
+import { capability } from "./capability.ts";
+import { BUDGET, deps, FAILED, OK, print, UNCERTAIN } from "./context.ts";
 import { fileOption, idOption, valueOption } from "./options.ts";
 import { report } from "./report.ts";
 import {
@@ -124,12 +125,12 @@ async function runScanStep<T>(
 async function compareStep(ctx: RunScan): Promise<number | null> {
   const { state, browser, policy, recorder } = ctx;
   if (!state.plan.compare || state.plan.compared) return null;
-  if (!("compare" in policy)) throw new CliExit("This chooser cannot compare items");
+  const comparer = capability<Comparer>(policy, ["compare"], "This chooser cannot compare items");
   return runScanStep(
     ctx,
     "compare",
     () =>
-      compareScan(browser, policy as unknown as Comparer, state.plan, state.plan.compare, recorder, {
+      compareScan(browser, comparer, state.plan, state.plan.compare, recorder, {
         loadMore: ctx.more(),
       }),
     (scan) => {
@@ -146,12 +147,12 @@ async function compareStep(ctx: RunScan): Promise<number | null> {
 async function collectStep(ctx: RunScan): Promise<number | null> {
   const { state, browser, policy, recorder } = ctx;
   if (!state.plan.collect || state.plan.collected) return null;
-  if (!("collect" in policy)) throw new CliExit("This chooser cannot collect items");
+  const collector = capability<Collector>(policy, ["collect"], "This chooser cannot collect items");
   return runScanStep(
     ctx,
     "collect",
     () =>
-      collectScan(browser, policy as unknown as Collector, state.plan, state.plan.collect, recorder, {
+      collectScan(browser, collector, state.plan, state.plan.collect, recorder, {
         loadMore: ctx.more(),
       }),
     (scan) => {
@@ -214,10 +215,10 @@ export async function commandRun(args: Args): Promise<number> {
     more: () => {
       const control = state.plan.more;
       if (!control) return null;
-      if (!("more" in policy)) throw new CliExit("This chooser cannot find a control for more items");
+      const chooser = capability<MoreChooser>(policy, ["more"], "This chooser cannot find a control for more items");
       return loadMore(
         browser as Reader,
-        policy as unknown as MoreChooser,
+        chooser,
         state.plan,
         control,
         recorder,

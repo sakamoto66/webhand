@@ -16,10 +16,9 @@ interface Last {
   manual: number;
 }
 
-/** The latest recorded run of each check of a saved check file, from the run logs. Reads only; judges nothing. */
-export function lastRuns(name: string, runs = join(workspace.home(), "runs")): Map<string, Last> {
-  const found = new Map<string, Last>();
-  if (!existsSync(runs)) return found;
+/** The text of every run log under runs. A folder that cannot be listed is skipped. */
+function* runLogs(runs: string): Generator<string> {
+  if (!existsSync(runs)) return;
   for (const folder of readdirSync(runs)) {
     let files: string[];
     try {
@@ -27,23 +26,28 @@ export function lastRuns(name: string, runs = join(workspace.home(), "runs")): M
     } catch {
       continue;
     }
-    for (const file of files) {
-      const content = readFileSync(join(runs, folder, file), "utf8");
-      if (!content.includes('"check_run"')) continue;
-      for (const event of readJsonLines(content)) {
-        if (event.type !== "check_run" || event.check !== name) continue;
-        const id = String(event.id);
-        const at = String(event.at);
-        if (!found.has(id) || at > (found.get(id) as Last).at) {
-          found.set(id, {
-            id,
-            verdict: String(event.verdict),
-            digest: String(event.digest),
-            at,
-            manual: Number(event.manual),
-          });
-        }
-      }
+    for (const file of files) yield readFileSync(join(runs, folder, file), "utf8");
+  }
+}
+
+/** The latest recorded run of each check of a saved check file, from the run logs. Reads only; judges nothing. */
+export function lastRuns(name: string, runs = join(workspace.home(), "runs")): Map<string, Last> {
+  const found = new Map<string, Last>();
+  for (const content of runLogs(runs)) {
+    if (!content.includes('"check_run"')) continue;
+    for (const event of readJsonLines(content)) {
+      if (event.type !== "check_run" || event.check !== name) continue;
+      const id = String(event.id);
+      const at = String(event.at);
+      const latest = found.get(id);
+      if (latest && at <= latest.at) continue;
+      found.set(id, {
+        id,
+        verdict: String(event.verdict),
+        digest: String(event.digest),
+        at,
+        manual: Number(event.manual),
+      });
     }
   }
   return found;
