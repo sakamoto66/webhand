@@ -6,12 +6,10 @@
 
 import { DEFAULT_VIEWPORT } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
-import { RemoteBrowser } from "../ipc/remote.ts";
-import { resolveSidecarScript, startSidecar } from "../ipc/sidecar.ts";
 import type { State } from "../storage/state.ts";
-import { stopLocal } from "./chrome.ts";
-import { freePort, isFile, which } from "./process.ts";
-import { type Engine, rejectAllowedDomains, rejectWindowAndProfile, type StartOptions } from "./types.ts";
+import { attachDaemon, startDaemonSession } from "./daemon-session.ts";
+import { freePort, isFile, stopLocal, which } from "./process.ts";
+import { type Engine, rejectWindowAndProfile, type StartOptions } from "./types.ts";
 
 /** Where the binary is: the given environment variable when it names a file, else PATH. */
 function binary(command: string, variable?: string): string | null {
@@ -44,37 +42,16 @@ export function servedEngine(spec: {
       if (!executable) throw new SessionError(`${spec.id} was not found on PATH`);
       const viewport = options.viewport ?? DEFAULT_VIEWPORT;
       const port = await freePort();
-      const sidecar = await startSidecar({
-        script: resolveSidecarScript(import.meta.url, "../ipc/daemon"),
-        args: (socket) => [socket, spec.id, executable, String(port), String(viewport.width), String(viewport.height)],
-        tmpPrefix: "webhand-",
-        socketName: "rpc.sock",
-        startupMs: options.startupMs,
-        failureMessage: `${spec.label} did not start`,
-      });
-      return {
-        pid: sidecar.pid,
-        profile: sidecar.dir,
-        saved_profile: null,
-        chrome: "linux",
+      return startDaemonSession({
         engine: spec.id,
-        headed: false,
-        viewport: { width: viewport.width, height: viewport.height },
-        socket: sidecar.socket,
-      };
+        label: spec.label,
+        target: [executable, String(port)],
+        viewport,
+        startupMs: options.startupMs,
+      });
     },
     stop: stopLocal,
-    async attach(state, url, view) {
-      if (!spec.guardsDocuments) rejectAllowedDomains(spec.label, state);
-      const remote = await RemoteBrowser.connect(state.socket, view ?? null);
-      try {
-        if (state.allowed_domains?.length) await remote.guardDocuments(state.allowed_domains);
-        if (url) await remote.goto(url);
-      } catch (error) {
-        await remote.close();
-        throw error;
-      }
-      return remote;
-    },
+    attach: (state, url, view) =>
+      attachDaemon({ label: spec.label, guardsDocuments: spec.guardsDocuments ?? false }, state, url, view),
   };
 }

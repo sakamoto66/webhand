@@ -20,6 +20,8 @@ const STARTUP_MS = 15_000;
 type Serve = NonNullable<Engine["serve"]>;
 
 type AttachTarget = { port: number; child: ChildProcess } | { endpointUrl: string };
+/** What the command line names: a binary to serve CDP on a port, or an endpoint that already serves it. */
+type Launch = { executable: string; port: number } | { endpointUrl: string };
 
 /** Attaches once the engine accepts connections. */
 async function attach(
@@ -88,8 +90,7 @@ const HANDLERS: Record<Method, RpcHandler> = {
 async function run(
   socketPath: string,
   engine: string,
-  executableOrFlag: string,
-  portOrUrl: string,
+  launch: Launch,
   viewport: { width: number; height: number },
   startupMs: number,
 ): Promise<void> {
@@ -98,10 +99,10 @@ async function run(
   let child: ChildProcess | null = null;
   let relay: CdpRelay | null = null;
   let browser: Browser;
-  if (executableOrFlag === "--endpoint") {
-    let endpointUrl = portOrUrl;
+  if ("endpointUrl" in launch) {
+    let { endpointUrl } = launch;
     if (engineDef.dedupeTargets) {
-      relay = await startCdpRelay(portOrUrl);
+      relay = await startCdpRelay(endpointUrl);
       endpointUrl = relay.url;
     }
     try {
@@ -112,8 +113,8 @@ async function run(
     }
   } else {
     const serve = engineDef.serve as Serve;
-    const port = Number.parseInt(portOrUrl, 10);
-    child = spawn(executableOrFlag, serve.arguments(port), { stdio: "ignore" });
+    const { executable, port } = launch;
+    child = spawn(executable, serve.arguments(port), { stdio: "ignore" });
     child.on("exit", () => process.exit(1));
     browser = await attach({ port, child }, compat, viewport, startupMs);
   }
@@ -178,8 +179,9 @@ const startupMs = Number.isInteger(parsedStartup) && parsedStartup > 0 ? parsedS
 run(
   socketPath,
   engine,
-  executableOrFlag,
-  portOrUrl,
+  executableOrFlag === "--endpoint"
+    ? { endpointUrl: portOrUrl }
+    : { executable: executableOrFlag, port: Number.parseInt(portOrUrl, 10) },
   {
     width: Number.isInteger(width) ? width : DEFAULT_VIEWPORT.width,
     height: Number.isInteger(height) ? height : DEFAULT_VIEWPORT.height,

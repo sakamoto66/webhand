@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SessionError } from "../core/errors.ts";
 import { sleep } from "../core/format.ts";
-import { childExited, children, exited, listening } from "../engines/process.ts";
+import { childExited, children, listening, terminateProcessGroup } from "../engines/process.ts";
 
 export interface SidecarHandle {
   pid: number;
@@ -56,19 +56,7 @@ export async function startSidecar(options: {
 
 /** Ends a detached sidecar's process group (SIGTERM -> SIGKILL) and removes its temporary socket folder. */
 export async function killSidecar(handle: { pid: number; dir: string }): Promise<void> {
-  try {
-    process.kill(-handle.pid, "SIGTERM");
-  } catch {
-    // Already gone.
-  }
-  if (!(await exited(handle.pid, 2000))) {
-    try {
-      process.kill(-handle.pid, "SIGKILL");
-    } catch {
-      // Already gone.
-    }
-    await exited(handle.pid, 2000);
-  }
+  await terminateProcessGroup(handle.pid);
   try {
     rmSync(handle.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   } catch {

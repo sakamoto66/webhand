@@ -9,12 +9,11 @@ import { randomBytes } from "node:crypto";
 import { DEFAULT_VIEWPORT } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import { quote } from "../core/format.ts";
-import { RemoteBrowser } from "../ipc/remote.ts";
-import { resolveSidecarScript, startSidecar } from "../ipc/sidecar.ts";
+import { startSidecar } from "../ipc/sidecar.ts";
 import type { State } from "../storage/state.ts";
-import { stopLocal } from "./chrome.ts";
-import { freePort, which } from "./process.ts";
-import { type Engine, rejectAllowedDomains, rejectWindowAndProfile, type StartOptions } from "./types.ts";
+import { attachDaemon, startDaemonSession } from "./daemon-session.ts";
+import { freePort, stopLocal, which } from "./process.ts";
+import { type Engine, rejectWindowAndProfile, type StartOptions } from "./types.ts";
 
 const VALID_CDP_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
 
@@ -185,34 +184,19 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
         }
       }
 
-      if (externalUrl) {
-        const sidecar = await dockerProbes.startSidecar({
-          script: resolveSidecarScript(import.meta.url, "../ipc/daemon"),
-          args: (socket) => [
-            socket,
-            spec.id,
-            "--endpoint",
-            externalUrl,
-            String(viewport.width),
-            String(viewport.height),
-            String(options.startupMs),
-          ],
-          tmpPrefix: "webhand-",
-          socketName: "rpc.sock",
-          startupMs: options.startupMs,
-          failureMessage: `${spec.label} did not start`,
-        });
-        return {
-          pid: sidecar.pid,
-          profile: sidecar.dir,
-          saved_profile: null,
-          chrome: "linux",
+      /** The session of a daemon connected to this CDP endpoint. */
+      const connect = (url: string, startupMs: number): Promise<State> =>
+        startDaemonSession({
           engine: spec.id,
-          headed: false,
-          viewport: { width: viewport.width, height: viewport.height },
-          socket: sidecar.socket,
-        };
-      }
+          label: spec.label,
+          target: ["--endpoint", url],
+          viewport,
+          startupMs,
+          passStartupMs: true,
+          start: dockerProbes.startSidecar,
+        });
+
+      if (externalUrl) return connect(externalUrl, options.startupMs);
 
       const dockerBin = dockerProbes.binary();
       if (!dockerBin) throw new SessionError("docker was not found on PATH");
@@ -276,34 +260,7 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
 
           const cdpUrl = spec.endpoint(endpointPort);
           try {
-            const sidecar = await dockerProbes.startSidecar({
-              script: resolveSidecarScript(import.meta.url, "../ipc/daemon"),
-              args: (socket) => [
-                socket,
-                spec.id,
-                "--endpoint",
-                cdpUrl,
-                String(viewport.width),
-                String(viewport.height),
-                String(startupMs),
-              ],
-              tmpPrefix: "webhand-",
-              socketName: "rpc.sock",
-              startupMs,
-              failureMessage: `${spec.label} did not start`,
-            });
-
-            return {
-              pid: sidecar.pid,
-              profile: sidecar.dir,
-              saved_profile: null,
-              chrome: "linux",
-              engine: spec.id,
-              headed: false,
-              viewport: { width: viewport.width, height: viewport.height },
-              socket: sidecar.socket,
-              container,
-            };
+            return { ...(await connect(cdpUrl, startupMs)), container };
           } catch (error) {
             await dockerProbes.removeContainer(dockerBin, container);
             if (spec.onStartFailure && (await spec.onStartFailure(error))) continue;
@@ -326,17 +283,7 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
         }
       }
     },
-    async attach(state, url, view) {
-      rejectAllowedDomains(spec.label, state);
-      const remote = await RemoteBrowser.connect(state.socket, view ?? null);
-      try {
-        if (url) await remote.goto(url);
-      } catch (error) {
-        await remote.close();
-        throw error;
-      }
-      return remote;
-    },
+    attach: (state, url, view) => attachDaemon({ label: spec.label, guardsDocuments: false }, state, url, view),
   };
 }
 

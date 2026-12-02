@@ -4,8 +4,8 @@ import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { SessionError } from "../core/errors.ts";
-import { attachLocal, launchChrome, stopLocal } from "./chrome.ts";
-import { isFile, which } from "./process.ts";
+import { attachLocal, launchChrome } from "./chrome.ts";
+import { isFile, stopLocal, which } from "./process.ts";
 import { type Engine, rejectWindowAndProfile } from "./types.ts";
 
 /** WEBHAND_HEADLESS_SHELL, PATH, or the newest one in Playwright's browser cache. Tests replace this. */
