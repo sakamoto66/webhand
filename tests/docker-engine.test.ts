@@ -55,10 +55,20 @@ test("cloakbrowser launches cloakhq/cloakbrowser cloakserve on loopback 9222 and
   expect(runArgs.join(" ")).not.toContain("cb_secret_key_value");
   expect(JSON.stringify(state)).not.toContain("cb_secret_key_value");
 
-  const portArg = runArgs[runArgs.indexOf("-p") + 1];
-  expect(portArg).toMatch(/^127\.0\.0\.1:\d+:9222$/);
-  const hostPort = portArg.split(":")[1];
-  expect(runArgs.slice(-2)).toEqual(["cloakhq/cloakbrowser", "cloakserve"]);
+  let hostPort: string;
+  if (process.platform === "linux") {
+    expect(runArgs).not.toContain("-p");
+    expect(runArgs).toContain("--network");
+    expect(runArgs[runArgs.indexOf("--network") + 1]).toBe("host");
+    expect(runArgs.slice(-3, -1)).toEqual(["cloakhq/cloakbrowser", "cloakserve"]);
+    expect(runArgs.at(-1)).toMatch(/^--port=\d+$/);
+    hostPort = (runArgs.at(-1) as string).split("=")[1];
+  } else {
+    const portArg = runArgs[runArgs.indexOf("-p") + 1];
+    expect(portArg).toMatch(/^127\.0\.0\.1:\d+:9222$/);
+    hostPort = portArg.split(":")[1];
+    expect(runArgs.slice(-2)).toEqual(["cloakhq/cloakbrowser", "cloakserve"]);
+  }
 
   const sidecarOpts = startSidecar.mock.calls[0][0];
   const daemonArgs = sidecarOpts.args("/tmp/test.sock");

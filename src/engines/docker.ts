@@ -119,6 +119,8 @@ export interface DockerEngineSpec {
   defaultDockerArgs?: string[];
   /** On Linux, used instead of `-p` so the container can reach host loopback services safely on 127.0.0.1. */
   hostNetworkArgs?: (hostPort: number) => string[];
+  /** On Linux with hostNetworkArgs, overrides `command` so the container listens on the chosen hostPort. */
+  hostNetworkCommand?: (hostPort: number) => string[];
   passEnv?: string[];
   endpoint: (hostPort: number) => string;
   compat?: boolean;
@@ -217,7 +219,6 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
         spec.env.port,
       );
       const commandOverride = spec.env.command ? process.env[spec.env.command]?.trim() : "";
-      const commandArgs = commandOverride ? parseDockerArgs(commandOverride) : (spec.command ?? []);
       const extraArgs = spec.env.args ? parseDockerArgs(process.env[spec.env.args]) : [];
       const passEnvArgs: string[] = [];
       for (const name of spec.passEnv ?? []) {
@@ -230,6 +231,11 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
       const hostPort = await freePort();
       const container = `webhand-${spec.id}-${randomBytes(4).toString("hex")}`;
       const hostArgsFn = process.platform === "linux" && !hasNetworkFlag(extraArgs) ? spec.hostNetworkArgs : undefined;
+      const commandArgs = commandOverride
+        ? parseDockerArgs(commandOverride)
+        : hostArgsFn && spec.hostNetworkCommand
+          ? spec.hostNetworkCommand(hostPort)
+          : (spec.command ?? []);
       const useUserHostNetwork = !hostArgsFn && usesHostNetwork(extraArgs);
       const networkArgs = hostArgsFn
         ? hostArgsFn(hostPort)

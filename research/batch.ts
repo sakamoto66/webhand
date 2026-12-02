@@ -307,6 +307,7 @@ function baseEnv(job: Job, home: string): Record<string, string> {
     "WEBHAND_CLOAKBROWSER_URL",
     "WEBHAND_CLOAKBROWSER_IMAGE",
     "WEBHAND_CLOAKBROWSER_ARGS",
+    "CLOAKBROWSER_LICENSE_KEY",
     "WEBHAND_STARTUP_MS",
   ]) {
     const value = process.env[name];

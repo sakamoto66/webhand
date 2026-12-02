@@ -433,12 +433,14 @@ describe("research/batch.ts", () => {
     vi.stubEnv("WEBHAND_ENGINE", "cloakbrowser");
     vi.stubEnv("WEBHAND_CLOAKBROWSER_URL", "http://127.0.0.1:9222");
     vi.stubEnv("WEBHAND_CLOAKBROWSER_ARGS", "--network host");
+    vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_test_key");
     vi.stubEnv("WEBHAND_STARTUP_MS", "30000");
     const herdr = fake({ hotel_filter: true });
     await batch(args(tmpPath()), herdr.deps);
     expect(herdr.commands()[0]).toContain("'WEBHAND_ENGINE=cloakbrowser'");
     expect(herdr.commands()[0]).toContain("'WEBHAND_CLOAKBROWSER_URL=http://127.0.0.1:9222'");
     expect(herdr.commands()[0]).toContain("'WEBHAND_CLOAKBROWSER_ARGS=--network host'");
+    expect(herdr.commands()[0]).toContain("'CLOAKBROWSER_LICENSE_KEY=cb_test_key'");
     expect(herdr.commands()[0]).toContain("'WEBHAND_STARTUP_MS=30000'");
   });
 

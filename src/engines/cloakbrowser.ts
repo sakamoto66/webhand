@@ -7,6 +7,8 @@ export const cloakbrowser = dockerEngine({
   image: "cloakhq/cloakbrowser",
   containerPort: 9222,
   command: ["cloakserve"],
+  hostNetworkArgs: () => ["--network", "host"],
+  hostNetworkCommand: (port) => ["cloakserve", `--port=${port}`],
   defaultDockerArgs: ["--shm-size=1g"],
   passEnv: ["CLOAKBROWSER_LICENSE_KEY"],
   endpoint: (port) => `http://127.0.0.1:${port}`,
