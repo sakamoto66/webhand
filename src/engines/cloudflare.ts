@@ -2,7 +2,7 @@
 
 import { Browser, DEFAULT_VIEWPORT } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
-import type { State } from "../storage/session.ts";
+import type { State } from "../storage/state.ts";
 import { type Engine, rejectAllowedDomains, rejectWindowAndProfile, type StartOptions } from "./types.ts";
 
 const API = "https://api.cloudflare.com/client/v4/accounts";

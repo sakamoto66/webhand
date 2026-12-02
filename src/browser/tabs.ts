@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { BrowserContext, CDPSession, Page as PlaywrightPage } from "playwright-core";
 import { sleep } from "../core/format.ts";
 import { type Action, type Page, StalePage } from "../core/types.ts";
-import { home as sessionHome, tabPath } from "../storage/session.ts";
+import { home as sessionHome, tabPath } from "../storage/session-paths.ts";
 
 const MAX_TAB_TITLE = 60;
 /** The longest an observation waits for a new tab that is not listed yet. Tests that only need such a tab shorten it. */

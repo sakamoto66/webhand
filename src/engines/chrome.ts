@@ -18,7 +18,7 @@ import { SessionError } from "../core/errors.ts";
 import { quote, sleep } from "../core/format.ts";
 import * as workspace from "../core/workspace.ts";
 import type { Driver } from "../ipc/remote.ts";
-import type { State } from "../storage/session.ts";
+import type { State } from "../storage/state.ts";
 import { childExited, children, exited, isFile, reachable, run, which } from "./process.ts";
 import type { Engine, StartOptions } from "./types.ts";
 

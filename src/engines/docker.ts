@@ -11,7 +11,7 @@ import { SessionError } from "../core/errors.ts";
 import { quote } from "../core/format.ts";
 import { RemoteBrowser } from "../ipc/remote.ts";
 import { resolveSidecarScript, startSidecar } from "../ipc/sidecar.ts";
-import type { State } from "../storage/session.ts";
+import type { State } from "../storage/state.ts";
 import { stopLocal } from "./chrome.ts";
 import { freePort, which } from "./process.ts";
 import { type Engine, rejectAllowedDomains, rejectWindowAndProfile, type StartOptions } from "./types.ts";

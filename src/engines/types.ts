@@ -3,7 +3,7 @@
 import type { ViewChoice, Viewport } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import type { Driver } from "../ipc/remote.ts";
-import type { State } from "../storage/session.ts";
+import type { State } from "../storage/state.ts";
 
 export interface StartOptions {
   headed: boolean;
