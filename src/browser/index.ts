@@ -98,62 +98,66 @@ export class Browser {
 
   /** Launch a throwaway Chrome for url, or attach to the session Chrome on port. */
   static async open(url: string | null = null, options: OpenOptions = {}): Promise<Browser> {
-    const port = options.port ?? null;
-    const endpoint = options.endpoint ?? null;
-    const instance = new Browser(port !== null || endpoint !== null, options.view ?? null, options.downloadDir ?? null);
+    const attached = (options.port ?? null) !== null || (options.endpoint ?? null) !== null;
+    const instance = new Browser(attached, options.view ?? null, options.downloadDir ?? null);
     instance.keepsTab = options.rememberTab ?? true;
     instance.tracksWindows = options.trackWindows ?? false;
     instance.compat = options.compat ?? false;
     try {
-      if (port !== null || endpoint !== null) {
-        instance.browser = endpoint
-          ? await chromium.connectOverCDP(endpoint.url, {
-              headers: endpoint.headers,
-              ...(endpoint.timeout !== undefined ? { timeout: endpoint.timeout } : {}),
-            })
-          : await connectLocal(port as number, options.onStuckTabsClosed);
-        instance.context = instance.browser.contexts()[0] ?? (await instance.browser.newContext());
-        await instance.tabs.findPlaceholder(instance.context);
-        if (!options.explore && options.allowedDomains?.length) {
-          const allow = options.allowedDomains;
-          await guardDocuments(await instance.browser.newBrowserCDPSession(), () => allow); // Before any page opens.
-        }
-        await instance.explorer.watch(
-          instance.browser,
-          instance.context,
-          instance.tabs.openTabs(instance.context),
-          options.explore ?? null,
-        );
-        if (url) {
-          // A saved profile may restore old tabs. The run owns exactly one fresh tab.
-          const stale = instance.tabs.openTabs(instance.context);
-          instance.page = await instance.context.newPage();
-          for (const page of stale) await page.close();
-        } else {
-          instance.page = await instance.tabs.rememberedTab(instance.context);
-        }
-        instance.cdp = await instance.context.newCDPSession(instance.page);
-        if (options.viewport) await instance.setViewport(options.viewport.width, options.viewport.height);
-        instance.downloads.allow(instance.context);
-        instance.sending.watch(instance.context);
-        if (url) await instance.page.goto(url, { waitUntil: "load" });
-        await instance.tabs.rememberTab(instance.context, instance.page, instance.attached, instance.keepsTab);
-        return instance;
-      }
-      // launch() uses a throwaway profile. Never point this at a signed-in profile.
-      const viewport = options.viewport ?? resolveViewport();
-      instance.browser = await chromium.launch({ channel: "chrome", headless: options.headless ?? true });
-      instance.context = await instance.browser.newContext({ viewport: { ...viewport } });
-      instance.page = await instance.context.newPage();
-      instance.cdp = await instance.context.newCDPSession(instance.page);
-      instance.downloads.allow(instance.context);
-      instance.sending.watch(instance.context);
-      if (url) await instance.page.goto(url, { waitUntil: "load" });
+      if (instance.attached) await instance.openAttached(url, options);
+      else await instance.openThrowaway(url, options);
       return instance;
     } catch (error) {
       await instance.close();
       throw error;
     }
+  }
+
+  /** Connects to a running Chrome, by CDP URL or local port, and puts the run on its tab. */
+  private async openAttached(url: string | null, options: OpenOptions): Promise<void> {
+    const endpoint = options.endpoint ?? null;
+    this.browser = endpoint
+      ? await chromium.connectOverCDP(endpoint.url, {
+          headers: endpoint.headers,
+          ...(endpoint.timeout !== undefined ? { timeout: endpoint.timeout } : {}),
+        })
+      : await connectLocal(options.port as number, options.onStuckTabsClosed);
+    this.context = this.browser.contexts()[0] ?? (await this.browser.newContext());
+    await this.tabs.findPlaceholder(this.context);
+    if (!options.explore && options.allowedDomains?.length) {
+      const allow = options.allowedDomains;
+      await guardDocuments(await this.browser.newBrowserCDPSession(), () => allow); // Before any page opens.
+    }
+    await this.explorer.watch(this.browser, this.context, this.tabs.openTabs(this.context), options.explore ?? null);
+    this.page = await this.runTab(Boolean(url));
+    this.cdp = await this.context.newCDPSession(this.page);
+    if (options.viewport) await this.setViewport(options.viewport.width, options.viewport.height);
+    this.downloads.allow(this.context);
+    this.sending.watch(this.context);
+    if (url) await this.page.goto(url, { waitUntil: "load" });
+    await this.tabs.rememberTab(this.context, this.page, this.attached, this.keepsTab);
+  }
+
+  /** The tab of the attached Chrome to work on: a fresh one to open a URL on, else the one the session remembers. */
+  private async runTab(fresh: boolean): Promise<PlaywrightPage> {
+    if (!fresh) return await this.tabs.rememberedTab(this.context);
+    // A saved profile may restore old tabs. The run owns exactly one fresh tab.
+    const stale = this.tabs.openTabs(this.context);
+    const page = await this.context.newPage();
+    for (const old of stale) await old.close();
+    return page;
+  }
+
+  /** Launches a Chrome of its own. launch() uses a throwaway profile. Never point this at a signed-in profile. */
+  private async openThrowaway(url: string | null, options: OpenOptions): Promise<void> {
+    const viewport = options.viewport ?? resolveViewport();
+    this.browser = await chromium.launch({ channel: "chrome", headless: options.headless ?? true });
+    this.context = await this.browser.newContext({ viewport: { ...viewport } });
+    this.page = await this.context.newPage();
+    this.cdp = await this.context.newCDPSession(this.page);
+    this.downloads.allow(this.context);
+    this.sending.watch(this.context);
+    if (url) await this.page.goto(url, { waitUntil: "load" });
   }
 
   /** allowed_domains on an engine without a browser-wide CDP session (Lightpanda): the page is guarded. A later call replaces the hosts. */
