@@ -5,8 +5,7 @@
  */
 
 import * as agent from "../agent/index.ts";
-import { Budget, runAgent } from "../agent/index.ts";
-import { inForce } from "../agent/readonly.ts";
+import { Budget } from "../agent/index.ts";
 import type { Args } from "../args.ts";
 import { Recorder } from "../core/metrics.ts";
 import type { Policy } from "../core/types.ts";
@@ -20,8 +19,8 @@ import {
 } from "../extract/index.ts";
 import type { Driver } from "../ipc/remote.ts";
 import { DEFAULT_MAX_ITEMS, formatDrilldown, textBlocks } from "../scans/drilldown.ts";
-import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
 import * as session from "../storage/session.ts";
+import { runSessionAgent } from "./attempt.ts";
 import { deps, FAILED, OK, print } from "./context.ts";
 import { runDrilldown } from "./drilldown.ts";
 import { commandFinish } from "./finish.ts";
@@ -137,29 +136,7 @@ async function commandQuery(args: Args): Promise<number> {
   let answered = false;
   try {
     state.attempt_unused = false;
-    result = await runAgent(browser, policy, state.plan, recorder, new Budget(state.max_actions, state.max_decisions), {
-      history: state.history,
-      readOnly: inForce(state),
-      page: state.page,
-      decisions: state.attempt_decisions,
-      memory: memoryEnabled() ? new SiteMemory(undefined, memoryUseEnabled()) : undefined,
-      onChange: (page) => {
-        state.page = page;
-        session.save(state);
-      },
-      onDecision: (count) => {
-        state.attempt_decisions = count;
-        state.decisions += 1;
-      },
-    });
-    state.page = result.page;
-    state.outcome = result.outcome;
-    recorder.event("escalation", {
-      reason: result.outcome,
-      attempt: state.plan.attempt,
-      detail: result.detail,
-      ...(result.jev ? { jev: result.jev } : {}),
-    });
+    result = await runSessionAgent(state, browser, policy, recorder, state.max_actions);
     session.save(state);
 
     if (result.outcome === agent.GOAL_REPORTED) {

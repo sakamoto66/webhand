@@ -1,7 +1,6 @@
 /** The `run` command. */
 
 import * as agent from "../agent/index.ts";
-import { Budget, runAgent } from "../agent/index.ts";
 import { inForce, refusal } from "../agent/readonly.ts";
 import type { Args } from "../args.ts";
 import { logOnce, Recorder } from "../core/metrics.ts";
@@ -11,8 +10,8 @@ import { collectedLine, comparedLine } from "../output.ts";
 import { type Collector, collectScan } from "../scans/collect.ts";
 import { type Comparer, compareScan, type Reader } from "../scans/compare.ts";
 import { loadMore, type MoreChooser } from "../scans/more.ts";
-import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
 import * as session from "../storage/session.ts";
+import { runSessionAgent } from "./attempt.ts";
 import { BUDGET, CliExit, deps, FAILED, OK, print, UNCERTAIN } from "./context.ts";
 import { fileOption, idOption, valueOption } from "./options.ts";
 import { report } from "./report.ts";
@@ -180,38 +179,9 @@ function attemptActions(state: session.State): number {
 /** One attempt of the agent loop, and what the log and the state keep of how it ended. */
 async function runAttempt(ctx: RunScan): Promise<agent.AgentResult> {
   const { state, browser, policy, recorder } = ctx;
-  const result = await runAgent(
-    browser,
-    policy,
-    state.plan,
-    recorder,
-    new Budget(attemptActions(state), state.max_decisions),
-    {
-      history: state.history,
-      readOnly: inForce(state),
-      page: state.page,
-      decisions: state.attempt_decisions,
-      // Remember what operations did, for the next run on the site (WEBHAND_MEMORY=0 turns it off).
-      memory: memoryEnabled() ? new SiteMemory(undefined, memoryUseEnabled()) : undefined,
-      onChange: (page) => {
-        state.page = page;
-        session.save(state);
-        recordFindings(state, browser, recorder);
-      },
-      onDecision: (count) => {
-        state.attempt_decisions = count;
-        state.decisions += 1;
-      },
-    },
+  const result = await runSessionAgent(state, browser, policy, recorder, attemptActions(state), () =>
+    recordFindings(state, browser, recorder),
   );
-  state.page = result.page;
-  state.outcome = result.outcome;
-  recorder.event("escalation", {
-    reason: result.outcome,
-    attempt: state.plan.attempt,
-    detail: result.detail,
-    ...(result.jev ? { jev: result.jev } : {}),
-  });
   if (agent.CHECKED_OUTCOMES.includes(result.outcome)) {
     await agent.checkPage(browser, recorder, "escalation", state.plan.attempt, result.page.url);
   }
