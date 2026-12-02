@@ -354,4 +354,14 @@ test("startCloakBrowserContainer runs a disposable container, hides the license 
   expect(stopContainer).toHaveBeenCalledWith("/usr/bin/docker", handle.container, 12);
   expect(removeContainer).toHaveBeenCalledWith("/usr/bin/docker", handle.container);
   expect(order).toEqual(["stop", "remove"]);
+
+  const fixtureHandle = await startCloakBrowserContainer({
+    fixtureDirs: [{ hostPath: "/tmp/fixtures", mountPath: "tasks/fixtures" }],
+  });
+  const [, fixtureArgs] = runContainer.mock.calls[1];
+  expect(fixtureArgs).toContain("/tmp/fixtures:/srv/webhand/tasks/fixtures:ro");
+  expect(fixtureArgs.slice(-2)[0]).toBe("-c");
+  expect(fixtureArgs.at(-1)).toContain("http.server --bind 127.0.0.1 18080");
+  expect(fixtureArgs.at(-1)).toContain("exec cloakserve");
+  expect(fixtureHandle.fixtureBaseUrl).toBe("http://127.0.0.1:18080");
 });

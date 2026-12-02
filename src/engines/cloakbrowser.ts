@@ -9,6 +9,7 @@ import { alive, freePort } from "./process.ts";
 const SESSION_COUNT_URL = "https://cloakbrowser.dev/api/license/session/count";
 const CLOAKBROWSER_IMAGE = "cloakhq/cloakbrowser";
 const CLOAKBROWSER_PORT = 9222;
+const CLOAKBROWSER_FIXTURE_PORT = 18080;
 const CLOAKBROWSER_DEFAULT_DOCKER_ARGS = ["--shm-size=1g", "-v", "webhand-cloakbrowser-cache:/root/.cloakbrowser"];
 const GRACEFUL_STOP_SECONDS = 12;
 const DEFAULT_SEAT_WAIT_MS = 300_000;
@@ -143,13 +144,28 @@ async function waitForAvailableSeat(): Promise<boolean> {
   );
 }
 
+export interface FixtureDir {
+  hostPath: string;
+  mountPath: string;
+}
+
+export interface CloakBrowserHandle {
+  url: string;
+  container: string;
+  fixtureBaseUrl?: string;
+  stop(): Promise<void>;
+}
+
 /**
  * Starts a disposable CloakBrowser container in the caller's process (keeping `CLOAKBROWSER_LICENSE_KEY` out of child
  * agent environments) and returns its loopback CDP URL plus a graceful `stop()` handle.
  */
-export async function startCloakBrowserContainer(
-  startupMs = Math.max(Number(process.env.WEBHAND_STARTUP_MS) || 0, MIN_STARTUP_MS),
-): Promise<{ url: string; container: string; stop(): Promise<void> }> {
+export async function startCloakBrowserContainer(options?: {
+  startupMs?: number;
+  fixtureDirs?: FixtureDir[];
+}): Promise<CloakBrowserHandle> {
+  const startupMs = options?.startupMs ?? Math.max(Number(process.env.WEBHAND_STARTUP_MS) || 0, MIN_STARTUP_MS);
+  const fixtureDirs = options?.fixtureDirs ?? [];
   const dockerBin = dockerProbes.binary();
   if (!dockerBin) throw new SessionError("docker was not found on PATH");
 
@@ -157,6 +173,19 @@ export async function startCloakBrowserContainer(
   const extraArgs = parseDockerArgs(process.env.WEBHAND_CLOAKBROWSER_ARGS);
   const passEnvArgs = process.env.CLOAKBROWSER_LICENSE_KEY?.trim() ? ["-e", "CLOAKBROWSER_LICENSE_KEY"] : [];
   const useUserHostNetwork = usesHostNetwork(extraArgs);
+  const fixtureMountArgs = fixtureDirs.flatMap(({ hostPath, mountPath }) => [
+    "-v",
+    `${hostPath}:/srv/webhand/${mountPath}:ro`,
+  ]);
+  const containerCommand =
+    fixtureDirs.length > 0
+      ? [
+          "sh",
+          "-c",
+          `python -m http.server --bind 127.0.0.1 ${CLOAKBROWSER_FIXTURE_PORT} --directory /srv/webhand >/dev/null 2>&1 & exec cloakserve`,
+        ]
+      : ["cloakserve"];
+  const fixtureBaseUrl = fixtureDirs.length > 0 ? `http://127.0.0.1:${CLOAKBROWSER_FIXTURE_PORT}` : undefined;
 
   return cloakbrowserProbes.withStartLock(async () => {
     await waitForAvailableSeat();
@@ -173,10 +202,11 @@ export async function startCloakBrowserContainer(
         container,
         ...networkArgs,
         ...CLOAKBROWSER_DEFAULT_DOCKER_ARGS,
+        ...fixtureMountArgs,
         ...passEnvArgs,
         ...extraArgs,
         image,
-        "cloakserve",
+        ...containerCommand,
       ];
       await dockerProbes.runContainer(dockerBin, runArgs, Math.max(startupMs, 60_000));
       const url = `http://127.0.0.1:${endpointPort}`;
@@ -190,6 +220,7 @@ export async function startCloakBrowserContainer(
       return {
         url,
         container,
+        ...(fixtureBaseUrl ? { fixtureBaseUrl } : {}),
         async stop(): Promise<void> {
           await dockerProbes.stopContainer(dockerBin, container, GRACEFUL_STOP_SECONDS);
           await dockerProbes.removeContainer(dockerBin, container);

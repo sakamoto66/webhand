@@ -152,7 +152,9 @@ export interface Deps {
   /** Clears Magento Admin's persistent `ui_bookmark` grid state between WebArena arms/serial tasks. */
   resetWebArenaBookmarks?: () => { container: string; deleted: number } | null;
   /** Starts a parent-managed disposable CloakBrowser container so license secrets stay out of child panes. */
-  startCloakBrowser?: () => Promise<{ url: string; stop(): Promise<void> }>;
+  startCloakBrowser?: (options?: {
+    fixtureDirs?: { hostPath: string; mountPath: string }[];
+  }) => Promise<{ url: string; fixtureBaseUrl?: string; stop(): Promise<void> }>;
   git(...args: string[]): string;
   out(text: string): void;
 }
@@ -175,7 +177,7 @@ const defaults: Deps = {
   },
   webarena: (args) => execFileSync("node", ["research/webarena.ts", ...args], { encoding: "utf8" }),
   resetWebArenaBookmarks: () => resetShoppingAdminBookmarks({ allowMissing: true }),
-  startCloakBrowser: () => startCloakBrowserContainer(),
+  startCloakBrowser: (options) => startCloakBrowserContainer(options),
   git: (...args) => execFileSync("git", args, { encoding: "utf8", stdio: "pipe" }).trim(),
   out: (text) => process.stdout.write(`${text}\n`),
 };
@@ -465,7 +467,7 @@ async function runTask(job: Job, home: string, pane: string, options: Options, a
   let blocked = false;
   let reason = "timeout";
   let error: string | undefined;
-  let managedBrowser: { url: string; stop(): Promise<void> } | null = null;
+  let managedBrowser: { url: string; fixtureBaseUrl?: string; stop(): Promise<void> } | null = null;
   try {
     mkdirSync(home, { recursive: true });
     const env = adapter.buildEnv(job, home);
@@ -474,8 +476,15 @@ async function runTask(job: Job, home: string, pane: string, options: Options, a
       !process.env.WEBHAND_CLOAKBROWSER_URL &&
       deps.startCloakBrowser
     ) {
-      managedBrowser = await deps.startCloakBrowser();
+      const fixtureDirs =
+        job.id === null && !process.env.WEBHAND_RESEARCH_BASE_URL
+          ? ["tasks/fixtures", "research/sites"]
+              .filter((dir) => existsSync(resolve(dir)))
+              .map((dir) => ({ hostPath: resolve(dir), mountPath: dir }))
+          : [];
+      managedBrowser = await deps.startCloakBrowser(fixtureDirs.length > 0 ? { fixtureDirs } : undefined);
       env.WEBHAND_CLOAKBROWSER_URL = managedBrowser.url;
+      if (managedBrowser.fixtureBaseUrl) env.WEBHAND_RESEARCH_BASE_URL = managedBrowser.fixtureBaseUrl;
     }
     const command = adapter.buildCommand(job, env, session, options);
     // An earlier, interrupted run of a WebArena task leaves its log in the same folder.

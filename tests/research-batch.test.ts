@@ -441,6 +441,7 @@ describe("research/batch.ts", () => {
       started++;
       return {
         url: "http://127.0.0.1:19222",
+        fixtureBaseUrl: "http://127.0.0.1:18080",
         stop: async () => {
           stopped++;
         },
@@ -451,6 +452,7 @@ describe("research/batch.ts", () => {
     expect(stopped).toBe(1);
     expect(herdr.commands()[0]).toContain("'WEBHAND_ENGINE=cloakbrowser'");
     expect(herdr.commands()[0]).toContain("'WEBHAND_CLOAKBROWSER_URL=http://127.0.0.1:19222'");
+    expect(herdr.commands()[0]).toContain("'WEBHAND_RESEARCH_BASE_URL=http://127.0.0.1:18080'");
     expect(herdr.commands()[0]).toContain("'WEBHAND_CLOAKBROWSER_ARGS=--memory=2g'");
     expect(herdr.commands()[0]).toContain("'WEBHAND_STARTUP_MS=30000'");
     expect(herdr.commands()[0]).not.toContain("cb_test_key");
