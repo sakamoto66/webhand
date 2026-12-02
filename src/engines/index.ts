@@ -2,13 +2,26 @@
 
 import { browserRun } from "./browser-run.ts";
 import { chrome } from "./chrome.ts";
+import { cloakbrowser } from "./cloakbrowser.ts";
+import { docker } from "./docker.ts";
 import { headlessShell, shellProbe } from "./headless-shell.ts";
 import { kitesurf } from "./kitesurf.ts";
+import { kitesurfDocker } from "./kitesurf-docker.ts";
 import { lightpanda } from "./lightpanda.ts";
 import { obscura } from "./obscura.ts";
 import type { Engine } from "./types.ts";
 
-const ENGINES: Engine[] = [chrome, headlessShell, lightpanda, obscura, browserRun, kitesurf];
+const ENGINES: Engine[] = [
+  chrome,
+  headlessShell,
+  lightpanda,
+  obscura,
+  browserRun,
+  kitesurf,
+  cloakbrowser,
+  kitesurfDocker,
+  docker,
+];
 const BY_ID = new Map(ENGINES.map((engine) => [engine.id, engine]));
 
 /** What runs the browser (--engine). auto is the default: see chooseEngine. */

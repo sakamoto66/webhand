@@ -1,0 +1,223 @@
+/** Unit tests for Docker-backed CDP engines (docker, cloakbrowser, kitesurf-docker). Real Docker is never invoked. */
+
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test, vi } from "vitest";
+import { SessionError } from "../src/core/errors.ts";
+import { dockerProbes, parseDockerArgs } from "../src/engines/docker.ts";
+import { chooseEngine, hostName } from "../src/engines/index.ts";
+import * as session from "../src/storage/session.ts";
+
+function fakeSidecar() {
+  const dir = mkdtempSync(join(tmpdir(), "webhand-docker-test-"));
+  return { pid: 999_999_999, socket: join(dir, "rpc.sock"), dir };
+}
+
+test.each(["cloakbrowser", "kitesurf-docker", "docker"])("%s has no saved profile and no window", async (engine) => {
+  await expect(session.startChrome({ engine, profile: "work" })).rejects.toThrow(/no saved profile/);
+  await expect(session.startChrome({ engine, headed: true })).rejects.toThrow(/no window/);
+});
+
+test.each(["cloakbrowser", "kitesurf-docker", "docker"])(
+  "a missing docker binary is a SessionError for %s",
+  async (engine) => {
+    vi.spyOn(dockerProbes, "binary").mockReturnValue(null);
+    await expect(session.startChrome({ engine })).rejects.toThrow(/docker was not found/);
+  },
+);
+
+test("generic docker requires WEBHAND_DOCKER_IMAGE in managed mode", async () => {
+  vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
+  vi.stubEnv("WEBHAND_DOCKER_IMAGE", "");
+  await expect(session.startChrome({ engine: "docker" })).rejects.toThrow(/WEBHAND_DOCKER_IMAGE/);
+});
+
+test("cloakbrowser launches cloakhq/cloakbrowser cloakserve on loopback 9222 and hides license secret", async () => {
+  vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
+  const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-1");
+  const startSidecar = vi.spyOn(dockerProbes, "startSidecar").mockResolvedValue(fakeSidecar());
+  vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_secret_key_value");
+  vi.stubEnv("WEBHAND_CLOAKBROWSER_ARGS", "--memory=2g");
+
+  const state = await session.startChrome({ engine: "cloakbrowser" });
+
+  expect(runContainer).toHaveBeenCalledTimes(1);
+  const [bin, runArgs] = runContainer.mock.calls[0];
+  expect(bin).toBe("/usr/bin/docker");
+  expect(runArgs).toContain("run");
+  expect(runArgs).toContain("-d");
+  expect(runArgs).toContain("--rm");
+  expect(runArgs).toContain("--shm-size=1g");
+  expect(runArgs).toContain("--memory=2g");
+  expect(runArgs).toContain("-e");
+  expect(runArgs).toContain("CLOAKBROWSER_LICENSE_KEY");
+  expect(runArgs.join(" ")).not.toContain("cb_secret_key_value");
+  expect(JSON.stringify(state)).not.toContain("cb_secret_key_value");
+
+  const portArg = runArgs[runArgs.indexOf("-p") + 1];
+  expect(portArg).toMatch(/^127\.0\.0\.1:\d+:9222$/);
+  const hostPort = portArg.split(":")[1];
+  expect(runArgs.slice(-2)).toEqual(["cloakhq/cloakbrowser", "cloakserve"]);
+
+  const sidecarOpts = startSidecar.mock.calls[0][0];
+  const daemonArgs = sidecarOpts.args("/tmp/test.sock");
+  expect(daemonArgs.slice(1, 4)).toEqual(["cloakbrowser", "--endpoint", `http://127.0.0.1:${hostPort}`]);
+  expect(state).toMatchObject({ engine: "cloakbrowser", saved_profile: null, headed: false });
+  expect(state.container).toMatch(/^webhand-cloakbrowser-[0-9a-f]{8}$/);
+});
+
+test("kitesurf-docker launches ghcr.io/cloudflare/kitesurf on loopback 8787 with WS endpoint", async () => {
+  vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
+  const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-2");
+  const startSidecar = vi.spyOn(dockerProbes, "startSidecar").mockResolvedValue(fakeSidecar());
+
+  const state = await session.startChrome({ engine: "kitesurf-docker" });
+
+  const [, runArgs] = runContainer.mock.calls[0];
+  let hostPort: string;
+  if (process.platform === "linux") {
+    expect(runArgs).not.toContain("-p");
+    expect(runArgs).toContain("--network");
+    expect(runArgs[runArgs.indexOf("--network") + 1]).toBe("host");
+    expect(runArgs).toContain("KITESURF_HOST=127.0.0.1");
+    const portEnv = runArgs.find((a) => a.startsWith("KITESURF_PORT="));
+    expect(portEnv).toMatch(/^KITESURF_PORT=\d+$/);
+    hostPort = (portEnv as string).split("=")[1];
+  } else {
+    const portArg = runArgs[runArgs.indexOf("-p") + 1];
+    expect(portArg).toMatch(/^127\.0\.0\.1:\d+:8787$/);
+    hostPort = portArg.split(":")[1];
+  }
+  expect(runArgs.at(-1)).toBe("ghcr.io/cloudflare/kitesurf");
+
+  const daemonArgs = startSidecar.mock.calls[0][0].args("/tmp/test.sock");
+  expect(daemonArgs.slice(1, 4)).toEqual([
+    "kitesurf-docker",
+    "--endpoint",
+    `ws://127.0.0.1:${hostPort}/devtools/browser`,
+  ]);
+  expect(state.container).toMatch(/^webhand-kitesurf-docker-[0-9a-f]{8}$/);
+});
+
+test("generic docker omits -p and connects to containerPort when WEBHAND_DOCKER_ARGS uses --network=host", async () => {
+  vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
+  const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-host");
+  const startSidecar = vi.spyOn(dockerProbes, "startSidecar").mockResolvedValue(fakeSidecar());
+  vi.stubEnv("WEBHAND_DOCKER_IMAGE", "myorg/browser:latest");
+  vi.stubEnv("WEBHAND_DOCKER_PORT", "9444");
+  vi.stubEnv("WEBHAND_DOCKER_ARGS", "--network=host");
+
+  await session.startChrome({ engine: "docker" });
+
+  const [, runArgs] = runContainer.mock.calls[0];
+  expect(runArgs).not.toContain("-p");
+  expect(runArgs).toContain("--network=host");
+  const daemonArgs = startSidecar.mock.calls[0][0].args("/tmp/test.sock");
+  expect(daemonArgs[3]).toBe("http://127.0.0.1:9444");
+});
+
+test("generic docker respects image, port, args, command, and CDP path env vars", async () => {
+  vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
+  const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-3");
+  const startSidecar = vi.spyOn(dockerProbes, "startSidecar").mockResolvedValue(fakeSidecar());
+  vi.stubEnv("WEBHAND_DOCKER_IMAGE", "myorg/browser:latest");
+  vi.stubEnv("WEBHAND_DOCKER_PORT", "9333");
+  vi.stubEnv("WEBHAND_DOCKER_ARGS", '--label "env=dev" --cpus=2');
+  vi.stubEnv("WEBHAND_DOCKER_CMD", "serve --headless");
+  vi.stubEnv("WEBHAND_DOCKER_CDP_PATH", "/devtools/browser");
+
+  await session.startChrome({ engine: "docker" });
+
+  const [, runArgs] = runContainer.mock.calls[0];
+  const portArg = runArgs[runArgs.indexOf("-p") + 1];
+  expect(portArg).toMatch(/^127\.0\.0\.1:\d+:9333$/);
+  const hostPort = portArg.split(":")[1];
+  expect(runArgs).toContain("--label");
+  expect(runArgs).toContain("env=dev");
+  expect(runArgs).toContain("--cpus=2");
+  expect(runArgs.slice(-3)).toEqual(["myorg/browser:latest", "serve", "--headless"]);
+
+  const daemonArgs = startSidecar.mock.calls[0][0].args("/tmp/test.sock");
+  expect(daemonArgs[3]).toBe(`ws://127.0.0.1:${hostPort}/devtools/browser`);
+});
+
+test("generic docker rejects invalid WEBHAND_DOCKER_PORT", async () => {
+  vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
+  vi.stubEnv("WEBHAND_DOCKER_IMAGE", "myorg/browser:latest");
+  vi.stubEnv("WEBHAND_DOCKER_PORT", "99999");
+  await expect(session.startChrome({ engine: "docker" })).rejects.toThrow(/between 1 and 65535/);
+
+  vi.stubEnv("WEBHAND_DOCKER_PORT", "abc");
+  await expect(session.startChrome({ engine: "docker" })).rejects.toThrow(/TCP port/);
+});
+
+test("rolls back managed container when sidecar fails to attach", async () => {
+  vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
+  const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-fail");
+  const removeContainer = vi.spyOn(dockerProbes, "removeContainer").mockResolvedValue();
+  vi.spyOn(dockerProbes, "startSidecar").mockRejectedValue(new SessionError("CloakBrowser (Docker) did not start"));
+
+  await expect(session.startChrome({ engine: "cloakbrowser" })).rejects.toThrow(/did not start/);
+
+  const [, runArgs] = runContainer.mock.calls[0];
+  const containerName = runArgs[runArgs.indexOf("--name") + 1];
+  expect(removeContainer).toHaveBeenCalledWith("/usr/bin/docker", containerName);
+});
+
+test("stop removes managed container and leaves external container alone", async () => {
+  vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
+  vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-stop");
+  const removeContainer = vi.spyOn(dockerProbes, "removeContainer").mockResolvedValue();
+  vi.spyOn(dockerProbes, "startSidecar").mockImplementation(async () => fakeSidecar());
+
+  const managed = await session.startChrome({ engine: "kitesurf-docker" });
+  await session.stopChrome(managed);
+  expect(removeContainer).toHaveBeenCalledWith("/usr/bin/docker", managed.container);
+
+  removeContainer.mockClear();
+  vi.stubEnv("WEBHAND_KITESURF_DOCKER_URL", "ws://127.0.0.1:8787/devtools/browser");
+  const external = await session.startChrome({ engine: "kitesurf-docker" });
+  expect(external.container).toBeUndefined();
+  await session.stopChrome(external);
+  expect(removeContainer).not.toHaveBeenCalled();
+});
+
+test("external URL mode attaches without docker binary and validates URL scheme", async () => {
+  vi.spyOn(dockerProbes, "binary").mockReturnValue(null);
+  const runContainer = vi.spyOn(dockerProbes, "runContainer");
+  const startSidecar = vi.spyOn(dockerProbes, "startSidecar").mockImplementation(async () => fakeSidecar());
+
+  vi.stubEnv("WEBHAND_CLOAKBROWSER_URL", "http://127.0.0.1:9222");
+  await session.startChrome({ engine: "cloakbrowser" });
+  expect(runContainer).not.toHaveBeenCalled();
+  expect(startSidecar.mock.calls[0][0].args("/tmp/s.sock")[3]).toBe("http://127.0.0.1:9222/");
+
+  vi.stubEnv("WEBHAND_CDP_URL", "ws://127.0.0.1:8787/devtools/browser");
+  await session.startChrome({ engine: "docker" });
+  expect(startSidecar.mock.calls[1][0].args("/tmp/s.sock")[3]).toBe("ws://127.0.0.1:8787/devtools/browser");
+
+  vi.stubEnv("WEBHAND_DOCKER_URL", "file:///etc/passwd");
+  await expect(session.startChrome({ engine: "docker" })).rejects.toThrow(/http\/https\/ws\/wss/);
+
+  vi.stubEnv("WEBHAND_DOCKER_URL", "not a url");
+  await expect(session.startChrome({ engine: "docker" })).rejects.toThrow(/valid CDP URL/);
+});
+
+test("chooseEngine never auto-selects Docker engines and hostName formats labels", () => {
+  const plain = { headed: false, profile: null, chrome: "auto" };
+  for (const engine of ["cloakbrowser", "kitesurf-docker", "docker"]) {
+    expect(chooseEngine(engine, plain)).toBe(engine);
+    expect(chooseEngine("auto", plain)).not.toBe(engine);
+  }
+  expect(hostName("cloakbrowser", "linux")).toBe("CloakBrowser (Docker)");
+  expect(hostName("kitesurf-docker", "linux")).toBe("Kitesurf (Docker)");
+  expect(hostName("docker", "linux")).toBe("Docker");
+});
+
+test("parseDockerArgs splits quoted arguments and rejects unterminated quotes", () => {
+  expect(parseDockerArgs(undefined)).toEqual([]);
+  expect(parseDockerArgs("  ")).toEqual([]);
+  expect(parseDockerArgs(`--label 'a b' --env="c d" --flag`)).toEqual(["--label", "a b", "--env=c d", "--flag"]);
+  expect(() => parseDockerArgs(`--broken "unclosed`)).toThrow(/Unterminated quote/);
+});

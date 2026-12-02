@@ -1,0 +1,18 @@
+import { dockerEngine } from "./docker.ts";
+
+/** Kitesurf running locally in Docker (`ghcr.io/cloudflare/kitesurf`) over CDP WebSocket on port 8787. */
+export const kitesurfDocker = dockerEngine({
+  id: "kitesurf-docker",
+  label: "Kitesurf (Docker)",
+  image: "ghcr.io/cloudflare/kitesurf",
+  containerPort: 8787,
+  command: [],
+  hostNetworkArgs: (port) => ["--network", "host", "-e", "KITESURF_HOST=127.0.0.1", "-e", `KITESURF_PORT=${port}`],
+  dedupeTargets: true,
+  endpoint: (port) => `ws://127.0.0.1:${port}/devtools/browser`,
+  env: {
+    urls: ["WEBHAND_KITESURF_DOCKER_URL"],
+    image: "WEBHAND_KITESURF_DOCKER_IMAGE",
+    args: "WEBHAND_KITESURF_DOCKER_ARGS",
+  },
+});

@@ -183,6 +183,12 @@ Chrome is the only engine supporting visible windows and saved profiles. Obscura
 
 </details>
 
+Docker-backed CDP engines (`--engine cloakbrowser`, `--engine kitesurf-docker`, `--engine docker`) run headless in a per-session local container (`127.0.0.1` loopback port, `--auth` supported, no `--headed`, saved profile, `--file`, `--har`, `--explore`, or `allowed_domains`) or attach to a pre-started container via env var:
+
+- `cloakbrowser`: `cloakhq/cloakbrowser cloakserve` (`WEBHAND_CLOAKBROWSER_URL`, `WEBHAND_CLOAKBROWSER_IMAGE`, `WEBHAND_CLOAKBROWSER_ARGS`, passes `CLOAKBROWSER_LICENSE_KEY` if set)
+- `kitesurf-docker`: `ghcr.io/cloudflare/kitesurf` (`WEBHAND_KITESURF_DOCKER_URL`, `WEBHAND_KITESURF_DOCKER_IMAGE`, `WEBHAND_KITESURF_DOCKER_ARGS`)
+- `docker`: any CDP image (`WEBHAND_DOCKER_IMAGE` or `WEBHAND_DOCKER_URL` / `WEBHAND_CDP_URL`, plus `WEBHAND_DOCKER_PORT`, `WEBHAND_DOCKER_CMD`, `WEBHAND_DOCKER_ARGS`, `WEBHAND_DOCKER_CDP_PATH`)
+
 ---
 
 ## Documentation

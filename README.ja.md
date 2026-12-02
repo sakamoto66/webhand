@@ -183,6 +183,12 @@ flowchart LR
 
 </details>
 
+Docker コンテナ型エンジン（`--engine cloakbrowser` / `--engine kitesurf-docker` / `--engine docker`）は、既定でセッションごとにローカルコンテナを起動・終了し（`127.0.0.1` のみバインド、`--auth` 対応、`--headed` / 保存プロファイル / `--file` / `--har` / `--explore` / `allowed_domains` は非対応）、環境変数で起動済みコンテナの CDP URL にも接続できます。
+
+- `cloakbrowser`: `cloakhq/cloakbrowser cloakserve`（`WEBHAND_CLOAKBROWSER_URL` / `WEBHAND_CLOAKBROWSER_IMAGE` / `WEBHAND_CLOAKBROWSER_ARGS`、設定時は `CLOAKBROWSER_LICENSE_KEY` を自動引き継ぎ）
+- `kitesurf-docker`: `ghcr.io/cloudflare/kitesurf`（`WEBHAND_KITESURF_DOCKER_URL` / `WEBHAND_KITESURF_DOCKER_IMAGE` / `WEBHAND_KITESURF_DOCKER_ARGS`）
+- `docker`: 任意の CDP イメージ（`WEBHAND_DOCKER_IMAGE` または `WEBHAND_DOCKER_URL` / `WEBHAND_CDP_URL`、`WEBHAND_DOCKER_PORT` / `WEBHAND_DOCKER_CMD` / `WEBHAND_DOCKER_ARGS` / `WEBHAND_DOCKER_CDP_PATH`）
+
 ---
 
 ## ドキュメント
