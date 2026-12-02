@@ -307,6 +307,7 @@ function baseEnv(job: Job, home: string): Record<string, string> {
     "WEBHAND_CLOAKBROWSER_URL",
     "WEBHAND_CLOAKBROWSER_IMAGE",
     "WEBHAND_CLOAKBROWSER_ARGS",
+    "WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS",
     "CLOAKBROWSER_LICENSE_KEY",
     "WEBHAND_STARTUP_MS",
   ]) {

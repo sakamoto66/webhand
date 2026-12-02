@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { SessionError } from "../src/core/errors.ts";
+import { cloakbrowserProbes } from "../src/engines/cloakbrowser.ts";
 import { dockerProbes, parseDockerArgs } from "../src/engines/docker.ts";
 import { chooseEngine, hostName } from "../src/engines/index.ts";
 import * as session from "../src/storage/session.ts";
@@ -230,4 +231,107 @@ test("parseDockerArgs splits quoted arguments and rejects unterminated quotes", 
   expect(parseDockerArgs("  ")).toEqual([]);
   expect(parseDockerArgs(`--label 'a b' --env="c d" --flag`)).toEqual(["--label", "a b", "--env=c d", "--flag"]);
   expect(() => parseDockerArgs(`--broken "unclosed`)).toThrow(/Unterminated quote/);
+});
+
+test("cloakbrowser waits for an available license seat before launching", async () => {
+  vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
+  const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-wait");
+  vi.spyOn(dockerProbes, "startSidecar").mockResolvedValue(fakeSidecar());
+  vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_wait_key");
+  vi.stubEnv("WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS", "20000");
+
+  let clock = 0;
+  vi.spyOn(cloakbrowserProbes, "now").mockImplementation(() => clock);
+  vi.spyOn(cloakbrowserProbes, "jitterMs").mockReturnValue(0);
+  const sleep = vi.spyOn(cloakbrowserProbes, "sleep").mockImplementation(async (ms) => {
+    clock += ms;
+  });
+  const querySeats = vi
+    .spyOn(cloakbrowserProbes, "querySeats")
+    .mockResolvedValueOnce({ active: 1, limit: 1 })
+    .mockResolvedValueOnce({ active: 1, limit: 1 })
+    .mockResolvedValueOnce({ active: 0, limit: 1 });
+
+  const state = await session.startChrome({ engine: "cloakbrowser" });
+
+  expect(querySeats).toHaveBeenCalledTimes(3);
+  expect(sleep).toHaveBeenCalledTimes(2);
+  expect(runContainer).toHaveBeenCalledTimes(1);
+  expect(state.engine).toBe("cloakbrowser");
+});
+
+test("cloakbrowser throws a SessionError when no license seat frees within the wait budget", async () => {
+  vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
+  const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-timeout");
+  vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_full_key");
+  vi.stubEnv("WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS", "10000");
+
+  let clock = 0;
+  vi.spyOn(cloakbrowserProbes, "now").mockImplementation(() => clock);
+  vi.spyOn(cloakbrowserProbes, "jitterMs").mockReturnValue(0);
+  vi.spyOn(cloakbrowserProbes, "sleep").mockImplementation(async (ms) => {
+    clock += ms;
+  });
+  vi.spyOn(cloakbrowserProbes, "querySeats").mockResolvedValue({ active: 1, limit: 1 });
+
+  await expect(session.startChrome({ engine: "cloakbrowser" })).rejects.toThrow(/session limit reached \(1\/1\)/);
+  expect(runContainer).not.toHaveBeenCalled();
+});
+
+test("cloakbrowser retries launch when a concurrent start takes the last seat, but not on non-seat failures", async () => {
+  vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
+  const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-retry");
+  const removeContainer = vi.spyOn(dockerProbes, "removeContainer").mockResolvedValue();
+  const startSidecar = vi
+    .spyOn(dockerProbes, "startSidecar")
+    .mockRejectedValueOnce(new SessionError("CloakBrowser (Docker) did not start"))
+    .mockResolvedValueOnce(fakeSidecar());
+  vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_race_key");
+  vi.stubEnv("WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS", "20000");
+
+  let clock = 0;
+  vi.spyOn(cloakbrowserProbes, "now").mockImplementation(() => clock);
+  vi.spyOn(cloakbrowserProbes, "jitterMs").mockReturnValue(0);
+  vi.spyOn(cloakbrowserProbes, "sleep").mockImplementation(async (ms) => {
+    clock += ms;
+  });
+  const querySeats = vi
+    .spyOn(cloakbrowserProbes, "querySeats")
+    .mockResolvedValueOnce({ active: 0, limit: 1 }) // beforeStart: free
+    .mockResolvedValueOnce({ active: 1, limit: 1 }) // onStartFailure: seat taken by peer
+    .mockResolvedValueOnce({ active: 0, limit: 1 }); // freed
+
+  const state = await session.startChrome({ engine: "cloakbrowser" });
+  expect(state.engine).toBe("cloakbrowser");
+  expect(runContainer).toHaveBeenCalledTimes(2);
+  expect(removeContainer).toHaveBeenCalledTimes(1);
+  expect(startSidecar).toHaveBeenCalledTimes(2);
+
+  runContainer.mockClear();
+  removeContainer.mockClear();
+  startSidecar.mockReset().mockRejectedValue(new SessionError("CloakBrowser (Docker) did not start"));
+  querySeats.mockReset().mockResolvedValue({ active: 0, limit: 1 });
+
+  await expect(session.startChrome({ engine: "cloakbrowser" })).rejects.toThrow(/did not start/);
+  expect(runContainer).toHaveBeenCalledTimes(1);
+});
+
+test("cloakbrowser stop performs a graceful docker stop before removing the container", async () => {
+  vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
+  vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-stop-cb");
+  vi.spyOn(dockerProbes, "startSidecar").mockResolvedValue(fakeSidecar());
+  const order: string[] = [];
+  const stopContainer = vi.spyOn(dockerProbes, "stopContainer").mockImplementation(async () => {
+    order.push("stop");
+  });
+  const removeContainer = vi.spyOn(dockerProbes, "removeContainer").mockImplementation(async () => {
+    order.push("remove");
+  });
+
+  const state = await session.startChrome({ engine: "cloakbrowser" });
+  await session.stopChrome(state);
+
+  expect(stopContainer).toHaveBeenCalledWith("/usr/bin/docker", state.container, 12);
+  expect(removeContainer).toHaveBeenCalledWith("/usr/bin/docker", state.container);
+  expect(order).toEqual(["stop", "remove"]);
 });
