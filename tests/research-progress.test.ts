@@ -344,7 +344,7 @@ describe("progress board", () => {
       { task: "terms_scroll", started: ago(30), end: end("done", "GOAL_REPORTED", false, 3), quiet: 27 },
       { task: "webarena_94", started: ago(20), quiet: 10 },
     ]);
-    const out = await board(root, "--tasks", "qty_stepper,qty_stepper,hotel_filter,94");
+    const out = await board(root, "--tasks", "qty_stepper,qty_stepper,hotel_filter,webarena/94");
     expect(out).toContain("[4 tasks] exec: done 1, running 0, interrupted 1, blocked 1");
     expect(out).toContain("Pending: hotel_filter");
     expect(out).toMatch(/terms_scroll +NG done\/GOAL_REPORTED \(verify NG\).*\(not in plan\)/);
