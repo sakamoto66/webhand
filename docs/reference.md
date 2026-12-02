@@ -163,6 +163,10 @@ Limits:
 - `--engine kitesurf` uses Cloudflare's other browser for the same API: Kitesurf, a stateless browser made for agents (beta, free behind per-account limits; not Chromium, so it reads some pages differently). Everything above applies, with one difference: Cloudflare does not allow `keep_alive` with it, so the session closes after the default 60 seconds without a command. Run the commands of a run without long pauses, or use `browser-run`. Checked with an example page, a form submit, `--auth` and screenshots. A link that opens a new window (`target=_blank`) can end the session about 3 seconds later, and the command then fails (2 of 3 tries; the third switched to the new tab). Do not rely on a second tab. Right after creation a session was also found already closed (`410 Gone`) twice, so Kitesurf, still in beta, may need a second `start`. The causes were not traced. Not for video, WebGL, bot challenges, or long signed-in sessions (Cloudflare's own list).
 - A service with `allowed_domains` is refused on `browser-run` and `kitesurf`: blocking has not been verified there. See [Allowed domains](#allowed-domains).
 
+## Docker engines (`cloakbrowser`, `kitesurf-docker`, `docker`)
+
+See [Browser engines](engines.md#docker-engines-cloakbrowser-kitesurf-docker-docker) for the full Docker CDP engine specification, environment variables, connection modes, and limits.
+
 ## Allowed domains
 
 `allowed_domains` in `service.toml` limits where a run's pages may go. A host covers its subdomains; a port in the rule must match. On every engine that accepts it, `start --url`, `replan --url` and `answer --url` outside the list are refused. Only page (document) requests are checked: scripts, images and fetch/XHR requests to other hosts go through. `--explore` has its own rule (`--allow-domain`, [below](#the---explore-boundary)) instead.
@@ -173,6 +177,7 @@ Limits:
 | `chrome`, `headless-shell` | Every page request in every tab and frame, redirect hops included, from the first page of `start`, while a webhand command is running. **Not blocked**: navigations the page makes between commands (a timer, a delayed refresh) |
 | `obscura` | Refused: `start` and `replan --service` reject a service with `allowed_domains`. Redirect hops cannot be stopped there |
 | `browser-run`, `kitesurf` | Refused in the same way: blocking has not been verified |
+| `cloakbrowser`, `kitesurf-docker`, `docker` | Refused in the same way: blocking has not been verified |
 
 A redirect is checked like any other page request, so every host a sign-in passes through (an SSO or identity provider) must be in the list. A refused page shows the browser's error page; a refused `start` or `replan --url` redirect ends the command with `net::ERR_BLOCKED_BY_CLIENT`.
 

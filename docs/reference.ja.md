@@ -163,6 +163,10 @@ networkingMode=mirrored
 - `--engine kitesurf` は、同じ API で Cloudflare のもう一つのブラウザ Kitesurf を使います。エージェント向けのステートレスなブラウザです（ベータ。アカウントごとの上限の範囲で無料。Chromium ではないので、ページの読み取りが違うことがあります）。上記はすべて当てはまりますが、一つだけ違います。Cloudflare は `keep_alive` との併用を認めないので、コマンドが 60 秒来ないとセッションが閉じます。コマンドの間を空けすぎないか、`browser-run` を使ってください。確認したのは、例のページ、フォーム送信、`--auth`、スクリーンショットです。新しいウィンドウを開くリンク（`target=_blank`）を押すと、約 3 秒後にセッションが終わってコマンドが失敗することがあります（3 回中 2 回。残りの 1 回は新しいタブに切り替わった）。2つ目のタブに頼らないでください。また、作った直後のセッションがすでに閉じている（`410 Gone`）ことが 2 回ありました。Kitesurf はまだベータなので、`start` をやり直す必要があるかもしれません。原因は調べていません。動画、WebGL、ボット対策のチャレンジ、長い、ログイン済みのセッションには向きません（Cloudflare の説明）。
 - `browser-run` と `kitesurf` では、`allowed_domains` を持つサービスの実行を拒否します。遮断できることを確認していないためです。[許可ドメイン](#許可ドメインallowed_domains)を参照してください。
 
+## Docker コンテナ型エンジン（`cloakbrowser`・`kitesurf-docker`・`docker`）
+
+Docker CDP エンジンの詳しい仕様、接続モード、環境変数、制約については [ブラウザエンジン](engines.ja.md#docker-コンテナ型エンジンcloakbrowserkitesurf-dockerdocker) を参照してください。
+
 ## 許可ドメイン（allowed_domains）
 
 `service.toml` の `allowed_domains` は、実行中のページの移動先を制限します。ホストはサブドメインも含みます。規則にポートがあれば、ポートも一致する必要があります。受け付けるエンジンではどれでも、リスト外の `start --url`、`replan --url`、`answer --url` を拒否します。確かめるのはページ（ドキュメント）のリクエストだけで、他のホストへのスクリプト、画像、fetch/XHR は通ります。`--explore` は代わりに独自の規則（`--allow-domain`、[下記](#--explore-の境界)）を使います。
@@ -173,6 +177,7 @@ networkingMode=mirrored
 | `chrome`、`headless-shell` | すべてのタブとフレームの、リダイレクトの途中を含むすべてのページのリクエスト。`start` の最初のページから、webhand のコマンドが動いている間。**遮断しないもの**: コマンドの間にページが行う移動（タイマー、遅れて実行される refresh） |
 | `obscura` | 拒否: `start` と `replan --service` は `allowed_domains` を持つサービスを受け付けない。リダイレクトの途中を止められないため |
 | `browser-run`、`kitesurf` | 同じく拒否: 遮断できることを確認していない |
+| `cloakbrowser`、`kitesurf-docker`、`docker` | 同じく拒否: 遮断できることを確認していない |
 
 リダイレクトもほかのページのリクエストと同じように確かめるため、サインインが経由するすべてのホスト（SSO や ID プロバイダー）をリストに入れる必要があります。拒否したページにはブラウザのエラーページが表示されます。`start` や `replan --url` のリダイレクトが拒否されると、コマンドは `net::ERR_BLOCKED_BY_CLIENT` で終わります。
 

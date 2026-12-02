@@ -165,29 +165,18 @@ flowchart LR
 
 ## ブラウザエンジン
 
-`--engine` でブラウザを動かすエンジンを選べます。既定の `auto` は、ウィンドウも保存プロファイルも要らない実行で headless shell が入っていればそれを使い、そうでなければ Google Chrome を使います。普段は変更不要です。
+既定の `--engine auto` は、ウィンドウも保存プロファイルも要らない実行で `headless-shell` が入っていればそれを使い、そうでなければ Google Chrome を使います。`--engine` または `WEBHAND_ENGINE` で他のエンジンも選べます。
 
-<details>
-<summary>対応エンジンの詳細比較（Chrome / headless shell / Obscura / Lightpanda / Browser Run / Kitesurf）</summary>
+| `--engine` | 概要 |
+| --- | --- |
+| `auto` | 既定。窓・保存プロファイル不要で導入済みなら `headless-shell`、それ以外は `chrome` |
+| `chrome` | ローカルの Google Chrome（Linux / WSL Windows）。`--headed`・`[person]`・`record`・保存プロファイル対応 |
+| `headless-shell` | ローカルの `chrome-headless-shell`（メモリ約半分、Chrome 互換レイアウト） |
+| `lightpanda`, `obscura` | 常駐プロセス経由の軽量ローカルエンジン |
+| `browser-run`, `kitesurf` | Cloudflare Browser Run 上のリモート実行（Chromium / Kitesurf） |
+| `cloakbrowser`, `kitesurf-docker`, `docker` | ローカル Docker CDP コンテナ（セッション自動管理、または `WEBHAND_*_URL` 接続） |
 
-| | Chrome | headless shell | Obscura | Lightpanda | Browser Run | Kitesurf |
-| --- | --- | --- | --- | --- | --- | --- |
-| 窓（`--headed`）、`[person]` ステップ、`record`、保存プロファイル | 使える | 使えない | 使えない | 使えない | 使えない | 使えない |
-| 1 ページのメモリ | 約 350〜470 MB（`--headless=new`） | 約 240〜260 MB | 約 23〜33 MB | 約 23〜33 MB | 手元では使わない（Cloudflare 上で動く） | 手元では使わない（Cloudflare 上で動く） |
-| 実際のレイアウトとスクリーンショット | ある | ある | ある | ない（疑似） | ある（Chromium） | スクリーンショットは撮れる。ピクセル単位では一致しない（Cloudflare 独自のブラウザ） |
-| 複数タブ | 使える | 使える | 実際には 1 つ（新しいウィンドウは開かないか、同じタブで開く） | 使えない | 使える | 不安定（新しいウィンドウを開くリンクを押すと、数秒後にセッションが終わることがある。3 回中 2 回。新しいタブへの切り替えが通ったのは 1 回） |
-| コマンドの間でページが残る | 残る | 残る | 小さな常駐プロセスで保つ | 小さな常駐プロセスで保つ | セッションの間は残る（無操作の上限 20 分） | 無操作の上限 60 秒 |
-| 保存したログイン（`--auth`） | 使える | 使える | 使える | 使える | 使える | 使える |
-
-窓と保存プロファイルが使えるのは Chrome だけです。Obscura と Lightpanda はずっと軽いものの、ページの読み取りが Chrome と違うことがあるので、頼る前に Chrome と結果を比べてください。`--engine browser-run` と `--engine kitesurf` はブラウザを Cloudflare 上で動かします（[Browser Run](docs/reference.ja.md#browser-run)）。手元では何も動きませんが、実行で開いたページは Cloudflare に送られます。Kitesurf は Cloudflare 独自のステートレスなエージェント向けブラウザ（ベータ。Chromium ではない）で、コマンドが 60 秒来ないとセッションが閉じます。詳しい制限は、[ヘッドレスシェル](docs/reference.ja.md#ヘッドレスシェル)、[Lightpanda](docs/reference.ja.md#lightpanda)、[Obscura](docs/reference.ja.md#obscura)、[保存したログイン](docs/reference.ja.md#保存したログインauth) を見てください。
-
-</details>
-
-Docker コンテナ型エンジン（`--engine cloakbrowser` / `--engine kitesurf-docker` / `--engine docker`）は、既定でセッションごとにローカルコンテナを起動・終了し（`127.0.0.1` のみバインド、`--auth` 対応、`--headed` / 保存プロファイル / `--file` / `--har` / `--explore` / `allowed_domains` は非対応）、環境変数で起動済みコンテナの CDP URL にも接続できます。
-
-- `cloakbrowser`: `cloakhq/cloakbrowser cloakserve`（`WEBHAND_CLOAKBROWSER_URL` / `WEBHAND_CLOAKBROWSER_IMAGE` / `WEBHAND_CLOAKBROWSER_ARGS`、設定時は `CLOAKBROWSER_LICENSE_KEY` を自動引き継ぎ）
-- `kitesurf-docker`: `ghcr.io/cloudflare/kitesurf`（`WEBHAND_KITESURF_DOCKER_URL` / `WEBHAND_KITESURF_DOCKER_IMAGE` / `WEBHAND_KITESURF_DOCKER_ARGS`）
-- `docker`: 任意の CDP イメージ（`WEBHAND_DOCKER_IMAGE` または `WEBHAND_DOCKER_URL` / `WEBHAND_CDP_URL`、`WEBHAND_DOCKER_PORT` / `WEBHAND_DOCKER_CMD` / `WEBHAND_DOCKER_ARGS` / `WEBHAND_DOCKER_CDP_PATH`）
+各エンジンの比較表、環境変数、制約の詳細は [ブラウザエンジン](docs/engines.ja.md) を参照してください。
 
 ---
 
@@ -196,6 +185,7 @@ Docker コンテナ型エンジン（`--engine cloakbrowser` / `--engine kitesur
 | 文書 | 内容 |
 | --- | --- |
 | [利用ガイド](docs/usage.ja.md) | 6 つのスキル・バッチ実行・ログイン選択・つまずき対処の実践ガイド |
+| [ブラウザエンジン](docs/engines.ja.md) | `--engine` の選択肢・機能比較表・Docker / Cloudflare / 常駐エンジンの設定と制約 |
 | [スターター手順書](examples/services/README.md) | コピーして使える `service.toml`（`allowed_domains` 付き）・手順書テンプレート・バッチ用サンプル CSV |
 | [リファレンス](docs/reference.ja.md) | 全 18 CLI コマンド・終了コード・環境変数・TOML 仕様・エンジン・ログの完全リファレンス |
 | [ドキュメント一覧](docs/README.md) | 設計記録（`docs/design/`）・研究記録（`docs/research/`）を含む全体の案内図 |
