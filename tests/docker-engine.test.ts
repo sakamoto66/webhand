@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { SessionError } from "../src/core/errors.ts";
-import { cloakbrowserProbes } from "../src/engines/cloakbrowser.ts";
+import { cloakbrowserProbes, startCloakBrowserContainer } from "../src/engines/cloakbrowser.ts";
 import { dockerProbes, parseDockerArgs } from "../src/engines/docker.ts";
 import { chooseEngine, hostName } from "../src/engines/index.ts";
 import * as session from "../src/storage/session.ts";
@@ -326,5 +326,32 @@ test("cloakbrowser stop performs a graceful docker stop before removing the cont
 
   expect(stopContainer).toHaveBeenCalledWith("/usr/bin/docker", state.container, 12);
   expect(removeContainer).toHaveBeenCalledWith("/usr/bin/docker", state.container);
+  expect(order).toEqual(["stop", "remove"]);
+});
+
+test("startCloakBrowserContainer runs a disposable container, hides the license key, and stops gracefully", async () => {
+  vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
+  const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-parent");
+  const waitForReady = vi.spyOn(cloakbrowserProbes, "waitForReady").mockResolvedValue();
+  const order: string[] = [];
+  const stopContainer = vi.spyOn(dockerProbes, "stopContainer").mockImplementation(async () => {
+    order.push("stop");
+  });
+  const removeContainer = vi.spyOn(dockerProbes, "removeContainer").mockImplementation(async () => {
+    order.push("remove");
+  });
+  vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_parent_secret");
+
+  const handle = await startCloakBrowserContainer();
+  const [, runArgs] = runContainer.mock.calls[0];
+  expect(runArgs).toContain("webhand-cloakbrowser-cache:/root/.cloakbrowser");
+  expect(runArgs).toContain("CLOAKBROWSER_LICENSE_KEY");
+  expect(runArgs.join(" ")).not.toContain("cb_parent_secret");
+  expect(handle.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  expect(waitForReady).toHaveBeenCalledWith(handle.url, 60_000);
+
+  await handle.stop();
+  expect(stopContainer).toHaveBeenCalledWith("/usr/bin/docker", handle.container, 12);
+  expect(removeContainer).toHaveBeenCalledWith("/usr/bin/docker", handle.container);
   expect(order).toEqual(["stop", "remove"]);
 });

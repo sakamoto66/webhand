@@ -154,7 +154,7 @@ function hasNetworkFlag(args: string[]): boolean {
   return args.some((a) => a === "--network" || a === "--net" || a.startsWith("--network=") || a.startsWith("--net="));
 }
 
-function usesHostNetwork(args: string[]): boolean {
+export function usesHostNetwork(args: string[]): boolean {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--network=host" || a === "--net=host") return true;

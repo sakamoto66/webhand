@@ -13,21 +13,12 @@
 
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import {
-  appendFileSync,
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { startCloakBrowserContainer } from "../src/engines/cloakbrowser.ts";
 import { listTasks } from "./tasks.ts";
 import { resetShoppingAdminBookmarks } from "./webarena/commands.ts";
 import { loadConfig } from "./webarena/config.ts";
@@ -160,6 +151,8 @@ export interface Deps {
   webarena(args: string[]): string;
   /** Clears Magento Admin's persistent `ui_bookmark` grid state between WebArena arms/serial tasks. */
   resetWebArenaBookmarks?: () => { container: string; deleted: number } | null;
+  /** Starts a parent-managed disposable CloakBrowser container so license secrets stay out of child panes. */
+  startCloakBrowser?: () => Promise<{ url: string; stop(): Promise<void> }>;
   git(...args: string[]): string;
   out(text: string): void;
 }
@@ -182,6 +175,7 @@ const defaults: Deps = {
   },
   webarena: (args) => execFileSync("node", ["research/webarena.ts", ...args], { encoding: "utf8" }),
   resetWebArenaBookmarks: () => resetShoppingAdminBookmarks({ allowMissing: true }),
+  startCloakBrowser: () => startCloakBrowserContainer(),
   git: (...args) => execFileSync("git", args, { encoding: "utf8", stdio: "pipe" }).trim(),
   out: (text) => process.stdout.write(`${text}\n`),
 };
@@ -304,23 +298,6 @@ interface Options {
   model: string | null;
   full: boolean;
   out: string;
-}
-
-const SECRET_ENV_NAMES = ["CLOAKBROWSER_LICENSE_KEY"] as const;
-
-/** Writes secret env vars into a 0600 file sourced and removed immediately when the pane starts, keeping secrets out of CLI args. */
-function writeSecretEnvFile(home: string): string | null {
-  const entries = SECRET_ENV_NAMES.flatMap((name) => {
-    const value = process.env[name];
-    return value ? [[name, value] as const] : [];
-  });
-  if (entries.length === 0) return null;
-  mkdirSync(home, { recursive: true, mode: 0o700 });
-  const file = join(home, ".env.secret");
-  const contents = entries.map(([name, value]) => `export ${name}=${quote(value)}\n`).join("");
-  writeFileSync(file, contents, { mode: 0o600 });
-  chmodSync(file, 0o600);
-  return file;
 }
 
 function baseEnv(job: Job, home: string): Record<string, string> {
@@ -488,17 +465,22 @@ async function runTask(job: Job, home: string, pane: string, options: Options, a
   let blocked = false;
   let reason = "timeout";
   let error: string | undefined;
-  let secretFile: string | null = null;
+  let managedBrowser: { url: string; stop(): Promise<void> } | null = null;
   try {
     mkdirSync(home, { recursive: true });
     const env = adapter.buildEnv(job, home);
+    if (
+      process.env.WEBHAND_ENGINE === "cloakbrowser" &&
+      !process.env.WEBHAND_CLOAKBROWSER_URL &&
+      deps.startCloakBrowser
+    ) {
+      managedBrowser = await deps.startCloakBrowser();
+      env.WEBHAND_CLOAKBROWSER_URL = managedBrowser.url;
+    }
     const command = adapter.buildCommand(job, env, session, options);
-    secretFile = writeSecretEnvFile(home);
-    const joined = command.map(quote).join(" ");
-    const shellCommand = secretFile ? `. ${quote(secretFile)} && rm -f ${quote(secretFile)} && exec ${joined}` : joined;
     // An earlier, interrupted run of a WebArena task leaves its log in the same folder.
     const before = runEnds(job, home, options.out).length;
-    deps.herdr(["pane", "run", pane, shellCommand]);
+    deps.herdr(["pane", "run", pane, command.map(quote).join(" ")]);
     launched = true;
     const pollPane = () => {
       const paneInfo = JSON.parse(deps.herdr(["pane", "get", pane])).result.pane;
@@ -526,7 +508,7 @@ async function runTask(job: Job, home: string, pane: string, options: Options, a
     if (!end) reason = launched ? "herdr_error" : "launch_failed";
     error = caught instanceof Error ? caught.message : String(caught);
   } finally {
-    if (secretFile) rmSync(secretFile, { force: true });
+    if (managedBrowser) await managedBrowser.stop();
   }
   return {
     verified: end?.verified ?? null,

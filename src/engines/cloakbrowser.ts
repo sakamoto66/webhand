@@ -1,14 +1,20 @@
+import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { SessionError } from "../core/errors.ts";
-import { dockerEngine } from "./docker.ts";
-import { alive } from "./process.ts";
+import { dockerEngine, dockerProbes, parseDockerArgs, usesHostNetwork } from "./docker.ts";
+import { alive, freePort } from "./process.ts";
 
 const SESSION_COUNT_URL = "https://cloakbrowser.dev/api/license/session/count";
+const CLOAKBROWSER_IMAGE = "cloakhq/cloakbrowser";
+const CLOAKBROWSER_PORT = 9222;
+const CLOAKBROWSER_DEFAULT_DOCKER_ARGS = ["--shm-size=1g", "-v", "webhand-cloakbrowser-cache:/root/.cloakbrowser"];
+const GRACEFUL_STOP_SECONDS = 12;
 const DEFAULT_SEAT_WAIT_MS = 300_000;
 const SEAT_POLL_MS = 5_000;
 const START_LOCK_POLL_MS = 500;
+const READY_POLL_MS = 250;
 const MIN_STARTUP_MS = 60_000;
 
 /** Host probes replaced in unit tests so CloakBrowser seat waiting never hits the network. */
@@ -38,6 +44,26 @@ export const cloakbrowserProbes = {
   },
   jitterMs(): number {
     return Math.floor(Math.random() * 1000);
+  },
+  async waitForReady(url: string, timeoutMs: number): Promise<void> {
+    const deadline = cloakbrowserProbes.now() + timeoutMs;
+    for (;;) {
+      const remaining = Math.ceil(deadline - cloakbrowserProbes.now());
+      if (remaining > 0) {
+        try {
+          const response = await fetch(`${url}/json/version`, {
+            signal: AbortSignal.timeout(Math.min(5_000, remaining)),
+          });
+          if (response.ok) return;
+        } catch {
+          // Container is still starting up.
+        }
+      }
+      if (cloakbrowserProbes.now() >= deadline) {
+        throw new SessionError("CloakBrowser (Docker) did not start");
+      }
+      await cloakbrowserProbes.sleep(READY_POLL_MS);
+    }
   },
   async withStartLock<T>(fn: () => Promise<T>): Promise<T> {
     if (process.env.VITEST) return fn();
@@ -117,21 +143,77 @@ async function waitForAvailableSeat(): Promise<boolean> {
   );
 }
 
+/**
+ * Starts a disposable CloakBrowser container in the caller's process (keeping `CLOAKBROWSER_LICENSE_KEY` out of child
+ * agent environments) and returns its loopback CDP URL plus a graceful `stop()` handle.
+ */
+export async function startCloakBrowserContainer(
+  startupMs = Math.max(Number(process.env.WEBHAND_STARTUP_MS) || 0, MIN_STARTUP_MS),
+): Promise<{ url: string; container: string; stop(): Promise<void> }> {
+  const dockerBin = dockerProbes.binary();
+  if (!dockerBin) throw new SessionError("docker was not found on PATH");
+
+  const image = process.env.WEBHAND_CLOAKBROWSER_IMAGE?.trim() || CLOAKBROWSER_IMAGE;
+  const extraArgs = parseDockerArgs(process.env.WEBHAND_CLOAKBROWSER_ARGS);
+  const passEnvArgs = process.env.CLOAKBROWSER_LICENSE_KEY?.trim() ? ["-e", "CLOAKBROWSER_LICENSE_KEY"] : [];
+  const useUserHostNetwork = usesHostNetwork(extraArgs);
+
+  return cloakbrowserProbes.withStartLock(async () => {
+    await waitForAvailableSeat();
+    for (;;) {
+      const hostPort = await freePort();
+      const container = `webhand-cloakbrowser-${randomBytes(4).toString("hex")}`;
+      const networkArgs = useUserHostNetwork ? [] : ["-p", `127.0.0.1:${hostPort}:${CLOAKBROWSER_PORT}`];
+      const endpointPort = useUserHostNetwork ? CLOAKBROWSER_PORT : hostPort;
+      const runArgs = [
+        "run",
+        "-d",
+        "--rm",
+        "--name",
+        container,
+        ...networkArgs,
+        ...CLOAKBROWSER_DEFAULT_DOCKER_ARGS,
+        ...passEnvArgs,
+        ...extraArgs,
+        image,
+        "cloakserve",
+      ];
+      await dockerProbes.runContainer(dockerBin, runArgs, Math.max(startupMs, 60_000));
+      const url = `http://127.0.0.1:${endpointPort}`;
+      try {
+        await cloakbrowserProbes.waitForReady(url, startupMs);
+      } catch (error) {
+        await dockerProbes.removeContainer(dockerBin, container);
+        if (await waitForAvailableSeat()) continue;
+        throw error;
+      }
+      return {
+        url,
+        container,
+        async stop(): Promise<void> {
+          await dockerProbes.stopContainer(dockerBin, container, GRACEFUL_STOP_SECONDS);
+          await dockerProbes.removeContainer(dockerBin, container);
+        },
+      };
+    }
+  });
+}
+
 /** CloakBrowser running in Docker (`cloakhq/cloakbrowser cloakserve`) over CDP on port 9222. */
 export const cloakbrowser = dockerEngine({
   id: "cloakbrowser",
   label: "CloakBrowser (Docker)",
-  image: "cloakhq/cloakbrowser",
-  containerPort: 9222,
+  image: CLOAKBROWSER_IMAGE,
+  containerPort: CLOAKBROWSER_PORT,
   command: ["cloakserve"],
-  gracefulStopSeconds: 12,
+  gracefulStopSeconds: GRACEFUL_STOP_SECONDS,
   minStartupMs: MIN_STARTUP_MS,
   wrapStart: (fn) => cloakbrowserProbes.withStartLock(fn),
   beforeStart: async () => {
     await waitForAvailableSeat();
   },
   onStartFailure: async () => waitForAvailableSeat(),
-  defaultDockerArgs: ["--shm-size=1g", "-v", "webhand-cloakbrowser-cache:/root/.cloakbrowser"],
+  defaultDockerArgs: CLOAKBROWSER_DEFAULT_DOCKER_ARGS,
   passEnv: ["CLOAKBROWSER_LICENSE_KEY"],
   endpoint: (port) => `http://127.0.0.1:${port}`,
   env: {
