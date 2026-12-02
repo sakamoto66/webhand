@@ -101,7 +101,6 @@ export async function runDrilldown(
 
 async function commandDrilldown(args: Args): Promise<number> {
   const style = (args.format ?? "json") as DrilldownFormat;
-  if (!FORMATS.includes(style)) throw new CliExit(`Unknown --format. Formats: ${FORMATS.join(", ")}`);
   const maxItems = args.max_items ?? DEFAULT_MAX_ITEMS;
   if (maxItems < 1 || maxItems > HARD_MAX_ITEMS) {
     throw new CliExit(`--max-items must be between 1 and ${HARD_MAX_ITEMS}`);

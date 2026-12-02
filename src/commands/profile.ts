@@ -3,11 +3,10 @@
 import type { Args } from "../args.ts";
 import { Browser } from "../browser/index.ts";
 import { isDir } from "../core/fs.ts";
-import { browserUrl, listProfiles, profileDir } from "../engines/chrome.ts";
+import { browserUrl, listProfiles, profileDir, resolveChromeHost } from "../engines/chrome.ts";
 import * as session from "../storage/session.ts";
 import { CliExit, FAILED, getContext, OK, print } from "./context.ts";
 import { chromeEngineOption } from "./options.ts";
-import { resolveChromeHost } from "./shared.ts";
 import { stopSignals } from "./signals.ts";
 import type { CommandDef } from "./types.ts";
 

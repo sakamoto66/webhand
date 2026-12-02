@@ -2,7 +2,7 @@ import type { Args } from "../args.ts";
 import { formatViewport } from "../browser/index.ts";
 import { quote, show } from "../core/format.ts";
 import * as workspace from "../core/workspace.ts";
-import { listProfiles } from "../engines/chrome.ts";
+import { listProfiles, resolveChromeHost } from "../engines/chrome.ts";
 import { defaultChromeEngine } from "../engines/index.ts";
 import {
   DEFAULT_MIN_SCORE,
@@ -15,7 +15,6 @@ import * as checkfile from "../storage/checkfile.ts";
 import * as runbook from "../storage/runbook/index.ts";
 import * as session from "../storage/session.ts";
 import { CliExit, deps, OK, print } from "./context.ts";
-import { resolveChromeHost } from "./shared.ts";
 import type { CommandDef } from "./types.ts";
 
 function printServiceHeader(entry: runbook.CatalogEntry, score?: number): void {

@@ -6,7 +6,7 @@ import { formatViewport, resolveViewport, type Viewport } from "../browser/index
 import { describeError, quote } from "../core/format.ts";
 import { gitState, maskUrls, pageEvent, Recorder, safeUrl } from "../core/metrics.ts";
 import type { Plan, Step, Value } from "../core/types.ts";
-import { browserUrl } from "../engines/chrome.ts";
+import { browserUrl, resolveChromeHost } from "../engines/chrome.ts";
 import { chooseEngine, engineFor, hostName } from "../engines/index.ts";
 import { ENFORCING_ENGINES, type Engine } from "../engines/types.ts";
 import { hostAllowed, parseAllow } from "../explore.ts";
@@ -34,16 +34,7 @@ import {
 } from "./options.ts";
 import { commandRun } from "./run.ts";
 import { openLogs } from "./runs.ts";
-import {
-  attach,
-  browserView,
-  defaultLog,
-  mergeValues,
-  parseFiles,
-  parseSteps,
-  parseValues,
-  resolveChromeHost,
-} from "./shared.ts";
+import { attach, browserView, defaultLog, mergeValues, parseFiles, parseSteps, parseValues } from "./shared.ts";
 import type { CommandDef } from "./types.ts";
 
 const DEFAULT_ATTEMPTS = 3;

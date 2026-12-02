@@ -10,7 +10,6 @@ import { isDir } from "../core/fs.ts";
 import { logOnce, Recorder } from "../core/metrics.ts";
 import { PolicyError, type Value } from "../core/types.ts";
 import * as workspace from "../core/workspace.ts";
-import { resolveChromeHost as pickChromeHost } from "../engines/chrome.ts";
 import { engineFor } from "../engines/index.ts";
 import { dedupe, type Finding, isDeadEnd, plainUrl } from "../explore.ts";
 import type { Driver } from "../ipc/remote.ts";
@@ -18,15 +17,6 @@ import * as session from "../storage/session.ts";
 import { CliExit, getContext } from "./context.ts";
 
 export { mergeValues, parseFiles, parseSteps, parseValues, resolveCliUrl } from "./validation.ts";
-
-export function resolveChromeHost(engine: string): "linux" | "windows" {
-  try {
-    return pickChromeHost(engine);
-  } catch (error) {
-    if (error instanceof session.SessionError) throw new CliExit(error.message);
-    throw error;
-  }
-}
 
 /** What a log may name for the values and files of a plan: labels, never the text or the path. */
 export function loggable(plan: { values: Value[]; files?: Value[] }): Value[] {

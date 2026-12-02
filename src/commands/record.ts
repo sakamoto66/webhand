@@ -4,13 +4,13 @@ import type { Args } from "../args.ts";
 import { Browser } from "../browser/index.ts";
 import { quote } from "../core/format.ts";
 import { gitState, Recorder } from "../core/metrics.ts";
-import { browserUrl } from "../engines/chrome.ts";
+import { browserUrl, resolveChromeHost } from "../engines/chrome.ts";
 import * as recorderMod from "../record.ts";
 import * as runbook from "../storage/runbook/index.ts";
 import * as session from "../storage/session.ts";
 import { getContext, OK, print } from "./context.ts";
 import { chromeEngineOption } from "./options.ts";
-import { defaultLog, resolveChromeHost } from "./shared.ts";
+import { defaultLog } from "./shared.ts";
 import { stopSignals } from "./signals.ts";
 import type { CommandDef } from "./types.ts";
 

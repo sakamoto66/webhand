@@ -56,10 +56,9 @@ export function resolveOutPath(rawOut: string): string {
  * the page's own text, not Claude's transcription.
  */
 async function commandExtract(args: Args): Promise<number> {
+  // The parser has already checked both against their choices.
   const kind = args.kind as Kind;
-  if (!KINDS.includes(kind)) throw new CliExit(`Unknown kind ${JSON.stringify(kind)}. Kinds: ${KINDS.join(", ")}`);
   const style = args.format as Format;
-  if (!FORMATS.includes(style)) throw new CliExit(`Unknown --format. Formats: ${FORMATS.join(", ")}`);
   const within = (args.within as string | null) ?? null;
   if (within && !WITHIN.includes(within as (typeof WITHIN)[number])) {
     throw new CliExit(`Unknown --within ${JSON.stringify(within)}. Regions: ${WITHIN.join(", ")}`);

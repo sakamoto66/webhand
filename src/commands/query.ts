@@ -22,7 +22,7 @@ import type { Driver } from "../ipc/remote.ts";
 import { DEFAULT_MAX_ITEMS, formatDrilldown, textBlocks } from "../scans/drilldown.ts";
 import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
 import * as session from "../storage/session.ts";
-import { CliExit, deps, FAILED, OK, print } from "./context.ts";
+import { deps, FAILED, OK, print } from "./context.ts";
 import { runDrilldown } from "./drilldown.ts";
 import { commandFinish } from "./finish.ts";
 import { autonomyOptions, idOption, moreOption, valueOption } from "./options.ts";
@@ -80,8 +80,7 @@ async function produceCompactAnswer(
   const snippet = String(state.page.text ?? "").slice(0, 1500);
   if (blocks.length > 1 && policy.selectBlocks) {
     const matchedKeys = await policy.selectBlocks(state.page, state.plan, queryText, blocks);
-    for (const call of policy.calls) recorder.call(call);
-    policy.calls.length = 0;
+    recorder.flushCalls(policy);
     const matched = blocks.filter((b) => matchedKeys.has(b.key)).map((b) => b.text);
     if (matched.length) {
       print(`QUERY ANSWER (${state.page.url}):\n${matched.join("\n---\n")}`);
@@ -96,9 +95,6 @@ async function produceCompactAnswer(
 }
 
 async function commandQuery(args: Args): Promise<number> {
-  if (args.extract_kind && !EXTRACT_KINDS.includes(args.extract_kind as ExtractKind)) {
-    throw new CliExit(`Unknown --extract-kind ${JSON.stringify(args.extract_kind)}`);
-  }
   const startArgs: Args = {
     ...args,
     read_only: true,
