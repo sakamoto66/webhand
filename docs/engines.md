@@ -1,0 +1,97 @@
+# Browser engines (`--engine`)
+
+日本語版は [docs/engines.ja.md](engines.ja.md) を参照してください。
+
+`--engine` chooses which browser runs the session (default: `WEBHAND_ENGINE`, else `auto`).
+When `--engine` is `auto`, webhand uses `headless-shell` if it is installed and the run needs no window (`--headed`), no saved profile (`profile:NAME`), and not Windows Chrome (`--chrome windows`); otherwise it uses `chrome`.
+All other engines are chosen explicitly by `--engine` or `WEBHAND_ENGINE`.
+
+---
+
+## Comparison
+
+| Engine | Runs where | Window (`--headed`), `[person]`, `record`, saved profile | Real layout & screenshots | Multiple tabs | Page stays between commands | `--auth` | `allowed_domains` | `--file`, `--download-dir`, `--har`, `--explore` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `chrome` | Local (`linux` / WSL `windows`) | Yes | Yes | Yes | Yes | Yes | Yes | Yes (`linux` only for `--download-dir` / `--explore`) |
+| `headless-shell` | Local (`chrome-headless-shell`) | No | Yes | Yes | Yes | Yes | Yes | Yes |
+| `lightpanda` | Local daemon (`lightpanda serve`) | No | No (simulated) | No | Via daemon | Yes | Yes | No |
+| `obscura` | Local daemon (`obscura serve`) | No | Yes | In practice 1 | Via daemon | Yes | No | No |
+| `browser-run` | Cloudflare Browser Run | No | Yes (Chromium) | Yes | 20 min idle limit | Yes | No | No |
+| `kitesurf` | Cloudflare Browser Run (Kitesurf) | No | Non-Chromium | Unreliable | 60 s idle limit | Yes | No | No |
+| `cloakbrowser` | Local Docker (`cloakhq/cloakbrowser`) | No | Yes (Chromium) | Yes | Via daemon | Yes | No | No |
+| `kitesurf-docker` | Local Docker (`ghcr.io/cloudflare/kitesurf`) | No | Non-Chromium | Limited | Via daemon | Yes | No | No |
+| `docker` | Local Docker (any CDP image) | No | Depends on image | Depends on image | Via daemon | Yes | No | No |
+
+---
+
+## Local Chrome & Headless shell
+
+- **`chrome`**: Full Google Chrome (`google-chrome` on Linux, or Windows `chrome.exe` under WSL with mirrored networking). The only engine that supports visible windows (`--headed`), `[person]` steps, `record`, and saved profiles (`profile:NAME`). See [Reference — Chrome and WSL](reference.md#chrome-on-linux-and-windows-wsl).
+- **`headless-shell`**: Windowless Chromium build (`chrome-headless-shell`), roughly half the memory of `chrome --headless=new` (~240–260 MB vs ~350–470 MB). Discovered from Playwright's cache (`~/.cache/ms-playwright` / `PLAYWRIGHT_BROWSERS_PATH`), `WEBHAND_HEADLESS_SHELL`, or `PATH`. See [Reference — Headless shell](reference.md#headless-shell).
+
+---
+
+## Local served engines (Lightpanda & Obscura)
+
+Both drop pages when a CDP connection closes, so webhand runs a small daemon (`src/ipc/daemon.ts`) over an owner-only unix socket to hold one CDP connection and page for the session.
+
+- **`lightpanda`**: [Lightpanda](https://lightpanda.io) (`lightpanda` on `PATH`). Enforces `allowed_domains`; simulated layout; no `file:` URLs; single tab only (`window_ignored` logged on `target="_blank"` / `window.open`). See [Reference — Lightpanda](reference.md#lightpanda).
+- **`obscura`**: [Obscura](https://github.com/h4ckf0r0day/obscura) (`WEBHAND_OBSCURA` or `PATH`). Real layout and screenshots; set `WEBHAND_OBSCURA_ALLOW_PRIVATE=1` only for local/private test pages. Refuses `allowed_domains`. Uses `compat` helpers (`src/browser/scripts/compat.ts`). See [Reference — Obscura](reference.md#obscura).
+
+---
+
+## Cloudflare Browser Run (`browser-run` & `kitesurf`)
+
+Runs remotely on [Cloudflare Browser Run](https://developers.cloudflare.com/browser-run/) via CDP with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (never saved to session state). Pages opened (and `--auth` logins) are sent to Cloudflare.
+
+- **`browser-run`**: Remote headless Chromium with `keep_alive=1200000` (20 minutes).
+- **`kitesurf`**: Cloudflare's stateless agent browser (beta, non-Chromium) on the cloud API. No `keep_alive` (60-second idle limit). Both refuse `allowed_domains`. See [Reference — Browser Run](reference.md#browser-run).
+
+---
+
+## Docker engines (`cloakbrowser`, `kitesurf-docker`, `docker`)
+
+Docker-backed CDP engines run headless inside a local container and keep one CDP session open for the duration of the run through `src/ipc/daemon.ts`.
+
+### Two connection modes
+
+1. **Managed mode (default)**: `webhand start` spawns a per-session container (`docker run -d --rm --name webhand-<engine>-<hex>`) bound only to `127.0.0.1` on an ephemeral free port, attaches the daemon, and removes the container (`docker rm -f`) on `finish` or if startup fails.
+   - On Linux, `kitesurf-docker` runs with `--network host -e KITESURF_HOST=127.0.0.1 -e KITESURF_PORT=<port>` so the container binds `127.0.0.1` only while still being able to reach localhost test/dev servers on the host (unless `--network` / `--net` is overridden via `WEBHAND_KITESURF_DOCKER_ARGS`).
+2. **External container mode**: When a `WEBHAND_*_URL` (or `WEBHAND_CDP_URL` for `docker`) environment variable is set (`http://`, `https://`, `ws://`, or `wss://`), `webhand` skips `docker run` and `docker rm -f` and attaches directly to your already-running container.
+
+### Engine presets
+
+- **`cloakbrowser`**: [CloakBrowser](https://github.com/CloakHQ/cloakbrowser) (`cloakhq/cloakbrowser cloakserve`, container port `9222`, `--shm-size=1g`). If `CLOAKBROWSER_LICENSE_KEY` is set in the host environment, `-e CLOAKBROWSER_LICENSE_KEY` is forwarded to the container without writing the secret value into command arguments or session state.
+- **`kitesurf-docker`**: [Kitesurf](https://github.com/cloudflare/kitesurf) (`ghcr.io/cloudflare/kitesurf`, port `8787`, `ws://127.0.0.1:<port>/devtools/browser`). Uses a lightweight localhost WebSocket relay (`src/ipc/cdp-relay.ts`) to deduplicate `Target.attachedToTarget` events emitted on `Target.attachToTarget`. Note: Kitesurf currently does not expose cross-origin/sub-frame iframe contents (`frame_checkout` etc.).
+- **`docker`**: Generic CDP engine for any container image that exposes a CDP endpoint (`WEBHAND_DOCKER_IMAGE` in managed mode, or `WEBHAND_DOCKER_URL` / `WEBHAND_CDP_URL`).
+
+### Environment variables
+
+| Engine | External CDP URL | Image override | Extra `docker run` args | Other |
+| --- | --- | --- | --- | --- |
+| `cloakbrowser` | `WEBHAND_CLOAKBROWSER_URL` | `WEBHAND_CLOAKBROWSER_IMAGE` | `WEBHAND_CLOAKBROWSER_ARGS` | `CLOAKBROWSER_LICENSE_KEY` (forwarded if set) |
+| `kitesurf-docker` | `WEBHAND_KITESURF_DOCKER_URL` | `WEBHAND_KITESURF_DOCKER_IMAGE` | `WEBHAND_KITESURF_DOCKER_ARGS` | — |
+| `docker` | `WEBHAND_DOCKER_URL` / `WEBHAND_CDP_URL` | `WEBHAND_DOCKER_IMAGE` (required in managed mode) | `WEBHAND_DOCKER_ARGS` | `WEBHAND_DOCKER_PORT` (default `9222`), `WEBHAND_DOCKER_CMD`, `WEBHAND_DOCKER_CDP_PATH` |
+
+### Examples
+
+```bash
+# Managed per-session container
+webhand start --engine kitesurf-docker --goal "Check Example Domain" --url https://example.com
+webhand start --engine cloakbrowser --goal "Check Example Domain" --url https://example.com
+
+# Generic Docker CDP image
+WEBHAND_DOCKER_IMAGE=myorg/cdp-browser:latest WEBHAND_DOCKER_PORT=9222 \
+  webhand start --engine docker --goal "Check Example Domain" --url https://example.com
+
+# Attach to an already-running container (webhand will not stop it on finish)
+docker run --rm -d -p 127.0.0.1:8787:8787 ghcr.io/cloudflare/kitesurf
+WEBHAND_KITESURF_DOCKER_URL=ws://127.0.0.1:8787/devtools/browser \
+  webhand start --engine kitesurf-docker --goal "Check Example Domain" --url https://example.com
+```
+
+### Limits
+
+- No window or saved profile (`--headed`, `[person]` steps, `record`, and `profile:NAME` are refused). `--auth` is supported.
+- `--file`, `--download-dir`, `--har`, and `--explore` are refused (`localFiles: false`, `har: false`, `explore: false`).
+- Services with `allowed_domains` are refused (`allowedDomains: false`).

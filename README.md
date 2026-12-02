@@ -165,23 +165,18 @@ See [Division of roles](docs/reference.md#division-of-roles) for the full list o
 
 ## Browser engines
 
-By default, `--engine auto` uses the headless shell when installed (for runs that need no window or saved profile) and Google Chrome otherwise. For most tasks, you do not need to change this.
+By default, `--engine auto` uses `headless-shell` when installed (for runs that need no window or saved profile) and Google Chrome otherwise. You can pick another engine with `--engine` or `WEBHAND_ENGINE`:
 
-<details>
-<summary>Compare all supported engines (Chrome, Headless shell, Obscura, Lightpanda, Browser Run, Kitesurf)</summary>
+| `--engine` | Summary |
+| --- | --- |
+| `auto` | Default: `headless-shell` for headless temporary runs when installed, else `chrome` |
+| `chrome` | Local Google Chrome (Linux or WSL Windows); supports `--headed`, `[person]`, `record`, saved profiles |
+| `headless-shell` | Local `chrome-headless-shell` (~half memory, Chrome-compatible layout) |
+| `lightpanda`, `obscura` | Lightweight local engines held by a session daemon |
+| `browser-run`, `kitesurf` | Remote headless Chromium / Kitesurf on Cloudflare Browser Run |
+| `cloakbrowser`, `kitesurf-docker`, `docker` | Local Docker CDP containers (managed per session or attach via `WEBHAND_*_URL`) |
 
-| | Chrome | Headless shell | Obscura | Lightpanda | Browser Run | Kitesurf |
-| --- | --- | --- | --- | --- | --- | --- |
-| Window (`--headed`), `[person]` steps, `record`, saved profile | Yes | No | No | No | No | No |
-| Memory for one page | ~350–470 MB (`--headless=new`) | ~240–260 MB | ~23–33 MB | ~23–33 MB | None locally (runs on Cloudflare) | None locally (runs on Cloudflare) |
-| Real layout and screenshots | Yes | Yes | Yes | No (simulated) | Yes (Chromium) | Screenshots work; not pixel-perfect (Cloudflare's own browser) |
-| Several tabs | Yes | Yes | In practice one (a new window opens nothing or loads in the same tab) | No | Yes | Unreliable: a link opening a new window can end the session seconds later (2 of 3 tries); switching worked once |
-| Page stays between commands | Yes | Yes | Through a small daemon | Through a small daemon | While session lives (idle limit 20 min) | Idle limit 60 s |
-| Saved login (`--auth`) | Yes | Yes | Yes | Yes | Yes | Yes |
-
-Chrome is the only engine supporting visible windows and saved profiles. Obscura and Lightpanda are much lighter but can read some pages differently from Chrome, so compare with Chrome before relying on them. `--engine browser-run` and `--engine kitesurf` run the browser on Cloudflare ([Browser Run](docs/reference.md#browser-run)), so pages opened in those runs are sent to Cloudflare. Kitesurf is Cloudflare's stateless agent browser (beta, non-Chromium) with a 60-second idle timeout. See [Headless shell](docs/reference.md#headless-shell), [Lightpanda](docs/reference.md#lightpanda), [Obscura](docs/reference.md#obscura), and [Saved logins](docs/reference.md#saved-logins---auth).
-
-</details>
+For full capability comparison, setup, environment variables, and limits, see [Browser engines](docs/engines.md).
 
 ---
 
@@ -190,6 +185,7 @@ Chrome is the only engine supporting visible windows and saved profiles. Obscura
 | Document | Contents |
 | --- | --- |
 | [Usage guide](docs/usage.md) | Task-oriented workflows for all 6 skills, batch runs, sessions, and troubleshooting |
+| [Browser engines](docs/engines.md) | Engine choices, capability matrix, Docker/Cloudflare/local daemon setup, and limits |
 | [Starter runbooks](examples/services/README.md) | Copy-and-adapt `service.toml`, runbook templates (`allowed_domains`, `[person]` sign-in), and a sample CSV for batch runs |
 | [Reference](docs/reference.md) | Complete CLI spec (all 18 commands, exit codes, env vars), TOML schemas, engines, and logs |
 | [All docs](docs/README.md) | Full documentation index including design records (`docs/design/`) and research notes (`docs/research/`) |

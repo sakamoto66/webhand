@@ -1,7 +1,9 @@
 /**
- * Holds one browser for a session, for engines that lose their pages when a CDP connection ends (Lightpanda, Obscura).
- * Started by session.startChrome as `node ipc/daemon.ts SOCKET ENGINE BINARY PORT`: it runs the engine's `serve`,
- * attaches one Browser to it, and answers the CLI's requests on SOCKET (see remote.ts). The socket is owner-only.
+ * Holds one browser for a session, for engines that lose their pages when a CDP connection ends (Lightpanda, Obscura,
+ * Docker CDP engines). Started by session.startChrome as either:
+ * - `node ipc/daemon.ts SOCKET ENGINE BINARY PORT WIDTH HEIGHT` (served engine)
+ * - `node ipc/daemon.ts SOCKET ENGINE --endpoint CDP_URL WIDTH HEIGHT STARTUP_MS` (external/container CDP endpoint)
+ * It attaches one Browser to it and answers the CLI's requests on SOCKET (see remote.ts). The socket is owner-only.
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
@@ -11,33 +13,40 @@ import { Browser, DEFAULT_VIEWPORT } from "../browser/index.ts";
 import { sleep } from "../core/format.ts";
 import { engineFor } from "../engines/index.ts";
 import type { Engine } from "../engines/types.ts";
+import { type CdpRelay, startCdpRelay } from "./cdp-relay.ts";
 import { failure, lines, type Method, type Reply, type Request } from "./remote.ts";
 
 const STARTUP_MS = 15_000;
 type Serve = NonNullable<Engine["serve"]>;
 
+type AttachTarget = { port: number; child: ChildProcess } | { endpointUrl: string };
+
 /** Attaches once the engine accepts connections. */
 async function attach(
-  serve: Serve,
-  port: number,
-  child: ChildProcess,
+  target: AttachTarget,
+  compat: boolean,
   viewport: { width: number; height: number },
+  startupMs: number,
 ): Promise<Browser> {
-  const deadline = performance.now() + STARTUP_MS;
+  const deadline = performance.now() + startupMs;
   for (;;) {
     try {
+      const remaining = Math.ceil(deadline - performance.now());
       // about:blank gives the run its own tab; Lightpanda's placeholder tab is not one.
       const browser = await Browser.open("about:blank", {
-        port,
+        ...("endpointUrl" in target
+          ? { endpoint: { url: target.endpointUrl, headers: {}, timeout: Math.min(5000, Math.max(500, remaining)) } }
+          : { port: target.port }),
         rememberTab: false,
         trackWindows: true, // Neither engine opens a second window for target=_blank or window.open: the log should say so
-        compat: serve.compat,
+        compat,
       });
       await browser.setViewport(viewport.width, viewport.height);
       return browser;
     } catch (error) {
-      if (child.exitCode !== null || performance.now() > deadline) throw error;
-      await sleep(50);
+      if ("child" in target && target.child.exitCode !== null) throw error;
+      if (performance.now() > deadline) throw error;
+      await sleep("endpointUrl" in target ? 100 : 50);
     }
   }
 }
@@ -83,23 +92,50 @@ const HANDLERS: Record<Method, RpcHandler> = {
 async function run(
   socketPath: string,
   engine: string,
-  executable: string,
-  port: number,
+  executableOrFlag: string,
+  portOrUrl: string,
   viewport: { width: number; height: number },
+  startupMs: number,
 ): Promise<void> {
-  const serve = engineFor(engine).serve as Serve;
-  const child = spawn(executable, serve.arguments(port), { stdio: "ignore" });
-  child.on("exit", () => process.exit(1));
-  const browser = await attach(serve, port, child, viewport);
+  const engineDef = engineFor(engine);
+  const compat = engineDef.serve?.compat ?? engineDef.compat ?? false;
+  let child: ChildProcess | null = null;
+  let relay: CdpRelay | null = null;
+  let browser: Browser;
+  if (executableOrFlag === "--endpoint") {
+    let endpointUrl = portOrUrl;
+    if (engineDef.dedupeTargets) {
+      relay = await startCdpRelay(portOrUrl);
+      endpointUrl = relay.url;
+    }
+    try {
+      browser = await attach({ endpointUrl }, compat, viewport, startupMs);
+    } catch (error) {
+      await relay?.close();
+      throw error;
+    }
+  } else {
+    const serve = engineDef.serve as Serve;
+    const port = Number.parseInt(portOrUrl, 10);
+    child = spawn(executableOrFlag, serve.arguments(port), { stdio: "ignore" });
+    child.on("exit", () => process.exit(1));
+    browser = await attach({ port, child }, compat, viewport, startupMs);
+  }
   const server = createServer();
+  let stopping = false;
 
   const stop = async () => {
+    stopping = true;
     server.close();
     await browser.close();
-    child.kill("SIGTERM");
+    await relay?.close();
+    if (child) child.kill("SIGTERM");
     rmSync(socketPath, { force: true });
     process.exit(0);
   };
+  browser.browser.on("disconnected", () => {
+    if (!stopping) process.exit(1);
+  });
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
 
@@ -138,10 +174,19 @@ async function run(
   });
 }
 
-const [socketPath, engine, executable, port, widthArg, heightArg] = process.argv.slice(2);
+const [socketPath, engine, executableOrFlag, portOrUrl, widthArg, heightArg, startupMsArg] = process.argv.slice(2);
 const width = widthArg ? Number.parseInt(widthArg, 10) : DEFAULT_VIEWPORT.width;
 const height = heightArg ? Number.parseInt(heightArg, 10) : DEFAULT_VIEWPORT.height;
-run(socketPath, engine, executable, Number.parseInt(port, 10), {
-  width: Number.isInteger(width) ? width : DEFAULT_VIEWPORT.width,
-  height: Number.isInteger(height) ? height : DEFAULT_VIEWPORT.height,
-}).catch(() => process.exit(1));
+const parsedStartup = startupMsArg ? Number.parseInt(startupMsArg, 10) : STARTUP_MS;
+const startupMs = Number.isInteger(parsedStartup) && parsedStartup > 0 ? parsedStartup : STARTUP_MS;
+run(
+  socketPath,
+  engine,
+  executableOrFlag,
+  portOrUrl,
+  {
+    width: Number.isInteger(width) ? width : DEFAULT_VIEWPORT.width,
+    height: Number.isInteger(height) ? height : DEFAULT_VIEWPORT.height,
+  },
+  startupMs,
+).catch(() => process.exit(1));

@@ -193,6 +193,9 @@ const UNENFORCED = [
   ["obscura", "Obscura"],
   ["browser-run", "Cloudflare Browser Run"],
   ["kitesurf", "Cloudflare Browser Run (Kitesurf)"],
+  ["cloakbrowser", "CloakBrowser (Docker)"],
+  ["kitesurf-docker", "Kitesurf (Docker)"],
+  ["docker", "Docker"],
 ];
 
 test.each(UNENFORCED)("%s refuses a run with allowed_domains before its browser starts", async (engine, label) => {

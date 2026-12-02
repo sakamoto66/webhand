@@ -54,7 +54,7 @@ export interface OpenOptions {
   /** With port: close tabs that never loaded when they time the connection out, say how many, and connect once more. */
   onStuckTabsClosed?: (count: number) => void;
   /** Attach to a Chrome on another host (Browser Run) by its CDP URL, with the headers it asks for. Instead of port. */
-  endpoint?: { url: string; headers: Record<string, string> } | null;
+  endpoint?: { url: string; headers: Record<string, string>; timeout?: number } | null;
   /** Claude's choice of regions to focus on or skip when observing. */
   view?: ViewChoice | null;
   /** Keep the current tab in the session's tab file so later commands return to it. Off for a browser that is never re-attached. */
@@ -107,7 +107,10 @@ export class Browser {
     try {
       if (port !== null || endpoint !== null) {
         instance.browser = endpoint
-          ? await chromium.connectOverCDP(endpoint.url, { headers: endpoint.headers })
+          ? await chromium.connectOverCDP(endpoint.url, {
+              headers: endpoint.headers,
+              ...(endpoint.timeout !== undefined ? { timeout: endpoint.timeout } : {}),
+            })
           : await connectLocal(port as number, options.onStuckTabsClosed);
         instance.context = instance.browser.contexts()[0] ?? (await instance.browser.newContext());
         await instance.tabs.findPlaceholder(instance.context);

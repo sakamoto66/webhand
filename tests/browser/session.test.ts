@@ -140,6 +140,9 @@ test("an engine is never a --chrome choice", () => {
     "obscura",
     "browser-run",
     "kitesurf",
+    "cloakbrowser",
+    "kitesurf-docker",
+    "docker",
   ]);
   expect(() => chooseChrome("obscura")).toThrow(session.SessionError);
 });

@@ -53,6 +53,7 @@
       )
       .map((option) => ({
         ...base,
+        rect: { ...base.rect },
         kind: "select",
         value: option.value,
         ...(select.multiple && option.selected ? { deselect: true } : {}),

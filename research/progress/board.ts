@@ -61,6 +61,7 @@ interface LogState {
   offset: number;
   task: string | null;
   git: string | null;
+  engine: string | null;
   started: number | null;
   end: Event | null;
   last: Event | null;
@@ -74,6 +75,7 @@ interface Run {
   label: string;
   arm: string | null;
   git: string | null;
+  engine: string | null;
   started: number;
   state: "running" | "done" | "interrupted";
   ended: number | null;
@@ -121,9 +123,20 @@ function targetTag(run: Pick<Run, "arm" | "git">): string | null {
   return run.arm ?? run.git ?? null;
 }
 
-function runSourceTag(run: Pick<Run, "arm" | "git">): string {
-  const parts = [run.arm, run.git].filter(Boolean);
-  return parts.length ? `  [${clip(parts.join(" "), 64)}]` : "";
+interface RowTagContext {
+  multiArm: boolean;
+  multiEngine: boolean;
+  multiGitOnly: boolean;
+}
+
+function rowTag(run: Pick<Run, "arm" | "git" | "engine">, ctx: RowTagContext): string {
+  if (!ctx.multiArm && !ctx.multiEngine && !ctx.multiGitOnly) return "";
+  const parts = [
+    ctx.multiArm ? run.arm : null,
+    ctx.multiEngine ? run.engine : null,
+    ctx.multiGitOnly ? run.git : null,
+  ].filter(Boolean);
+  return parts.length ? `  [${clip(parts.join(" "), 40)}]` : "";
 }
 
 /** `hotel_filter,94,webarena_95` → task names; a WebArena ID becomes webarena_ID. */
@@ -188,7 +201,17 @@ export function collect(options: Options, logs: Map<string, LogState>, now: numb
   for (const path of paths) {
     let state = logs.get(path);
     if (!state) {
-      state = { path, offset: 0, task: null, git: null, started: null, end: null, last: null, lastMtime: null };
+      state = {
+        path,
+        offset: 0,
+        task: null,
+        git: null,
+        engine: null,
+        started: null,
+        end: null,
+        last: null,
+        lastMtime: null,
+      };
       logs.set(path, state);
     }
     const { events, offset } = readNew(path, state.offset);
@@ -197,6 +220,12 @@ export function collect(options: Options, logs: Map<string, LogState>, now: numb
       if (event.type === "run_start") {
         state.task = typeof event.task === "string" && event.task ? event.task : "adhoc";
         state.git = formatGit(event.git);
+        state.engine =
+          typeof event.engine === "string" && event.engine
+            ? clip(event.engine, 24)
+            : typeof event.chrome === "string" || typeof event.chrome_host === "string"
+              ? "chrome"
+              : null;
         const at = Date.parse(event.started_at);
         state.started = Number.isFinite(at) ? at : null;
       }
@@ -222,6 +251,7 @@ export function collect(options: Options, logs: Map<string, LogState>, now: numb
       label: `${clip(task, 40)}${session && session.id !== "default" ? ` --id ${session.id}` : ""}`,
       arm: armOf(path),
       git: state.git,
+      engine: state.engine ?? session?.engine ?? null,
       started: state.started,
       state: state.end ? "done" : running ? "running" : "interrupted",
       ended:
@@ -336,12 +366,22 @@ export function render(board: Board, options: Options, now: number, stable = fal
     `webhand research progress${time(`  ${clock(first)} — ${clock(stop)} (${duration(stop - first)})${eta}`)}`,
   );
   if (options.plan) lines.push(`Plan: ${options.name ? `${options.name} ` : ""}(${options.plan.source})`);
+  const summaryRuns = counted.length ? counted : runs;
   const targets: string[] = [];
-  for (const run of counted) {
+  const engines: string[] = [];
+  for (const run of summaryRuns) {
     const tag = targetTag(run);
     if (tag && !targets.includes(tag)) targets.push(tag);
+    if (run.engine && !engines.includes(run.engine)) engines.push(run.engine);
   }
   if (targets.length) lines.push(`Target: ${targets.join(", ")}`);
+  if (engines.length) lines.push(`Engine: ${engines.join(", ")}`);
+
+  const distinct = (values: (string | null)[]) => [...new Set(values.filter((v): v is string => Boolean(v)))];
+  const multiArm = distinct(runs.map((r) => r.arm)).length > 1;
+  const multiEngine = distinct(runs.map((r) => r.engine)).length > 1;
+  const multiGitOnly = !multiArm && !multiEngine && distinct(runs.map((r) => r.git)).length > 1;
+  const tagCtx: RowTagContext = { multiArm, multiEngine, multiGitOnly };
 
   const count = (result: Run["result"]) => counted.filter((r) => r.result === result).length;
   const execDone = counted.filter((r) => r.state === "done" && r.status !== "blocked").length;
@@ -365,7 +405,7 @@ export function render(board: Board, options: Options, now: number, stable = fal
     const attempt = run.session?.attempt ? `attempt ${run.session.attempt}/${run.session.maxAttempts ?? "?"}` : "";
     const last = run.last ? clip(describe(run.last)?.split("\n")[0], 70) : "no event yet";
     lines.push(
-      `  ${run.label.padEnd(24)} ${attempt.padEnd(12)} ${time(duration(now - run.started).padStart(7))}  ${stable ? liveness(run, options.stallMs).replace(/\d+(h\d+m|m\d+s|s)/g, "") : liveness(run, options.stallMs)}${runSourceTag(run)}`,
+      `  ${run.label.padEnd(24)} ${attempt.padEnd(12)} ${time(duration(now - run.started).padStart(7))}  ${stable ? liveness(run, options.stallMs).replace(/\d+(h\d+m|m\d+s|s)/g, "") : liveness(run, options.stallMs)}${rowTag(run, tagCtx)}`,
       `  ${"".padEnd(24)} last: ${last}`,
     );
   }
@@ -381,7 +421,7 @@ export function render(board: Board, options: Options, now: number, stable = fal
     const extra = run.extra === "rerun" ? "  (re-run)" : run.extra === "not_in_plan" ? "  (not in plan)" : "";
     const state = run.state === "interrupted" ? `INTERRUPTED ${resultText(run)}` : resultText(run);
     lines.push(
-      `  ${run.ended ? clock(run.ended) : "--:--:--"}  ${run.label.padEnd(24)} ${state.padEnd(40)} ${attempts.padEnd(10)} ${took}${extra}${runSourceTag(run)}`,
+      `  ${run.ended ? clock(run.ended) : "--:--:--"}  ${run.label.padEnd(24)} ${state.padEnd(40)} ${attempts.padEnd(10)} ${took}${extra}${rowTag(run, tagCtx)}`,
     );
   }
   return `${lines.join("\n")}\n`;
