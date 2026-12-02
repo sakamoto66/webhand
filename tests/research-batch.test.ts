@@ -429,6 +429,19 @@ describe("research/batch.ts", () => {
     expect(herdr.commands()[0]).toContain("'WEBHAND_OBSCURA_ALLOW_PRIVATE=1'");
   });
 
+  it("passes CloakBrowser and startup settings to each session", async () => {
+    vi.stubEnv("WEBHAND_ENGINE", "cloakbrowser");
+    vi.stubEnv("WEBHAND_CLOAKBROWSER_URL", "http://127.0.0.1:9222");
+    vi.stubEnv("WEBHAND_CLOAKBROWSER_ARGS", "--network host");
+    vi.stubEnv("WEBHAND_STARTUP_MS", "30000");
+    const herdr = fake({ hotel_filter: true });
+    await batch(args(tmpPath()), herdr.deps);
+    expect(herdr.commands()[0]).toContain("'WEBHAND_ENGINE=cloakbrowser'");
+    expect(herdr.commands()[0]).toContain("'WEBHAND_CLOAKBROWSER_URL=http://127.0.0.1:9222'");
+    expect(herdr.commands()[0]).toContain("'WEBHAND_CLOAKBROWSER_ARGS=--network host'");
+    expect(herdr.commands()[0]).toContain("'WEBHAND_STARTUP_MS=30000'");
+  });
+
   it("refuses an empty model, an unknown agent, an unknown task, and an --out that git would track", async () => {
     const { deps, calls } = fake({});
     await expect(batch(["--tasks", "hotel_filter", "--model", "", "--out", tmpPath()], deps)).rejects.toThrow("usage:");
