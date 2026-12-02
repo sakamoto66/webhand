@@ -66,6 +66,8 @@ const HANDLERS: Record<Method, RpcHandler> = {
   ignoredWindows: (b) => b.ignoredWindows(),
   screenshot: async (b) => (await b.screenshot()).toString("base64"),
   evaluate: (b, [expression, options]) => b.evaluate(expression, options),
+  frameUrls: (b) => b.frames().map((f) => f.url()),
+  evaluateFrame: (b, [index, expression]) => b.frames()[index]?.evaluate(expression) ?? null,
   storageState: (b) => b.storageState(),
   restore: (b, [state, url]) => b.restore(state, url),
   guardDocuments: async (b, [allow]) => {

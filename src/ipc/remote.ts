@@ -47,6 +47,8 @@ const METHODS = [
   "sentRequest",
   "screenshot",
   "evaluate",
+  "frameUrls",
+  "evaluateFrame",
   "storageState",
   "restore",
   "guardDocuments",
@@ -210,6 +212,16 @@ export class RemoteBrowser implements Driver {
   /** Read-only evaluation, for a research task's independent verification. */
   evaluate(expression: string, options: { awaitPromise?: boolean } = {}): Promise<unknown> {
     return this.call("evaluate", expression, options);
+  }
+
+  /** URLs of the page's frames, main frame first. */
+  frameUrls(): Promise<string[]> {
+    return this.call("frameUrls");
+  }
+
+  /** Read-only evaluation in a frame by index (main frame is 0). */
+  evaluateFrame(index: number, expression: string): Promise<unknown> {
+    return this.call("evaluateFrame", index, expression);
   }
 
   storageState(): Promise<StorageState> {

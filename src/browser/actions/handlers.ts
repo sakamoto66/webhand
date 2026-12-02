@@ -12,6 +12,7 @@ import { type ClickPoint, resolveClickTarget, type TargetContext } from "./targe
 export interface ActionContext extends TargetContext {
   page: PlaywrightPage;
   downloads: DownloadTracker;
+  compat?: boolean;
   // biome-ignore lint/suspicious/noExplicitAny: CDP methods and results are untyped here.
   call(method: string, params?: Record<string, unknown>): Promise<any>;
   switchTab(action: Action, page: Page): Promise<void>;
@@ -80,10 +81,66 @@ async function uploadFile(ctx: ActionContext, action: Action, path: string | nul
   }
 }
 
+async function frameClick(ctx: ActionContext, action: Action): Promise<void> {
+  const ok = await ctx.evaluateFor(
+    action.node,
+    `((node) => {
+      const e = window.__browserLab?.nodes.get(node);
+      if (!e?.isConnected) return false;
+      e.focus?.();
+      e.click();
+      return true;
+    })(${JSON.stringify(action.node)})`,
+  );
+  if (ok !== true) throw new MutationUncertain("Frame click target was not confirmed");
+}
+
+async function frameFill(ctx: ActionContext, action: Action, text: string | null): Promise<void> {
+  if (text === null) throw new MutationUncertain("Field was focused without text");
+  const ok = await ctx.evaluateFor(
+    action.node,
+    `((node, value) => {
+      const e = window.__browserLab?.nodes.get(node);
+      if (!e?.isConnected) return false;
+      e.focus?.();
+      if (e.isContentEditable) {
+        e.textContent = value;
+      } else {
+        const proto = e.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+        if (setter) setter.call(e, value);
+        else e.value = value;
+      }
+      e.dispatchEvent(new Event("input", { bubbles: true }));
+      e.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })(${JSON.stringify(action.node)}, ${JSON.stringify(text)})`,
+  );
+  if (ok !== true) throw new MutationUncertain("Frame fill target was not confirmed");
+}
+
+async function frameHover(ctx: ActionContext, action: Action): Promise<void> {
+  const ok = await ctx.evaluateFor(
+    action.node,
+    `((node) => {
+      const e = window.__browserLab?.nodes.get(node);
+      if (!e?.isConnected) return false;
+      e.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      e.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+      return true;
+    })(${JSON.stringify(action.node)})`,
+  );
+  if (ok !== true) throw new MutationUncertain("Frame hover target was not confirmed");
+}
+
 const CLICK_HANDLER: ActionHandler = {
   mutates: true,
   needsTarget: true,
-  async run(ctx, _action, _page, _text, point) {
+  async run(ctx, action, _page, _text, point) {
+    if (ctx.compat && frameOf(action.node) !== 0) {
+      await frameClick(ctx, action);
+      return;
+    }
     const { x, y } = point as ClickPoint;
     await click(ctx, x, y);
   },
@@ -133,7 +190,12 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
   hover: {
     mutates: true,
     needsTarget: true,
-    async run(ctx, _action, _page, _text, point) {
+    async run(ctx, action, _page, _text, point) {
+      if (ctx.compat && frameOf(action.node) !== 0) {
+        await frameHover(ctx, action);
+        await sleep(150);
+        return;
+      }
       const { x, y } = point as ClickPoint;
       await ctx.call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
       await sleep(150);
@@ -144,6 +206,10 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
     mutates: true,
     needsTarget: true,
     async run(ctx, action, _page, text, point) {
+      if (ctx.compat && frameOf(action.node) !== 0) {
+        await frameFill(ctx, action, text);
+        return;
+      }
       const { x, y, widget } = point as ClickPoint;
       await click(ctx, x, y);
       if (widget) {
