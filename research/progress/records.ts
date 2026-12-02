@@ -26,6 +26,8 @@ export interface Session {
   webarenaDir: string | null;
   /** The browser's pid from the state, when it has one (a local Chrome or engine daemon). */
   browserPid: number | null;
+  /** The engine running this session, when recorded in state. */
+  engine: string | null;
 }
 
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "coverage", "profiles", "auth"]);
@@ -136,6 +138,7 @@ export function findSessions(roots: string[]): Session[] {
         busy,
         webarenaDir: str(state.meta?.webarena?.task_dir),
         browserPid: num(state.pid),
+        engine: str(state.engine),
       });
     }
   }

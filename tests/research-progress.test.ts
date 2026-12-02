@@ -398,7 +398,7 @@ describe("progress board", () => {
     expect(await progress(["--since", "yesterday"], io, fixed)).toBe(2);
   });
 
-  it("displays git branch@commit and batch arm (A/B) in the header and run rows", async () => {
+  it("displays git branch@commit in header Target and only distinguishing arm tags in run rows", async () => {
     const root = tmpPath();
     const waLog = join(root, "runs", "webarena", "ab-j5-20261201", "j5", "0", "webhand.jsonl");
     mkdirSync(dirname(waLog), { recursive: true });
@@ -408,6 +408,7 @@ describe("progress board", () => {
         line({
           ...START,
           task: "webarena_0",
+          engine: "headless-shell",
           started_at: new Date(ago(5)).toISOString(),
           git: { branch: "perf/jev-compact-history", commit: "b3fad18327d1", dirty: false },
         }),
@@ -436,6 +437,7 @@ describe("progress board", () => {
         line({
           ...START,
           task: "hotel_filter",
+          engine: "headless-shell",
           started_at: new Date(ago(3)).toISOString(),
           git: { commit: "cd42c7164bbd", dirty: false },
         }),
@@ -463,7 +465,81 @@ describe("progress board", () => {
     expect(out).toContain(
       "Target: ab-j5-20261201/j5 (perf/jev-compact-history@b3fad18), ab-j1-20261201/baseline (cd42c71)",
     );
-    expect(out).toMatch(/webarena_0 .* \[ab-j5-20261201\/j5 perf\/jev-compact-history@b3fad18\]/);
-    expect(out).toMatch(/hotel_filter .* \[ab-j1-20261201\/baseline cd42c71\]/);
+    expect(out).toContain("Engine: headless-shell");
+    expect(out).toMatch(/webarena_0 .* \[ab-j5-20261201\/j5\]$/m);
+    expect(out).toMatch(/hotel_filter .* \[ab-j1-20261201\/baseline\]$/m);
+    expect(out).not.toMatch(/webarena_0 .*perf\/jev-compact-history/);
+    expect(out).not.toMatch(/hotel_filter .*cd42c71/);
+  });
+
+  it("shows Engine in header and omits redundant dir/git tags on single-target runs, distinguishing mixed engines", async () => {
+    const root = tmpPath();
+    const batchLog = (task: string, extra: Record<string, unknown>, ended: boolean, sessionId?: string) => {
+      const log = join(root, "runs", "batch", "single-run", "homes", `${task}-1`, "runs", "20261202", `${task}.jsonl`);
+      mkdirSync(dirname(log), { recursive: true });
+      writeFileSync(
+        log,
+        [
+          line({
+            ...START,
+            task,
+            started_at: new Date(ago(4)).toISOString(),
+            git: { branch: "feat/docker-engines", commit: "adfa461bfd21", dirty: false },
+            ...extra,
+          }),
+          ...(ended ? [line(end("done", "GOAL_REPORTED", true, 1))] : []),
+        ].join(""),
+      );
+      utimesSync(log, new Date(ago(1)), new Date(ago(1)));
+      if (sessionId) {
+        const stateDir = join(root, "runs", "batch", "single-run", "homes", `${task}-1`, "state");
+        mkdirSync(stateDir, { recursive: true });
+        writeFileSync(
+          join(stateDir, `session-${sessionId}.json`),
+          JSON.stringify({
+            task,
+            log,
+            started: ago(4) / 1000,
+            max_attempts: 3,
+            engine: extra.engine ?? "chrome",
+            plan: { attempt: 1, values: [] },
+          }),
+        );
+      }
+    };
+
+    batchLog("hotel_filter", { engine: "kitesurf-docker" }, true);
+    batchLog("qty_stepper", { engine: "kitesurf-docker" }, false, "k1");
+
+    const single = capture();
+    expect(
+      await progress(
+        ["--dir", join(root, "runs", "batch", "single-run", "homes"), "--since", "2h", "--once"],
+        single.io,
+        fixed,
+      ),
+    ).toBe(0);
+    const singleOut = single.text();
+    expect(singleOut).toContain("Target: single-run (feat/docker-engines@adfa461)");
+    expect(singleOut).toContain("Engine: kitesurf-docker");
+    expect(singleOut).toMatch(/qty_stepper --id k1 .*\n/);
+    expect(singleOut).not.toMatch(/qty_stepper --id k1 .*\[/);
+    expect(singleOut).not.toMatch(/hotel_filter .*\[/);
+
+    // Add a Chrome run (where `engine` is omitted and `chrome_host` is present) to the same folder.
+    batchLog("search_exact", { chrome: "158.0", chrome_host: "windows" }, true);
+    const mixedEngines = capture();
+    expect(
+      await progress(
+        ["--dir", join(root, "runs", "batch", "single-run", "homes"), "--since", "2h", "--once"],
+        mixedEngines.io,
+        fixed,
+      ),
+    ).toBe(0);
+    const mixedOut = mixedEngines.text();
+    expect(mixedOut).toContain("Engine: kitesurf-docker, chrome");
+    expect(mixedOut).toMatch(/qty_stepper --id k1 .* \[kitesurf-docker\]$/m);
+    expect(mixedOut).toMatch(/hotel_filter .* \[kitesurf-docker\]$/m);
+    expect(mixedOut).toMatch(/search_exact .* \[chrome\]$/m);
   });
 });
