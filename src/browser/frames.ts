@@ -5,7 +5,7 @@
 
 import type { Frame, Page as PlaywrightPage } from "playwright-core";
 import { type Action, type Page, StalePage } from "../core/types.ts";
-import { MIN_FRAME_SIDE } from "./scripts/index.ts";
+import { COMPAT, MIN_FRAME_SIDE } from "./scripts/index.ts";
 import { readState, type ViewChoice } from "./snapshot.ts";
 
 const FRAME_BASE = 1_000_000;
@@ -55,16 +55,55 @@ export class FrameRegistry {
   /** Where a frame's own viewport starts, in the main page's viewport; null when it has no size. */
   async offset(frame: Frame): Promise<{ x: number; y: number } | null> {
     const element = await frame.frameElement().catch(() => null);
-    if (!element) return null;
+    if (element) {
+      try {
+        const box = await element.boundingBox();
+        if (!box || box.width < MIN_FRAME_SIDE || box.height < MIN_FRAME_SIDE) return null;
+        const [left, top] = await element.evaluate((e) => [(e as Element).clientLeft, (e as Element).clientTop]);
+        return { x: box.x + left, y: box.y + top };
+      } catch {
+        return null;
+      } finally {
+        await element.dispose().catch(() => {});
+      }
+    }
+    const parent = frame.parentFrame();
+    if (!parent || parent.isDetached()) return null;
+    const url = frame.url();
     try {
-      const box = await element.boundingBox();
-      if (!box || box.width < MIN_FRAME_SIDE || box.height < MIN_FRAME_SIDE) return null;
-      const [left, top] = await element.evaluate((e) => [(e as Element).clientLeft, (e as Element).clientTop]);
-      return { x: box.x + left, y: box.y + top };
+      return await parent.evaluate(
+        ([targetUrl, minSide]) => {
+          const frames = [...document.querySelectorAll("iframe,frame")];
+          const visible = frames.filter((f) => {
+            const r = f.getBoundingClientRect();
+            return r.width >= minSide && r.height >= minSide;
+          });
+          const match =
+            visible.find((f) => {
+              try {
+                return (f as HTMLIFrameElement).contentWindow?.location?.href === targetUrl;
+              } catch {
+                return false;
+              }
+            }) ??
+            visible.find((f) => {
+              const src = f.getAttribute("src");
+              if (!src) return false;
+              try {
+                return new URL(src, document.baseURI).href === targetUrl;
+              } catch {
+                return false;
+              }
+            }) ??
+            (visible.length === 1 ? visible[0] : null);
+          if (!match) return null;
+          const r = match.getBoundingClientRect();
+          return { x: r.x + match.clientLeft, y: r.y + match.clientTop };
+        },
+        [url, MIN_FRAME_SIDE] as const,
+      );
     } catch {
       return null;
-    } finally {
-      await element.dispose().catch(() => {});
     }
   }
 
@@ -73,11 +112,13 @@ export class FrameRegistry {
     frame: Frame,
     main: Frame,
     view: ViewChoice | null,
+    compat: boolean,
   ): Promise<{ no: number; inner: Page; direct: boolean } | { skip: string }> {
     try {
       if (!(await this.offset(frame))) return { skip: "no_size" };
       const no = this.frameNo(frame);
       await frame.evaluate(seedFrame(no));
+      if (compat) await frame.evaluate(COMPAT);
       const inner = (await frame.evaluate(readState(view))) as Page | null;
       if (!inner) return { skip: "no_page" };
       return { no, inner, direct: frame.parentFrame() === main };
@@ -88,7 +129,7 @@ export class FrameRegistry {
 
   /** v2: appends elements of visible frames to the page's own actions, before scroll and wait controls. */
   async observe(page: PlaywrightPage, state: Page, view: ViewChoice | null, compat: boolean): Promise<void> {
-    if (!view?.whole || compat) return;
+    if (!view?.whole) return;
     const main = page.mainFrame();
     const frames = page.frames().filter((f) => f !== main && !f.isDetached());
     const added: Action[] = [];
@@ -104,7 +145,7 @@ export class FrameRegistry {
         skip("over_limit");
         continue;
       }
-      const read = await this.readFrame(frame, main, view);
+      const read = await this.readFrame(frame, main, view, compat);
       if ("skip" in read) {
         skip(read.skip);
         continue;

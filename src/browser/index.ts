@@ -305,6 +305,7 @@ export class Browser {
         page: this.page,
         frames: this.frameRegistry,
         downloads: this.downloads,
+        compat: this.compat,
         evaluate: (expr) => this.evaluate(expr),
         evaluateFor: (node, expr) => this.evaluateFor(node, expr),
         call: (method, params) => this.call(method, params),

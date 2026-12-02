@@ -405,7 +405,7 @@ const claudeAdapter: AgentAdapter = {
 
 const agyAdapter: AgentAdapter = {
   name: "agy",
-  defaultModel: "gemini-4-hydrogen-medium",
+  defaultModel: "gemini-4-hydrogen-low",
   tokenKeys: AGY_TOKENS,
   profile: () => "full",
   version: (deps) => deps.agyVersion(),

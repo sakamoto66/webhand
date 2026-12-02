@@ -78,16 +78,36 @@ function rememberLease(name: string, rest: string[], lease: ResearchWebLease, io
   return true;
 }
 
+function toExpression(fn: string | ((...args: never[]) => unknown), arg?: unknown): string {
+  if (typeof fn === "string") return fn;
+  return arg === undefined ? `(${fn})()` : `(${fn})(${JSON.stringify(arg)})`;
+}
+
 /**
- * A task's verify() may read the tabs through browser.context.pages(). An engine behind a daemon (Lightpanda, Obscura)
- * is reached through RemoteBrowser, which has no context: its one page is shown as the only page, evaluated through
- * the daemon. Chrome's Browser is passed as it is.
+ * A task's verify() may read the tabs through browser.context.pages() or browser.frames(). An engine behind a daemon
+ * (Lightpanda, Obscura) is reached through RemoteBrowser, which has no context or frames: its one page and its frames
+ * are evaluated through the daemon. Chrome's Browser is passed as it is.
  */
-function withContext(browser: Browser): Browser {
+async function withContext(browser: Browser): Promise<Browser> {
   if ("context" in browser && browser.context) return browser;
-  const remote = browser as unknown as { evaluate(expression: string): Promise<unknown> };
-  const page = { evaluate: (expression: string) => remote.evaluate(expression) };
-  return Object.assign(Object.create(browser), { context: { pages: () => [page] } });
+  const remote = browser as unknown as {
+    evaluate(expression: string): Promise<unknown>;
+    frameUrls?(): Promise<string[]>;
+    evaluateFrame?(index: number, expression: string): Promise<unknown>;
+  };
+  const page = {
+    evaluate: (fn: string | ((...args: never[]) => unknown), arg?: unknown) => remote.evaluate(toExpression(fn, arg)),
+  };
+  const urls = typeof remote.frameUrls === "function" ? await remote.frameUrls() : [];
+  const frames = urls.map((url, index) => ({
+    url: () => url,
+    evaluate: (fn: string | ((...args: never[]) => unknown), arg?: unknown) =>
+      remote.evaluateFrame ? remote.evaluateFrame(index, toExpression(fn, arg)) : Promise.resolve(null),
+  }));
+  return Object.assign(Object.create(browser), {
+    context: { pages: () => [page] },
+    frames: () => frames,
+  });
 }
 
 /** Runs one command with research tasks and returns its exit code, as main() does. */
@@ -148,7 +168,9 @@ export async function run(argv: string[], io?: IO): Promise<number> {
     const state = session.load();
     const name = state?.task;
     const researchWeb = state?.meta?.research_web as ResearchWebMeta | undefined;
-    const hooks: Hooks = name ? { verify: async (browser) => (await loadTask(name)).verify(withContext(browser)) } : {};
+    const hooks: Hooks = name
+      ? { verify: async (browser) => (await loadTask(name)).verify(await withContext(browser)) }
+      : {};
     try {
       return await main(argv, io, hooks);
     } finally {

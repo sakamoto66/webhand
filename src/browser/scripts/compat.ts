@@ -84,4 +84,17 @@ export const COMPAT = `(() => {
       });
     }
   }
+  if (typeof HTMLTableElement !== 'undefined') {
+    define(HTMLTableElement.prototype, 'caption', {
+      get() { return this.querySelector(':scope > caption'); },
+    });
+  }
+  try {
+    if (document.head && !document.getElementById('__webhandCompatStyle')) {
+      const style = document.createElement('style');
+      style.id = '__webhandCompatStyle';
+      style.textContent = ':where(a[href]:not([hidden])) { display: inline-block; }';
+      document.head.appendChild(style);
+    }
+  } catch (e) {}
 })()`;
