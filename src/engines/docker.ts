@@ -126,8 +126,6 @@ export interface DockerEngineSpec {
   defaultDockerArgs?: string[];
   /** On Linux, used instead of `-p` so the container can reach host loopback services safely on 127.0.0.1. */
   hostNetworkArgs?: (hostPort: number) => string[];
-  /** On Linux with hostNetworkArgs, overrides `command` so the container listens on the chosen hostPort. */
-  hostNetworkCommand?: (hostPort: number) => string[];
   /** Seconds to wait for graceful `docker stop` before `docker rm -f` (e.g. so CloakBrowser releases its license seat). */
   gracefulStopSeconds?: number;
   /** Minimum startup timeout in ms for managed containers (e.g. cold binary download on first launch). */
@@ -255,11 +253,7 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
         for (;;) {
           const hostPort = await freePort();
           const container = `webhand-${spec.id}-${randomBytes(4).toString("hex")}`;
-          const commandArgs = commandOverride
-            ? parseDockerArgs(commandOverride)
-            : hostArgsFn && spec.hostNetworkCommand
-              ? spec.hostNetworkCommand(hostPort)
-              : (spec.command ?? []);
+          const commandArgs = commandOverride ? parseDockerArgs(commandOverride) : (spec.command ?? []);
           const networkArgs = hostArgsFn
             ? hostArgsFn(hostPort)
             : useUserHostNetwork

@@ -1,5 +1,5 @@
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { SessionError } from "../core/errors.ts";
 import { dockerEngine } from "./docker.ts";
@@ -41,7 +41,9 @@ export const cloakbrowserProbes = {
   },
   async withStartLock<T>(fn: () => Promise<T>): Promise<T> {
     if (process.env.VITEST) return fn();
-    const lockPath = join(tmpdir(), "webhand-cloakbrowser-start.lock");
+    const lockDir = join(homedir(), ".webhand", "state");
+    mkdirSync(lockDir, { recursive: true, mode: 0o700 });
+    const lockPath = join(lockDir, "cloakbrowser-start.lock");
     const deadline = cloakbrowserProbes.now() + seatWaitMs() + 120_000;
     for (;;) {
       try {
@@ -122,8 +124,6 @@ export const cloakbrowser = dockerEngine({
   image: "cloakhq/cloakbrowser",
   containerPort: 9222,
   command: ["cloakserve"],
-  hostNetworkArgs: () => ["--network", "host"],
-  hostNetworkCommand: (port) => ["cloakserve", `--port=${port}`],
   gracefulStopSeconds: 12,
   minStartupMs: MIN_STARTUP_MS,
   wrapStart: (fn) => cloakbrowserProbes.withStartLock(fn),
