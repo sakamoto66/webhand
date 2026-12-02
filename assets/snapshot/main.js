@@ -32,7 +32,8 @@
   for (const line of shown.taken) if (line.region) line.region.shown_chars += line.shown;
   const height = document.documentElement.scrollHeight;
   const formFields = fresh.formFieldsKey();
-  const page_key = [...fresh.viewportKey(), formFields];
+  // Clone formFields so marker and page_key share no array references (some CDP serializers mark shared refs circular).
+  const page_key = [...fresh.viewportKey(), formFields.map((row) => [...row])];
 
   const guards = {};
   for (const action of actions) {
