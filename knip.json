@@ -17,5 +17,5 @@
     "tests/**/*.test.ts"
   ],
   "project": ["src/**/*.ts", "tests/**/*.ts", "tasks/**/*.ts", "research/**/*.ts", "scripts/**/*.ts"],
-  "ignoreBinaries": ["agy", "herdr", "pgrep", "pi", "uvx", "opencode", "sqlite3"]
+  "ignoreBinaries": ["agy", "herdr", "pi", "uvx", "opencode", "sqlite3"]
 }

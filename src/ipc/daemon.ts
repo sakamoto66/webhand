@@ -52,7 +52,7 @@ async function attach(
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: RPC parameters are untyped JSON forwarded to Browser methods.
-type RpcHandler = (browser: Browser, params: any[], stop: () => void) => Promise<unknown> | unknown;
+type RpcHandler = (browser: Browser, params: any[]) => Promise<unknown> | unknown;
 
 const HANDLERS: Record<Method, RpcHandler> = {
   version: (b) => b.version,
@@ -83,10 +83,6 @@ const HANDLERS: Record<Method, RpcHandler> = {
     await b.guardDocuments(allow);
     return null;
   },
-  shutdown: (_b, _params, stop) => {
-    setImmediate(stop);
-    return null;
-  },
 };
 
 async function run(
@@ -98,7 +94,7 @@ async function run(
   startupMs: number,
 ): Promise<void> {
   const engineDef = engineFor(engine);
-  const compat = engineDef.serve?.compat ?? engineDef.compat ?? false;
+  const compat = engineDef.serve?.compat ?? false;
   let child: ChildProcess | null = null;
   let relay: CdpRelay | null = null;
   let browser: Browser;
@@ -144,7 +140,7 @@ async function run(
       const handler = Object.hasOwn(HANDLERS, request.method) ? HANDLERS[request.method as Method] : null;
       if (!handler) throw new Error(`Unknown method ${request.method}`);
       browser.view = request.view;
-      return { id: request.id, result: await handler(browser, request.params, () => void stop()) };
+      return { id: request.id, result: await handler(browser, request.params) };
     } catch (error) {
       return { id: request.id, error: failure(error) };
     }

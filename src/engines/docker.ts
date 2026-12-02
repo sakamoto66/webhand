@@ -138,9 +138,7 @@ export interface DockerEngineSpec {
   onStartFailure?: (error: unknown) => Promise<boolean>;
   passEnv?: string[];
   endpoint: (hostPort: number) => string;
-  compat?: boolean;
   dedupeTargets?: boolean;
-  guardsDocuments?: boolean;
   env: {
     urls: string[];
     image?: string;
@@ -167,13 +165,12 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
   return {
     id: spec.id,
     label: spec.label,
-    compat: spec.compat ?? false,
     dedupeTargets: spec.dedupeTargets ?? false,
     capabilities: {
       localFiles: false,
       har: false,
       explore: false,
-      allowedDomains: spec.guardsDocuments ?? false,
+      allowedDomains: false,
     },
     async start(options: StartOptions): Promise<State> {
       rejectWindowAndProfile(spec.label, options);
@@ -330,10 +327,9 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
       }
     },
     async attach(state, url, view) {
-      if (!spec.guardsDocuments) rejectAllowedDomains(spec.label, state);
+      rejectAllowedDomains(spec.label, state);
       const remote = await RemoteBrowser.connect(state.socket, view ?? null);
       try {
-        if (state.allowed_domains?.length) await remote.guardDocuments(state.allowed_domains);
         if (url) await remote.goto(url);
       } catch (error) {
         await remote.close();
