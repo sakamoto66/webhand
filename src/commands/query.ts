@@ -95,35 +95,41 @@ async function produceCompactAnswer(
 }
 
 async function commandQuery(args: Args): Promise<number> {
-  const startArgs: Args = {
-    ...args,
+  // Only what the options of `query` give; the rest is fixed: read-only, headless, a new plan with nothing saved.
+  const { state } = await startSession({
+    goal: args.goal,
+    url: args.url,
+    step: args.step,
+    value: args.value,
+    expect: args.expect,
+    session: args.session,
+    auth: args.auth,
     read_only: true,
+    allow_control: [],
     explore: false,
     allow_domain: [],
     max_total_actions: null,
     file: [],
     download_dir: null,
-    batch: null,
-    compare: null,
-    collect: null,
-    more: null,
-    recover: true,
+    har: null,
     service: null,
     runbook: null,
+    batch: null,
     param: [],
     allow_draft: false,
     focus: [],
     skip: [],
     read: [],
-    allow_control: [],
-    har: null,
+    compare: null,
+    collect: null,
+    more: null,
+    recover: true,
     headed: false,
     engine: process.env.WEBHAND_ENGINE ?? "auto",
     max_attempts: DEFAULT_ATTEMPTS,
     max_actions: Budget.MAX_ACTIONS,
     max_decisions: Budget.MAX_DECISIONS,
-  };
-  const { state } = await startSession(startArgs);
+  });
   const policy = deps.policy();
   const browser = await attach(state, null, browserView(state));
   const recorder = new Recorder(state.log);
