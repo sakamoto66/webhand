@@ -30,8 +30,8 @@ const USAGE = `usage: node research/progress.ts [--tasks LIST | --research N --w
 Shows the progress of /webhand-research and /webhand-webarena-research runs, from another terminal. The board
 (default) counts runs per skill against the plan, lists the open runs and whether they move, and redraws every second.
 
-  --tasks LIST    the planned runs: task names and WebArena IDs, comma-separated (a name twice is two runs),
-                  e.g. --tasks hotel_filter,qty_stepper,94,157
+  --tasks LIST    the planned runs: task names and webarena/ID, comma-separated (a name twice is two runs),
+                  e.g. --tasks hotel_filter,qty_stepper,webarena/94,webarena/157
   --research N    planned /webhand-research runs (any task); with --webarena N for WebArena runs
   --total N       planned runs of either skill
                   With no plan, the board shows no totals, not started, or ETA.
@@ -93,7 +93,7 @@ export async function progress(argv: string[], io: IO, deps: Deps = realDeps): P
     else if (arg === "--log" && value) logArg = resolve(argv[++i]);
     else if (arg === "--tasks" && value) {
       tasks = parseTaskList(argv[++i]);
-      if (!tasks.length) return fail("--tasks needs task names or WebArena IDs");
+      if (!tasks.length) return fail("--tasks needs task names or webarena/ID");
       given.push(`--tasks ${tasks.length}`);
     } else if ((arg === "--research" || arg === "--webarena" || arg === "--total") && count(value) !== null) {
       const n = count(argv[++i]) as number;

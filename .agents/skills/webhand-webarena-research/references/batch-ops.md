@@ -11,7 +11,7 @@
 
 ## More than one task
 
-`research/batch.ts` runs each task in its own new Claude Code session, three at a time in a new herdr tab with a `research/progress.ts` pane, then runs `eval` and `report`. Do not start webhand sessions yourself.
+`research/batch.ts` runs each task in its own new Claude Code session, three at a time in a new herdr tab with a `research/progress.ts` pane, then runs `eval` and `report`. Do not start webhand sessions yourself. Name a WebArena task `webarena/ID` in the same `--tasks` list as any `tasks/` names; `--webarena ID` still means the same thing, so both kinds can run in one batch.
 
 1. Run `doctor` and `list` (above) to check the environment and get the IDs and intents.
 2. Choose `--serial`: every task whose intent could change data on a site (create, update, delete, cancel, approve, set, send, and the like), and every one you are unsure about. Judge from the public intent only. These run one at a time after all the others, because tasks on a site share its container.
@@ -19,7 +19,7 @@
 4. Run from the repository root, as a background command, and wait for it to end:
 
    ```bash
-   node research/batch.ts --webarena ID,ID,... --serial ID,ID --model claude-sonnet-5-5 --out DIR
+   node research/batch.ts --tasks webarena/ID,webarena/ID,... --serial webarena/ID,webarena/ID --model claude-sonnet-5-5 --out DIR
    ```
 
    Use another `--model` or `--parallel N` only when the user asks. `DIR` is a new folder outside the repository or ignored by git (such as `runs/webarena/NAME`); the same `DIR` again runs only the tasks without a line in `DIR/results.jsonl`. It stops on uncommitted or untracked files. Dataset and config paths come from the environment (`WEBARENA_DATASET`, `WEBARENA_CONFIG`), which it passes to every session. When the user asks for screenshots, prefix the command with `WEBHAND_SCREENSHOTS=1`; the batch then writes the HTML report (above: add the notes after it).

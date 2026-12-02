@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { reply } from "../research/auto-answer.ts";
+import piDeny from "../research/batch/agents/pi-deny.ts";
 import { batch, type Deps, detectCallerAgent } from "../research/batch.ts";
 import { readEvents, tmpPath } from "./helpers.ts";
 
@@ -61,10 +62,10 @@ function fake(verified: Record<string, boolean>, status = "idle") {
       if (args[1] === "run") {
         const command = args[3];
         if (command.includes("research/progress.ts")) return "";
-        const id = /'\/webhand-webarena-research (\d+) /.exec(command)?.[1];
+        const id = /(?:skill:)?webhand-webarena-research (\d+) /.exec(command)?.[1];
         const out = /Pass --out-dir (\S+) to start/.exec(command)?.[1];
         const home = /'WEBHAND_HOME=([^']+)'/.exec(command)?.[1] as string;
-        const task = /'\/webhand-research (\S+) \(session: new\)'/.exec(command)?.[1] as string;
+        const task = /webhand-research (\S+) \(session: new\)/.exec(command)?.[1] as string;
         const session = /'--session-id' '([^']+)'/.exec(command)?.[1];
         if (session) {
           write(
@@ -97,6 +98,8 @@ function fake(verified: Record<string, boolean>, status = "idle") {
     agyVersion: () => "1.5.20",
     opencodeDb,
     opencodeVersion: () => "1.0.0",
+    piDir: tmpPath(),
+    piVersion: () => "1.7.0",
     webarenaIds: () => [0, 11, 423],
     webarena(args) {
       scored.push(args);
@@ -111,7 +114,7 @@ function fake(verified: Record<string, boolean>, status = "idle") {
     out: (text) => output.push(text),
   };
   const runs = () => calls.filter((args) => args[1] === "run").map((args) => args[3]);
-  const commands = () => runs().filter((command) => /'(?:claude|agy|opencode)'/.test(command));
+  const commands = () => runs().filter((command) => /'(?:claude|agy|opencode|pi)'/.test(command));
   const board = () => runs().filter((command) => command.includes("research/progress.ts"));
   return { deps, calls, output, commands, board, scored, agyDir };
 }
@@ -298,6 +301,45 @@ describe("research/batch.ts", () => {
     expect(events).toContain("RUNS 3/3");
   });
 
+  it("runs tasks/ and WebArena tasks from one list, and --tasks and --webarena together", async () => {
+    const out = tmpPath();
+    const herdr = fake({ hotel_filter: true });
+    await batch(
+      [
+        "--tasks",
+        "hotel_filter,webarena/0",
+        "--webarena",
+        "11",
+        "--serial",
+        "webarena/11",
+        "--parallel",
+        "2",
+        "--model",
+        "m",
+        "--out",
+        out,
+      ],
+      herdr.deps,
+    );
+    const rows = readEvents(join(out, "results.jsonl"));
+    const byTask = Object.fromEntries(rows.map((row) => [row.task, row]));
+    expect(byTask.hotel_filter).toMatchObject({ verified: true, status: null });
+    expect(byTask.webarena_0).toMatchObject({ verified: null, status: "done", serial: false });
+    expect(byTask.webarena_11).toMatchObject({ verified: null, status: "done", serial: true });
+    expect(herdr.board()[0]).toContain("'--tasks' 'hotel_filter,webarena_0,webarena_11'");
+    expect(herdr.scored.map((args) => args[0])).toEqual(["eval", "report"]);
+    expect(herdr.scored[0].at(-1)).toBe("0,11");
+    expect(herdr.output).toContain("VERIFIED 1/1 (100%)");
+    expect(herdr.output).toContain("RUNS 2/2 reached run_end");
+    // Only the WebArena runs are kept from the answer files.
+    const guarded = herdr
+      .commands()
+      .map((command) => JSON.parse(/'--settings' '(.*)'$/.exec(command)?.[1] as string))
+      .filter((settings) => settings.permissions);
+    expect(guarded).toHaveLength(2);
+    expect(guarded[0].permissions.deny).toContain(`Read(/${out}/**)`);
+  });
+
   it("keeps a WebArena session from the answer files and answers its questions", async () => {
     const out = tmpPath();
     const herdr = fake({});
@@ -362,14 +404,26 @@ describe("research/batch.ts", () => {
 
   it.each([
     [["--webarena", "7"], "Unknown WebArena task ID"],
-    [["--webarena", "0", "--repeat", "2"], "--repeat is not for --webarena"],
+    [["--tasks", "webarena/7"], "Unknown WebArena task ID"],
+    [["--tasks", "foo/1"], "Unknown task kind"],
+    [["--webarena", "0", "--repeat", "2"], "--repeat is not for WebArena"],
+    [["--tasks", "webarena/0", "--repeat", "2"], "--repeat is not for WebArena"],
     [["--webarena", "0,0"], "twice"],
+    [["--tasks", "webarena/0,webarena/0"], "twice"],
     [["--webarena", "0", "--serial", "11"], "not run"],
-    [["--webarena", "0", "--tasks", "hotel_filter"], "usage:"],
+    [["--tasks", "hotel_filter", "--serial", "webarena/11"], "not run"],
+    [["--tasks", ","], "usage:"],
+    [["--webarena", ","], "usage:"],
     [["--webarena", "0", "--parallel", "0"], "usage:"],
   ])("refuses %j", async (more, message) => {
     const { deps, calls } = fake({});
     await expect(batch([...more, "--model", "m", "--out", tmpPath()], deps)).rejects.toThrow(message);
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses a batch with no tasks", async () => {
+    const { deps, calls } = fake({});
+    await expect(batch(["--model", "m", "--out", tmpPath()], deps)).rejects.toThrow("usage:");
     expect(calls).toEqual([]);
   });
 
@@ -712,6 +766,33 @@ describe("research/batch.ts", () => {
     await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", tmpPath()], herdr.deps);
     expect(herdr.commands()[0]).not.toContain("'--model'");
   });
+
+  it("starts pi with /skill: prompts, no model unless named, and its guard only for WebArena", async () => {
+    const out = tmpPath();
+    const research = fake({ hotel_filter: true });
+    await batch(["--tasks", "hotel_filter", "--agent", "pi", "--out", out], research.deps);
+    const one = research.commands()[0];
+    expect(one).toContain("'pi' '--approve'");
+    expect(one).toContain("'/skill:webhand-research hotel_filter (session: new)'");
+    expect(one).not.toContain("'--model'");
+    expect(one).not.toContain("pi-deny.ts");
+    expect(readEvents(join(out, "results.jsonl"))[0]).toMatchObject({ agent: "pi", model: null, verified: true });
+
+    const webarenaOut = tmpPath();
+    const webarena = fake({});
+    await batch(
+      ["--webarena", "0", "--agent", "pi", "--model", "anthropic/claude", "--out", webarenaOut],
+      webarena.deps,
+    );
+    const command = webarena.commands()[0];
+    expect(command).toContain("'--model' 'anthropic/claude'");
+    expect(command).toContain("'/skill:webhand-webarena-research 0 (session: new)");
+    expect(command).toContain("pi-deny.ts");
+    const deny = JSON.parse(/'WEBHAND_PI_DENY=([^']+)'/.exec(command)?.[1] ?? "{}");
+    expect(deny.paths).toContain(webarenaOut);
+    expect(deny.commands).not.toContain(webarenaOut);
+    expect(deny.patterns).toContain("eval_result\\.json");
+  });
 });
 
 describe("detectCallerAgent", () => {
@@ -723,6 +804,8 @@ describe("detectCallerAgent", () => {
     expect(detectCallerAgent({ ANTIGRAVITY_SOURCE_METADATA: "1", CLAUDECODE: "1" }, neverCalled, 100)).toBe("agy");
     expect(detectCallerAgent({ CLAUDECODE: "1" }, neverCalled, 100)).toBe("claude");
     expect(detectCallerAgent({ CLAUDE_CODE_SESSION_ID: "sess-1" }, neverCalled, 100)).toBe("claude");
+    expect(detectCallerAgent({ AI_AGENT: "pi" }, neverCalled, 100)).toBe("pi");
+    expect(detectCallerAgent({ PI_CODING_AGENT: "true" }, neverCalled, 100)).toBe("pi");
     expect(neverCalled).not.toHaveBeenCalled();
   });
 
@@ -733,6 +816,8 @@ describe("detectCallerAgent", () => {
     ["antigravity-cli", "agy"],
     ["claude", "claude"],
     ["claude-code", "claude"],
+    ["pi", "pi"],
+    ["pi-coding-agent", "pi"],
   ] as const)("detects %s from process comm as %s", (comm, expected) => {
     const read = fromTable({ 50: { comm: "node", ppid: 40 }, 40: { comm: "bash", ppid: 30 }, 30: { comm, ppid: 1 } });
     expect(detectCallerAgent({}, read, 50)).toBe(expected);
@@ -787,5 +872,35 @@ describe("detectCallerAgent", () => {
     // 10th node itself (index 9) is still checked.
     deepTable[91] = { comm: "agy", ppid: 90 };
     expect(detectCallerAgent({}, fromTable(deepTable), 100)).toBe("agy");
+  });
+});
+
+describe("pi WebArena guard", () => {
+  it("blocks answer files and other runs, but allows the run's own --out-dir command", () => {
+    vi.stubEnv(
+      "WEBHAND_PI_DENY",
+      JSON.stringify({
+        paths: ["/repo/state", "/home/u/.webhand/runs", "/out"],
+        commands: ["/repo/state", "/home/u/.webhand/runs"],
+        patterns: ["webarena-verified.*\\.json", "eval_result\\.json"],
+      }),
+    );
+    type Handler = (event: { toolName: string; input: Record<string, unknown> }) => unknown;
+    let handler: Handler = () => undefined;
+    piDeny({
+      on: (_event, fn) => {
+        handler = fn;
+      },
+    });
+    const call = (input: Record<string, unknown>) => handler({ toolName: "bash", input });
+    try {
+      expect(call({ path: "/out/0/webhand.jsonl" })).toMatchObject({ block: true });
+      expect(call({ path: "/repo/state/session.json" })).toMatchObject({ block: true });
+      expect(call({ command: "node research/webhand.ts x --out-dir /out" })).toBeUndefined();
+      expect(call({ command: "cat /home/u/.webhand/runs/r/x.jsonl" })).toMatchObject({ block: true });
+      expect(call({ command: "cat webarena-verified_0.json" })).toMatchObject({ block: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

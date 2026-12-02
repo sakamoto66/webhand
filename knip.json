@@ -10,11 +10,12 @@
     "research/drilldown-probe.ts",
     "research/progress.ts",
     "research/auto-answer.ts",
+    "research/batch/agents/pi-deny.ts",
     "research/shared.ts",
     "tasks/*.ts",
     "scripts/*.ts",
     "tests/**/*.test.ts"
   ],
   "project": ["src/**/*.ts", "tests/**/*.ts", "tasks/**/*.ts", "research/**/*.ts", "scripts/**/*.ts"],
-  "ignoreBinaries": ["agy", "herdr", "pgrep", "uvx", "opencode", "sqlite3"]
+  "ignoreBinaries": ["agy", "herdr", "pgrep", "pi", "uvx", "opencode", "sqlite3"]
 }

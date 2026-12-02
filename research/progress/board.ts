@@ -139,13 +139,13 @@ function rowTag(run: Pick<Run, "arm" | "git" | "engine">, ctx: RowTagContext): s
   return parts.length ? `  [${clip(parts.join(" "), 40)}]` : "";
 }
 
-/** `hotel_filter,94,webarena_95` → task names; a WebArena ID becomes webarena_ID. */
+/** `hotel_filter,webarena/94,webarena_95` → task names; webarena/ID becomes webarena_ID. */
 export function parseTaskList(text: string): string[] {
   return text
     .split(",")
     .map((name) => name.trim())
     .filter(Boolean)
-    .map((name) => (/^\d+$/.test(name) ? `webarena_${name}` : name));
+    .map((name) => (name.startsWith("webarena/") ? `webarena_${name.slice("webarena/".length)}` : name));
 }
 
 /** Only the top-level score and status. The file also holds the expected answers; nothing else is kept or shown. */
