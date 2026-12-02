@@ -98,6 +98,7 @@ export async function openPage(
           state.plan.attempt,
           "restart",
           state.page.url,
+          0,
         );
       } finally {
         recorder.close();

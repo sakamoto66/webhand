@@ -426,9 +426,9 @@ describe("research/webarena html report", () => {
 
     writeFileSync(join(workDir, "notes.json"), JSON.stringify({ 7: { ok_until: 1, summary: "Save <failed>" } }));
     await wa("html", "--out-dir", workDir, "--config", config);
-    expect(read("7/7.html")).toContain('<section class="slide" id="s1"><div class="step ok">');
-    expect(read("7/7.html")).toContain('<section class="slide" id="s2"><div class="step problem">');
-    expect(read("7/7.html")).toContain('<a class="problem" href="#s2" title="Save">2</a>');
+    expect(read("7/7.html")).toContain('<section class="slide" id="s1-1" data-attempt="1"><div class="step ok">');
+    expect(read("7/7.html")).toContain('<section class="slide" id="s1-2" data-attempt="1"><div class="step problem">');
+    expect(read("7/7.html")).toContain('<a class="problem" href="#s1-2" title="Save">2</a>');
     expect(read("index.html")).toContain("Save &lt;failed&gt;");
 
     const plan = [{ attempt: 1, item: 1, state: "met", step: 1, evidence: "<list>" }];
@@ -436,7 +436,7 @@ describe("research/webarena html report", () => {
     await wa("html", "--output-dir", workDir, "--config", config);
     const checked = read("7/7.html");
     expect(checked).toContain(
-      '<td class="met">達成</td><td class="strip"><a href="#s1">1</a></td><td>&lt;list&gt;</td>',
+      '<td class="met">達成</td><td class="strip"><a href="#s1-1">1</a></td><td>&lt;list&gt;</td>',
     );
     expect(checked).toContain('<span class="met">計画 1 達成</span>');
 
@@ -446,6 +446,54 @@ describe("research/webarena html report", () => {
 
     writeFileSync(join(workDir, "notes.json"), JSON.stringify({ 7: {} }));
     expect(await waExit("html", "--output-dir", workDir, "--config", config)).toContain('needs a "summary"');
+  });
+
+  test("numbers each attempt from zero and links plan checks to local step numbers", async () => {
+    const task = join(workDir, "7");
+    const screenshots = join(task, "webhand-screenshots");
+    mkdirSync(screenshots, { recursive: true });
+    for (const file of ["step-0000-attempt-1.png", "step-0001-attempt-1.png", "step-0002-attempt-2.png"]) {
+      writeFileSync(join(screenshots, file), "png");
+    }
+    const events = [
+      { type: "run_start", goal: "Inspect both attempts" },
+      { type: "plan", attempt: 1, steps: ["1. Open the first page"] },
+      { type: "screenshot", step: 0, attempt: 1, after: "start", file: "webhand-screenshots/step-0000-attempt-1.png" },
+      { type: "step", step: 1, attempt: 1, operation: "CLICK", action: "Open first" },
+      { type: "screenshot", step: 1, attempt: 1, after: "action", file: "webhand-screenshots/step-0001-attempt-1.png" },
+      { type: "attempt_end", attempt: 1, outcome: "STUCK", reason: "try another route" },
+      { type: "plan", attempt: 2, steps: ["1. Open the second page"] },
+      { type: "step", step: 2, attempt: 2, operation: "CLICK", action: "Open second" },
+      { type: "screenshot", step: 2, attempt: 2, after: "action", file: "webhand-screenshots/step-0002-attempt-2.png" },
+      { type: "run_end", status: "done", attempts: 2, reason: "shown" },
+    ];
+    writeFileSync(join(task, "webhand.jsonl"), events.map((x) => JSON.stringify(x)).join("\n"));
+    writeFileSync(join(task, "eval_result.json"), JSON.stringify({ score: 1, status: "success" }));
+    writeFileSync(
+      join(workDir, "notes.json"),
+      JSON.stringify({
+        7: {
+          summary: "done",
+          plan: [{ attempt: 2, item: 1, state: "met", step: 2, evidence: "second page shown" }],
+        },
+      }),
+    );
+    const config = join(workDir, "config.json");
+    writeFileSync(config, "{}");
+
+    await wa("html", "--output-dir", workDir, "--config", config);
+    const html = readFileSync(join(workDir, "7", "7.html"), "utf8");
+    expect(html).toContain('<a class="" href="#s1-0" title="画面(開始、試行 1)">0</a>');
+    expect(html).toContain('<a class="" href="#s1-1" title="Open first">1</a>');
+    expect(html).toContain('<a class="" href="#s2-0" title="画面(試行 2 開始)">0</a>');
+    expect(html).toContain('<a class="" href="#s2-1" title="Open second">1</a>');
+    expect(html).toContain('<b class="attempt-label">試行 1</b>');
+    expect(html).toContain('<b class="attempt-label">試行 2</b>');
+    expect(html).toContain("前の試行の最終画面を再利用");
+    expect(html).toContain('<td class="met">達成</td><td class="strip"><a href="#s2-1">1</a></td>');
+    expect(html).toContain("<b>ステップ 1</b> (試行 2)");
+    expect(html.indexOf('data-plan-attempt="2"')).toBeLessThan(html.indexOf('<div class="slider">'));
+    expect(html).toContain("plan.hidden = plan.dataset.planAttempt !== attempt;");
   });
 });
 

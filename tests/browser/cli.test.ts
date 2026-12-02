@@ -515,6 +515,15 @@ test("with WEBHAND_SCREENSHOTS=1 the start page and each action are captured; st
     [5, 1, "action"],
     [5, 2, "restart"],
   ]);
+  expect(shots.map((e) => [e.display_step, basename(e.file)])).toEqual([
+    [0, "step-0000-attempt-1.png"],
+    [1, "step-0001-attempt-1.png"],
+    [2, "step-0002-attempt-1.png"],
+    [3, "step-0003-attempt-1.png"],
+    [4, "step-0004-attempt-1.png"],
+    [5, "step-0005-attempt-1.png"],
+    [0, "step-0000-attempt-2.png"],
+  ]);
   expect(new Set(shots.map((e) => e.file)).size).toBe(shots.length);
   for (const shot of shots) expect(existsSync(join(log, "..", shot.file))).toBe(true);
 });

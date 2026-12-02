@@ -5,7 +5,7 @@ import { pageEvent, type Recorder, type ScreenshotAfter, safeUrl } from "../core
 import { type Action, Decision, type HistoryEntry, type Page, StalePage, type Value } from "../core/types.ts";
 import { dateShape } from "../core/value-shape.ts";
 import type { SiteMemory } from "../storage/memory.ts";
-import { samePage } from "./guards.ts";
+import { actionsIn, samePage } from "./guards.ts";
 import { type Actor, MISSING, STALE } from "./outcomes.ts";
 
 export type OnChange = (page: Page) => void;
@@ -53,13 +53,14 @@ export async function captureScreenshot(
   attempt: number,
   after: ScreenshotAfter,
   url: unknown,
+  displayStep = step,
 ): Promise<void> {
   if (process.env.WEBHAND_SCREENSHOTS !== "1" || !browser.screenshot) return;
   try {
-    recorder.screenshot(step, attempt, after, await browser.screenshot(), url);
+    recorder.screenshot(step, attempt, after, await browser.screenshot(), url, displayStep);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    recorder.event("screenshot_failed", { step, attempt, error: message });
+    recorder.event("screenshot_failed", { step, display_step: displayStep, attempt, error: message });
   }
 }
 
@@ -129,7 +130,15 @@ export async function execute(
     recorder.event("window_ignored", { step: step.step, attempt: options.attempt, urls: asked.map(safeUrl) });
   }
   if (step.page_changed) recorder.event("page", pageEvent(newPage, options.attempt));
-  await captureScreenshot(browser, recorder, step.step, options.attempt, "action", newPage.url);
+  await captureScreenshot(
+    browser,
+    recorder,
+    step.step,
+    options.attempt,
+    "action",
+    newPage.url,
+    actionsIn(history, options.attempt).length,
+  );
   onChange(newPage);
   return newPage;
 }
