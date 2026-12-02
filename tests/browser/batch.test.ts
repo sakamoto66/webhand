@@ -128,7 +128,7 @@ test("batch runs multiple rows end-to-end on real Chrome, blocks retries on done
   expect(init.code).toBe(OK);
 
   // Row 1: start -> run -> finish done
-  const s1 = await cli("start", "--batch", "hotels", "--chrome", "linux");
+  const s1 = await cli("start", "--batch", "hotels");
   expect(s1.code).toBe(OK);
   expect(s1.out).toContain("BATCH: hotels row 1/2");
 
@@ -148,10 +148,10 @@ test("batch runs multiple rows end-to-end on real Chrome, blocks retries on done
   expect(f1.out).toContain("batch=hotels row=1/2 next=2");
 
   // Refuses to re-run already done row 1
-  expect(await cliExit("start", "--batch", "hotels:1", "--chrome", "linux")).toContain("already done");
+  expect(await cliExit("start", "--batch", "hotels:1")).toContain("already done");
 
   // Row 2: simulate UNCERTAIN -> finish records uncertain -> refuses retry
-  const s2 = await cli("start", "--batch", "hotels", "--chrome", "linux");
+  const s2 = await cli("start", "--batch", "hotels");
   expect(s2.code).toBe(OK);
   expect(s2.out).toContain("BATCH: hotels row 2/2");
   const activeState = session.load();
@@ -164,8 +164,8 @@ test("batch runs multiple rows end-to-end on real Chrome, blocks retries on done
   expect(f2.code).toBe(OK);
   expect(f2.out).toContain("batch=hotels row=2/2 batch_done=true");
 
-  expect(await cliExit("start", "--batch", "hotels:2", "--chrome", "linux")).toContain("ended UNCERTAIN");
-  expect(await cliExit("start", "--batch", "hotels", "--chrome", "linux")).toContain("no pending rows left");
+  expect(await cliExit("start", "--batch", "hotels:2")).toContain("ended UNCERTAIN");
+  expect(await cliExit("start", "--batch", "hotels")).toContain("no pending rows left");
 
   // Status table + JSON
   const st = await cli("batch", "status", "hotels");
@@ -184,7 +184,7 @@ test("batch runs multiple rows end-to-end on real Chrome, blocks retries on done
   const init2 = await cli("batch", "init", "drift", "--runbook", "stay/search", "--input", inputJson);
   expect(init2.code).toBe(OK);
   writeFileSync(inputJson, JSON.stringify([{ Destination: "Porto", Hotel: "Other" }]));
-  expect(await cliExit("start", "--batch", "drift", "--chrome", "linux")).toContain("input file changed since init");
+  expect(await cliExit("start", "--batch", "drift")).toContain("input file changed since init");
 });
 
 test("batch list, skip, clear, and option validation work cleanly", async () => {

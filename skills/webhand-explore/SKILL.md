@@ -37,7 +37,7 @@ A charter is one sentence about what to try and where, such as "Try abnormal inp
 ## 2. Explore
 
 ```
-webhand start --explore --allow-domain HOST [--allow-domain HOST2] --max-total-actions N --goal "CHARTER" --url "URL" --step "..." --value "LABEL=VALUE" [--file "LABEL=PATH"] [--auth NAME] --chrome linux
+webhand start --explore --allow-domain HOST [--allow-domain HOST2] --max-total-actions N --goal "CHARTER" --url "URL" --step "..." --value "LABEL=VALUE" [--file "LABEL=PATH"] [--auth NAME]
 webhand run
 webhand findings
 ```

@@ -9,8 +9,8 @@ import * as recorderMod from "../record.ts";
 import * as runbook from "../storage/runbook/index.ts";
 import * as session from "../storage/session.ts";
 import { getContext, OK, print } from "./context.ts";
-import { chromeOption } from "./options.ts";
-import { chooseChrome, defaultLog } from "./shared.ts";
+import { chromeEngineOption } from "./options.ts";
+import { defaultLog, resolveChromeHost } from "./shared.ts";
 import { stopSignals } from "./signals.ts";
 import type { CommandDef } from "./types.ts";
 
@@ -19,11 +19,11 @@ async function commandRecord(args: Args): Promise<number> {
   const runbookFile = runbook.path(args.name, args.scope);
   const serviceFile = runbook.servicePath(String(args.name).split("/")[0], args.scope);
   const profile = session.parseSession(args.session);
-  const [chrome, note] = chooseChrome(args.chrome);
+  const chrome = resolveChromeHost(args.engine);
   const stem = String(args.name).replaceAll("/", "-");
   const log = defaultLog(`record-${stem}`);
   getContext().log = log;
-  const chromeState = await session.startChrome({ headed: !args.headless, profile, chrome });
+  const chromeState = await session.startChrome({ headed: !args.headless, profile, engine: args.engine });
   const deadline = performance.now() + args.max_minutes * 60_000;
   let browser: Browser | null = null;
   const recorder = new Recorder(log);
@@ -54,7 +54,6 @@ async function commandRecord(args: Args): Promise<number> {
     await session.stopChrome(chromeState);
     recorder.close();
   }
-  if (note) print(`NOTE: ${note}`);
   print(`RECORDED ${quote(counts)} log=${log}`);
   print(`WRITE THE RUNBOOK TO ${runbookFile}`);
   print(`WRITE THE SERVICE INFORMATION TO ${serviceFile}`);
@@ -79,7 +78,7 @@ export const recordCommand: CommandDef = {
         help: "Where the runbook belongs: this project's .webhand or your ~/.webhand",
       },
       { name: "session", type: "string", default: "new", help: "new or profile:NAME, to demonstrate signed in" },
-      chromeOption(),
+      chromeEngineOption(),
       { name: "max-minutes", type: "float", default: 30 },
       { name: "headless", type: "boolean", hidden: true },
     ],

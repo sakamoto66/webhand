@@ -41,10 +41,9 @@ export const headlessShell: Engine = {
   async start(options) {
     // No window to sign in in, and a profile made by Chrome may be newer than this build.
     rejectWindowAndProfile("The headless shell", options);
-    if (options.chrome === "windows") throw new SessionError("The headless shell runs on Linux only");
     const executable = shellProbe.binary();
     if (!executable) throw new SessionError("chrome-headless-shell was not found (set WEBHAND_HEADLESS_SHELL)");
-    return launchChrome(executable, { ...options, shell: true });
+    return launchChrome(executable, { ...options, chrome: "linux", shell: true });
   },
   stop: stopLocal,
   attach: attachLocal,

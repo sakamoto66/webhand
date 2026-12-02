@@ -169,12 +169,12 @@ By default, `--engine auto` uses `headless-shell` when installed (for runs that 
 
 | `--engine` | Summary |
 | --- | --- |
-| `auto` | Default: `headless-shell` for headless temporary runs when installed, else `chrome` |
-| `chrome` | Local Google Chrome (Linux or WSL Windows); supports `--headed`, `[person]`, `record`, saved profiles |
+| `auto` | Default: `headless-shell` for headless temporary runs when installed, else Linux `chrome` |
+| `chrome`, `chrome:windows` | Local Google Chrome (Linux, or WSL Windows); supports `--headed`, `[person]`, `record`, saved profiles |
 | `headless-shell` | Local `chrome-headless-shell` (~half memory, Chrome-compatible layout) |
 | `lightpanda`, `obscura` | Lightweight local engines held by a session daemon |
-| `browser-run`, `kitesurf` | Remote headless Chromium / Kitesurf on Cloudflare Browser Run |
-| `cloakbrowser`, `kitesurf-docker`, `docker` | Local Docker CDP containers (managed per session or attach via `WEBHAND_*_URL`) |
+| `cloudflare:chrome`, `cloudflare:kitesurf` | Remote headless Chromium / Kitesurf on Cloudflare Browser Run |
+| `docker:cloakbrowser`, `docker:kitesurf`, `docker` | Local Docker CDP containers (managed per session or attach via `WEBHAND_*_URL`) |
 
 For full capability comparison, setup, environment variables, and limits, see [Browser engines](docs/engines.md).
 

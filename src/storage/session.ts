@@ -133,13 +133,12 @@ export function parseSession(spec: string): string | null {
 
 /** profile=null makes a new temporary folder. A saved profile is kept when the run ends. */
 export async function startChrome(
-  options: { headed?: boolean; profile?: string | null; chrome?: string; engine?: string; viewport?: Viewport } = {},
+  options: { headed?: boolean; profile?: string | null; engine?: string; viewport?: Viewport } = {},
 ): Promise<State> {
   const viewport = options.viewport ?? resolveViewport();
   return engineFor(options.engine).start({
     headed: options.headed ?? false,
     profile: options.profile ?? null,
-    chrome: options.chrome ?? "linux",
     startupMs: STARTUP_MS,
     viewport,
   });

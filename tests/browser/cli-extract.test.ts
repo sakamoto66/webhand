@@ -14,7 +14,7 @@ afterEach(async () => {
 });
 
 test("extract reads the page, prints the page's own text, and logs counts but no values", async () => {
-  await research("start", "--task", "plan_lowest", "--chrome", "linux");
+  await research("start", "--task", "plan_lowest");
   const links = await cli("extract", "table");
   expect(links.code).toBe(0);
   expect(links.out).toContain("31 | Flax | 20 GB | €12 | Choose Flax   (page, table 1, row 31)");
@@ -39,23 +39,13 @@ test("extract needs a session and a known kind", async () => {
 });
 
 test("--read-only says what it refuses, and does not mix with a person's steps, files or a stray --allow-control", async () => {
-  const started = await research("start", "--task", "plan_lowest", "--chrome", "linux", "--read-only");
+  const started = await research("start", "--task", "plan_lowest", "--read-only");
   expect(started.out).toMatch(/READ-ONLY: actions that submit a non-GET form, attach a file, or press a button/);
   await research("finish", "--status", "abandoned");
+  expect(await researchExit("start", "--task", "plan_lowest", "--allow-control", "More")).toContain(
+    "--allow-control needs --read-only",
+  );
   expect(
-    await researchExit("start", "--task", "plan_lowest", "--chrome", "linux", "--allow-control", "More"),
-  ).toContain("--allow-control needs --read-only");
-  expect(
-    await researchExit(
-      "start",
-      "--task",
-      "plan_lowest",
-      "--chrome",
-      "linux",
-      "--read-only",
-      "--step",
-      "[person] Sign in",
-      "--headed",
-    ),
+    await researchExit("start", "--task", "plan_lowest", "--read-only", "--step", "[person] Sign in", "--headed"),
   ).toContain("no [person] steps");
 });

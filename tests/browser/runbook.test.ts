@@ -102,7 +102,7 @@ test("Japanese names are names", () => {
 const HOTEL = ["--param", "city=Lisbon", "--param", "category=Design", "--param", "stay=Casa Flora"];
 
 test("a relative start_url is a file under the project", async () => {
-  await cli("start", "--runbook", "hotel/filter", "--allow-draft", "--chrome", "linux", ...HOTEL);
+  await cli("start", "--runbook", "hotel/filter", "--allow-draft", ...HOTEL);
   const state = session.load();
   expect(state?.page.title).toContain("Forma");
   expect(state?.page.url).toMatch(/tasks\/fixtures\/hotel\.html\?scenario=travel$/);
@@ -119,17 +119,7 @@ test("a draft needs explicit permission", async () => {
 });
 
 test("Jev gets the runbook plan, service facts, and params as values", async () => {
-  await research(
-    "start",
-    "--task",
-    "hotel_filter",
-    "--runbook",
-    "hotel/filter",
-    "--allow-draft",
-    "--chrome",
-    "linux",
-    ...HOTEL,
-  );
+  await research("start", "--task", "hotel_filter", "--runbook", "hotel/filter", "--allow-draft", ...HOTEL);
   ScriptedJev.moves = [["DONE", null, null]];
   await cli("run");
   const state = ScriptedJev.states[0] as { plan: { steps: string[] }; service: { facts: string[] } };
@@ -153,8 +143,6 @@ test("steps from Claude replace the runbook steps", async () => {
     "--runbook",
     "hotel/filter",
     "--allow-draft",
-    "--chrome",
-    "linux",
     "--step",
     "Search for Lisbon",
     ...HOTEL,
@@ -180,8 +168,6 @@ test("person steps are marked in Jev state", async () => {
     "--runbook",
     "demo/login",
     "--headed",
-    "--chrome",
-    "linux",
     "--param",
     "section=Reports",
     "--param",

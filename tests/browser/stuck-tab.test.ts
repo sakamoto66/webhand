@@ -104,7 +104,7 @@ async function reconnecting(...argv: string[]) {
 }
 
 async function begin(): Promise<void> {
-  const { code } = await cli("start", "--url", `${base}/`, "--goal", "probe", "--chrome", "linux");
+  const { code } = await cli("start", "--url", `${base}/`, "--goal", "probe");
   expect(code).toBe(OK);
 }
 
@@ -161,7 +161,7 @@ test("run connects again before Jev's first action", async () => {
 
 test("a saved profile connects again, finishes, and starts again", async () => {
   // Only Chrome keeps a saved profile.
-  const start = ["start", "--url", `${base}/`, "--goal", "probe", "--chrome", "linux", "--engine", "chrome"];
+  const start = ["start", "--url", `${base}/`, "--goal", "probe", "--engine", "chrome"];
   expect((await cli(...start, "--session", "profile:stuck")).code).toBe(OK);
   await openStuck("silent");
   const next = await reconnecting("observe");

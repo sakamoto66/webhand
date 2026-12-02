@@ -102,8 +102,6 @@ test("records HAR 1.2 across start, run, act, redirects, cookies, JSON API, and 
     `${baseUrl}/start?tab=main`,
     "--value",
     "Note=hello-har",
-    "--chrome",
-    "linux",
     "--har",
     harPath,
   );
@@ -213,7 +211,7 @@ test("rejects --har on unsupported engines and keeps output unchanged when --har
   );
   expect(message).toContain("--har needs Chrome or headless-shell");
 
-  const started = await cli("start", "--goal", "No har", "--url", `${baseUrl}/start`, "--chrome", "linux");
+  const started = await cli("start", "--goal", "No har", "--url", `${baseUrl}/start`);
   expect(started.out).not.toContain("HAR:");
   const finished = await cli("finish", "--status", "abandoned");
   expect(finished.out).not.toContain("har=");

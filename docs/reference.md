@@ -105,7 +105,7 @@ webhand finish --id a --status done
 
 ## Using Windows Chrome from WSL
 
-With `--chrome auto` (the default), webhand on WSL uses Windows `chrome.exe` when it can connect to it, and falls back to Linux Chrome otherwise. Use `--chrome windows` or `--chrome linux` to pin one, or set `WEBHAND_CHROME`.
+Use `--engine chrome:windows` (or set `WEBHAND_ENGINE=chrome:windows`) to launch Windows `chrome.exe` from WSL. The default (`chrome` / `auto`) uses Linux Chrome on this machine.
 
 Windows Chrome listens for debugging on Windows' 127.0.0.1, so WSL networking must be set to mirrored:
 
@@ -123,12 +123,12 @@ Then restart WSL by running `wsl --shutdown` in PowerShell. Local file URLs are 
 
 - Install: Playwright's `chromium_headless_shell` build is found in its browser cache (`~/.cache/ms-playwright`, or `PLAYWRIGHT_BROWSERS_PATH`), or set `WEBHAND_HEADLESS_SHELL` to the binary, or put `chrome-headless-shell` on `PATH`.
 - The page is 1120x780, the same as Chrome. Chrome's window includes 87px of browser UI (`--window-size=1120,867`); the shell has none, so it is started with `1120,780`. With the same window size the two read different elements.
-- No window and no saved profile (`--headed`, `[person]` steps, `record`, `profile` are refused, and `--chrome windows` does not apply). A profile made by Chrome may be newer than the shell's build.
-- It is the default for a run that needs no window and no saved profile (`--engine auto`, the default; or `WEBHAND_ENGINE`). A window (`--headed`), a saved profile, or `--chrome windows` keeps Chrome, and so does a missing shell, quietly. `--engine chrome` always uses Chrome. The `SESSION:` line says which one ran.
+- No window and no saved profile (`--headed`, `[person]` steps, `record`, `profile` are refused). A profile made by Chrome may be newer than the shell's build.
+- It is the default for a run that needs no window and no saved profile (`--engine auto`, the default; or `WEBHAND_ENGINE`). A window (`--headed`) or a saved profile keeps Linux Chrome, and so does a missing shell, quietly. `--engine chrome` always uses Linux Chrome, and `--engine chrome:windows` always uses Windows Chrome. The `SESSION:` line says which one ran.
 
 ## Lightpanda
 
-`--engine lightpanda` runs the session on [Lightpanda](https://lightpanda.io) instead of Chrome (`--engine` is `auto`, `chrome`, `headless-shell`, `lightpanda`, `obscura` or `browser-run`; the default is `auto`, or `WEBHAND_ENGINE`). `--chrome auto|linux|windows` says only where Chrome runs and does not apply to an engine. Lightpanda drops its pages when a CDP connection ends, and every webhand command connects anew, so webhand starts a small daemon (`src/ipc/daemon.ts`) that runs `lightpanda serve`, holds the one connection and page for the session, and answers the commands over an owner-only unix socket in the session's temporary folder (`state.socket`). The daemon runs the same `Browser`, so the freshness check and the no-retry rule apply as with Chrome. `finish` stops the daemon and Lightpanda together. Chrome sessions do not use the daemon.
+`--engine lightpanda` runs the session on [Lightpanda](https://lightpanda.io) instead of Chrome (`--engine` is `auto`, `chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:chrome`, `cloudflare:kitesurf`, `docker:cloakbrowser`, `docker:kitesurf`, or `docker`; the default is `auto`, or `WEBHAND_ENGINE`). Lightpanda drops its pages when a CDP connection ends, and every webhand command connects anew, so webhand starts a small daemon (`src/ipc/daemon.ts`) that runs `lightpanda serve`, holds the one connection and page for the session, and answers the commands over an owner-only unix socket in the session's temporary folder (`state.socket`). The daemon runs the same `Browser`, so the freshness check and the no-retry rule apply as with Chrome. `finish` stops the daemon and Lightpanda together. Chrome sessions do not use the daemon.
 
 Limits:
 
@@ -153,19 +153,19 @@ Limits:
 
 ## Browser Run
 
-`--engine browser-run` runs the session on Cloudflare [Browser Run](https://developers.cloudflare.com/browser-run/) (formerly Browser Rendering): a headless Chrome on Cloudflare's network, reached over CDP. Nothing runs locally and the session state has no pid. `start` creates the session (`POST .../browser-run/devtools/browser?keep_alive=1200000`), every command reconnects to it with Playwright's `connectOverCDP` and an `Authorization: Bearer` header, and `finish` deletes it. It is never chosen by `auto`.
+`--engine cloudflare:chrome` runs the session on Cloudflare [Browser Run](https://developers.cloudflare.com/browser-run/) (formerly Browser Rendering): a headless Chrome on Cloudflare's network, reached over CDP. Nothing runs locally and the session state has no pid. `start` creates the session (`POST .../browser-run/devtools/browser?keep_alive=1200000`), every command reconnects to it with Playwright's `connectOverCDP` and an `Authorization: Bearer` header, and `finish` deletes it. It is never chosen by `auto`.
 
 - Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (the "Browser Rendering - Edit" permission) as environment variables. They are read from the environment only and never saved in the session state.
 - **The pages the run opens are sent to Cloudflare**, and with `--auth` the saved login is injected into the Browser Run session. `start` says so. Tell the user before running.
 - No saved profile (`--session new` only), no window (`--headed`, `[person]` steps, `record`, `profile` are refused). `--auth` works.
 - A session closes after 60 seconds without a command unless `keep_alive` extends it; webhand asks for the longest, 20 minutes. If the session has gone, the next command fails (a change to the browser is never retried): `start` again.
 - Limits depend on the Cloudflare plan (Workers Free: 3 concurrent browsers and 10 minutes a day; Paid: 200 concurrent). Results have not been compared with Chrome; treat that as a separate experiment.
-- `--engine kitesurf` uses Cloudflare's other browser for the same API: Kitesurf, a stateless browser made for agents (beta, free behind per-account limits; not Chromium, so it reads some pages differently). Everything above applies, with one difference: Cloudflare does not allow `keep_alive` with it, so the session closes after the default 60 seconds without a command. Run the commands of a run without long pauses, or use `browser-run`. Checked with an example page, a form submit, `--auth` and screenshots. A link that opens a new window (`target=_blank`) can end the session about 3 seconds later, and the command then fails (2 of 3 tries; the third switched to the new tab). Do not rely on a second tab. Right after creation a session was also found already closed (`410 Gone`) twice, so Kitesurf, still in beta, may need a second `start`. The causes were not traced. Not for video, WebGL, bot challenges, or long signed-in sessions (Cloudflare's own list).
-- A service with `allowed_domains` is refused on `browser-run` and `kitesurf`: blocking has not been verified there. See [Allowed domains](#allowed-domains).
+- `--engine cloudflare:kitesurf` uses Cloudflare's other browser for the same API: Kitesurf, a stateless browser made for agents (beta, free behind per-account limits; not Chromium, so it reads some pages differently). Everything above applies, with one difference: Cloudflare does not allow `keep_alive` with it, so the session closes after the default 60 seconds without a command. Run the commands of a run without long pauses, or use `cloudflare:chrome`. Checked with an example page, a form submit, `--auth` and screenshots. A link that opens a new window (`target=_blank`) can end the session about 3 seconds later, and the command then fails (2 of 3 tries; the third switched to the new tab). Do not rely on a second tab. Right after creation a session was also found already closed (`410 Gone`) twice, so Kitesurf, still in beta, may need a second `start`. The causes were not traced. Not for video, WebGL, bot challenges, or long signed-in sessions (Cloudflare's own list).
+- A service with `allowed_domains` is refused on `cloudflare:chrome` and `cloudflare:kitesurf`: blocking has not been verified there. See [Allowed domains](#allowed-domains).
 
-## Docker engines (`cloakbrowser`, `kitesurf-docker`, `docker`)
+## Docker engines (`docker:cloakbrowser`, `docker:kitesurf`, `docker`)
 
-See [Browser engines](engines.md#docker-engines-cloakbrowser-kitesurf-docker-docker) for the full Docker CDP engine specification, environment variables, connection modes, and limits.
+See [Browser engines](engines.md#docker-engines-dockercloakbrowser-dockerkitesurf-docker) for the full Docker CDP engine specification, environment variables, connection modes, and limits.
 
 ## Allowed domains
 
@@ -174,10 +174,10 @@ See [Browser engines](engines.md#docker-engines-cloakbrowser-kitesurf-docker-doc
 | Engine | What is blocked during a run |
 |---|---|
 | `lightpanda` | Every page request, redirect hops and new windows included, from the first page until `finish`, between commands too. Frames: the tested version (1.1.0-nightly) did not load them |
-| `chrome`, `headless-shell` | Every page request in every tab and frame, redirect hops included, from the first page of `start`, while a webhand command is running. **Not blocked**: navigations the page makes between commands (a timer, a delayed refresh) |
+| `chrome`, `chrome:windows`, `headless-shell` | Every page request in every tab and frame, redirect hops included, from the first page of `start`, while a webhand command is running. **Not blocked**: navigations the page makes between commands (a timer, a delayed refresh) |
 | `obscura` | Refused: `start` and `replan --service` reject a service with `allowed_domains`. Redirect hops cannot be stopped there |
-| `browser-run`, `kitesurf` | Refused in the same way: blocking has not been verified |
-| `cloakbrowser`, `kitesurf-docker`, `docker` | Refused in the same way: blocking has not been verified |
+| `cloudflare:chrome`, `cloudflare:kitesurf` | Refused in the same way: blocking has not been verified |
+| `docker:cloakbrowser`, `docker:kitesurf`, `docker` | Refused in the same way: blocking has not been verified |
 
 A redirect is checked like any other page request, so every host a sign-in passes through (an SSO or identity provider) must be in the list. A refused page shows the browser's error page; a refused `start` or `replan --url` redirect ends the command with `net::ERR_BLOCKED_BY_CLIENT`.
 
@@ -194,7 +194,7 @@ If the CLI is not installed globally, read `webhand` in the table below as `npx 
 | Command | Used by | Description |
 | --- | --- | --- |
 | `webhand catalog [--service PREFIX] [--runbook NAME] [--match QUERY]` | Agent / Person | Lists known services (with `allowed_domains`), runbooks, saved checks, saved profiles, and active sessions |
-| `webhand doctor [--chrome ...] [--json]` | Person / Agent | Read-only environment check: Node.js (>= 22), `TYPESAFE_API_KEY` (never printed), Chrome/WSL, headless shell, and workspace health |
+| `webhand doctor [--engine chrome\|chrome:windows] [--json]` | Person / Agent | Read-only environment check: Node.js (>= 22), `TYPESAFE_API_KEY` (never printed), Chrome/WSL, headless shell, and workspace health |
 | `webhand start --goal G --url U --step S ... [--runbook NAME --param K=V \| --batch ID[:N]] [--service S] [--value L=V ...] [--file L=PATH ...] [--download-dir DIR] [--har PATH] [--read-only] [--explore --allow-domain H --max-total-actions N] --session ...` | Agent | Records the plan and opens the start URL in the chosen browser engine |
 | `webhand run [--value L=V] [--human-done]` | Jev | Operates the page toward the GOAL until it stops and hands control back |
 | `webhand answer --note N [--value L=V] [--file L=PATH] [--url URL]` | Agent | Answers Jev in the same attempt and runs it again, so no `run` follows: keeps history and budget; respects `allowed_domains` on `--url` |
@@ -241,16 +241,15 @@ With `--har PATH` on `start` (Chrome or `headless-shell` only), webhand runs a d
 | `TYPESAFE_MODEL` | `jev-latest` | Model name sent to the TypeSafe API |
 | `WEBHAND_HOME` | `~/.webhand` | User data root (`services/`, `memory/`, `runs/`, `state/`) |
 | `WEBHAND_RUNS_KEEP_DAYS` | `30` | `start` removes run folders older than this many days, at most once a day. `0` keeps all |
-| `WEBHAND_CHROME` | `auto` | Default for `--chrome` (`auto`, `linux`, `windows`) |
-| `WEBHAND_ENGINE` | `auto` | Default for `--engine` (`auto`, `chrome`, `headless-shell`, `lightpanda`, `obscura`, `browser-run`, `kitesurf`) |
+| `WEBHAND_ENGINE` | `auto` | Default for `--engine` (`auto`, `chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:chrome`, `cloudflare:kitesurf`, `docker:cloakbrowser`, `docker:kitesurf`, `docker`) |
 | `WEBHAND_MEMORY` | `1` | Set `0` to disable site-memory recording and offering (legacy: `WEBHAND_KNOWLEDGE`) |
 | `WEBHAND_MEMORY_USE` | `1` | Set `0` to keep recording but stop offering site memory to Jev (legacy: `WEBHAND_KNOWLEDGE_USE`) |
 | `WEBHAND_SCREENSHOTS` | *(off)* | Set `1` to save PNG screenshots alongside the run log (contains typed values; not sent to Jev) |
 | `WEBHAND_HEADLESS_SHELL` | *(auto-detect)* | Explicit path to the `chrome-headless-shell` binary |
 | `WEBHAND_OBSCURA` | *(PATH)* | Explicit path to the `obscura` binary |
 | `WEBHAND_OBSCURA_ALLOW_PRIVATE` | *(off)* | Set `1` to allow Obscura to open loopback/private addresses (local test pages only) |
-| `CLOUDFLARE_ACCOUNT_ID` | — | Required for `--engine browser-run` / `kitesurf` |
-| `CLOUDFLARE_API_TOKEN` | — | Required for `--engine browser-run` / `kitesurf` ("Browser Rendering - Edit") |
+| `CLOUDFLARE_ACCOUNT_ID` | — | Required for `--engine cloudflare:chrome` / `cloudflare:kitesurf` |
+| `CLOUDFLARE_API_TOKEN` | — | Required for `--engine cloudflare:chrome` / `cloudflare:kitesurf` ("Browser Rendering - Edit") |
 
 ### Site memory
 

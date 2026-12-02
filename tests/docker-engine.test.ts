@@ -15,12 +15,15 @@ function fakeSidecar() {
   return { pid: 999_999_999, socket: join(dir, "rpc.sock"), dir };
 }
 
-test.each(["cloakbrowser", "kitesurf-docker", "docker"])("%s has no saved profile and no window", async (engine) => {
-  await expect(session.startChrome({ engine, profile: "work" })).rejects.toThrow(/no saved profile/);
-  await expect(session.startChrome({ engine, headed: true })).rejects.toThrow(/no window/);
-});
+test.each(["docker:cloakbrowser", "docker:kitesurf", "docker"])(
+  "%s has no saved profile and no window",
+  async (engine) => {
+    await expect(session.startChrome({ engine, profile: "work" })).rejects.toThrow(/no saved profile/);
+    await expect(session.startChrome({ engine, headed: true })).rejects.toThrow(/no window/);
+  },
+);
 
-test.each(["cloakbrowser", "kitesurf-docker", "docker"])(
+test.each(["docker:cloakbrowser", "docker:kitesurf", "docker"])(
   "a missing docker binary is a SessionError for %s",
   async (engine) => {
     vi.spyOn(dockerProbes, "binary").mockReturnValue(null);
@@ -34,14 +37,14 @@ test("generic docker requires WEBHAND_DOCKER_IMAGE in managed mode", async () =>
   await expect(session.startChrome({ engine: "docker" })).rejects.toThrow(/WEBHAND_DOCKER_IMAGE/);
 });
 
-test("cloakbrowser launches cloakhq/cloakbrowser cloakserve on loopback 9222 and hides license secret", async () => {
+test("docker:cloakbrowser launches cloakhq/cloakbrowser cloakserve on loopback 9222 and hides license secret", async () => {
   vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
   const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-1");
   const startSidecar = vi.spyOn(dockerProbes, "startSidecar").mockResolvedValue(fakeSidecar());
   vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_secret_key_value");
   vi.stubEnv("WEBHAND_CLOAKBROWSER_ARGS", "--memory=2g");
 
-  const state = await session.startChrome({ engine: "cloakbrowser" });
+  const state = await session.startChrome({ engine: "docker:cloakbrowser" });
 
   expect(runContainer).toHaveBeenCalledTimes(1);
   const [bin, runArgs] = runContainer.mock.calls[0];
@@ -66,17 +69,18 @@ test("cloakbrowser launches cloakhq/cloakbrowser cloakserve on loopback 9222 and
   const sidecarOpts = startSidecar.mock.calls[0][0];
   expect(sidecarOpts.startupMs).toBeGreaterThanOrEqual(60_000);
   const daemonArgs = sidecarOpts.args("/tmp/test.sock");
-  expect(daemonArgs.slice(1, 4)).toEqual(["cloakbrowser", "--endpoint", `http://127.0.0.1:${hostPort}`]);
-  expect(state).toMatchObject({ engine: "cloakbrowser", saved_profile: null, headed: false });
-  expect(state.container).toMatch(/^webhand-cloakbrowser-[0-9a-f]{8}$/);
+  expect(daemonArgs.slice(1, 4)).toEqual(["docker:cloakbrowser", "--endpoint", `http://127.0.0.1:${hostPort}`]);
+  expect(state).toMatchObject({ engine: "docker:cloakbrowser", saved_profile: null, headed: false });
+  expect(state.container).toMatch(/^webhand-docker-cloakbrowser-[0-9a-f]{8}$/);
+  expect(state.container).not.toContain(":");
 });
 
-test("kitesurf-docker launches ghcr.io/cloudflare/kitesurf on loopback 8787 with WS endpoint", async () => {
+test("docker:kitesurf launches ghcr.io/cloudflare/kitesurf on loopback 8787 with WS endpoint", async () => {
   vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
   const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-2");
   const startSidecar = vi.spyOn(dockerProbes, "startSidecar").mockResolvedValue(fakeSidecar());
 
-  const state = await session.startChrome({ engine: "kitesurf-docker" });
+  const state = await session.startChrome({ engine: "docker:kitesurf" });
 
   const [, runArgs] = runContainer.mock.calls[0];
   let hostPort: string;
@@ -97,11 +101,12 @@ test("kitesurf-docker launches ghcr.io/cloudflare/kitesurf on loopback 8787 with
 
   const daemonArgs = startSidecar.mock.calls[0][0].args("/tmp/test.sock");
   expect(daemonArgs.slice(1, 4)).toEqual([
-    "kitesurf-docker",
+    "docker:kitesurf",
     "--endpoint",
     `ws://127.0.0.1:${hostPort}/devtools/browser`,
   ]);
-  expect(state.container).toMatch(/^webhand-kitesurf-docker-[0-9a-f]{8}$/);
+  expect(state.container).toMatch(/^webhand-docker-kitesurf-[0-9a-f]{8}$/);
+  expect(state.container).not.toContain(":");
 });
 
 test("generic docker omits -p and connects to containerPort when WEBHAND_DOCKER_ARGS uses --network=host", async () => {
@@ -162,7 +167,7 @@ test("rolls back managed container when sidecar fails to attach", async () => {
   const removeContainer = vi.spyOn(dockerProbes, "removeContainer").mockResolvedValue();
   vi.spyOn(dockerProbes, "startSidecar").mockRejectedValue(new SessionError("CloakBrowser (Docker) did not start"));
 
-  await expect(session.startChrome({ engine: "cloakbrowser" })).rejects.toThrow(/did not start/);
+  await expect(session.startChrome({ engine: "docker:cloakbrowser" })).rejects.toThrow(/did not start/);
 
   const [, runArgs] = runContainer.mock.calls[0];
   const containerName = runArgs[runArgs.indexOf("--name") + 1];
@@ -175,13 +180,13 @@ test("stop removes managed container and leaves external container alone", async
   const removeContainer = vi.spyOn(dockerProbes, "removeContainer").mockResolvedValue();
   vi.spyOn(dockerProbes, "startSidecar").mockImplementation(async () => fakeSidecar());
 
-  const managed = await session.startChrome({ engine: "kitesurf-docker" });
+  const managed = await session.startChrome({ engine: "docker:kitesurf" });
   await session.stopChrome(managed);
   expect(removeContainer).toHaveBeenCalledWith("/usr/bin/docker", managed.container);
 
   removeContainer.mockClear();
   vi.stubEnv("WEBHAND_KITESURF_DOCKER_URL", "ws://127.0.0.1:8787/devtools/browser");
-  const external = await session.startChrome({ engine: "kitesurf-docker" });
+  const external = await session.startChrome({ engine: "docker:kitesurf" });
   expect(external.container).toBeUndefined();
   await session.stopChrome(external);
   expect(removeContainer).not.toHaveBeenCalled();
@@ -193,7 +198,7 @@ test("external URL mode attaches without docker binary and validates URL scheme"
   const startSidecar = vi.spyOn(dockerProbes, "startSidecar").mockImplementation(async () => fakeSidecar());
 
   vi.stubEnv("WEBHAND_CLOAKBROWSER_URL", "http://127.0.0.1:9222");
-  await session.startChrome({ engine: "cloakbrowser" });
+  await session.startChrome({ engine: "docker:cloakbrowser" });
   expect(runContainer).not.toHaveBeenCalled();
   expect(startSidecar.mock.calls[0][0].args("/tmp/s.sock")[3]).toBe("http://127.0.0.1:9222/");
 
@@ -209,14 +214,14 @@ test("external URL mode attaches without docker binary and validates URL scheme"
 });
 
 test("chooseEngine never auto-selects Docker engines and hostName formats labels", () => {
-  const plain = { headed: false, profile: null, chrome: "auto" };
-  for (const engine of ["cloakbrowser", "kitesurf-docker", "docker"]) {
+  const plain = { headed: false, profile: null };
+  for (const engine of ["docker:cloakbrowser", "docker:kitesurf", "docker"]) {
     expect(chooseEngine(engine, plain)).toBe(engine);
     expect(chooseEngine("auto", plain)).not.toBe(engine);
   }
-  expect(hostName("cloakbrowser", "linux")).toBe("CloakBrowser (Docker)");
-  expect(hostName("kitesurf-docker", "linux")).toBe("Kitesurf (Docker)");
-  expect(hostName("docker", "linux")).toBe("Docker");
+  expect(hostName("docker:cloakbrowser")).toBe("CloakBrowser (Docker)");
+  expect(hostName("docker:kitesurf")).toBe("Kitesurf (Docker)");
+  expect(hostName("docker")).toBe("Docker");
 });
 
 test("parseDockerArgs splits quoted arguments and rejects unterminated quotes", () => {
@@ -245,15 +250,15 @@ test("cloakbrowser waits for an available license seat before launching", async 
     .mockResolvedValueOnce({ active: 1, limit: 1 })
     .mockResolvedValueOnce({ active: 0, limit: 1 });
 
-  const state = await session.startChrome({ engine: "cloakbrowser" });
+  const state = await session.startChrome({ engine: "docker:cloakbrowser" });
 
   expect(querySeats).toHaveBeenCalledTimes(3);
   expect(sleep).toHaveBeenCalledTimes(2);
   expect(runContainer).toHaveBeenCalledTimes(1);
-  expect(state.engine).toBe("cloakbrowser");
+  expect(state.engine).toBe("docker:cloakbrowser");
 });
 
-test("cloakbrowser throws a SessionError when no license seat frees within the wait budget", async () => {
+test("docker:cloakbrowser throws a SessionError when no license seat frees within the wait budget", async () => {
   vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
   const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-timeout");
   vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_full_key");
@@ -267,11 +272,13 @@ test("cloakbrowser throws a SessionError when no license seat frees within the w
   });
   vi.spyOn(cloakbrowserProbes, "querySeats").mockResolvedValue({ active: 1, limit: 1 });
 
-  await expect(session.startChrome({ engine: "cloakbrowser" })).rejects.toThrow(/session limit reached \(1\/1\)/);
+  await expect(session.startChrome({ engine: "docker:cloakbrowser" })).rejects.toThrow(
+    /session limit reached \(1\/1\)/,
+  );
   expect(runContainer).not.toHaveBeenCalled();
 });
 
-test("cloakbrowser retries launch when a concurrent start takes the last seat, but not on non-seat failures", async () => {
+test("docker:cloakbrowser retries launch when a concurrent start takes the last seat, but not on non-seat failures", async () => {
   vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
   const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-retry");
   const removeContainer = vi.spyOn(dockerProbes, "removeContainer").mockResolvedValue();
@@ -294,8 +301,8 @@ test("cloakbrowser retries launch when a concurrent start takes the last seat, b
     .mockResolvedValueOnce({ active: 1, limit: 1 }) // onStartFailure: seat taken by peer
     .mockResolvedValueOnce({ active: 0, limit: 1 }); // freed
 
-  const state = await session.startChrome({ engine: "cloakbrowser" });
-  expect(state.engine).toBe("cloakbrowser");
+  const state = await session.startChrome({ engine: "docker:cloakbrowser" });
+  expect(state.engine).toBe("docker:cloakbrowser");
   expect(runContainer).toHaveBeenCalledTimes(2);
   expect(removeContainer).toHaveBeenCalledTimes(1);
   expect(startSidecar).toHaveBeenCalledTimes(2);
@@ -305,11 +312,11 @@ test("cloakbrowser retries launch when a concurrent start takes the last seat, b
   startSidecar.mockReset().mockRejectedValue(new SessionError("CloakBrowser (Docker) did not start"));
   querySeats.mockReset().mockResolvedValue({ active: 0, limit: 1 });
 
-  await expect(session.startChrome({ engine: "cloakbrowser" })).rejects.toThrow(/did not start/);
+  await expect(session.startChrome({ engine: "docker:cloakbrowser" })).rejects.toThrow(/did not start/);
   expect(runContainer).toHaveBeenCalledTimes(1);
 });
 
-test("cloakbrowser stop performs a graceful docker stop before removing the container", async () => {
+test("docker:cloakbrowser stop performs a graceful docker stop before removing the container", async () => {
   vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
   vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-stop-cb");
   vi.spyOn(dockerProbes, "startSidecar").mockResolvedValue(fakeSidecar());
@@ -321,7 +328,7 @@ test("cloakbrowser stop performs a graceful docker stop before removing the cont
     order.push("remove");
   });
 
-  const state = await session.startChrome({ engine: "cloakbrowser" });
+  const state = await session.startChrome({ engine: "docker:cloakbrowser" });
   await session.stopChrome(state);
 
   expect(stopContainer).toHaveBeenCalledWith("/usr/bin/docker", state.container, 12);

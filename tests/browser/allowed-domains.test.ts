@@ -121,8 +121,6 @@ test("start, replan --url, answer --url, and Chrome navigation all block hosts o
     `http://127.0.0.1:${evilPort}/`,
     "--step",
     "Wait",
-    "--chrome",
-    "linux",
   );
   expect(blockedStart).toContain("outside service safe-app's allowed_domains");
   expect(evilHits).toBe(0);
@@ -138,8 +136,6 @@ test("start, replan --url, answer --url, and Chrome navigation all block hosts o
     `http://127.0.0.1:${allowedPort}/`,
     "--step",
     "Wait",
-    "--chrome",
-    "linux",
   );
   expect(started.code).toBe(OK);
   expect(started.out).toContain(
@@ -191,10 +187,10 @@ function boundedService(host = "app.test"): void {
 
 const UNENFORCED = [
   ["obscura", "Obscura"],
-  ["browser-run", "Cloudflare Browser Run"],
-  ["kitesurf", "Cloudflare Browser Run (Kitesurf)"],
-  ["cloakbrowser", "CloakBrowser (Docker)"],
-  ["kitesurf-docker", "Kitesurf (Docker)"],
+  ["cloudflare:chrome", "Cloudflare Browser Run"],
+  ["cloudflare:kitesurf", "Cloudflare Browser Run (Kitesurf)"],
+  ["docker:cloakbrowser", "CloakBrowser (Docker)"],
+  ["docker:kitesurf", "Kitesurf (Docker)"],
   ["docker", "Docker"],
 ];
 
@@ -216,7 +212,7 @@ test.each(UNENFORCED)("%s refuses a run with allowed_domains before its browser 
     "http://app.test/",
   );
   expect(refused).toBe(
-    `${label} cannot enforce service bounded's allowed_domains. Use --engine chrome, headless-shell or lightpanda`,
+    `${label} cannot enforce service bounded's allowed_domains. Use --engine chrome, chrome:windows, headless-shell or lightpanda`,
   );
   expect(startChrome).not.toHaveBeenCalled();
 });
@@ -238,7 +234,7 @@ test.each(UNENFORCED)("%s refuses replan --service that adds allowed_domains", a
   const rejected = await cli("replan", "--reason", "add the service", "--service", "bounded");
   expect(rejected.code).toBe(FAILED);
   expect(rejected.out).toContain(
-    `REJECTED: ${label} cannot enforce service bounded's allowed_domains. Use --engine chrome, headless-shell or lightpanda`,
+    `REJECTED: ${label} cannot enforce service bounded's allowed_domains. Use --engine chrome, chrome:windows, headless-shell or lightpanda`,
   );
   expect(session.load()?.allowed_domains).toBeUndefined();
   expect(session.load()?.service).toBeUndefined();
@@ -296,7 +292,7 @@ async function twoSites() {
 }
 
 const startBounded = (engine: string, url: string, ...extra: string[]) =>
-  cli("start", "--engine", engine, "--chrome", "linux", "--goal", "Stay", "--url", url, "--step", "Wait", ...extra);
+  cli("start", "--engine", engine, "--goal", "Stay", "--url", url, "--step", "Wait", ...extra);
 
 /** Presses the link with this label, as the CLI observed it. */
 async function press(label: string): Promise<void> {

@@ -72,7 +72,7 @@ describe("real Chrome CLI: drilldown detail link", () => {
   async function drill(rows: string, ...options: string[]) {
     writeFileSync(join(dir, "list.html"), `<title>一覧</title><main><table><tbody>${rows}</tbody></table></main>`);
     const url = pathToFileURL(join(dir, "list.html")).href;
-    expect((await cli("start", "--goal", "商品を調べる", "--url", url, "--chrome", "linux")).code).toBe(OK);
+    expect((await cli("start", "--goal", "商品を調べる", "--url", url)).code).toBe(OK);
     const drilled = await cli("drilldown", ...options);
     const observed = await cli("observe");
     await cli("finish", "--status", "done");

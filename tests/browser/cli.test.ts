@@ -34,8 +34,6 @@ async function begin(...options: string[]) {
     "start",
     "--task",
     "hotel_filter",
-    "--chrome",
-    "linux",
     "--step",
     "Search for Lisbon",
     "--step",
@@ -98,8 +96,6 @@ test("two sessions run side by side, each with its own Chrome and state", async 
     "b",
     "--task",
     "hotel_filter",
-    "--chrome",
-    "linux",
     "--step",
     "Search for Lisbon",
     "--value",
@@ -134,9 +130,7 @@ test("two sessions run side by side, each with its own Chrome and state", async 
 test("a session is used by one command at a time, and an id that is already open cannot start", async () => {
   await begin("--id", "a");
   await expect(begin("--id", "a")).rejects.toThrow();
-  expect(await researchExit("start", "--id", "a", "--task", "hotel_filter", "--chrome", "linux")).toContain(
-    "A session is active",
-  );
+  expect(await researchExit("start", "--id", "a", "--task", "hotel_filter")).toContain("A session is active");
   // A live process holding the lock: the parent of this test process.
   session.use("a");
   const lockFile = join(session.home(), "session-a.lock");
@@ -202,9 +196,7 @@ test("a person acts while nothing else does", async () => {
 });
 
 test("person steps need a visible window", async () => {
-  expect(
-    await researchExit("start", "--task", "hotel_filter", "--chrome", "linux", "--step", "[person] Sign in"),
-  ).toMatch(/--headed/);
+  expect(await researchExit("start", "--task", "hotel_filter", "--step", "[person] Sign in")).toMatch(/--headed/);
   expect(session.load()).toBeNull();
 });
 
@@ -341,7 +333,7 @@ test("the attempt budget returns to Claude", async () => {
 });
 
 test("a claimed done does not pass verification", async () => {
-  await research("start", "--task", "hotel_filter", "--chrome", "linux");
+  await research("start", "--task", "hotel_filter");
   await research("finish", "--status", "done");
   const end = events().at(-1);
   expect([end.status, end.verified]).toEqual(["done", false]);
@@ -377,12 +369,12 @@ test("an invalid override is rejected without a step", async () => {
 
 test("a missing Jev key is reported before Chrome starts", async () => {
   vi.stubEnv("TYPESAFE_API_KEY", undefined);
-  expect(await researchExit("start", "--task", "hotel_filter", "--chrome", "linux")).toMatch(/TYPESAFE_API_KEY/);
+  expect(await researchExit("start", "--task", "hotel_filter")).toMatch(/TYPESAFE_API_KEY/);
   expect(session.load()).toBeNull();
 });
 
 test("a new session uses a temporary profile", async () => {
-  await research("start", "--task", "hotel_filter", "--chrome", "linux");
+  await research("start", "--task", "hotel_filter");
   const state = session.load() as session.State;
   expect(basename(state.profile).startsWith("webhand-")).toBe(true);
   await research("finish", "--status", "abandoned");
@@ -392,16 +384,7 @@ test("a new session uses a temporary profile", async () => {
 test("a saved profile keeps its sign-in between runs", async () => {
   const page = join(tmpPath(), "site.html");
   writeFileSync(page, "<title>Site</title><h1>Site</h1>");
-  const options = [
-    "--goal",
-    "Open the site",
-    "--url",
-    pathToFileURL(page).href,
-    "--chrome",
-    "linux",
-    "--session",
-    "profile:demo",
-  ];
+  const options = ["--goal", "Open the site", "--url", pathToFileURL(page).href, "--session", "profile:demo"];
   await cli("start", ...options);
   let browser = await Browser.open(null, { port: session.load()?.port });
   await browser.context.addCookies([
@@ -427,7 +410,7 @@ test("a task keeps its own goal", async () => {
 });
 
 test("an unknown task stops before Chrome starts", async () => {
-  expect(await researchExit("start", "--task", "no_such_task", "--chrome", "linux")).toMatch(/Unknown task/);
+  expect(await researchExit("start", "--task", "no_such_task")).toMatch(/Unknown task/);
   expect(session.load()).toBeNull();
 });
 
@@ -437,14 +420,14 @@ test("the shipped CLI has no --task", async () => {
 });
 
 test("without a task, finish verifies nothing", async () => {
-  await cli("start", "--goal", "Open the page", "--url", "about:blank", "--chrome", "linux");
+  await cli("start", "--goal", "Open the page", "--url", "about:blank");
   await cli("finish", "--status", "done");
   expect(events().find((e) => e.type === "run_start").task).toBeNull();
   expect([events().at(-1).verified, events().at(-1).evidence]).toEqual([null, "no verifier"]);
 });
 
 test("the research wrapper passes other commands through", async () => {
-  await research("start", "--goal", "Open the page", "--url", "about:blank", "--chrome", "linux");
+  await research("start", "--goal", "Open the page", "--url", "about:blank");
   expect((await research("observe")).out).toContain("about:blank");
   await research("finish", "--status", "abandoned");
   expect(events().at(-1).verified).toBeNull();
@@ -468,8 +451,6 @@ test("Claude chooses regions and Jev sees the outline", async () => {
     "start",
     "--task",
     "hotel_filter",
-    "--chrome",
-    "linux",
     "--step",
     "Search for Lisbon",
     "--step",
@@ -555,9 +536,7 @@ test("run_end counts executed actions only; refused and missing choices are coun
 });
 
 test("a start that cannot open the page logs why, with URL values masked", async () => {
-  await expect(
-    cli("start", "--goal", "Open it", "--url", "http://127.0.0.1:59999/?q=secret", "--chrome", "linux"),
-  ).rejects.toThrow();
+  await expect(cli("start", "--goal", "Open it", "--url", "http://127.0.0.1:59999/?q=secret")).rejects.toThrow();
   const failed = events().filter((e) => e.type === "start_failed");
   expect(failed).toHaveLength(1);
   expect(failed[0].error).toMatch(/net::ERR_/);
@@ -805,7 +784,7 @@ test("a scroll loop is named in WHY", async () => {
 });
 
 test("BLOCKED on a page whose target is drawn on a canvas says so, and offers another way", async () => {
-  expect((await research("start", "--task", "canvas_seats", "--chrome", "linux")).code).toBe(OK);
+  expect((await research("start", "--task", "canvas_seats")).code).toBe(OK);
   ScriptedJev.moves = [["BLOCKED", null, null]];
   const { out } = await cli("run");
   expect(out).toContain("OUTCOME BLOCKED");
@@ -828,8 +807,6 @@ test("--run hands straight to Jev from start, replan, and act in one command", a
     "start",
     "--task",
     "hotel_filter",
-    "--chrome",
-    "linux",
     "--step",
     "Search for Lisbon",
     "--value",

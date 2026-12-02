@@ -22,8 +22,8 @@ import type { State } from "../storage/session.ts";
 import { childExited, children, exited, isFile, reachable, run, which } from "./process.ts";
 import type { Engine, StartOptions } from "./types.ts";
 
-/** Where Chrome runs (--chrome). */
-export const CHROMES = ["auto", "linux", "windows"];
+/** Chrome engines (--engine chrome / chrome:windows). */
+export const CHROME_ENGINE_CHOICES = ["chrome", "chrome:windows"] as const;
 export const PROFILE_NAME = /^[\p{L}\p{N}_-]+$/u;
 const WINDOWS_CHROME = [
   "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe",
@@ -61,21 +61,27 @@ function windowsLocalAppData(): string {
   return run("wslpath", ["-u", folder]);
 }
 
-/** Returns ['linux' or 'windows', a note for the person when auto fell back]. */
-export function chooseChrome(choice: string): [string, string | null] {
-  if (!CHROMES.includes(choice)) throw new SessionError(`Unknown --chrome ${quote(choice)}`);
-  if (choice === "linux") return ["linux", null];
-  let reason: string | null = null;
-  if (!probes.onWsl()) reason = "not running on WSL";
-  else if (!probes.windowsChrome()) reason = "chrome.exe was not found on Windows";
-  else if (probes.networkingMode() !== "mirrored") {
-    reason =
+/** Returns null if Windows Chrome on WSL is usable, or the reason why it is not. */
+export function checkWindowsChrome(): string | null {
+  if (!probes.onWsl()) return "not running on WSL";
+  if (!probes.windowsChrome()) return "chrome.exe was not found on Windows";
+  if (probes.networkingMode() !== "mirrored") {
+    return (
       "WSL networking is not mirrored, so the Windows Chrome debugging port is unreachable. " +
-      "Add networkingMode=mirrored under [wsl2] in %USERPROFILE%\\.wslconfig and run wsl --shutdown";
+      "Add networkingMode=mirrored under [wsl2] in %USERPROFILE%\\.wslconfig and run wsl --shutdown"
+    );
   }
-  if (reason === null) return ["windows", null];
-  if (choice === "windows") throw new SessionError(`Cannot use the Windows Chrome: ${reason}`);
-  return ["linux", `Using the Linux Chrome: ${reason}`];
+  return null;
+}
+
+/** Resolves the Chrome host ('linux' or 'windows') for a Chrome engine ID, verifying Windows Chrome prerequisites. */
+export function resolveChromeHost(engine: string): "linux" | "windows" {
+  if (engine === "chrome:windows") {
+    const reason = checkWindowsChrome();
+    if (reason !== null) throw new SessionError(`Cannot use the Windows Chrome: ${reason}`);
+    return "windows";
+  }
+  return "linux";
 }
 
 function profilesRoot(chrome: string): string {
@@ -133,7 +139,10 @@ export function chromeArgs(
 }
 
 /** Starts a Chrome-family binary (Chrome, or the headless shell) on a fresh or saved profile and waits for its debugging port. */
-export async function launchChrome(executable: string, options: StartOptions & { shell?: boolean }): Promise<State> {
+export async function launchChrome(
+  executable: string,
+  options: StartOptions & { chrome: "linux" | "windows"; shell?: boolean },
+): Promise<State> {
   const { headed, profile, chrome, shell } = options;
   const viewport = options.viewport ?? DEFAULT_VIEWPORT;
   let folder: string;
@@ -166,7 +175,7 @@ export async function launchChrome(executable: string, options: StartOptions & {
     chrome,
     headed,
     viewport: { width: viewport.width, height: viewport.height },
-    ...(shell ? { engine: "headless-shell" } : {}),
+    ...(shell ? { engine: "headless-shell" } : chrome === "windows" ? { engine: "chrome:windows" } : {}),
   };
   const portFile = join(folder, "DevToolsActivePort");
   const deadline = performance.now() + options.startupMs;
@@ -253,18 +262,26 @@ export async function attachLocal(
 
 export const chrome: Engine = {
   id: "chrome",
-  label: null,
+  label: "linux Chrome",
   capabilities: { localFiles: true, har: true, explore: true, allowedDomains: true },
   async start(options) {
-    let executable: string | null;
-    if (options.chrome === "windows") {
-      executable = probes.windowsChrome();
-      if (!executable) throw new SessionError("chrome.exe was not found on Windows");
-    } else {
-      executable = which("google-chrome");
-      if (!executable) throw new SessionError("google-chrome was not found");
-    }
-    return launchChrome(executable, options);
+    const executable = which("google-chrome");
+    if (!executable) throw new SessionError("google-chrome was not found");
+    return launchChrome(executable, { ...options, chrome: "linux" });
+  },
+  stop: stopLocal,
+  attach: attachLocal,
+};
+
+export const chromeWindows: Engine = {
+  id: "chrome:windows",
+  label: "windows Chrome",
+  capabilities: { localFiles: true, har: true, explore: false, allowedDomains: true },
+  async start(options) {
+    resolveChromeHost("chrome:windows");
+    const executable = probes.windowsChrome();
+    if (!executable) throw new SessionError("chrome.exe was not found on Windows");
+    return launchChrome(executable, { ...options, chrome: "windows" });
   },
   stop: stopLocal,
   attach: attachLocal,

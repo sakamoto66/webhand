@@ -37,8 +37,7 @@ afterEach(async () => {
 
 const port = () => (server.address() as AddressInfo).port;
 
-const begin = (...more: string[]) =>
-  cli("start", "--goal", "Look for faults", "--url", `http://${host}/`, "--chrome", "linux", ...more);
+const begin = (...more: string[]) => cli("start", "--goal", "Look for faults", "--url", `http://${host}/`, ...more);
 
 test("exploring notes a 5xx, a console error and an uncaught error, and refuses a host outside the list", async () => {
   const started = await begin("--explore", "--allow-domain", host, "--max-total-actions", "6");
@@ -75,8 +74,7 @@ test("a session that is not exploring has no findings", async () => {
 });
 
 test("exploring keeps to a test environment", async () => {
-  const start = (...more: string[]) =>
-    cliExit("start", "--goal", "g", "--url", `http://${host}/`, "--chrome", "linux", ...more);
+  const start = (...more: string[]) => cliExit("start", "--goal", "g", "--url", `http://${host}/`, ...more);
   const explore = ["--explore", "--allow-domain", host];
   expect(await start(...explore)).toContain("--max-total-actions");
   expect(await start("--explore", "--max-total-actions", "3")).toContain("--allow-domain HOST");

@@ -1,7 +1,7 @@
 /** Every engine --engine can name, one file each. session.ts starts and stops them through this table. */
 
 import { browserRun } from "./browser-run.ts";
-import { chrome } from "./chrome.ts";
+import { chrome, chromeWindows } from "./chrome.ts";
 import { cloakbrowser } from "./cloakbrowser.ts";
 import { docker } from "./docker.ts";
 import { headlessShell, shellProbe } from "./headless-shell.ts";
@@ -13,6 +13,7 @@ import type { Engine } from "./types.ts";
 
 const ENGINES: Engine[] = [
   chrome,
+  chromeWindows,
   headlessShell,
   lightpanda,
   obscura,
@@ -34,25 +35,25 @@ export function engineFor(id: string | undefined): Engine {
   return found;
 }
 
-/** How a session's browser reads in output: "Lightpanda", or "linux Chrome". */
-export function hostName(id: string, chromeHost: string): string {
-  return BY_ID.get(id)?.label ?? `${chromeHost} Chrome`;
+/** How a session's browser reads in output: "Lightpanda", "linux Chrome", or "windows Chrome". */
+export function hostName(id: string): string {
+  return engineFor(id).label;
 }
 
 export { startCloakBrowserContainer } from "./cloakbrowser.ts";
 
 /**
  * What auto means. A run that needs no window and no saved profile uses the headless shell when one is installed:
- * half the memory, the same results. A window or a profile keeps Chrome, and so does
- * asking for the Windows Chrome (--chrome windows; --chrome auto only says "use it if you can", and a headless run
- * gains nothing from it). A missing shell falls back to Chrome quietly: that is what the run used before. A named
- * engine is taken as asked. `chrome` is what --chrome asked for, not where it resolved to.
+ * half the memory, the same results. A window or a profile keeps Linux Chrome. A missing shell falls back to
+ * Linux Chrome quietly: that is what the run used before. A named engine is taken as asked.
  */
-export function chooseEngine(
-  engine: string,
-  options: { headed: boolean; profile: string | null; chrome: string },
-): string {
+export function chooseEngine(engine: string, options: { headed: boolean; profile: string | null }): string {
   if (engine !== "auto") return engine;
-  if (options.headed || options.profile || options.chrome === "windows") return "chrome";
+  if (options.headed || options.profile) return "chrome";
   return shellProbe.binary() ? "headless-shell" : "chrome";
+}
+
+/** Default Chrome engine for Chrome-only commands (profile, record, doctor, catalog). */
+export function defaultChromeEngine(): "chrome" | "chrome:windows" {
+  return process.env.WEBHAND_ENGINE === "chrome:windows" ? "chrome:windows" : "chrome";
 }

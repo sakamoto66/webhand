@@ -16,15 +16,7 @@ afterEach(async () => {
 const events = () => readEvents(log);
 
 test("--compare scans the whole list before Jev acts; Jev is told the best; replan compares again or stops", async () => {
-  const started = await research(
-    "start",
-    "--task",
-    "plan_lowest",
-    "--chrome",
-    "linux",
-    "--compare",
-    "lowest monthly price",
-  );
+  const started = await research("start", "--task", "plan_lowest", "--compare", "lowest monthly price");
   expect(started.out).toContain("COMPARE: lowest monthly price");
   ScriptedJev.moves = [
     ["CLICK", "Choose Flax", null],
@@ -49,7 +41,7 @@ test("--compare scans the whole list before Jev acts; Jev is told the best; repl
 });
 
 test("replan --compare none stops comparing; without it, the next attempt compares again", async () => {
-  await research("start", "--task", "plan_lowest", "--chrome", "linux", "--compare", "lowest monthly price");
+  await research("start", "--task", "plan_lowest", "--compare", "lowest monthly price");
   ScriptedJev.moves = [["BLOCKED", null, null]];
   await cli("run");
   await cli("replan", "--reason", "Again");
@@ -68,8 +60,6 @@ test("--collect gathers every matching item, acts on nothing, and stops; the nex
     "start",
     "--task",
     "collect_more",
-    "--chrome",
-    "linux",
     "--collect",
     condition,
     "--step",
@@ -104,10 +94,10 @@ test("--collect gathers every matching item, acts on nothing, and stops; the nex
 });
 
 test("--compare and --collect are not used together; replan --collect none stops collecting", async () => {
-  expect(
-    await researchExit("start", "--task", "collect_more", "--chrome", "linux", "--compare", "a", "--collect", "b"),
-  ).toBe("Use --compare or --collect, not both");
-  await research("start", "--task", "collect_more", "--chrome", "linux", "--collect", "less than €40");
+  expect(await researchExit("start", "--task", "collect_more", "--compare", "a", "--collect", "b")).toBe(
+    "Use --compare or --collect, not both",
+  );
+  await research("start", "--task", "collect_more", "--collect", "less than €40");
   await cli("run");
   const both = await cli("replan", "--reason", "Both", "--compare", "cheapest");
   expect(both.out).toContain("REJECTED: use --compare or --collect, not both");
@@ -120,15 +110,13 @@ test("--compare and --collect are not used together; replan --collect none stops
 });
 
 test("--more lets a comparison go through every page; it needs --compare or --collect", async () => {
-  expect(await researchExit("start", "--task", "plan_pages", "--chrome", "linux", "--more", "Next page")).toBe(
+  expect(await researchExit("start", "--task", "plan_pages", "--more", "Next page")).toBe(
     "--more needs --compare or --collect",
   );
   const started = await research(
     "start",
     "--task",
     "plan_pages",
-    "--chrome",
-    "linux",
     "--compare",
     "lowest monthly price",
     "--more",
@@ -150,7 +138,7 @@ test("--more lets a comparison go through every page; it needs --compare or --co
 });
 
 test("replan --more none stops pressing the control", async () => {
-  await research("start", "--task", "plan_pages", "--chrome", "linux", "--compare", "lowest", "--more", "Next page");
+  await research("start", "--task", "plan_pages", "--compare", "lowest", "--more", "Next page");
   ScriptedJev.moves = [["BLOCKED", null, null]];
   await cli("run");
   const replanned = await cli("replan", "--reason", "One page", "--more", "none");

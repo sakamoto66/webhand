@@ -4,12 +4,13 @@ import { mkdirSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import {
   browserUrl,
-  CHROMES,
-  chooseChrome,
+  CHROME_ENGINE_CHOICES,
+  checkWindowsChrome,
   chromeArgs,
   listProfiles,
   probes,
   profileDir,
+  resolveChromeHost,
 } from "../../src/engines/chrome.ts";
 import { shellProbe } from "../../src/engines/headless-shell.ts";
 import { chooseEngine, ENGINE_CHOICES, hostName } from "../../src/engines/index.ts";
@@ -29,25 +30,24 @@ function wsl() {
   vi.spyOn(probes, "windowsChrome").mockReturnValue("/mnt/c/chrome.exe");
 }
 
-test("auto uses windows only when mirrored", () => {
+test("chrome:windows requires WSL, chrome.exe, and mirrored networking", () => {
   wsl();
   const mode = vi.spyOn(probes, "networkingMode").mockReturnValue("mirrored");
-  expect(chooseChrome("auto")).toEqual(["windows", null]);
+  expect(checkWindowsChrome()).toBeNull();
+  expect(resolveChromeHost("chrome:windows")).toBe("windows");
   mode.mockReturnValue("nat");
-  const [chrome, note] = chooseChrome("auto");
-  expect(chrome).toBe("linux");
-  expect(note).toContain("mirrored");
-  expect(() => chooseChrome("windows")).toThrow(/mirrored/);
+  expect(checkWindowsChrome()).toContain("mirrored");
+  expect(() => resolveChromeHost("chrome:windows")).toThrow(/mirrored/);
 });
 
-test("linux is always linux", () => {
+test("chrome is always linux, even on WSL", () => {
   wsl();
-  expect(chooseChrome("linux")).toEqual(["linux", null]);
+  expect(resolveChromeHost("chrome")).toBe("linux");
 });
 
-test("auto off WSL is linux", () => {
+test("chrome:windows off WSL fails clearly", () => {
   vi.spyOn(probes, "onWsl").mockReturnValue(false);
-  expect(chooseChrome("auto")[0]).toBe("linux");
+  expect(() => resolveChromeHost("chrome:windows")).toThrow(/not running on WSL/);
 });
 
 test("headless and profile arguments", () => {
@@ -125,33 +125,32 @@ test.each(["lightpanda", "obscura"])("a missing %s is an error, not a crash", as
 });
 
 test("hostName reads as the engine or as Chrome", () => {
-  expect(hostName("obscura", "linux")).toBe("Obscura");
-  expect(hostName("chrome", "linux")).toBe("linux Chrome");
-  expect(hostName("chrome", "windows")).toBe("windows Chrome");
+  expect(hostName("obscura")).toBe("Obscura");
+  expect(hostName("chrome")).toBe("linux Chrome");
+  expect(hostName("chrome:windows")).toBe("windows Chrome");
 });
 
-test("an engine is never a --chrome choice", () => {
-  expect(CHROMES).toEqual(["auto", "linux", "windows"]);
+test("ENGINE_CHOICES and CHROME_ENGINE_CHOICES expose the new engine taxonomy", () => {
+  expect(CHROME_ENGINE_CHOICES).toEqual(["chrome", "chrome:windows"]);
   expect(ENGINE_CHOICES).toEqual([
     "auto",
     "chrome",
+    "chrome:windows",
     "headless-shell",
     "lightpanda",
     "obscura",
-    "browser-run",
-    "kitesurf",
-    "cloakbrowser",
-    "kitesurf-docker",
+    "cloudflare:chrome",
+    "cloudflare:kitesurf",
+    "docker:cloakbrowser",
+    "docker:kitesurf",
     "docker",
   ]);
-  expect(() => chooseChrome("obscura")).toThrow(session.SessionError);
 });
 
-test("the headless shell has no window and no saved profile, and is not --chrome windows", async () => {
+test("the headless shell has no window and no saved profile", async () => {
   const engine = "headless-shell";
   await expect(session.startChrome({ engine, headed: true })).rejects.toThrow(/no window/);
   await expect(session.startChrome({ engine, profile: "work" })).rejects.toThrow(/no saved profile/);
-  await expect(session.startChrome({ engine, chrome: "windows" })).rejects.toThrow(/Linux only/);
 });
 
 test("a missing headless shell is an error, not a crash", async () => {
@@ -179,14 +178,13 @@ test("the headless shell gets the page size and no --headless flag; Chrome keeps
 
 test("auto uses the headless shell for a run that needs no window or profile, and Chrome otherwise", () => {
   const shell = vi.spyOn(shellProbe, "binary").mockReturnValue("/x/chrome-headless-shell");
-  const plain = { headed: false, profile: null, chrome: "auto" };
+  const plain = { headed: false, profile: null };
   expect(chooseEngine("auto", plain)).toBe("headless-shell");
-  expect(chooseEngine("auto", { ...plain, chrome: "linux" })).toBe("headless-shell");
   expect(chooseEngine("auto", { ...plain, headed: true })).toBe("chrome");
   expect(chooseEngine("auto", { ...plain, profile: "work" })).toBe("chrome");
-  expect(chooseEngine("auto", { ...plain, chrome: "windows" })).toBe("chrome"); // asked for, not just reachable
   shell.mockReturnValue(null);
   expect(chooseEngine("auto", plain)).toBe("chrome"); // no shell installed: what the run used before
   shell.mockReturnValue("/x/chrome-headless-shell");
-  for (const named of ["chrome", "lightpanda", "obscura"]) expect(chooseEngine(named, plain)).toBe(named);
+  for (const named of ["chrome", "chrome:windows", "lightpanda", "obscura"])
+    expect(chooseEngine(named, plain)).toBe(named);
 });

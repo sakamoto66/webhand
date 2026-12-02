@@ -232,7 +232,7 @@ export async function startCloakBrowserContainer(options?: {
 
 /** CloakBrowser running in Docker (`cloakhq/cloakbrowser cloakserve`) over CDP on port 9222. */
 export const cloakbrowser = dockerEngine({
-  id: "cloakbrowser",
+  id: "docker:cloakbrowser",
   label: "CloakBrowser (Docker)",
   image: CLOAKBROWSER_IMAGE,
   containerPort: CLOAKBROWSER_PORT,

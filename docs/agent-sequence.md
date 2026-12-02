@@ -9,7 +9,7 @@
 - **webhand CLI**: セッション状態とログを持ち、操作ループを実行する
 - **Jev（TypeSafe API）**: GOAL までの操作選択
 - **Playwright（playwright-core）**: CLI 内のライブラリ。CDP でブラウザに接続する
-- **ブラウザ（Chrome）**: CLI のコマンド間で起動したままになる。既定の `--engine auto` は、`--headed`、保存プロファイル、`--chrome windows` のどれも指定せず、chrome-headless-shell があればそれを使い、それ以外は Chrome を使う
+- **ブラウザ（Chrome）**: CLI のコマンド間で起動したままになる。既定の `--engine auto` は、`--headed` と保存プロファイルのどちらも指定せず、`chrome-headless-shell` があればそれを使い、それ以外は Linux の `chrome` を使う（Windows Chrome は `--engine chrome:windows` で明示指定）
 
 ```mermaid
 sequenceDiagram

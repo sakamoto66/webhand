@@ -105,7 +105,7 @@ webhand finish --id a --status done
 
 ## WSL で Windows 側の Chrome を使う
 
-`--chrome auto`（既定）は、WSL 上で Windows の `chrome.exe` に接続できればそれを使い、できなければ Linux の Chrome を使います。`--chrome windows` または `--chrome linux` で固定でき、`WEBHAND_CHROME` でも指定できます。
+WSL から Windows の `chrome.exe` を使うには、`--engine chrome:windows`（または `WEBHAND_ENGINE=chrome:windows`）を指定します。既定（`chrome` / `auto`）は Linux の Chrome を使います。
 
 Windows の Chrome は、デバッグポートを Windows の 127.0.0.1 で待ち受けます。そのため、WSL のネットワークを mirrored にする必要があります。
 
@@ -123,12 +123,12 @@ networkingMode=mirrored
 
 - 入れ方: Playwright の `chromium_headless_shell` を、そのブラウザキャッシュ（`~/.cache/ms-playwright`、または `PLAYWRIGHT_BROWSERS_PATH`）から探します。`WEBHAND_HEADLESS_SHELL` にバイナリを指定するか、`chrome-headless-shell` を `PATH` に置いてもかまいません。
 - ページは Chrome と同じ 1120x780 です。Chrome の窓には、ブラウザの UI が 87px 含まれます（`--window-size=1120,867`）。シェルには UI がないので `1120,780` で起動します。窓の大きさを同じにすると、別の要素を読んでしまいます。
-- 窓も保存プロファイルもありません。`--headed`、`[person]` ステップ、`record`、`profile` は使えず、`--chrome windows` も効きません。Chrome で作ったプロファイルは、シェルのビルドより新しいことがあるためです。
-- 窓も保存プロファイルも要らない実行では、これが既定です（`--engine auto`。既定。`WEBHAND_ENGINE` でも指定できます）。窓（`--headed`）、保存プロファイル、`--chrome windows` のときは Chrome のままで、シェルが入っていないときも、黙って Chrome を使います。`--engine chrome` なら必ず Chrome です。どちらで動いたかは `SESSION:` の行に出ます。
+- 窓も保存プロファイルもありません。`--headed`、`[person]` ステップ、`record`、`profile` は使えません。Chrome で作ったプロファイルは、シェルのビルドより新しいことがあるためです。
+- 窓も保存プロファイルも要らない実行では、これが既定です（`--engine auto`。既定。`WEBHAND_ENGINE` でも指定できます）。窓（`--headed`）または保存プロファイルのときは Linux Chrome になり、シェルが入っていないときも黙って Linux Chrome を使います。`--engine chrome` なら必ず Linux Chrome、`--engine chrome:windows` なら必ず Windows Chrome です。どちらで動いたかは `SESSION:` の行に出ます。
 
 ## Lightpanda
 
-`--engine lightpanda` で、Chrome の代わりに [Lightpanda](https://lightpanda.io) でセッションを動かします（`--engine` は `auto`、`chrome`、`headless-shell`、`lightpanda`、`obscura`、`browser-run`。既定は `auto`、または `WEBHAND_ENGINE`）。`--chrome auto|linux|windows` は Chrome をどこで動かすかだけを決め、エンジンには効きません。Lightpanda は CDP 接続が終わるとページを失い、webhand はコマンドごとに接続し直します。そこで webhand は小さな常駐プロセス（`src/ipc/daemon.ts`）を起動します。常駐が `lightpanda serve` を動かし、セッションの間、接続とページを1つ保ち、セッション用の一時フォルダにある所有者専用の unix ソケット（`state.socket`）でコマンドに応えます。常駐の中で動くのは同じ `Browser` なので、鮮度確認とリトライしない規則は Chrome と同じです。`finish` で常駐と Lightpanda をまとめて止めます。Chrome のセッションは常駐を使いません。
+`--engine lightpanda` で、Chrome の代わりに [Lightpanda](https://lightpanda.io) でセッションを動かします（`--engine` は `auto`、`chrome`、`chrome:windows`、`headless-shell`、`lightpanda`、`obscura`、`cloudflare:chrome`、`cloudflare:kitesurf`、`docker:cloakbrowser`、`docker:kitesurf`、`docker`。既定は `auto`、または `WEBHAND_ENGINE`）。Lightpanda は CDP 接続が終わるとページを失い、webhand はコマンドごとに接続し直します。そこで webhand は小さな常駐プロセス（`src/ipc/daemon.ts`）を起動します。常駐が `lightpanda serve` を動かし、セッションの間、接続とページを1つ保ち、セッション用の一時フォルダにある所有者専用の unix ソケット（`state.socket`）でコマンドに応えます。常駐の中で動くのは同じ `Browser` なので、鮮度確認とリトライしない規則は Chrome と同じです。`finish` で常駐と Lightpanda をまとめて止めます。Chrome のセッションは常駐を使いません。
 
 制約:
 
@@ -153,19 +153,19 @@ networkingMode=mirrored
 
 ## Browser Run
 
-`--engine browser-run` で、Cloudflare の [Browser Run](https://developers.cloudflare.com/browser-run/)（旧 Browser Rendering）上でセッションを動かします。Cloudflare のネットワーク上のヘッドレス Chrome に CDP で接続します。手元では何も動かず、セッション状態に pid はありません。`start` がセッションを作り（`POST .../browser-run/devtools/browser?keep_alive=1200000`）、各コマンドは Playwright の `connectOverCDP` と `Authorization: Bearer` ヘッダで接続し直し、`finish` が削除します。`auto` では選ばれません。
+`--engine cloudflare:chrome` で、Cloudflare の [Browser Run](https://developers.cloudflare.com/browser-run/)（旧 Browser Rendering）上でセッションを動かします。Cloudflare のネットワーク上のヘッドレス Chrome に CDP で接続します。手元では何も動かず、セッション状態に pid はありません。`start` がセッションを作り（`POST .../browser-run/devtools/browser?keep_alive=1200000`）、各コマンドは Playwright の `connectOverCDP` と `Authorization: Bearer` ヘッダで接続し直し、`finish` が削除します。`auto` では選ばれません。
 
 - 環境変数 `CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN`（権限 "Browser Rendering - Edit"）を設定します。環境変数からだけ読み、セッション状態には保存しません。
 - **実行で開いたページは Cloudflare に送られます。** `--auth` を付けると、保存したログインも Browser Run のセッションに注入されます。`start` がそう表示します。実行前にユーザーへ伝えてください。
 - 保存プロファイルは使えず（`--session new` のみ）、窓もありません（`--headed`、`[person]` ステップ、`record`、`profile` は拒否）。`--auth` は使えます。
 - コマンドが 60 秒来ないとセッションは閉じます。`keep_alive` で延ばせ、webhand は最長の 20 分を求めます。セッションが消えていれば次のコマンドは失敗します（ブラウザへの変更操作はリトライしません）。`start` からやり直してください。
 - 上限は Cloudflare のプランによります（Workers Free: 同時 3 ブラウザ、1 日 10 分。Paid: 同時 200）。Chrome との結果の比較はまだしていません。別の実験として扱ってください。
-- `--engine kitesurf` は、同じ API で Cloudflare のもう一つのブラウザ Kitesurf を使います。エージェント向けのステートレスなブラウザです（ベータ。アカウントごとの上限の範囲で無料。Chromium ではないので、ページの読み取りが違うことがあります）。上記はすべて当てはまりますが、一つだけ違います。Cloudflare は `keep_alive` との併用を認めないので、コマンドが 60 秒来ないとセッションが閉じます。コマンドの間を空けすぎないか、`browser-run` を使ってください。確認したのは、例のページ、フォーム送信、`--auth`、スクリーンショットです。新しいウィンドウを開くリンク（`target=_blank`）を押すと、約 3 秒後にセッションが終わってコマンドが失敗することがあります（3 回中 2 回。残りの 1 回は新しいタブに切り替わった）。2つ目のタブに頼らないでください。また、作った直後のセッションがすでに閉じている（`410 Gone`）ことが 2 回ありました。Kitesurf はまだベータなので、`start` をやり直す必要があるかもしれません。原因は調べていません。動画、WebGL、ボット対策のチャレンジ、長い、ログイン済みのセッションには向きません（Cloudflare の説明）。
-- `browser-run` と `kitesurf` では、`allowed_domains` を持つサービスの実行を拒否します。遮断できることを確認していないためです。[許可ドメイン](#許可ドメインallowed_domains)を参照してください。
+- `--engine cloudflare:kitesurf` は、同じ API で Cloudflare のもう一つのブラウザ Kitesurf を使います。エージェント向けのステートレスなブラウザです（ベータ。アカウントごとの上限の範囲で無料。Chromium ではないので、ページの読み取りが違うことがあります）。上記はすべて当てはまりますが、一つだけ違います。Cloudflare は `keep_alive` との併用を認めないので、コマンドが 60 秒来ないとセッションが閉じます。コマンドの間を空けすぎないか、`cloudflare:chrome` を使ってください。確認したのは、例のページ、フォーム送信、`--auth`、スクリーンショットです。新しいウィンドウを開くリンク（`target=_blank`）を押すと、約 3 秒後にセッションが終わってコマンドが失敗することがあります（3 回中 2 回。残りの 1 回は新しいタブに切り替わった）。2つ目のタブに頼らないでください。また、作った直後のセッションがすでに閉じている（`410 Gone`）ことが 2 回ありました。Kitesurf はまだベータなので、`start` をやり直す必要があるかもしれません。原因は調べていません。動画、WebGL、ボット対策のチャレンジ、長い、ログイン済みのセッションには向きません（Cloudflare の説明）。
+- `cloudflare:chrome` と `cloudflare:kitesurf` では、`allowed_domains` を持つサービスの実行を拒否します。遮断できることを確認していないためです。[許可ドメイン](#許可ドメインallowed_domains)を参照してください。
 
-## Docker コンテナ型エンジン（`cloakbrowser`・`kitesurf-docker`・`docker`）
+## Docker コンテナ型エンジン（`docker:cloakbrowser`・`docker:kitesurf`・`docker`）
 
-Docker CDP エンジンの詳しい仕様、接続モード、環境変数、制約については [ブラウザエンジン](engines.ja.md#docker-コンテナ型エンジンcloakbrowserkitesurf-dockerdocker) を参照してください。
+Docker CDP エンジンの詳しい仕様、接続モード、環境変数、制約については [ブラウザエンジン](engines.ja.md#docker-コンテナ型エンジンdockercloakbrowserdockerkitesurfdocker) を参照してください。
 
 ## 許可ドメイン（allowed_domains）
 
@@ -174,10 +174,10 @@ Docker CDP エンジンの詳しい仕様、接続モード、環境変数、制
 | エンジン | 実行中に遮断するもの |
 |---|---|
 | `lightpanda` | リダイレクトの途中や新しいウィンドウを含む、すべてのページのリクエスト。最初のページから `finish` まで、コマンドの間も同じ。フレームは、確認した版（1.1.0-nightly）では読み込まれない |
-| `chrome`、`headless-shell` | すべてのタブとフレームの、リダイレクトの途中を含むすべてのページのリクエスト。`start` の最初のページから、webhand のコマンドが動いている間。**遮断しないもの**: コマンドの間にページが行う移動（タイマー、遅れて実行される refresh） |
+| `chrome`、`chrome:windows`、`headless-shell` | すべてのタブとフレームの、リダイレクトの途中を含むすべてのページのリクエスト。`start` の最初のページから、webhand のコマンドが動いている間。**遮断しないもの**: コマンドの間にページが行う移動（タイマー、遅れて実行される refresh） |
 | `obscura` | 拒否: `start` と `replan --service` は `allowed_domains` を持つサービスを受け付けない。リダイレクトの途中を止められないため |
-| `browser-run`、`kitesurf` | 同じく拒否: 遮断できることを確認していない |
-| `cloakbrowser`、`kitesurf-docker`、`docker` | 同じく拒否: 遮断できることを確認していない |
+| `cloudflare:chrome`、`cloudflare:kitesurf` | 同じく拒否: 遮断できることを確認していない |
+| `docker:cloakbrowser`、`docker:kitesurf`、`docker` | 同じく拒否: 遮断できることを確認していない |
 
 リダイレクトもほかのページのリクエストと同じように確かめるため、サインインが経由するすべてのホスト（SSO や ID プロバイダー）をリストに入れる必要があります。拒否したページにはブラウザのエラーページが表示されます。`start` や `replan --url` のリダイレクトが拒否されると、コマンドは `net::ERR_BLOCKED_BY_CLIENT` で終わります。
 
@@ -194,7 +194,7 @@ Docker CDP エンジンの詳しい仕様、接続モード、環境変数、制
 | コマンド | 担当 | 内容 |
 | --- | --- | --- |
 | `webhand catalog [--service PREFIX] [--runbook NAME] [--match QUERY]` | エージェント / 人 | 覚えたサービス情報（`allowed_domains` 含む）、手順書、保存確認、保存プロファイル、実行中セッションを一覧する |
-| `webhand doctor [--chrome ...] [--json]` | 人 / エージェント | 読み取り専用の環境診断。Node.js（>= 22）、`TYPESAFE_API_KEY`（値は非表示）、Chrome/WSL、headless shell、ワークスペース状態を確認する |
+| `webhand doctor [--engine chrome\|chrome:windows] [--json]` | 人 / エージェント | 読み取り専用の環境診断。Node.js（>= 22）、`TYPESAFE_API_KEY`（値は非表示）、Chrome/WSL、headless shell、ワークスペース状態を確認する |
 | `webhand start --goal G --url U --step S ... [--runbook NAME --param K=V \| --batch ID[:N]] [--service S] [--value L=V ...] [--file L=PATH ...] [--download-dir DIR] [--har PATH] [--read-only] [--explore --allow-domain H --max-total-actions N] --session ...` | エージェント | 計画を記録し、選んだブラウザエンジンで開始 URL を開く |
 | `webhand run [--value L=V] [--human-done]` | Jev | GOAL に届くか助けが要るまでページを操作する |
 | `webhand answer --note N [--value L=V] [--file L=PATH] [--url URL]` | エージェント | 同じ試行の中で Jev に答え、そのまま Jev を再開する（後に `run` は不要）。履歴と予算を引き継ぎ、`--url` は `allowed_domains` に従う |
@@ -241,16 +241,15 @@ Docker CDP エンジンの詳しい仕様、接続モード、環境変数、制
 | `TYPESAFE_MODEL` | `jev-latest` | TypeSafe API に送るモデル名 |
 | `WEBHAND_HOME` | `~/.webhand` | ユーザーデータの保存ルート（`services/`, `memory/`, `runs/`, `state/`） |
 | `WEBHAND_RUNS_KEEP_DAYS` | `30` | `start` が、この日数より古い実行フォルダを1日1回まで削除する。`0` ですべて残す |
-| `WEBHAND_CHROME` | `auto` | `--chrome` の既定値（`auto`, `linux`, `windows`） |
-| `WEBHAND_ENGINE` | `auto` | `--engine` の既定値（`auto`, `chrome`, `headless-shell`, `lightpanda`, `obscura`, `browser-run`, `kitesurf`） |
+| `WEBHAND_ENGINE` | `auto` | `--engine` の既定値（`auto`, `chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:chrome`, `cloudflare:kitesurf`, `docker:cloakbrowser`, `docker:kitesurf`, `docker`） |
 | `WEBHAND_MEMORY` | `1` | `0` でサイト記憶の記録と提示を停止（互換名: `WEBHAND_KNOWLEDGE`） |
 | `WEBHAND_MEMORY_USE` | `1` | `0` で記録は続けつつ Jev への提示だけを停止（互換名: `WEBHAND_KNOWLEDGE_USE`） |
 | `WEBHAND_SCREENSHOTS` | *(無効)* | `1` で実行ログの隣に PNG スクリーンショットを保存（入力値も写る。Jev には送らない） |
 | `WEBHAND_HEADLESS_SHELL` | *(自動検出)* | `chrome-headless-shell` バイナリの明示パス |
 | `WEBHAND_OBSCURA` | *(PATH)* | `obscura` バイナリの明示パス |
 | `WEBHAND_OBSCURA_ALLOW_PRIVATE` | *(無効)* | `1` で Obscura にループバック／プライベートアドレスへのアクセスを許可（ローカル専用） |
-| `CLOUDFLARE_ACCOUNT_ID` | — | `--engine browser-run` / `kitesurf` で必須 |
-| `CLOUDFLARE_API_TOKEN` | — | `--engine browser-run` / `kitesurf` で必須（"Browser Rendering - Edit"） |
+| `CLOUDFLARE_ACCOUNT_ID` | — | `--engine cloudflare:chrome` / `cloudflare:kitesurf` で必須 |
+| `CLOUDFLARE_API_TOKEN` | — | `--engine cloudflare:chrome` / `cloudflare:kitesurf` で必須（"Browser Rendering - Edit"） |
 
 ### サイト記憶
 

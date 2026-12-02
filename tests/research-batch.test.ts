@@ -430,7 +430,7 @@ describe("research/batch.ts", () => {
   });
 
   it("manages CloakBrowser in the parent process when WEBHAND_CLOAKBROWSER_URL is unset and never leaks license keys", async () => {
-    vi.stubEnv("WEBHAND_ENGINE", "cloakbrowser");
+    vi.stubEnv("WEBHAND_ENGINE", "docker:cloakbrowser");
     vi.stubEnv("WEBHAND_CLOAKBROWSER_ARGS", "--memory=2g");
     vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_test_key");
     vi.stubEnv("WEBHAND_STARTUP_MS", "30000");
@@ -450,7 +450,7 @@ describe("research/batch.ts", () => {
     await batch(args(tmpPath()), herdr.deps);
     expect(started).toBe(1);
     expect(stopped).toBe(1);
-    expect(herdr.commands()[0]).toContain("'WEBHAND_ENGINE=cloakbrowser'");
+    expect(herdr.commands()[0]).toContain("'WEBHAND_ENGINE=docker:cloakbrowser'");
     expect(herdr.commands()[0]).toContain("'WEBHAND_CLOAKBROWSER_URL=http://127.0.0.1:19222'");
     expect(herdr.commands()[0]).toContain("'WEBHAND_RESEARCH_BASE_URL=http://127.0.0.1:18080'");
     expect(herdr.commands()[0]).toContain("'WEBHAND_CLOAKBROWSER_ARGS=--memory=2g'");
