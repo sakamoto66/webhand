@@ -64,10 +64,10 @@ src/                 CLI 本体（`npm run build` で dist/ として配布）
   extract/           決定的な DOM 抽出器（`table`, `list`, `link`, `fields`, `text`）と出力形式（`table`, `json`, `csv`, `markdown`）
   har/               セッション単位の常駐 CDP HAR 1.2 記録（`--har`）
   ipc/               ステートレスエンジン（Lightpanda・Obscura）向けの常駐デーモン＋Unix ソケット
-  policies/          行動空間・モデル state（`base.ts`）、Jev クライアント（`jev*.ts`）、テスト用ダブル
-  scans/             一覧全体のスキャン（`--compare`, `--collect`, `--more`）
+  policies/          行動空間・モデル state（`base.ts`）、Jev クライアント（`jev*.ts`）、用途ごとの質問と回答の読み取り（`tasks/`）、テスト用ダブル
+  scans/             一覧全体のスキャン（`--compare`, `--collect`, `--more`）、ドリルダウン（`drilldown.ts`、部品は `drilldown/`）
   storage/           TOML 手順書（`runbook/`）、保存チェック（`checkfile.ts`）、バッチキュー（`batch.ts`）、
-                     保存ログイン（`auth.ts`）、サイト記憶（`memory.ts`）、セッション状態（`session.ts`）
+                     保存ログイン（`auth.ts`）、サイト記憶（`memory.ts`）、セッション状態（`session.ts`、パスは `session-paths.ts`、型は `state.ts`）
 assets/              Chrome に注入するスクリプト（`snapshot/`, `extract.js`, `recorder.js`）
 skills/              配布スキル（`webhand`, `webhand-teach`, `webhand-extract`,
                      `webhand-explore`, `webhand-verify`, `webhand-regress`）

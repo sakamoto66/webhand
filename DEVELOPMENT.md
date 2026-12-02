@@ -64,10 +64,10 @@ src/                 the CLI (shipped as dist/ after `npm run build`)
   extract/           deterministic DOM extractors (`table`, `list`, `link`, `fields`, `text`) and formatters (`table`, `json`, `csv`, `markdown`)
   har/               detached CDP HAR 1.2 recorder for sessions (`--har`)
   ipc/               daemon + unix-socket remote driver for stateless engines (Lightpanda, Obscura)
-  policies/          action space, model state (`base.ts`), Jev client (`jev*.ts`), scripted test double
-  scans/             whole-list scans (`--compare`, `--collect`, `--more`)
+  policies/          action space, model state (`base.ts`), Jev client (`jev*.ts`), questions and answer parsing per task (`tasks/`), scripted test double
+  scans/             whole-list scans (`--compare`, `--collect`, `--more`) and drill-down (`drilldown.ts`, parts in `drilldown/`)
   storage/           TOML runbooks (`runbook/`), saved checks (`checkfile.ts`), batch queues (`batch.ts`),
-                     saved logins (`auth.ts`), site memory (`memory.ts`), session state (`session.ts`)
+                     saved logins (`auth.ts`), site memory (`memory.ts`), session state (`session.ts`, paths in `session-paths.ts`, type in `state.ts`)
 assets/              page scripts injected into Chrome (`snapshot/`, `extract.js`, `recorder.js`)
 skills/              published Agent Skills (`webhand`, `webhand-teach`, `webhand-extract`,
                      `webhand-explore`, `webhand-verify`, `webhand-regress`)
