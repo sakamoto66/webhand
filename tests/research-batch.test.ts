@@ -619,8 +619,8 @@ describe("research/batch.ts", () => {
     const outAgy = tmpPath();
     const agyRun = fake({ hotel_filter: true });
     await batch(["--tasks", "hotel_filter", "--agent", "agy", "--out", outAgy], agyRun.deps);
-    expect(agyRun.commands()[0]).toContain("'--model' 'gemini-4-hydrogen-medium'");
-    expect(readEvents(join(outAgy, "results.jsonl"))[0].model).toBe("gemini-4-hydrogen-medium");
+    expect(agyRun.commands()[0]).toContain("'--model' 'gemini-4-hydrogen-low'");
+    expect(readEvents(join(outAgy, "results.jsonl"))[0].model).toBe("gemini-4-hydrogen-low");
 
     const agyResume = fake({ hotel_filter: true });
     await batch(["--tasks", "hotel_filter", "--agent", "agy", "--out", outAgy], agyResume.deps);
