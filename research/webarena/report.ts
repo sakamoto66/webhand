@@ -71,91 +71,95 @@ function readEvalScoreOnly(evalPath: string): { score: number | null; eval_statu
   }
 }
 
+/** The response's task type and status; null when there is none or it is malformed (the row stays in the report). */
+function readResponseKind(path: string): { taskType: string | null; waStatus: string | null } {
+  if (existsSync(path)) {
+    try {
+      const resp = JSON.parse(readFileSync(path, "utf8")) as { task_type?: unknown; status?: unknown };
+      return {
+        taskType: typeof resp.task_type === "string" ? resp.task_type : null,
+        waStatus: typeof resp.status === "string" ? resp.status : null,
+      };
+    } catch {
+      // Leave null if malformed.
+    }
+  }
+  return { taskType: null, waStatus: null };
+}
+
+/** One task's row, from the files in its folder. */
+function taskReportRow(taskDir: string, taskId: number, config: WebArenaConfig): TaskReportRow {
+  const logCandidate = join(taskDir, "webhand.jsonl");
+  const harCandidate = join(taskDir, config.trace_file_name);
+  const responseCandidate = join(taskDir, config.agent_response_file_name);
+  const evalCandidate = join(taskDir, config.eval_result_file_name);
+
+  const runEnd = readWebhandRunEnd(logCandidate);
+  const { taskType, waStatus } = readResponseKind(responseCandidate);
+  const { score, eval_status } = readEvalScoreOnly(evalCandidate);
+  return {
+    task_id: taskId,
+    status: runEnd.status ?? "incomplete",
+    task_type: taskType,
+    wa_status: waStatus,
+    attempts: runEnd.attempts,
+    score,
+    eval_status,
+    log_path: existsSync(logCandidate) ? logCandidate : null,
+    har_path: existsSync(harCandidate) ? harCandidate : null,
+    agent_response_path: existsSync(responseCandidate) ? responseCandidate : null,
+  };
+}
+
+/** How an evaluated row counts; null when it has not been evaluated. */
+function outcomeOf({ score, eval_status }: TaskReportRow): "success" | "failure" | "error" | null {
+  if (eval_status === null && score === null) return null;
+  if (eval_status === "success" || (eval_status === null && score === 1)) return "success";
+  return eval_status === "error" ? "error" : "failure";
+}
+
+/** Totals over the rows, and by task type. */
+function tally(rows: TaskReportRow[]) {
+  const byTaskType: Record<string, TypeBreakdown> = {};
+  const totals: TypeBreakdown = { total: 0, evaluated: 0, success: 0, failure: 0, error: 0 };
+  for (const row of rows) {
+    const typeKey = row.task_type ?? "UNKNOWN";
+    const bucket = byTaskType[typeKey] ?? { total: 0, evaluated: 0, success: 0, failure: 0, error: 0 };
+    const outcome = outcomeOf(row);
+    for (const counts of [totals, bucket]) {
+      counts.total += 1;
+      if (outcome === null) continue;
+      counts.evaluated += 1;
+      counts[outcome] += 1;
+    }
+    byTaskType[typeKey] = bucket;
+  }
+  return { totals, byTaskType };
+}
+
 /** Aggregates all task runs in an output directory (including failed/blocked/incomplete runs) without leaking eval details. */
 export function summarizeRunDir(outputDir: string, config: WebArenaConfig): RunDirReport {
   const resolvedDir = resolve(outputDir);
   if (!existsSync(resolvedDir)) {
     throw new WebArenaError(`Output directory not found: ${resolvedDir}`);
   }
-  const taskIds = readdirSync(resolvedDir, { withFileTypes: true })
+  const tasks = readdirSync(resolvedDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && /^\d+$/.test(entry.name))
     .map((entry) => Number.parseInt(entry.name, 10))
-    .sort((a, b) => a - b);
-
-  const byTaskType: Record<string, TypeBreakdown> = {};
-  const tasks: TaskReportRow[] = [];
-  let evaluated = 0;
-  let success = 0;
-  let failure = 0;
-  let error = 0;
-
-  for (const taskId of taskIds) {
-    const taskDir = join(resolvedDir, String(taskId));
-    const logCandidate = join(taskDir, "webhand.jsonl");
-    const harCandidate = join(taskDir, config.trace_file_name);
-    const responseCandidate = join(taskDir, config.agent_response_file_name);
-    const evalCandidate = join(taskDir, config.eval_result_file_name);
-
-    const runEnd = readWebhandRunEnd(logCandidate);
-    let taskType: string | null = null;
-    let waStatus: string | null = null;
-    if (existsSync(responseCandidate)) {
-      try {
-        const resp = JSON.parse(readFileSync(responseCandidate, "utf8")) as {
-          task_type?: unknown;
-          status?: unknown;
-        };
-        taskType = typeof resp.task_type === "string" ? resp.task_type : null;
-        waStatus = typeof resp.status === "string" ? resp.status : null;
-      } catch {
-        // Leave null if malformed; keep the row in the report.
-      }
-    }
-    const { score, eval_status } = readEvalScoreOnly(evalCandidate);
-
-    const typeKey = taskType ?? "UNKNOWN";
-    const bucket = byTaskType[typeKey] ?? { total: 0, evaluated: 0, success: 0, failure: 0, error: 0 };
-    bucket.total += 1;
-    if (eval_status !== null || score !== null) {
-      evaluated += 1;
-      bucket.evaluated += 1;
-      if (eval_status === "success" || (eval_status === null && score === 1)) {
-        success += 1;
-        bucket.success += 1;
-      } else if (eval_status === "error") {
-        error += 1;
-        bucket.error += 1;
-      } else {
-        failure += 1;
-        bucket.failure += 1;
-      }
-    }
-    byTaskType[typeKey] = bucket;
-
-    tasks.push({
-      task_id: taskId,
-      status: runEnd.status ?? "incomplete",
-      task_type: taskType,
-      wa_status: waStatus,
-      attempts: runEnd.attempts,
-      score,
-      eval_status,
-      log_path: existsSync(logCandidate) ? logCandidate : null,
-      har_path: existsSync(harCandidate) ? harCandidate : null,
-      agent_response_path: existsSync(responseCandidate) ? responseCandidate : null,
-    });
-  }
+    .sort((a, b) => a - b)
+    .map((taskId) => taskReportRow(join(resolvedDir, String(taskId)), taskId, config));
+  const { totals, byTaskType } = tally(tasks);
 
   const evalResultsCandidate = join(resolvedDir, "eval_results.json");
   return {
     output_dir: resolvedDir,
     eval_results_path: existsSync(evalResultsCandidate) ? evalResultsCandidate : null,
     total: tasks.length,
-    evaluated,
-    unevaluated: tasks.length - evaluated,
-    success,
-    failure,
-    error,
+    evaluated: totals.evaluated,
+    unevaluated: tasks.length - totals.evaluated,
+    success: totals.success,
+    failure: totals.failure,
+    error: totals.error,
     by_task_type: byTaskType,
     tasks,
   };
