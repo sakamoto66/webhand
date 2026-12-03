@@ -1,6 +1,7 @@
 /** The engine lists in refusals come from the engines' capabilities. These are their exact words. */
 
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { probes } from "../src/engines/windows-host.ts";
 import { cliExit } from "./helpers.ts";
 import { isolate } from "./jev.ts";
 
@@ -8,6 +9,10 @@ let cleanup: () => Promise<void>;
 
 beforeEach(() => {
   ({ cleanup } = isolate());
+  // A host whose Windows Chrome is usable, so that chrome:windows reaches the refusals on any machine.
+  vi.spyOn(probes, "onWsl").mockReturnValue(true);
+  vi.spyOn(probes, "windowsChrome").mockReturnValue("chrome.exe");
+  vi.spyOn(probes, "networkingMode").mockReturnValue("mirrored");
 });
 
 afterEach(async () => {
