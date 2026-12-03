@@ -20,9 +20,10 @@
  */
 
 import { resolve } from "node:path";
-import { collect, type Options, type Plan, parseTaskList, render } from "./progress/board.ts";
+import { collect, type Options, type Plan, parseTaskList } from "./progress/board.ts";
 import { type Deps, events, type IO } from "./progress/events.ts";
 import { defaultRoots, findSessions } from "./progress/records.ts";
+import { render } from "./progress/render.ts";
 
 const USAGE = `usage: node research/progress.ts [--tasks LIST | --research N --webarena N | --total N] [--name NAME] [--since WHEN]
                                  [--stall MIN] [--dir DIR]... [--once] [--events | --log FILE]
