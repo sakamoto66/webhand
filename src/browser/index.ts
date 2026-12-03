@@ -227,7 +227,7 @@ export class Browser {
 
   // biome-ignore lint/suspicious/noExplicitAny: page values are untyped JSON.
   private evaluateFor(node: unknown, expression: string): Promise<any> {
-    return this.frameRegistry.evaluateFor(node, expression, (expr) => this.evaluate(expr));
+    return this.frameRegistry.evaluateFor(this.page, node, expression, (expr) => this.evaluate(expr));
   }
 
   async observe(): Promise<Page> {
