@@ -240,6 +240,78 @@ async function blockedRun(): Promise<void> {
   await cli("run");
 }
 
+test("the whole plan is only logged as host_plan: after the plan on start and replan, never to Jev", async () => {
+  const first = ["--stage", "jev: STAGEMARK filter; done when STAGEMARK is shown", "--requirement", "REQMARK unit"];
+  await begin(...first);
+  await blockedRun();
+  const replanned = await cli(
+    "replan",
+    "--reason",
+    "A total is needed",
+    "--stage",
+    "agent: STAGEMARK sum; output: STAGEMARK total",
+  );
+  expect(replanned.code).toBe(OK);
+  expect(replanned.out).not.toMatch(/STAGEMARK|REQMARK/);
+  await blockedRun();
+  expect((await cli("replan", "--reason", "Same whole plan")).code).toBe(OK);
+  ScriptedJev.moves = [...FULL];
+  await cli("run");
+
+  expect(events().filter((e) => e.type === "host_plan")).toEqual([
+    {
+      type: "host_plan",
+      attempt: 1,
+      stages: [{ owner: "jev", what: "STAGEMARK filter", done_when: "STAGEMARK is shown" }],
+      requirements: ["REQMARK unit"],
+    },
+    {
+      type: "host_plan",
+      attempt: 2,
+      stages: [{ owner: "agent", what: "STAGEMARK sum", output: "STAGEMARK total" }],
+      requirements: [],
+      reason: "A total is needed",
+    },
+  ]);
+  const types = events().map((e) => e.type);
+  expect(types.flatMap((type, i) => (type === "host_plan" ? [types[i - 1]] : []))).toEqual(["plan", "plan"]);
+  expect(ScriptedJev.states.length).toBeGreaterThan(0);
+  const unseen = [ScriptedJev.states, ScriptedJev.plans, session.load(), events().filter((e) => e.type === "plan")];
+  expect(JSON.stringify(unseen)).not.toMatch(/STAGEMARK|REQMARK/);
+});
+
+test("replan before anything ran logs its host_plan in the same attempt, and none is logged without the options", async () => {
+  await begin();
+  expect(events().filter((e) => e.type === "host_plan")).toEqual([]);
+  expect((await cli("replan", "--reason", "Whole plan", "--requirement", "period: 2022")).code).toBe(OK);
+  expect(
+    events()
+      .filter((e) => e.type !== "handoff")
+      .slice(-2)
+      .map((e) => e.type),
+  ).toEqual(["plan", "host_plan"]);
+  expect(events().filter((e) => e.type === "host_plan")).toEqual([
+    { type: "host_plan", attempt: 1, stages: [], requirements: ["period: 2022"], reason: "Whole plan" },
+  ]);
+});
+
+test("a --stage that does not parse is REJECTED, and nothing is saved or logged", async () => {
+  const refused = await research("start", "--task", "hotel_filter", "--stage", "jev: no ending");
+  expect(refused.code).toBe(FAILED);
+  expect(refused.out).toContain('REJECTED: --stage "jev: no ending"');
+  expect(session.load()).toBeNull();
+  expect(existsSync(log)).toBe(false);
+
+  await begin();
+  const saved = JSON.stringify(session.load());
+  const logged = events().filter((e) => e.type !== "handoff");
+  const replan = await cli("replan", "--reason", "x", "--step", "Other", "--stage", "robot: go; output: y");
+  expect(replan.code).toBe(FAILED);
+  expect(replan.out).toContain("REJECTED: --stage");
+  expect(JSON.stringify(session.load())).toBe(saved);
+  expect(events().filter((e) => e.type !== "handoff")).toEqual(logged);
+});
+
 test("replanning stops at the attempt limit", async () => {
   await begin("--max-attempts", "2");
   await blockedRun();
