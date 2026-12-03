@@ -9,6 +9,7 @@ import { planText } from "../policies/base.ts";
 import * as runbook from "../storage/runbook/index.ts";
 import * as session from "../storage/session.ts";
 import { BUDGET, FAILED, OK, print, UNCERTAIN } from "./context.ts";
+import { type HostPlan, hostPlanOptions, parseHostPlan } from "./host-plan.ts";
 import {
   allowControlOption,
   autonomyOptions,
@@ -190,7 +191,13 @@ async function commandReplan(args: Args): Promise<number> {
   }
   let url: string | null;
   let viewChanged: boolean;
+  let hostPlan: HostPlan | null;
   try {
+    try {
+      hostPlan = parseHostPlan(args.stage, args.requirement);
+    } catch (error) {
+      throw new ReplanRejected((error as Error).message);
+    }
     if (args.url && args.restart) throw new ReplanRejected("use --url or --restart, not both");
     const added = applyReplanService(args, state); // Before --url, which must be inside its allowed_domains.
     url = replanUrl(args, state);
@@ -208,6 +215,7 @@ async function commandReplan(args: Args): Promise<number> {
     }
     startNextAttempt(args, state, url);
   }
+  if (hostPlan) logOnce(state.log, "host_plan", { attempt: plan.attempt, ...hostPlan, reason: args.reason });
   // Navigation only; no earlier mutation is repeated.
   if (url) await openPage(state, url, true);
   else if (args.restart) await openPage(state, state.start_url, true);
@@ -239,6 +247,7 @@ export const replanCommand: CommandDef = {
       collectOption(),
       moreOption(),
       ...autonomyOptions(),
+      ...hostPlanOptions(),
       allowControlOption(),
       { name: "run", type: "boolean", help: "Hand to Jev right away for the next attempt in the same command" },
     ],

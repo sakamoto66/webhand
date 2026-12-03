@@ -16,7 +16,8 @@ import * as batch from "../storage/batch.ts";
 import * as runbook from "../storage/runbook/index.ts";
 import { autoPrune } from "../storage/runs.ts";
 import * as session from "../storage/session.ts";
-import { CliExit, deps, getContext, named, OK, print } from "./context.ts";
+import { CliExit, deps, FAILED, getContext, named, OK, print } from "./context.ts";
+import { type HostPlan, hostPlanOptions, parseHostPlan } from "./host-plan.ts";
 import {
   allowControlOption,
   autonomyOptions,
@@ -141,6 +142,7 @@ async function openStartPage(
       ...(state.explore ? { explore: state.explore } : {}),
       source: book && !args.step.length ? "runbook" : "claude",
     });
+    if (args.host_plan) recorder.event("host_plan", { attempt: 1, ...args.host_plan });
     recorder.event("page", pageEvent(state.page, 1));
     await agent.checkPage(browser, recorder, "start", 1, state.page.url);
     await agent.captureScreenshot(browser, recorder, 0, 1, "start", state.page.url);
@@ -244,7 +246,17 @@ export async function startSession(args: StartSessionOptions): Promise<{
 }
 
 async function commandStart(args: Args): Promise<number> {
-  const { target, planned, state, skipped } = await startSession(args as StartSessionOptions);
+  let hostPlan: HostPlan | null;
+  try {
+    hostPlan = parseHostPlan(args.stage, args.requirement);
+  } catch (error) {
+    print(`REJECTED: ${(error as Error).message}`);
+    return FAILED;
+  }
+  const { target, planned, state, skipped } = await startSession({
+    ...(args as StartSessionOptions),
+    host_plan: hostPlan,
+  });
   const pruned = autoPrune(openLogs());
   if (pruned) print(pruned);
   printStarted(args, target, planned.plan, state, skipped);
@@ -310,6 +322,7 @@ export const startCommand: CommandDef = {
       collectOption(),
       moreOption(),
       ...autonomyOptions(),
+      ...hostPlanOptions(),
       { name: "session", type: "string", default: "new", help: "new (temporary) or profile:NAME (saved sign-in)" },
       {
         name: "auth",

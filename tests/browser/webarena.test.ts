@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   defaultConfig,
   inspectSiteConfigs,
@@ -430,6 +430,12 @@ describe("research/webarena html report", () => {
     expect(read("7/7.html")).toContain('<section class="slide" id="s1-2" data-attempt="1"><div class="step problem">');
     expect(read("7/7.html")).toContain('<a class="problem" href="#s1-2" title="Save">2</a>');
     expect(read("index.html")).toContain("Save &lt;failed&gt;");
+    expect(read("index.html")).toContain("<td>試行 1 のステップ 1 まで</td>");
+
+    // ok_until names a step the log does not have.
+    writeFileSync(join(workDir, "notes.json"), JSON.stringify({ 7: { ok_until: 9, summary: "ok" } }));
+    await wa("html", "--output-dir", workDir, "--config", config);
+    expect(read("index.html")).toContain("<td>実行ログのステップ 9 まで</td>");
 
     const plan = [{ attempt: 1, item: 1, state: "met", step: 1, evidence: "<list>" }];
     writeFileSync(join(workDir, "notes.json"), JSON.stringify({ 7: { summary: "ok", plan } }));
@@ -446,6 +452,83 @@ describe("research/webarena html report", () => {
 
     writeFileSync(join(workDir, "notes.json"), JSON.stringify({ 7: {} }));
     expect(await waExit("html", "--output-dir", workDir, "--config", config)).toContain('needs a "summary"');
+  });
+
+  test("shows every host plan before the flow, oldest first, and escapes it", async () => {
+    const events = [
+      { type: "run_start", goal: "Count the products" },
+      { type: "plan", attempt: 1, steps: ["1. Open the list"] },
+      {
+        type: "host_plan",
+        attempt: 1,
+        requirements: ["unit: <product>"],
+        stages: [
+          { owner: "jev", what: "Open <b>orders</b>", done_when: 'the "grid" shows' },
+          { owner: "agent", what: "Count", output: "<number>" },
+        ],
+      },
+      { type: "attempt_end", attempt: 1, outcome: "STUCK", reason: "wrong grid" },
+      { type: "plan", attempt: 2, steps: ["1. Open the report"] },
+      {
+        type: "host_plan",
+        attempt: 2,
+        reason: "<img src=x>",
+        requirements: [],
+        stages: [
+          { owner: "extract", what: "Read the report", output: "rows" },
+          { owner: "person", what: "Confirm", done_when: "confirmed" },
+          { owner: "<owner>", what: { toString: "x" } },
+          null,
+        ],
+      },
+    ];
+    mkdirSync(join(workDir, "7"), { recursive: true });
+    writeFileSync(join(workDir, "7", "webhand.jsonl"), events.map((x) => JSON.stringify(x)).join("\n"));
+    const config = join(workDir, "config.json");
+    writeFileSync(config, "{}");
+
+    await wa("html", "--output-dir", workDir, "--config", config);
+    const html = readFileSync(join(workDir, "7", "7.html"), "utf8");
+    expect(html.indexOf("<h2>全体計画(ホスト)</h2>")).toBeLessThan(html.indexOf("<h2>実行の流れ</h2>"));
+    expect(html.indexOf("全体計画(試行 1) — 1 / 2<")).toBeLessThan(html.indexOf("全体計画(試行 2) — 2 / 2(最新)"));
+    expect(html).toContain("<li>unit: &lt;product&gt;</li>");
+    expect(html).toContain(
+      "<tr><td>1</td><td>Jev</td><td>Open &lt;b&gt;orders&lt;/b&gt;</td><td>完了条件: the &quot;grid&quot; shows</td></tr>",
+    );
+    expect(html).toContain("<tr><td>2</td><td>ホスト LLM</td><td>Count</td><td>出力: &lt;number&gt;</td></tr>");
+    expect(html).toContain("再計画の理由: &lt;img src=x&gt;");
+    expect(html).toContain("<td>extract</td>");
+    expect(html).toContain("<td>人</td>");
+    expect(html).toContain("<td>&lt;owner&gt;</td><td>{&quot;toString&quot;:&quot;x&quot;}</td><td>-</td>");
+    expect(html).toContain("<tr><td>4</td><td>-</td><td>-</td><td>-</td></tr>");
+    expect(html).not.toContain("<img src=x>");
+    expect(html).not.toContain("<b>orders</b>");
+    expect(readFileSync(join(workDir, "index.html"), "utf8")).toContain("<td>4 段階(記録 2 件)</td>");
+  });
+
+  test("says when no host plan was recorded, and survives fields of the wrong type", async () => {
+    const config = join(workDir, "config.json");
+    const logs = {
+      7: [{ type: "plan", attempt: 1, steps: ["1. Open the list"] }],
+      8: [{ type: "host_plan", stages: "not a list", requirements: { a: 1 } }],
+      9: [
+        { type: "host_plan", attempt: 1, stages: [{ owner: "jev", what: "Open", done_when: "shown" }] },
+        { type: "host_plan", attempt: 2, stages: [], requirements: ["unit: product"] },
+      ],
+    };
+    for (const [id, events] of Object.entries(logs)) {
+      mkdirSync(join(workDir, id), { recursive: true });
+      writeFileSync(join(workDir, id, "webhand.jsonl"), events.map((x) => JSON.stringify(x)).join("\n"));
+    }
+    writeFileSync(config, "{}");
+
+    await wa("html", "--output-dir", workDir, "--config", config);
+    const read = (name: string) => readFileSync(join(workDir, name), "utf8");
+    expect(read("7/7.html")).toContain("記録なし(この実行ではホストの全体計画が記録されていません)");
+    expect(read("8/8.html")).toContain('<b>全体計画(試行 ?)</b><p class="mute">段階の記録なし</p>');
+    expect(read("index.html")).toContain('<td><span class="mute">記録なし</span></td>');
+    expect(read("index.html")).toContain("<td>0 段階</td>");
+    expect(read("index.html")).toContain("<td>1 段階(記録 2 件)</td>");
   });
 
   test("numbers each attempt from zero and links plan checks to local step numbers", async () => {
@@ -727,8 +810,38 @@ describe("research/webarena CLI integration", () => {
       }),
     );
 
-    const started = await wa("start", "--task-id", "44", "--config", configPath, "--out-dir", outDir);
+    // Without the test's override the log goes to the task's folder, where the report looks for it.
+    vi.stubEnv("WEBHAND_LOG", "");
+    const started = await wa(
+      "start",
+      "--task-id",
+      "44",
+      "--config",
+      configPath,
+      "--out-dir",
+      outDir,
+      "--stage",
+      "jev: Open the orders; done when the list is shown",
+      "--stage",
+      "agent: Count the orders; output: a number",
+      "--requirement",
+      "unit: order",
+    );
     expect(started.code).toBe(0);
+    const logged = readFileSync(join(outDir, "44", "webhand.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((x) => x.type === "host_plan");
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject({
+      attempt: 1,
+      stages: [
+        { owner: "jev", what: "Open the orders", done_when: "the list is shown" },
+        { owner: "agent", what: "Count the orders", output: "a number" },
+      ],
+      requirements: ["unit: order"],
+    });
 
     // Starting another task on the same session id fails without creating an empty task directory.
     const dup = await waExit("start", "--task-id", "45", "--config", configPath, "--out-dir", outDir);
@@ -741,6 +854,12 @@ describe("research/webarena CLI integration", () => {
     expect(session.load()).toBeNull();
     expect(existsSync(join(outDir, "44", "network.har"))).toBe(true);
     expect(existsSync(join(outDir, "44", "agent_response.json"))).toBe(false);
+
+    // The report reads what the CLI logged.
+    await wa("html", "--output-dir", outDir, "--config", configPath);
+    const html = readFileSync(join(outDir, "44", "44.html"), "utf8");
+    expect(html).toContain("<li>unit: order</li>");
+    expect(html).toContain("<td>ホスト LLM</td><td>Count the orders</td><td>出力: a number</td>");
   });
 
   test("pre-authenticates shopping via local form login before HAR starts without leaking password, and fails fast on bad credentials", async () => {

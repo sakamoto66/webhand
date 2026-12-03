@@ -12,6 +12,7 @@ import * as batch from "../storage/batch.ts";
 import * as runbook from "../storage/runbook/index.ts";
 import * as session from "../storage/session.ts";
 import { CliExit } from "./context.ts";
+import type { HostPlan } from "./host-plan.ts";
 import { mergeValues, parseFiles, parseSteps, parseValues } from "./shared.ts";
 
 /** What starting a session reads, by the option names of `start`. `query` fills it itself. */
@@ -48,6 +49,8 @@ export interface StartSessionOptions {
   max_attempts: number;
   max_actions: number;
   max_decisions: number;
+  /** `--stage` and `--requirement`, only logged. */
+  host_plan?: HostPlan | null;
 }
 
 /** What `start` resolves from its arguments before anything is opened. */
