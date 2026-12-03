@@ -50,7 +50,7 @@ test("a stale decision is not executed", async () => {
   expect(((await task.verify(browser)).evidence as any).opened_casa_flora).toBe(false);
 });
 
-test("a refused action names what changed: a form field or the scroll", async () => {
+test("a refused action names the changed form field; a scroll alone refuses nothing", async () => {
   let page = await browser.observe();
   const button = find(page, (a) => a.label === "Find stays");
   await browser.evaluate("document.getElementById('destination').value='changed'");
@@ -58,8 +58,8 @@ test("a refused action names what changed: a form field or the scroll", async ()
   page = await browser.observe();
   await browser.evaluate("scrollBy(0, 40)");
   const again = find(page, (a) => a.label === "Find stays");
-  expect(await browser.staleParts(page, again)).toEqual(["scroll"]);
-  expect(await browser.staleParts(page)).toEqual(["scroll", "text", "semantics"]);
+  expect(await browser.staleParts(page, again)).toEqual([]);
+  expect(await browser.staleParts(page)).toEqual(["semantics"]);
 });
 
 test("a whole-page observation is fresh when a label in view repeats beyond the viewport", async () => {
@@ -72,7 +72,7 @@ test("a whole-page observation is fresh when a label in view repeats beyond the 
       <section><h2>Last review</h2><button>Edit</button></section>
     </main></body>`,
   );
-  await open(url, { whole: true });
+  await open(url);
   const page = await browser.observe();
   // The observation still tells the two apart.
   expect(page.actions.filter((a: { label: string }) => a.label === "Edit")).toEqual([

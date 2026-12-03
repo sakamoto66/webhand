@@ -2,8 +2,7 @@ import * as agent from "../agent/index.ts";
 import type { Args } from "../args.ts";
 import { logOnce, safeUrl } from "../core/metrics.ts";
 import type { Value } from "../core/types.ts";
-import { engineFor } from "../engines/index.ts";
-import { ENFORCING_ENGINES } from "../engines/types.ts";
+import { enforcingAdvice, engineFor } from "../engines/index.ts";
 import { hostAllowed } from "../explore.ts";
 import { describePlan, headline } from "../output.ts";
 import { planText } from "../policies/base.ts";
@@ -55,7 +54,7 @@ function applyReplanService(args: Args, state: session.State): boolean {
     const engine = engineFor(state.engine);
     if (!engine.capabilities.allowedDomains) {
       throw new ReplanRejected(
-        `${engine.label} cannot enforce service ${args.service}'s allowed_domains. ${ENFORCING_ENGINES}`,
+        `${engine.label} cannot enforce service ${args.service}'s allowed_domains. ${enforcingAdvice()}`,
       );
     }
     const outside = [String(state.page.url), state.start_url].some((url) => !hostAllowed(url, allowed));

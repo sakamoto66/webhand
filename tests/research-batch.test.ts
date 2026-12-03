@@ -43,6 +43,26 @@ const subagentEvent = (conversationId: string) => ({
 
 const HEAD = "a".repeat(40);
 
+/** What a run command leaves behind: the host's token log, and the run log with run_end when the run finishes. */
+function leaveRun(command: string, verified: Record<string, boolean>, claudeDir: string): void {
+  const id = /(?:skill:)?webhand-webarena-research (\d+) /.exec(command)?.[1];
+  const out = /Pass --out-dir (\S+) to start/.exec(command)?.[1];
+  const home = /'WEBHAND_HOME=([^']+)'/.exec(command)?.[1] as string;
+  const task = /webhand-research (\S+) \(session: new\)/.exec(command)?.[1] as string;
+  const session = /'--session-id' '([^']+)'/.exec(command)?.[1];
+  if (session) {
+    write(join(claudeDir, "projects", "x", `${session}.jsonl`), message("a", 5), message("a", 7), message("b", 2));
+  }
+  if (id && out) {
+    const log = join(out, id, "webhand.jsonl");
+    const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n") : [];
+    write(log, ...lines, { type: "run_end", status: "done", attempts: 1 });
+  } else if (task in verified) {
+    const end = { type: "run_end", verified: verified[task], attempts: 2 };
+    write(join(home, "runs", "now", `${task}.jsonl`), { type: "run_start" }, end, '{"type":');
+  }
+}
+
 /** A herdr whose panes finish at once when `verified` names the task, and otherwise stay in `status`. */
 function fake(verified: Record<string, boolean>, status = "idle") {
   const claudeDir = tmpPath();
@@ -62,27 +82,7 @@ function fake(verified: Record<string, boolean>, status = "idle") {
       if (args[1] === "run") {
         const command = args[3];
         if (command.includes("research/progress.ts")) return "";
-        const id = /(?:skill:)?webhand-webarena-research (\d+) /.exec(command)?.[1];
-        const out = /Pass --out-dir (\S+) to start/.exec(command)?.[1];
-        const home = /'WEBHAND_HOME=([^']+)'/.exec(command)?.[1] as string;
-        const task = /webhand-research (\S+) \(session: new\)/.exec(command)?.[1] as string;
-        const session = /'--session-id' '([^']+)'/.exec(command)?.[1];
-        if (session) {
-          write(
-            join(claudeDir, "projects", "x", `${session}.jsonl`),
-            message("a", 5),
-            message("a", 7),
-            message("b", 2),
-          );
-        }
-        if (id && out) {
-          const log = join(out, id, "webhand.jsonl");
-          const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n") : [];
-          write(log, ...lines, { type: "run_end", status: "done", attempts: 1 });
-        } else if (task in verified) {
-          const end = { type: "run_end", verified: verified[task], attempts: 2 };
-          write(join(home, "runs", "now", `${task}.jsonl`), { type: "run_start" }, end, '{"type":');
-        }
+        leaveRun(command, verified, claudeDir);
       }
       return "";
     },

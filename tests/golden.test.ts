@@ -123,7 +123,6 @@ test.each(Object.keys(pages))("page %s renders, states, and asks as recorded", (
   );
   golden(render(page), name, "render");
   golden(toJson(modelState(page, history, plan)), name, "model_state");
-  golden(toJson(modelState(page, [])), name, "model_state_noplan");
   golden(toJson(questions), name, "questions");
   golden(toJson(operations), name, "operations");
 });

@@ -6,11 +6,11 @@
   const fresh = mods.freshness(C, nodes, dom, el);
   const reg = mods.regions(view, C, dom, el);
   const readMod = mods.readLayer(view, C, dom, el, reg);
-  const actMod = mods.actions(view, C, nodes, dom, el, reg, readMod.readKinds);
+  const actMod = mods.actions(C, nodes, dom, el, reg);
 
   const { state } = nodes;
   const { regions, pageRegion, regionOf, actionRegions, viewing, decide, positionOf } = reg;
-  const { reveals, beyond } = actMod;
+  const { beyond } = actMod;
 
   const actions = actMod.collectActions();
   // What the freshness marker compares: the actions as an observation of the viewport alone describes them. The check
@@ -63,7 +63,7 @@
     action.region = region.key;
   }
 
-  // v2: the nearest elements beyond the viewport, back in DOM order, after those in view.
+  // The nearest elements beyond the viewport, back in DOM order, after those in view.
   const beyondKept = actMod
     .takeCapped(
       beyond
@@ -80,15 +80,7 @@
     action.region = actionRegions.get(action).key;
   }
 
-  // The nearest and the farthest are kept: the end of a list is what loads more of it.
-  const kept =
-    reveals.length > C.MAX_REVEALS
-      ? [...reveals.slice(0, C.MAX_REVEALS / 2), ...reveals.slice(-C.MAX_REVEALS / 2)]
-      : reveals;
-  for (const reveal of kept) {
-    if (!(reveal.node in guards)) guards[reveal.node] = state.guard(state.nodes.get(reveal.node));
-  }
-  chosen = [...chosen, ...beyondKept, ...kept];
+  chosen = [...chosen, ...beyondKept];
   chosen.forEach((action, index) => {
     action.id = `e${index + 1}`;
   });
@@ -136,7 +128,6 @@
     omitted_regions: outline.length - regionSummary.length,
     ...(read ? { read } : {}),
     ...(offscreenTables ? { offscreen_tables: offscreenTables } : {}),
-    ...(reveals.length > kept.length ? { omitted_reveals: reveals.length - kept.length } : {}),
     ...(beyond.length > beyondKept.length ? { omitted_beyond: beyond.length - beyondKept.length } : {}),
   };
 };

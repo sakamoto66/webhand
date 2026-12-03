@@ -18,7 +18,6 @@ import { fileOption, idOption, valueOption } from "./options.ts";
 import { report } from "./report.ts";
 import {
   attach,
-  browserView,
   exploreActionsLeft,
   jevDiagnostic,
   mergeValues,
@@ -205,7 +204,7 @@ export async function commandRun(args: Args): Promise<number> {
   session.save(state);
 
   const policy = deps.policy();
-  const browser = await attach(state, null, browserView(state));
+  const browser = await attach(state, null, state.view);
   const recorder = new Recorder(state.log);
   const ctx: RunScan = {
     state,

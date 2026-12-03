@@ -1,7 +1,7 @@
-(view, C, nodes, dom, el, reg, readKinds) => {
+(C, nodes, dom, el, reg) => {
   const { state, nodeId } = nodes;
   const { walkDeep, closestDeep, flatParent } = dom;
-  const { regionOf, actionRegions, readable } = reg;
+  const { regionOf, actionRegions } = reg;
 
   const centerOf = (rect) => ({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 });
   const centerInViewport = (rect) => {
@@ -122,9 +122,6 @@
     return null;
   };
 
-  const reveals = [];
-  const revealed = new Set();
-  const whole = Boolean(view.whole);
   const beyond = [];
 
   const collectActions = () => {
@@ -139,28 +136,15 @@
       const region = regionOf(element);
       if (!centerInViewport(rect)) {
         region.offscreen_actions++;
-        if (whole) {
-          const base = baseAction(element, role, rect);
-          const found = element.tagName === "SELECT" ? selectActions(element, base) : otherActions(element, role, base);
-          const at = el.where(rect);
-          const distance = rect.bottom <= 0 ? -rect.bottom : rect.top - innerHeight;
-          for (const action of found) {
-            action.at = at;
-            action.offscreen = true;
-            actionRegions.set(action, region);
-            beyond.push({ action, distance });
-          }
-          continue;
-        }
-        if (readKinds.length && readable(element) && !revealed.has(element)) {
-          revealed.add(element);
-          reveals.push({
-            node: nodeId(element),
-            role,
-            label: `Scroll to ${el.accessibleName(element) || role}`,
-            kind: "reveal",
-            at: el.where(rect),
-          });
+        const base = baseAction(element, role, rect);
+        const found = element.tagName === "SELECT" ? selectActions(element, base) : otherActions(element, role, base);
+        const at = el.where(rect);
+        const distance = rect.bottom <= 0 ? -rect.bottom : rect.top - innerHeight;
+        for (const action of found) {
+          action.at = at;
+          action.offscreen = true;
+          actionRegions.set(action, region);
+          beyond.push({ action, distance });
         }
         continue;
       }
@@ -276,5 +260,5 @@
     return out;
   };
 
-  return { collectActions, attachDuplicateContexts, takeCapped, reveals, beyond };
+  return { collectActions, attachDuplicateContexts, takeCapped, beyond };
 };

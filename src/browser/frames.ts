@@ -1,6 +1,7 @@
 /**
- * v2 iframe support: elements inside frames are observed in place, one snapshot per visible frame.
+ * Iframe support: elements inside frames are observed in place, one snapshot per visible frame.
  * A node id encodes its frame: frame number * FRAME_BASE + the frame's own snapshot id (main page is 0).
+ * The number is kept in the frame's own document, so a later command (another process) finds the same frame by it.
  */
 
 import type { Frame, Page as PlaywrightPage } from "playwright-core";
@@ -11,6 +12,8 @@ import { readState, type ViewChoice } from "./snapshot.ts";
 const FRAME_BASE = 1_000_000;
 const MAX_FRAMES = 8;
 const FRAME_TEXT_LIMIT = 1500;
+const FRAME_NO_TIMEOUT_MS = 1000;
+const READ_FRAME_NO = "window.__browserLab?.frameNo ?? null";
 
 export function frameOf(node: unknown): number {
   return Number.isInteger(node) ? Math.floor((node as number) / FRAME_BASE) : 0;
@@ -18,33 +21,80 @@ export function frameOf(node: unknown): number {
 
 const seedFrame = (no: number) =>
   `(() => { const c = (window.__browserLab ||= {ids: new WeakMap(), nodes: new Map(), next: 1}); ` +
-  `if (c.next < ${no * FRAME_BASE}) c.next = ${no * FRAME_BASE}; })()`;
+  `c.frameNo = ${no}; if (c.next < ${no * FRAME_BASE}) c.next = ${no * FRAME_BASE}; })()`;
+
+/** The number the frame's document holds; null when it has none or does not answer. */
+async function documentNo(frame: Frame): Promise<number | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(resolve, FRAME_NO_TIMEOUT_MS, null);
+  });
+  const no = await Promise.race([frame.evaluate(READ_FRAME_NO).catch(() => null), timeout]);
+  clearTimeout(timer);
+  return Number.isInteger(no) && (no as number) > 0 ? (no as number) : null;
+}
+
+const childFrames = (page: PlaywrightPage) => {
+  const main = page.mainFrame();
+  return page.frames().filter((f) => f !== main && !f.isDetached());
+};
 
 export class FrameRegistry {
   private readonly frameNos = new Map<Frame, number>();
   private readonly framesByNo = new Map<number, Frame>();
 
-  private frameNo(frame: Frame): number {
-    let no = this.frameNos.get(frame);
-    if (no === undefined) {
-      no = this.frameNos.size + 1;
-      this.frameNos.set(frame, no);
-      this.framesByNo.set(no, frame);
-    }
+  private remember(frame: Frame, no: number): number {
+    this.frameNos.set(frame, no);
+    this.framesByNo.set(no, frame);
     return no;
   }
 
+  /**
+   * The frame's number: the one its document holds, else the one this process gave the frame, else the smallest
+   * that no frame's document holds and this process has not given out.
+   */
+  private frameNo(frame: Frame, held: Map<Frame, number | null>): number {
+    const taken = new Set(held.values());
+    const own = held.get(frame) ?? this.frameNos.get(frame);
+    if (own !== undefined && (held.get(frame) === own || !taken.has(own))) return this.remember(frame, own);
+    let no = 1;
+    while (taken.has(no) || this.framesByNo.has(no)) no++;
+    held.set(frame, no);
+    return this.remember(frame, no);
+  }
+
+  /** The page's frame of this number, also when another process numbered it. */
+  private async find(page: PlaywrightPage, no: number): Promise<Frame | undefined> {
+    const known = this.framesByNo.get(no);
+    if (known && !known.isDetached() && known.page() === page) return known;
+    const frames = childFrames(page);
+    const held = await Promise.all(frames.map(documentNo));
+    const matches = frames.filter((_, i) => held[i] === no);
+    // Two documents with one number cannot be told apart: neither is used.
+    const [match] = matches;
+    if (!match || matches.length > 1) return undefined;
+    this.remember(match, no);
+    return match;
+  }
+
+  /** The frame evaluateFor last used for this number. */
   get(no: number): Frame | undefined {
     return this.framesByNo.get(no);
   }
 
   /** Evaluates in the frame the node belongs to. Null when that frame is gone. */
-  // biome-ignore lint/suspicious/noExplicitAny: page values are untyped JSON.
-  async evaluateFor(node: unknown, expression: string, evalMain: (expression: string) => Promise<any>): Promise<any> {
+  async evaluateFor(
+    page: PlaywrightPage,
+    node: unknown,
+    expression: string,
+    // biome-ignore lint/suspicious/noExplicitAny: page values are untyped JSON.
+    evalMain: (expression: string) => Promise<any>,
+    // biome-ignore lint/suspicious/noExplicitAny: page values are untyped JSON.
+  ): Promise<any> {
     const no = frameOf(node);
     if (no === 0) return evalMain(expression);
-    const frame = this.framesByNo.get(no);
-    if (!frame || frame.isDetached()) return null;
+    const frame = await this.find(page, no);
+    if (!frame) return null;
     try {
       return (await frame.evaluate(expression)) ?? null;
     } catch {
@@ -113,10 +163,11 @@ export class FrameRegistry {
     main: Frame,
     view: ViewChoice | null,
     compat: boolean,
+    held: Map<Frame, number | null>,
   ): Promise<{ no: number; inner: Page; direct: boolean } | { skip: string }> {
     try {
       if (!(await this.offset(frame))) return { skip: "no_size" };
-      const no = this.frameNo(frame);
+      const no = this.frameNo(frame, held);
       await frame.evaluate(seedFrame(no));
       if (compat) await frame.evaluate(COMPAT);
       const inner = (await frame.evaluate(readState(view))) as Page | null;
@@ -127,11 +178,12 @@ export class FrameRegistry {
     }
   }
 
-  /** v2: appends elements of visible frames to the page's own actions, before scroll and wait controls. */
+  /** Appends elements of visible frames to the page's own actions, before scroll and wait controls. */
   async observe(page: PlaywrightPage, state: Page, view: ViewChoice | null, compat: boolean): Promise<void> {
-    if (!view?.whole) return;
     const main = page.mainFrame();
-    const frames = page.frames().filter((f) => f !== main && !f.isDetached());
+    const frames = childFrames(page);
+    // Every number already in use is read first, so a frame earlier in the page does not take a later one's.
+    const held = new Map(await Promise.all(frames.map(async (f) => [f, await documentNo(f)] as const)));
     const added: Action[] = [];
     const keys: Record<string, unknown> = {};
     const markers: Record<string, unknown> = {};
@@ -145,7 +197,7 @@ export class FrameRegistry {
         skip("over_limit");
         continue;
       }
-      const read = await this.readFrame(frame, main, view, compat);
+      const read = await this.readFrame(frame, main, view, compat, held);
       if ("skip" in read) {
         skip(read.skip);
         continue;

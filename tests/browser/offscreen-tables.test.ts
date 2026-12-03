@@ -46,7 +46,9 @@ test("only the rows beyond the viewport are given, with where they are", async (
   // The freshness marker and the page text do not change with it.
   expect(page.text).not.toContain("Item-040");
   expect(await browser?.fresh(page)).toBe(true);
-  expect(modelState(page, []).page).toMatchObject({ offscreen_tables: { text: tables.text, chars: tables.chars } });
+  expect(modelState(page, [], { goal: "g", steps: [], values: [] }).page).toMatchObject({
+    offscreen_tables: { text: tables.text, chars: tables.chars },
+  });
 });
 
 test("rows above the viewport are given after scrolling down, and below ones still are", async () => {

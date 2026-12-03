@@ -20,18 +20,7 @@
 
 import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import {
-  alive,
-  clip,
-  describe,
-  duration,
-  type Event,
-  findLogs,
-  findSessions,
-  modified,
-  readNew,
-  type Session,
-} from "./records.ts";
+import { clip, describe, type Event, findLogs, findSessions, modified, readNew, type Session } from "./records.ts";
 
 type Skill = "research" | "webarena";
 
@@ -68,7 +57,7 @@ interface LogState {
   lastMtime: number | null;
 }
 
-interface Run {
+export interface Run {
   log: string;
   task: string;
   skill: Skill;
@@ -116,27 +105,6 @@ function armOf(logPath: string): string | null {
   const batch = /\/runs\/batch\/(.+?)\/homes\//.exec(normalized);
   if (batch) return batch[1];
   return null;
-}
-
-function targetTag(run: Pick<Run, "arm" | "git">): string | null {
-  if (run.arm && run.git) return `${run.arm} (${run.git})`;
-  return run.arm ?? run.git ?? null;
-}
-
-interface RowTagContext {
-  multiArm: boolean;
-  multiEngine: boolean;
-  multiGitOnly: boolean;
-}
-
-function rowTag(run: Pick<Run, "arm" | "git" | "engine">, ctx: RowTagContext): string {
-  if (!ctx.multiArm && !ctx.multiEngine && !ctx.multiGitOnly) return "";
-  const parts = [
-    ctx.multiArm ? run.arm : null,
-    ctx.multiEngine ? run.engine : null,
-    ctx.multiGitOnly ? run.git : null,
-  ].filter(Boolean);
-  return parts.length ? `  [${clip(parts.join(" "), 40)}]` : "";
 }
 
 /** `hotel_filter,webarena/94,webarena_95` → task names; webarena/ID becomes webarena_ID. */
@@ -192,6 +160,86 @@ export interface Board {
   slots: { skill: Skill | "any"; task: string | null; run: Run | null }[];
 }
 
+function engineOf(event: Event): string | null {
+  if (typeof event.engine === "string" && event.engine) return clip(event.engine, 24);
+  return typeof event.chrome === "string" || typeof event.chrome_host === "string" ? "chrome" : null;
+}
+
+function takeEvent(state: LogState, event: Event): void {
+  if (event.type === "run_start") {
+    state.task = typeof event.task === "string" && event.task ? event.task : "adhoc";
+    state.git = formatGit(event.git);
+    state.engine = engineOf(event);
+    const at = Date.parse(event.started_at);
+    state.started = Number.isFinite(at) ? at : null;
+  }
+  if (event.type === "run_end" || event.type === "start_failed") {
+    state.end = event;
+    if (state.started === null && typeof event.started_at === "string") state.started = Date.parse(event.started_at);
+  }
+  if (describe(event) !== null) state.last = event;
+}
+
+/** Reads what a log has said since the last call. */
+function readLog(path: string, logs: Map<string, LogState>): LogState {
+  let state = logs.get(path);
+  if (!state) {
+    state = {
+      path,
+      offset: 0,
+      task: null,
+      git: null,
+      engine: null,
+      started: null,
+      end: null,
+      last: null,
+      lastMtime: null,
+    };
+    logs.set(path, state);
+  }
+  const { events, offset } = readNew(path, state.offset);
+  state.offset = offset;
+  for (const event of events) takeEvent(state, event);
+  state.lastMtime = modified(path);
+  return state;
+}
+
+function endedAt(state: LogState, started: number, running: boolean): number | null {
+  if (state.end && typeof state.end.elapsed_ms === "number") return started + state.end.elapsed_ms;
+  return state.end || !running ? state.lastMtime : null;
+}
+
+/** One run from its log and its open session, if any. */
+function toRun(state: LogState, started: number, session: Session | null, now: number): Run {
+  const path = state.path;
+  const task = state.task ?? session?.task ?? basename(path, ".jsonl");
+  const quietMs = state.lastMtime === null ? 0 : Math.max(0, now - state.lastMtime);
+  const running = !state.end && (session !== null || quietMs < INTERRUPTED_QUIET_MS);
+  const run: Run = {
+    log: path,
+    task,
+    skill: skillOf(task),
+    label: `${clip(task, 40)}${session && session.id !== "default" ? ` --id ${session.id}` : ""}`,
+    arm: armOf(path),
+    git: state.git,
+    engine: state.engine ?? session?.engine ?? null,
+    started,
+    state: state.end ? "done" : running ? "running" : "interrupted",
+    ended: endedAt(state, started, running),
+    result: null,
+    kind: null,
+    attempts: state.end && typeof state.end.attempts === "number" ? state.end.attempts : (session?.attempt ?? null),
+    status: state.end && typeof state.end.status === "string" ? state.end.status : null,
+    session,
+    last: state.last,
+    quietMs,
+    slot: false,
+    extra: null,
+  };
+  Object.assign(run, judge(run, state.end));
+  return run;
+}
+
 /** Reads the records and counts. `logs` keeps what was read between calls. */
 export function collect(options: Options, logs: Map<string, LogState>, now: number, openAtOrigin: Set<string>): Board {
   const sessions = findSessions(options.roots);
@@ -199,79 +247,12 @@ export function collect(options: Options, logs: Map<string, LogState>, now: numb
   const paths = new Set([...findLogs(options.roots, options.origin), ...byLog.keys()]);
   const runs: Run[] = [];
   for (const path of paths) {
-    let state = logs.get(path);
-    if (!state) {
-      state = {
-        path,
-        offset: 0,
-        task: null,
-        git: null,
-        engine: null,
-        started: null,
-        end: null,
-        last: null,
-        lastMtime: null,
-      };
-      logs.set(path, state);
-    }
-    const { events, offset } = readNew(path, state.offset);
-    state.offset = offset;
-    for (const event of events) {
-      if (event.type === "run_start") {
-        state.task = typeof event.task === "string" && event.task ? event.task : "adhoc";
-        state.git = formatGit(event.git);
-        state.engine =
-          typeof event.engine === "string" && event.engine
-            ? clip(event.engine, 24)
-            : typeof event.chrome === "string" || typeof event.chrome_host === "string"
-              ? "chrome"
-              : null;
-        const at = Date.parse(event.started_at);
-        state.started = Number.isFinite(at) ? at : null;
-      }
-      if (event.type === "run_end" || event.type === "start_failed") {
-        state.end = event;
-        if (state.started === null && typeof event.started_at === "string")
-          state.started = Date.parse(event.started_at);
-      }
-      if (describe(event) !== null) state.last = event;
-    }
-    state.lastMtime = modified(path);
+    const state = readLog(path, logs);
     const session = byLog.get(path) ?? null;
     if (state.started === null) state.started = session?.started ?? null;
     if (state.started === null) continue; // Not written yet.
     if (state.started < options.origin && !openAtOrigin.has(path)) continue;
-    const task = state.task ?? session?.task ?? basename(path, ".jsonl");
-    const quietMs = state.lastMtime === null ? 0 : Math.max(0, now - state.lastMtime);
-    const running = !state.end && (session !== null || quietMs < INTERRUPTED_QUIET_MS);
-    const run: Run = {
-      log: path,
-      task,
-      skill: skillOf(task),
-      label: `${clip(task, 40)}${session && session.id !== "default" ? ` --id ${session.id}` : ""}`,
-      arm: armOf(path),
-      git: state.git,
-      engine: state.engine ?? session?.engine ?? null,
-      started: state.started,
-      state: state.end ? "done" : running ? "running" : "interrupted",
-      ended:
-        state.end && typeof state.end.elapsed_ms === "number"
-          ? state.started + state.end.elapsed_ms
-          : state.end || !running
-            ? state.lastMtime
-            : null,
-      result: null,
-      kind: null,
-      attempts: state.end && typeof state.end.attempts === "number" ? state.end.attempts : (session?.attempt ?? null),
-      status: state.end && typeof state.end.status === "string" ? state.end.status : null,
-      session,
-      last: state.last,
-      quietMs,
-      slot: false,
-      extra: null,
-    };
-    Object.assign(run, judge(run, state.end));
-    runs.push(run);
+    runs.push(toRun(state, state.started, session, now));
   }
   runs.sort((a, b) => a.started - b.started);
   return { runs, slots: assign(options.plan, runs) };
@@ -300,129 +281,4 @@ function assign(plan: Plan | null, runs: Run[]): Board["slots"] {
     }
   }
   return slots;
-}
-
-/** What an open run is doing, and whether that looks stuck. */
-function liveness(run: Run, stallMs: number): string {
-  const busy = run.session?.busy ?? null;
-  const browser = run.session?.browserPid ?? null;
-  if (browser !== null && !alive(browser)) return "STALLED? the browser is gone";
-  if (run.quietMs >= stallMs) {
-    return busy
-      ? `STALLED? a webhand command runs (pid ${busy}) but no event for ${duration(run.quietMs)}`
-      : `STALLED? no event for ${duration(run.quietMs)} and no webhand command running`;
-  }
-  if (busy) return "moving: a webhand command runs";
-  if (run.last?.type === "escalation")
-    return `host's turn after ${clip(run.last.reason, 20)} (${duration(run.quietMs)})`;
-  return `host's turn (${duration(run.quietMs)} since the last event)`;
-}
-
-const clock = (ms: number) => new Date(ms).toTimeString().slice(0, 8);
-
-function resultText(run: Run): string {
-  switch (run.result) {
-    case "ok":
-      return "OK";
-    case "score_ok":
-      return "score OK";
-    case "ng":
-      return `NG ${run.kind ?? ""}`.trim();
-    case "score_ng":
-      return `score NG ${run.kind ?? ""}`.trim();
-    case "unscored":
-      return `unscored ${run.kind ?? ""}`.trim();
-    case "no_verify":
-      return `no verify() ${run.kind ?? ""}`.trim();
-    default:
-      return "";
-  }
-}
-
-/** The board as text. `stable` leaves out the times that change every second, to tell when anything else changed. */
-export function render(board: Board, options: Options, now: number, stable = false): string {
-  const { runs, slots } = board;
-  const lines: string[] = [];
-  const time = (text: string) => (stable ? "" : text);
-  const counted = options.plan ? slots.flatMap((s) => (s.run ? [s.run] : [])) : runs;
-  const planned = slots.length;
-  const done = counted.filter((r) => r.state !== "running").length;
-  const first = counted.length ? Math.min(...counted.map((r) => r.started)) : options.origin;
-
-  // Once nothing is running and the plan (if any) is complete, the clock stops at the last run's end.
-  const allDone =
-    counted.length > 0 && !counted.some((r) => r.state === "running") && (!options.plan || done >= planned);
-  const stop = allDone ? Math.max(...counted.map((r) => r.ended ?? r.started)) : now;
-
-  let eta = "";
-  if (options.plan) {
-    if (done >= planned) eta = "  all done";
-    else if (done > 0) {
-      const per = (now - first) / done;
-      eta = `  ETA ${clock(now + (planned - done) * per)} (+${duration((planned - done) * per)}; avg ${duration(per)}/run)`;
-    } else eta = "  ETA after the first run is done";
-  }
-  lines.push(
-    `webhand research progress${time(`  ${clock(first)} — ${clock(stop)} (${duration(stop - first)})${eta}`)}`,
-  );
-  if (options.plan) lines.push(`Plan: ${options.name ? `${options.name} ` : ""}(${options.plan.source})`);
-  const summaryRuns = counted.length ? counted : runs;
-  const targets: string[] = [];
-  const engines: string[] = [];
-  for (const run of summaryRuns) {
-    const tag = targetTag(run);
-    if (tag && !targets.includes(tag)) targets.push(tag);
-    if (run.engine && !engines.includes(run.engine)) engines.push(run.engine);
-  }
-  if (targets.length) lines.push(`Target: ${targets.join(", ")}`);
-  if (engines.length) lines.push(`Engine: ${engines.join(", ")}`);
-
-  const distinct = (values: (string | null)[]) => [...new Set(values.filter((v): v is string => Boolean(v)))];
-  const multiArm = distinct(runs.map((r) => r.arm)).length > 1;
-  const multiEngine = distinct(runs.map((r) => r.engine)).length > 1;
-  const multiGitOnly = !multiArm && !multiEngine && distinct(runs.map((r) => r.git)).length > 1;
-  const tagCtx: RowTagContext = { multiArm, multiEngine, multiGitOnly };
-
-  const count = (result: Run["result"]) => counted.filter((r) => r.result === result).length;
-  const execDone = counted.filter((r) => r.state === "done" && r.status !== "blocked").length;
-  const blocked = counted.filter((r) => r.state === "done" && r.status === "blocked").length;
-  const interrupted = counted.filter((r) => r.state === "interrupted").length;
-  const evalOk = count("ok") + count("score_ok");
-  const evalNg = count("ng") + count("score_ng");
-  const unscored = count("unscored") + count("no_verify");
-  const total = options.plan ? `[${planned} tasks]` : "[tasks unknown: give --tasks or --total]";
-  lines.push(
-    `${total} exec: done ${execDone}, running ${counted.filter((r) => r.state === "running").length}, interrupted ${interrupted}, blocked ${blocked} | eval: OK ${evalOk}, NG ${evalNg}, unscored ${unscored} (eval later)`,
-  );
-  const waiting = slots.filter((s) => !s.run && s.task).map((s) => s.task as string);
-  if (waiting.length > 5) lines.push(`Pending: ${waiting.slice(0, 5).join(", ")}, ... ${waiting.length - 5} more`);
-  else if (waiting.length) lines.push(`Pending: ${waiting.join(", ")}`);
-
-  const open = runs.filter((r) => r.state === "running");
-  lines.push("", `Running (${open.length})`);
-  if (!open.length) lines.push("  none");
-  for (const run of open) {
-    const attempt = run.session?.attempt ? `attempt ${run.session.attempt}/${run.session.maxAttempts ?? "?"}` : "";
-    const last = run.last ? clip(describe(run.last)?.split("\n")[0], 70) : "no event yet";
-    lines.push(
-      `  ${run.label.padEnd(24)} ${attempt.padEnd(12)} ${time(duration(now - run.started).padStart(7))}  ${stable ? liveness(run, options.stallMs).replace(/\d+(h\d+m|m\d+s|s)/g, "") : liveness(run, options.stallMs)}${rowTag(run, tagCtx)}`,
-      `  ${"".padEnd(24)} last: ${last}`,
-    );
-  }
-
-  const finished = runs
-    .filter((r) => r.state !== "running")
-    .sort((a, b) => (b.ended ?? b.started) - (a.ended ?? a.started));
-  lines.push("", `Finished (${finished.length}, latest first${finished.length > 10 ? ", 10 shown" : ""})`);
-  if (!finished.length) lines.push("  none");
-  for (const run of finished.slice(0, 10)) {
-    const took = run.ended ? duration(run.ended - run.started) : "?";
-    const attempts = run.attempts === null ? "" : `${run.attempts} attempt${run.attempts === 1 ? "" : "s"}`;
-    const extra = run.extra === "rerun" ? "  (re-run)" : run.extra === "not_in_plan" ? "  (not in plan)" : "";
-    const state = run.state === "interrupted" ? `INTERRUPTED ${resultText(run)}` : resultText(run);
-    lines.push(
-      `  ${run.ended ? clock(run.ended) : "--:--:--"}  ${run.label.padEnd(24)} ${state.padEnd(40)} ${attempts.padEnd(10)} ${took}${extra}${rowTag(run, tagCtx)}`,
-    );
-  }
-  return `${lines.join("\n")}\n`;
 }

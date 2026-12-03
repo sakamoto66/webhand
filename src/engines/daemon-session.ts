@@ -4,7 +4,6 @@ import type { ViewChoice, Viewport } from "../browser/index.ts";
 import { RemoteBrowser } from "../ipc/remote.ts";
 import { resolveSidecarScript, startSidecar } from "../ipc/sidecar.ts";
 import type { State } from "../storage/state.ts";
-import { rejectAllowedDomains } from "./types.ts";
 
 /** Starts the daemon and returns the state of the session it holds. */
 export async function startDaemonSession(options: {
@@ -46,13 +45,7 @@ export async function startDaemonSession(options: {
   };
 }
 
-export async function attachDaemon(
-  options: { label: string; guardsDocuments: boolean },
-  state: State,
-  url: string | null,
-  view?: ViewChoice | null,
-): Promise<RemoteBrowser> {
-  if (!options.guardsDocuments) rejectAllowedDomains(options.label, state);
+export async function attachDaemon(state: State, url: string | null, view?: ViewChoice | null): Promise<RemoteBrowser> {
   const remote = await RemoteBrowser.connect(state.socket, view ?? null);
   try {
     if (state.allowed_domains?.length) await remote.guardDocuments(state.allowed_domains);

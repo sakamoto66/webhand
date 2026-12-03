@@ -23,7 +23,7 @@ async function commandRecord(args: Args): Promise<number> {
   const stem = String(args.name).replaceAll("/", "-");
   const log = defaultLog(`record-${stem}`);
   getContext().log = log;
-  const chromeState = await session.startChrome({ headed: !args.headless, profile, engine: args.engine });
+  const chromeState = await session.startChrome({ headed: true, profile, engine: args.engine });
   const deadline = performance.now() + args.max_minutes * 60_000;
   let browser: Browser | null = null;
   const recorder = new Recorder(log);
@@ -80,7 +80,6 @@ export const recordCommand: CommandDef = {
       { name: "session", type: "string", default: "new", help: "new or profile:NAME, to demonstrate signed in" },
       chromeEngineOption(),
       { name: "max-minutes", type: "float", default: 30 },
-      { name: "headless", type: "boolean", hidden: true },
     ],
   }),
   run: commandRecord,

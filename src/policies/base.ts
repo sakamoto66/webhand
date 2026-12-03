@@ -161,28 +161,26 @@ export function jevGoal(plan: Plan): string {
 export function modelState(
   page: Page,
   history: HistoryEntry[],
-  plan: Plan | null = null,
+  plan: Plan,
   elements: Element[] = actionSpace(page.actions)[0],
 ): Record<string, unknown> {
   const state: Record<string, unknown> = {};
-  if (plan) {
-    const service = plan.service || ({} as { description?: string; facts?: string[] });
-    const hints = plan.steps.flatMap((step) => step.hints ?? []);
-    if (Object.keys(service).length || hints.length) {
-      state.service = {
-        description: service.description ?? "",
-        facts: [...(service.facts ?? []), ...hints],
-      };
-    }
-    state.plan = {
-      goal: jevGoal(plan),
-      steps: planText(plan),
-      attempt: plan.attempt ?? 1,
-      notes_from_earlier_attempts: plan.notes ?? [],
+  const service = plan.service || ({} as { description?: string; facts?: string[] });
+  const hints = plan.steps.flatMap((step) => step.hints ?? []);
+  if (Object.keys(service).length || hints.length) {
+    state.service = {
+      description: service.description ?? "",
+      facts: [...(service.facts ?? []), ...hints],
     };
-    if (plan.compared) (state.plan as Record<string, unknown>).compared = plan.compared;
-    if (plan.instructions?.length) (state.plan as Record<string, unknown>).claude_instructions = plan.instructions;
   }
+  state.plan = {
+    goal: jevGoal(plan),
+    steps: planText(plan),
+    attempt: plan.attempt ?? 1,
+    notes_from_earlier_attempts: plan.notes ?? [],
+  };
+  if (plan.compared) (state.plan as Record<string, unknown>).compared = plan.compared;
+  if (plan.instructions?.length) (state.plan as Record<string, unknown>).claude_instructions = plan.instructions;
   const shown: Record<string, unknown> = { url: page.url, title: page.title, text: page.text };
   shown.offscreen = offscreen(page);
   if (page.status) shown.status = page.status;
@@ -212,7 +210,7 @@ export function modelState(
     };
     // An upload's text is the file's path: Jev gets the label only, or nothing when the plan no longer names it.
     const text =
-      h.kind === "upload" ? (plan?.files?.find((file) => file.value === h.text)?.label ?? null) : (h.text ?? null);
+      h.kind === "upload" ? (plan.files?.find((file) => file.value === h.text)?.label ?? null) : (h.text ?? null);
     if (text !== null) entry.text = text;
     if (h.url != null && h.url !== page.url) entry.url = h.url;
     return entry;

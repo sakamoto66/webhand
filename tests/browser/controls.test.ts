@@ -46,7 +46,7 @@ test("a long select dropdown does not evict the form fields and button after it"
     </script></body>`,
   );
   await browser.close();
-  const page = await (await open(url, { whole: true })).observe();
+  const page = await (await open(url)).observe();
   const labels = page.actions.map((a: { label: string }) => a.label);
   expect(labels).toContain("City");
   expect(labels).toContain("Save Order Address");
@@ -223,7 +223,7 @@ test("opacity:0 and display:none custom checkboxes/radios are observed and click
     </body>`,
   );
   await browser.close();
-  const instance = await open(url, { whole: true });
+  const instance = await open(url);
   let page = await instance.observe();
   const labels = page.actions.map((a: { label: string }) => a.label);
   expect(labels).toContain("Set yourself as busy");
@@ -274,7 +274,7 @@ test("duplicate (role, label) actions receive disambiguating context without rea
     </body>`,
   );
   await browser.close();
-  const page = await (await open(url, { whole: true })).observe();
+  const page = await (await open(url)).observe();
   const edits = page.actions.filter((a: { label: string }) => a.label === "Edit");
   expect(edits.map((a: { context?: string }) => a.context)).toEqual(["Assignee", "0 Reviewers", "Labels"]);
   expect(JSON.stringify(page.actions)).not.toContain("TopSecretPw");
@@ -303,7 +303,7 @@ test("monaco code editor textarea accepts fill via its own view-lines while moda
     </body>`,
   );
   await browser.close();
-  const instance = await open(url, { whole: true });
+  const instance = await open(url);
 
   // Remove the full-screen modal first to test normal Monaco fill and plain covered textarea.
   await instance.evaluate("document.querySelector('dialog').remove()");
@@ -376,7 +376,7 @@ test("HOVER opens a hidden sidebar submenu without navigating, letting the next 
     </body>`,
   );
   await browser.close();
-  const instance = await open(url, { whole: true });
+  const instance = await open(url);
   let page = await instance.observe();
   expect(
     page.actions.some((a: { kind: string; label: string }) => a.kind === "hover" && a.label === "Repository"),

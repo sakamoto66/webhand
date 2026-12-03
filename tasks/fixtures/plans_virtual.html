@@ -70,7 +70,7 @@
   const render = () => {
     const top = box.getBoundingClientRect().top;
     const first = Math.max(0, Math.floor((-top - innerHeight) / ROW));
-    const last = Math.min(PLANS.length, Math.ceil((innerHeight * 2 - top) / ROW));
+    const last = Math.max(0, Math.min(PLANS.length, Math.ceil((innerHeight * 2 - top) / ROW)));
     if (first + ":" + last === shown) return;
     shown = first + ":" + last;
     box.replaceChildren(...PLANS.slice(first, last).map(([name, storage, price], i) => {

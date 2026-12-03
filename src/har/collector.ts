@@ -3,42 +3,25 @@
 import { packageVersion, writeFileAtomic } from "../core/fs.ts";
 import {
   buildPostData,
-  extractResponseCookies,
-  findHeader,
-  formatProtocol,
   isHttpUrl,
   MAX_BODY_BYTES,
   mergeHeaders,
   normalizeHeaders,
-  parseQueryString,
   parseRequestCookies,
-  resolveRedirectUrl,
   shouldCaptureBody,
 } from "./http.ts";
+import { type ActiveRecord, applyResponse, applyResponseExtra, newEntry, setElapsed } from "./record.ts";
 import type {
   CdpLoadingFailed,
   CdpLoadingFinished,
   CdpRequestExtraInfo,
   CdpRequestWillBeSent,
-  CdpResponse,
   CdpResponseExtraInfo,
   CdpResponseReceived,
   HarDocument,
   HarEntry,
   HarHeader,
 } from "./types.ts";
-
-function elapsedMs(startTimestamp: number, endTimestamp: number): number {
-  return Math.max(0, Math.round((endTimestamp - startTimestamp) * 1000 * 1000) / 1000);
-}
-
-interface ActiveRecord {
-  entry: HarEntry;
-  startTimestamp: number;
-  hasReqExtra: boolean;
-  hasResExtra: boolean;
-  hasResponse: boolean;
-}
 
 /** Collects CDP Network.* events from one or more sessions and builds a HAR 1.2 document. */
 export class HarCollector {
@@ -64,40 +47,6 @@ export class HarCollector {
     return `${sessionId}:${requestId}`;
   }
 
-  private updateResponseHeaders(
-    record: ActiveRecord,
-    rawHeaders?: Record<string, string>,
-    forceRedirect = false,
-  ): void {
-    const headers = mergeHeaders(record.entry.response.headers, normalizeHeaders(rawHeaders));
-    record.entry.response.headers = headers;
-    record.entry.response.cookies = extractResponseCookies(headers);
-    if (!record.entry.response.content.mimeType) {
-      record.entry.response.content.mimeType = findHeader(headers, "content-type") ?? "";
-    }
-    const status = record.entry.response.status;
-    if (status >= 300 && status < 400 && (forceRedirect || !record.entry.response.redirectURL)) {
-      record.entry.response.redirectURL = resolveRedirectUrl(findHeader(headers, "location"), record.entry.request.url);
-    }
-  }
-
-  private applyResponse(record: ActiveRecord, response: CdpResponse): void {
-    record.entry.response.status = response.status ?? record.entry.response.status;
-    record.entry.response.statusText = response.statusText ?? record.entry.response.statusText;
-    record.entry.response.httpVersion = formatProtocol(response.protocol);
-    if (response.mimeType) record.entry.response.content.mimeType = response.mimeType;
-    this.updateResponseHeaders(record, response.headers, true);
-    record.hasResponse = true;
-  }
-
-  private applyResponseExtra(record: ActiveRecord, extra: CdpResponseExtraInfo): void {
-    if (extra.statusCode && record.entry.response.status === 0) {
-      record.entry.response.status = extra.statusCode;
-    }
-    this.updateResponseHeaders(record, extra.headers);
-    record.hasResExtra = true;
-  }
-
   private takeMatchingRedirect(
     key: string,
     record: ActiveRecord | undefined,
@@ -119,12 +68,10 @@ export class HarCollector {
 
   private finalizeRedirect(key: string, previous: ActiveRecord, params: CdpRequestWillBeSent): void {
     if (params.redirectResponse) {
-      this.applyResponse(previous, params.redirectResponse);
+      applyResponse(previous, params.redirectResponse);
       const queuedRes = this.pendingResExtra.get(key)?.shift();
-      if (queuedRes) this.applyResponseExtra(previous, queuedRes);
-      const elapsed = elapsedMs(previous.startTimestamp, params.timestamp);
-      previous.entry.time = elapsed;
-      previous.entry.timings.receive = elapsed;
+      if (queuedRes) applyResponseExtra(previous, queuedRes);
+      setElapsed(previous, params.timestamp);
       if (!previous.hasResExtra) {
         const hops = this.pendingRedirects.get(key) ?? [];
         hops.push(previous);
@@ -150,42 +97,7 @@ export class HarCollector {
     const queuedReq = this.pendingReqExtra.get(key)?.shift();
     if (queuedReq) headers = mergeHeaders(headers, queuedReq);
 
-    const startedDateTime =
-      typeof params.wallTime === "number" && Number.isFinite(params.wallTime)
-        ? new Date(params.wallTime * 1000).toISOString()
-        : new Date().toISOString();
-
-    const postData =
-      params.request.postData !== undefined ? buildPostData(params.request.postData, headers) : undefined;
-
-    const entry: HarEntry = {
-      startedDateTime,
-      time: 0,
-      request: {
-        method: params.request.method,
-        url: params.request.url,
-        httpVersion: "HTTP/1.1",
-        cookies: parseRequestCookies(headers),
-        headers,
-        queryString: parseQueryString(params.request.url),
-        ...(postData ? { postData } : {}),
-        headersSize: -1,
-        bodySize: postData ? Buffer.byteLength(postData.text, "utf8") : -1,
-      },
-      response: {
-        status: 0,
-        statusText: "",
-        httpVersion: "HTTP/1.1",
-        cookies: [],
-        headers: [],
-        content: { size: 0, mimeType: "" },
-        redirectURL: "",
-        headersSize: -1,
-        bodySize: -1,
-      },
-      cache: {},
-      timings: { send: -1, wait: -1, receive: 0 },
-    };
+    const entry = newEntry(params, headers);
 
     const record: ActiveRecord = {
       entry,
@@ -225,10 +137,10 @@ export class HarCollector {
     const key = this.key(sessionId, params.requestId);
     const record = this.active.get(key);
     if (!record) return;
-    this.applyResponse(record, params.response);
+    applyResponse(record, params.response);
     if (!record.hasResExtra) {
       const queued = this.pendingResExtra.get(key)?.shift();
-      if (queued) this.applyResponseExtra(record, queued);
+      if (queued) applyResponseExtra(record, queued);
     }
     record.entry.request.httpVersion = record.entry.response.httpVersion;
   }
@@ -238,11 +150,11 @@ export class HarCollector {
     const record = this.active.get(key);
     const redirect = this.takeMatchingRedirect(key, record, params.statusCode);
     if (redirect) {
-      this.applyResponseExtra(redirect, params);
+      applyResponseExtra(redirect, params);
       return;
     }
     if (record && !record.hasResExtra) {
-      this.applyResponseExtra(record, params);
+      applyResponseExtra(record, params);
       return;
     }
     const queue = this.pendingResExtra.get(key) ?? [];
@@ -257,9 +169,7 @@ export class HarCollector {
     const key = this.key(sessionId, params.requestId);
     const record = this.active.get(key);
     if (!record) return { entry: null, shouldFetchBody: false };
-    const elapsed = elapsedMs(record.startTimestamp, params.timestamp);
-    record.entry.time = elapsed;
-    record.entry.timings.receive = elapsed;
+    setElapsed(record, params.timestamp);
     if (typeof params.encodedDataLength === "number") {
       record.entry.response.bodySize = params.encodedDataLength;
       if (record.entry.response.content.size === 0) {
@@ -280,9 +190,7 @@ export class HarCollector {
     const key = this.key(sessionId, params.requestId);
     const record = this.active.get(key);
     if (!record) return;
-    const elapsed = elapsedMs(record.startTimestamp, params.timestamp);
-    record.entry.time = elapsed;
-    record.entry.timings.receive = elapsed;
+    setElapsed(record, params.timestamp);
     this.active.delete(key);
     this.pendingRedirects.delete(key);
     this.pendingReqExtra.delete(key);

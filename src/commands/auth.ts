@@ -4,7 +4,7 @@ import type { Args } from "../args.ts";
 import * as auth from "../storage/auth.ts";
 import { CliExit, FAILED, OK, print } from "./context.ts";
 import { idOption } from "./options.ts";
-import { attach, browserView, requireSession } from "./shared.ts";
+import { attach, requireSession } from "./shared.ts";
 import type { CommandDef } from "./types.ts";
 
 async function commandAuth(args: Args): Promise<number> {
@@ -25,7 +25,7 @@ async function commandAuth(args: Args): Promise<number> {
   }
   const state = requireSession();
   const replaced = auth.exists(args.name);
-  const browser = await attach(state, null, browserView(state));
+  const browser = await attach(state, null, state.view);
   let storage: auth.StorageState;
   try {
     storage = await browser.storageState();
