@@ -390,7 +390,7 @@ function flowHtml(slides: Slide[], attemptPlans: Map<number, string>): string {
   const plans = [...attemptPlans]
     .map(([attempt, html]) => `<div class="attempt-plan" data-plan-attempt="${e(attempt)}">${html}</div>`)
     .join("");
-  const nav = `<div class="nav"><div class="attempt-plans">${plans}</div><div class="attempt-strips">${strips}</div><button type="button" data-move="-1">← Previous</button><button type="button" data-move="1">Next →</button><span class="mute">The ←→ keys and horizontal scrolling also move</span></div>`;
+  const nav = `<div class="nav"><div class="attempt-plans">${plans}</div><div class="attempt-strips">${strips}</div><button type="button" data-move="-1">← Previous</button><button type="button" data-move="1">Next →</button><span class="mute">The ←→ keys and horizontal scrolling also work</span></div>`;
   const sections = slides.map(
     (x) => `<section class="slide" id="${x.id}" data-attempt="${e(x.attempt)}">${x.html.join("")}</section>`,
   );
@@ -435,7 +435,7 @@ function taskPage(
     link("webhand-screenshots", "Screenshots"),
   ].join(" | ");
   const hostPlans = events.filter((x) => x.type === "host_plan");
-  const body = `<p><a href="${href(join(reportDir, "index.html"))}">← Index</a></p><h1>Task ${row.task_id}</h1><div class="box"><b>Task description</b><p>${e(goal)}</p></div><div class="box"><p>Score: <b>${e(scoreText(row))}</b> / run status: ${e(row.status)} / attempts ${e(row.attempts)}</p>${verdict}</div><p>${files}</p>${existsSync(response) ? `<p class="mute">Submitted answer: <code>${e(readFileSync(response, "utf8"))}</code></p>` : ""}${NOTICE}${hostPlanHtml(hostPlans)}<h2>Run flow</h2>${intro.join("")}${flow}`;
+  const body = `<p><a href="${href(join(reportDir, "index.html"))}">← Index</a></p><h1>Task ${row.task_id}</h1><div class="box"><b>Task description</b><p>${e(goal)}</p></div><div class="box"><p>Score: <b>${e(scoreText(row))}</b> / reported status: ${e(row.status)} / attempts ${e(row.attempts)}</p>${verdict}</div><p>${files}</p>${existsSync(response) ? `<p class="mute">Submitted answer: <code>${e(readFileSync(response, "utf8"))}</code></p>` : ""}${NOTICE}${hostPlanHtml(hostPlans)}<h2>Run flow</h2>${intro.join("")}${flow}`;
   const shown = existsSync(join(taskDir, config.eval_result_file_name));
   const evalLink = shown ? link(config.eval_result_file_name, config.eval_result_file_name, reportDir) : "-";
   const indexRow = `<tr><td><a href="${row.task_id}/${row.task_id}.html">${row.task_id}</a></td><td>${e(goal)}</td><td>${e(scoreText(row))}</td><td>${e(row.status)}</td><td>${hostPlanCell(hostPlans)}</td><td>${note ? e(note.summary) : '<span class="mute">No verdict</span>'}</td><td>${rangeText}</td><td>${evalLink}</td></tr>`;
@@ -461,7 +461,7 @@ export function writeHtmlReport(outputDir: string, config: WebArenaConfig, notes
     "index.html",
     page(
       "WebArena report",
-      `<h1>WebArena report</h1><p><code>${e(report.output_dir)}</code></p><p>${e(summary)}</p>${NOTICE}<div class="wrap"><table><tr><th>ID</th><th>Task description</th><th>Score</th><th>Status</th><th>Overall plan</th><th>Verdict (estimate)</th><th>As planned</th><th>eval_result.json</th></tr>${index.join("")}</table></div>`,
+      `<h1>WebArena report</h1><p><code>${e(report.output_dir)}</code></p><p>${e(summary)}</p>${NOTICE}<div class="wrap"><table><tr><th>ID</th><th>Task description</th><th>Score</th><th>Reported status</th><th>Overall plan</th><th>Verdict (estimate)</th><th>Went as planned up to</th><th>eval_result.json</th></tr>${index.join("")}</table></div>`,
     ),
   );
   return join(reportDir, "index.html");
