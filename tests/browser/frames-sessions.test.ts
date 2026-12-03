@@ -22,8 +22,6 @@ const OUTER = `<!doctype html><title>outer</title><body style="margin:0">
   <iframe id="a" src="/inner" width="400" height="150" style="display:none"></iframe>
   <iframe id="b" src="/inner" width="400" height="150"></iframe>`;
 
-const WHOLE = { whole: true };
-
 let server: Server;
 let chrome: Awaited<ReturnType<typeof session.startChrome>>;
 let url: string;
@@ -49,7 +47,7 @@ afterEach(async () => {
 
 /** One command: its own connection to the session's Chrome, closed afterwards. */
 async function command<T>(open: string | null, use: (browser: Browser) => Promise<T>): Promise<T> {
-  const browser = await Browser.open(open, { port: chrome.port, view: WHOLE });
+  const browser = await Browser.open(open, { port: chrome.port });
   try {
     return await use(browser);
   } finally {
