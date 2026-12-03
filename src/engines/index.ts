@@ -1,5 +1,7 @@
 /** Every engine --engine can name, one file each. session.ts starts and stops them through this table. */
 
+import { SessionError } from "../core/errors.ts";
+import type { State } from "../storage/state.ts";
 import { browserRun } from "./browser-run.ts";
 import { chrome, chromeWindows } from "./chrome.ts";
 import { cloakbrowser } from "./cloakbrowser.ts";
@@ -11,7 +13,7 @@ import { lightpanda } from "./lightpanda.ts";
 import { obscura } from "./obscura.ts";
 import type { Engine } from "./types.ts";
 
-const ENGINES: Engine[] = [
+const ALL: Engine[] = [
   chrome,
   chromeWindows,
   headlessShell,
@@ -23,10 +25,42 @@ const ENGINES: Engine[] = [
   kitesurfDocker,
   docker,
 ];
+const ENGINES = ALL.map(guardAllowedDomains);
 const BY_ID = new Map(ENGINES.map((engine) => [engine.id, engine]));
 
 /** What runs the browser (--engine). auto is the default: see chooseEngine. */
 export const ENGINE_CHOICES = ["auto", ...BY_ID.keys()];
+
+/** "a or b", "a, b or c", or with serial "a, b, or c": the engines with a capability, for a refusal's advice. */
+export function engineList(
+  capability: keyof Engine["capabilities"],
+  options: { serial?: boolean; except?: string } = {},
+): string {
+  const ids = ALL.filter((e) => e.capabilities[capability] && e.id !== options.except).map((e) => e.id);
+  const last = ids.pop() as string;
+  if (!ids.length) return last;
+  const comma = options.serial && ids.length > 1 ? "," : "";
+  return `${ids.join(", ")}${comma} or ${last}`;
+}
+
+/** What a refusal over allowed_domains tells Claude to do instead. */
+export function enforcingAdvice(): string {
+  return `Use --engine ${engineList("allowedDomains")}`;
+}
+
+/** A session saved with allowed_domains is not attached by an engine that cannot enforce them. */
+function guardAllowedDomains(engine: Engine): Engine {
+  if (engine.capabilities.allowedDomains) return engine;
+  return {
+    ...engine,
+    attach: async (state: State, ...rest) => {
+      if (state.allowed_domains?.length) {
+        throw new SessionError(`${engine.label} cannot enforce allowed_domains. ${enforcingAdvice()}`);
+      }
+      return await engine.attach(state, ...rest);
+    },
+  };
+}
 
 /** The engine named in the session state; a state without one is Chrome. */
 export function engineFor(id: string | undefined): Engine {

@@ -36,6 +36,9 @@ test("extract reads the page, prints the page's own text, and logs counts but no
 
 test("extract needs a session and a known kind", async () => {
   expect(await cliExit("extract", "link")).toContain("No active session");
+  await expect(cli("extract", "text", "--within", "sidebar")).rejects.toThrow(
+    'argument --within: invalid choice: "sidebar" (choose from "main", "nav",',
+  );
 });
 
 test("--read-only says what it refuses, and does not mix with a person's steps, files or a stray --allow-control", async () => {

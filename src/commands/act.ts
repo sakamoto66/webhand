@@ -12,7 +12,6 @@ import { idOption } from "./options.ts";
 import { commandRun } from "./run.ts";
 import {
   attach,
-  browserView,
   exploreActionsLeft,
   hasRegionFilter,
   loggable,
@@ -99,7 +98,7 @@ async function performAct(
   decision: ReturnType<typeof resolve>,
   runAfter = false,
 ): Promise<number> {
-  const view = browserView(state);
+  const view = state.view ?? null;
   const browser = await attach(state, null, runAfter ? view : withoutRead(view));
   const recorder = new Recorder(state.log);
   let succeeded = false;

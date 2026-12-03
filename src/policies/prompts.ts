@@ -54,7 +54,7 @@ export const NEXT_ACTION_WHOLE = nextActionPrompt(WHOLE_ELEMENTS);
 /** Rules for the first ask in viewport-first mode. */
 export const NEXT_ACTION_VISIBLE_FIRST = nextActionPrompt(VISIBLE_FIRST_ELEMENTS);
 
-/** Added to NEXT_ACTION_WHOLE when the page has a read layer (elements beyond the viewport have their own operations and no SCROLL_TO). */
+/** Added to NEXT_ACTION_WHOLE when the page has a read layer (elements beyond the viewport have their own operations). */
 export const READ_RULES_WHOLE = `page.read holds chosen kinds of content from the whole page, beyond the viewport, for
 reading only: none of it can be acted on, and "@ below 900px" says where the lines after it are. Use it as
 evidence for DONE when it shows that every requirement is satisfied. To act, choose a listed element: one beyond
@@ -132,7 +132,6 @@ export const OPERATIONS: Record<string, string> = {
   fill: "TYPE_TEXT",
   upload: "UPLOAD_FILE",
   select: "SELECT",
-  reveal: "SCROLL_TO",
 };
 
 export const OPERATION_HELP: Record<string, string> = {
@@ -142,7 +141,6 @@ export const OPERATION_HELP: Record<string, string> = {
   UPLOAD_FILE:
     "Give a file field one of Claude's files. Claude supplies the file. Use it instead of clicking a button that opens a file chooser.",
   SELECT: "Select an observed dropdown value.",
-  SCROLL_TO: "Scroll an element beyond the viewport into view. Nothing is clicked.",
 };
 
 export const TERMINAL_HELP: Record<string, string> = {

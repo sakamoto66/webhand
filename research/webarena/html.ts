@@ -243,14 +243,8 @@ function planHtml(x: Event, checks: PlanCheck[], ids: Set<string>, localSteps: M
   return `<div class="event">${title}<div class="wrap"><table><tr><th>計画</th><th>完了条件</th><th>判定(推定)</th><th>ステップ</th><th>根拠</th></tr>${rows.join("")}</table></div></div>`;
 }
 
-function taskPage(
-  row: Row,
-  taskDir: string,
-  reportDir: string,
-  events: Event[],
-  note: Note | undefined,
-  config: WebArenaConfig,
-) {
+/** Links to the task's files and images, relative to the page that holds them. */
+function taskLinks(taskDir: string) {
   // Relative to the page that holds the link: the task's page in its own folder, or the index above it.
   const href = (path: string, from = taskDir) => e(relative(from, path).split("/").map(encodeURIComponent).join("/"));
   const link = (name: string, label = name, from = taskDir) => {
@@ -266,7 +260,13 @@ function taskPage(
       ? `<a href="${href(path)}"><img loading="lazy" src="${href(path)}" alt="screenshot"></a>`
       : "";
   };
-  const steps = events.filter((x) => x.type === "step");
+  return { href, link, image };
+}
+
+type Links = ReturnType<typeof taskLinks>;
+
+/** Each step's number within its attempt, by its stepKey. */
+function localStepNumbers(steps: Event[]): Map<string, number> {
   const localSteps = new Map<string, number>();
   const stepCounts = new Map<number, number>();
   for (const step of steps) {
@@ -274,9 +274,37 @@ function taskPage(
     stepCounts.set(step.attempt, local);
     localSteps.set(stepKey(step.attempt, step.step), local);
   }
+  return localSteps;
+}
+
+interface Slide {
+  id: string;
+  label: string;
+  mark: string;
+  title: string;
+  attempt: number;
+  html: string[];
+}
+
+const startId = (attempt: number) => `s${attempt}-0`;
+
+/** The ids the slides will have. Slide ids include attempts because their displayed step numbers start over each time. */
+function slideIds(events: Event[], localSteps: Map<string, number>, withStart: Set<unknown>): Set<string> {
+  const steps = events.filter((x) => x.type === "step");
+  const ids = new Set<string>(steps.map((x) => `s${x.attempt}-${localSteps.get(stepKey(x.attempt, x.step))}`));
+  for (const x of events) {
+    if (x.type === "screenshot" && x.after !== "action") ids.add(startId(x.attempt));
+    if (x.type === "plan" && !withStart.has(x.attempt)) ids.add(startId(x.attempt));
+  }
+  return ids;
+}
+
+/** The slides of a run, what comes before the first one, and each attempt's plan. */
+function taskSlides(events: Event[], note: Note | undefined, localSteps: Map<string, number>, image: Links["image"]) {
+  const steps = events.filter((x) => x.type === "step");
   const changed = new Map(events.filter((x) => x.type === "step_result").map((x) => [x.step, x.page_changed]));
   const shots = new Map(events.filter((x) => x.type === "screenshot").map((x) => [`${x.step}/${x.attempt}`, x.file]));
-  const attemptsWithStartScreenshot = new Set(
+  const withStart = new Set(
     events.filter((x) => x.type === "screenshot" && x.after !== "action").map((x) => x.attempt),
   );
   const firstBad = steps.find((x) => note?.ok_until !== undefined && x.step > note.ok_until)?.step;
@@ -286,57 +314,64 @@ function taskPage(
       .filter((check) => slideId(check, localSteps) === id)
       .map((check) => `<span class="${check.state}">計画 ${e(check.item)} ${STATES[check.state]}</span>`)
       .join(" ");
-  // Slide ids include attempts because their displayed step numbers start over each time.
-  const ids = new Set<string>(steps.map((x) => `s${x.attempt}-${localSteps.get(stepKey(x.attempt, x.step))}`));
-  for (const x of events) {
-    if (x.type === "screenshot" && x.after !== "action") ids.add(`s${x.attempt}-0`);
-    if (x.type === "plan" && !attemptsWithStartScreenshot.has(x.attempt)) ids.add(`s${x.attempt}-0`);
-  }
+  const ids = slideIds(events, localSteps, withStart);
   // What comes before the first screen (the first plan) stays above the slider.
   const intro: string[] = [];
-  const slides: { id: string; label: string; mark: string; title: string; attempt: number; html: string[] }[] = [];
-  const attemptPlans = new Map<number, string>();
+  const slides: Slide[] = [];
+  const plans = new Map<number, string>();
   const add = (html: string) => (slides.at(-1)?.html ?? intro).push(html);
   let latestScreenshot: Event | null = null;
+
+  /** An attempt without a first screen starts on the last attempt's final one. */
+  const planStart = (x: Event): Slide => {
+    const title = `画面(試行 ${e(x.attempt)} 開始)`;
+    const previous =
+      latestScreenshot && image(latestScreenshot.file)
+        ? `<div class="event"><b>${e(title)}</b><p class="mute">前の試行の最終画面を再利用</p>${image(latestScreenshot.file)}</div>`
+        : `<div class="event"><b>${e(title)}</b></div>`;
+    return { id: startId(x.attempt), label: "0", mark: "", title, attempt: x.attempt, html: [previous] };
+  };
+  const screenSlide = (x: Event): Slide => {
+    const start = x.after === "start";
+    const title = `画面(${start ? "開始" : "再開始"}、試行 ${x.attempt})`;
+    const id = startId(x.attempt);
+    const html = `<div class="event"><b>${e(title)}</b> ${checked(id)}${image(x.file)}</div>`;
+    return { id, label: "0", mark: "", title, attempt: x.attempt, html: [html] };
+  };
+  const stepSlide = (x: Event): Slide => {
+    const m = mark(x.step, note, firstBad);
+    const result = changed.get(x.step);
+    const change = result === true ? " / ページ変化あり" : result === false ? " / ページ変化なし" : "";
+    const shot = shots.get(`${x.step}/${x.attempt}`);
+    const local = localSteps.get(stepKey(x.attempt, x.step)) ?? x.step;
+    const id = `s${x.attempt}-${local}`;
+    const html = `<div class="step ${m}"><p><b>ステップ ${e(local)}</b> (試行 ${e(x.attempt)}) ${e(MARK_LABEL[m])} ${e(x.operation)} ${e(firstLine(x.action))} ${checked(id)}<br><span class="mute">選択: ${e(x.decided_by)} / 確信度 ${e(x.confidence)}${change}</span></p>${shot ? image(shot) : ""}</div>`;
+    const title = firstLine(x.action);
+    return { id, label: String(local), mark: m, title, attempt: x.attempt, html: [html] };
+  };
+
   for (const x of events) {
     if (x.type === "plan") {
-      const plan = planHtml(x, checks, ids, localSteps);
-      attemptPlans.set(x.attempt, plan);
-      if (!attemptsWithStartScreenshot.has(x.attempt)) {
-        const title = `画面(試行 ${e(x.attempt)} 開始)`;
-        const previous =
-          latestScreenshot && image(latestScreenshot.file)
-            ? `<div class="event"><b>${e(title)}</b><p class="mute">前の試行の最終画面を再利用</p>${image(latestScreenshot.file)}</div>`
-            : `<div class="event"><b>${e(title)}</b></div>`;
-        slides.push({ id: `s${x.attempt}-0`, label: "0", mark: "", title, attempt: x.attempt, html: [previous] });
-      }
+      plans.set(x.attempt, planHtml(x, checks, ids, localSteps));
+      if (!withStart.has(x.attempt)) slides.push(planStart(x));
       continue;
     }
     if (x.type === "screenshot") latestScreenshot = x;
     if (x.type === "screenshot" && x.after !== "action") {
-      const start = x.after === "start";
-      const title = `画面(${start ? "開始" : "再開始"}、試行 ${x.attempt})`;
-      const id = `s${x.attempt}-0`;
-      const html = `<div class="event"><b>${e(title)}</b> ${checked(id)}${image(x.file)}</div>`;
-      slides.push({ id, label: "0", mark: "", title, attempt: x.attempt, html: [html] });
-      continue;
+      slides.push(screenSlide(x));
+    } else if (x.type === "step") {
+      slides.push(stepSlide(x));
+    } else {
+      const text = eventText(x);
+      if (text !== null) add(`<div class="event mute">${e(text)}</div>`);
     }
-    if (x.type === "step") {
-      const m = mark(x.step, note, firstBad);
-      const result = changed.get(x.step);
-      const change = result === true ? " / ページ変化あり" : result === false ? " / ページ変化なし" : "";
-      const shot = shots.get(`${x.step}/${x.attempt}`);
-      const local = localSteps.get(stepKey(x.attempt, x.step)) ?? x.step;
-      const id = `s${x.attempt}-${local}`;
-      const html = `<div class="step ${m}"><p><b>ステップ ${e(local)}</b> (試行 ${e(x.attempt)}) ${e(MARK_LABEL[m])} ${e(x.operation)} ${e(firstLine(x.action))} ${checked(id)}<br><span class="mute">選択: ${e(x.decided_by)} / 確信度 ${e(x.confidence)}${change}</span></p>${shot ? image(shot) : ""}</div>`;
-      const title = firstLine(x.action);
-      slides.push({ id, label: String(local), mark: m, title, attempt: x.attempt, html: [html] });
-      continue;
-    }
-    const text = eventText(x);
-    if (text !== null) add(`<div class="event mute">${e(text)}</div>`);
   }
-  const groupedSlides = new Map<number, typeof slides>();
+  return { intro, slides, plans };
+}
+
+/** The numbers and plans that stay on screen, and the slider under them. */
+function flowHtml(slides: Slide[], attemptPlans: Map<number, string>): string {
+  const groupedSlides = new Map<number, Slide[]>();
   for (const slide of slides) {
     const group = groupedSlides.get(slide.attempt) ?? [];
     group.push(slide);
@@ -357,19 +392,39 @@ function taskPage(
   const sections = slides.map(
     (x) => `<section class="slide" id="${x.id}" data-attempt="${e(x.attempt)}">${x.html.join("")}</section>`,
   );
-  const flow = slides.length ? `${nav}<div class="slider">${sections.join("")}</div>${SLIDER_SCRIPT}` : "";
-  const goal = events.find((x) => x.type === "run_start")?.goal ?? "";
-  const response = join(taskDir, config.agent_response_file_name);
-  const okUntil = note?.ok_until === undefined ? null : steps.find((step) => step.step === note.ok_until);
+  return slides.length ? `${nav}<div class="slider">${sections.join("")}</div>${SLIDER_SCRIPT}` : "";
+}
+
+/** The note's verdict on the page, and how far the run went as planned for the index. */
+function verdictHtml(note: Note | undefined, events: Event[], localSteps: Map<string, number>) {
+  if (!note) return { verdict: `<p class="mute">判定なし</p>`, rangeText: "-" };
+  const okUntil =
+    note.ok_until === undefined ? null : events.find((x) => x.type === "step" && x.step === note.ok_until);
   const range =
-    note?.ok_until === undefined
+    note.ok_until === undefined
       ? "ずれたステップの指定なし"
       : okUntil
         ? `試行 ${e(okUntil.attempt)} のステップ ${e(localSteps.get(stepKey(okUntil.attempt, okUntil.step)) ?? okUntil.step)} まで`
         : `実行ログのステップ ${e(note.ok_until)} まで`;
-  const verdict = note
-    ? `<p><b>${e(note.summary)}</b></p><p>${e(note.detail)}</p><p>想定どおりに進んだ範囲: <b>${range}</b></p>`
-    : `<p class="mute">判定なし</p>`;
+  const verdict = `<p><b>${e(note.summary)}</b></p><p>${e(note.detail)}</p><p>想定どおりに進んだ範囲: <b>${range}</b></p>`;
+  return { verdict, rangeText: note.ok_until === undefined ? "-" : range };
+}
+
+function taskPage(
+  row: Row,
+  taskDir: string,
+  reportDir: string,
+  events: Event[],
+  note: Note | undefined,
+  config: WebArenaConfig,
+) {
+  const { href, link, image } = taskLinks(taskDir);
+  const localSteps = localStepNumbers(events.filter((x) => x.type === "step"));
+  const { intro, slides, plans } = taskSlides(events, note, localSteps, image);
+  const flow = flowHtml(slides, plans);
+  const goal = events.find((x) => x.type === "run_start")?.goal ?? "";
+  const response = join(taskDir, config.agent_response_file_name);
+  const { verdict, rangeText } = verdictHtml(note, events, localSteps);
   const files = [
     link(config.eval_result_file_name),
     link("webhand.jsonl"),

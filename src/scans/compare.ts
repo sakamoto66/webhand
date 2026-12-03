@@ -4,6 +4,7 @@
  */
 
 import type { Actor } from "../agent/outcomes.ts";
+import { frameOf } from "../browser/frames.ts";
 import type { Recorder } from "../core/metrics.ts";
 import { type Action, type ModelCall, type Page, type Plan, PolicyError } from "../core/types.ts";
 import { type LoadMore, MAX_PAGES, MAX_SCROLLS, type ScanStop, scanList, scroll } from "./list-scanner.ts";
@@ -23,7 +24,7 @@ export interface Candidate {
 export interface Best {
   label: string;
   context: string;
-  /** Scroll position and page when it was chosen, to come back to it. */
+  /** Where to scroll back to, and the page it was chosen on. */
   y: number;
   url?: string;
   round: number;
@@ -67,6 +68,18 @@ export async function candidates(browser: Reader, page: Page): Promise<Candidate
   return clicks.map((action, i) => ({ key: String(i + 1), action, context: texts[String(action.node)] ?? "" }));
 }
 
+/**
+ * Where to scroll back to for a chosen item: the position it was chosen at, or, when it was beyond the viewport then,
+ * the one that puts it mid-screen. A virtualized list replaces a row that is scrolled to only to be clicked. An
+ * element in a frame is placed within its frame, so its position says nothing about the page's.
+ */
+function returnTo(page: Page, action: Action): number {
+  const { y, height } = page.scroll;
+  if (!action.offscreen || frameOf(action.node) !== 0) return y;
+  const middle = y + action.rect.y + action.rect.h / 2 - page.h / 2;
+  return Math.round(Math.min(Math.max(middle, 0), Math.max(height - page.h, 0)));
+}
+
 export async function compareScan(
   browser: Reader,
   comparer: Comparer,
@@ -86,7 +99,13 @@ export async function compareScan(
       recorder.flushCalls(comparer);
       const chosen = items.find((item) => item.key === choice);
       if (chosen) {
-        best = { label: chosen.action.label, context: chosen.context, y: page.scroll.y, url: page.url, round };
+        best = {
+          label: chosen.action.label,
+          context: chosen.context,
+          y: returnTo(page, chosen.action),
+          url: page.url,
+          round,
+        };
       } else if (choice !== KEEP && choice !== NONE) {
         throw new PolicyError(`Comparison choice ${choice} is not offered; nothing was chosen.`);
       }
@@ -112,13 +131,6 @@ export async function compareScan(
     }
     if (found.y !== page.scroll.y) {
       await browser.act(scroll(found.y - page.scroll.y), page);
-      page = await browser.observe();
-    }
-    const label = found.label;
-    const inView = (page.actions as Action[]).some((a) => a.kind === "click" && a.label === label);
-    const reveal = (page.actions as Action[]).find((a) => a.kind === "reveal" && a.label === `Scroll to ${label}`);
-    if (!inView && reveal) {
-      await browser.act(reveal, page);
       page = await browser.observe();
     }
   }

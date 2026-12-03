@@ -15,7 +15,7 @@
 - グローバルオプション（[`src/args.ts`](../src/args.ts)）: `--version` / `--help`
 - 公開コマンド数: **21**（位置引数／サブコマンド付きコマンド含む）
 - hidden エイリアス数: **2**（`learn` → `record`、`knowledge` → `memory`）
-- 公開コマンド 21 個が持つオプション定義数: **延べ 163 個**（公開 162 + hidden 1: `record --headless`、ユニーク名 **73 種**）
+- 公開コマンド 21 個が持つオプション定義数: **延べ 162 個**（ユニーク名 **72 種**）
 
 ### 1.2 呼び出し元スキル・補助コード
 
@@ -67,14 +67,14 @@
 | `runs <action>` | `list`, `prune` | なし | **`list`**, **`prune`**（コマンド自体未使用） |
 | `profile <action>` | `list`, `login`, `delete` | `login` | **`list`**（`catalog` が代替）, **`delete`** |
 
-### 2.3 オプション延べ数（公開 21 コマンドの計 163 個）
+### 2.3 オプション延べ数（公開 21 コマンドの計 162 個）
 
 | 区分 | 件数 | 内訳・備考 |
 | --- | ---: | --- |
 | **スキル本文に明記あり** | **98** | 当該コマンドのオプションとしてスキル／references 内に明記 |
 | **暗黙／ラッパー／拡張用途で保持推奨** | **15** | `start --har`（webarena ラッパー自動付与）、`start --engine` / `query --engine`（`WEBHAND_ENGINE` 等）、セッション共通 `--id` の一部未記載コマンド（`answer`, `check`, `extract`, `drilldown`, `findings`, `auth`）、途中追加用 `--file`（`run`, `answer`, `replan`, `act`）、`record --chrome`, `profile --chrome` |
-| **スキル・ラッパーとも完全未利用** | **50** | `query`（28 個）、`start`（4 個）、`batch`（4 個）、`catalog`（3 個）、`doctor`（2 個）、`drilldown`（2 個）、`record`（2 個、うち 1 個 hidden）、`runs`（2 個）、`observe`（1 個）、`check`（1 個：`--allow-draft` は regress で禁止言及のみ）、`profile`（1 個） |
-| **合計** | **163** | 公開 21 コマンドのオプション定義総数 |
+| **スキル・ラッパーとも完全未利用** | **49** | `query`（28 個）、`start`（4 個）、`batch`（4 個）、`catalog`（3 個）、`doctor`（2 個）、`drilldown`（2 個）、`record`（1 個）、`runs`（2 個）、`observe`（1 個）、`check`（1 個：`--allow-draft` は regress で禁止言及のみ）、`profile`（1 個） |
+| **合計** | **162** | 公開 21 コマンドのオプション定義総数 |
 
 ### 2.4 特に肥大化している箇所のハイライト
 
@@ -104,7 +104,8 @@
 | `drilldown --format`, `--out` | 出力形式（既定 `json`）・ファイル保存 | `advanced-options.md` では無指定（標準出力 JSON）のみ。`extract` のみ `--format`/`--out` を使用。 |
 | `batch list`, `skip`, `clear` / `--allow-draft`, `--row`, `--reason`, `--json` | バッチ管理サブコマンド群と付随オプション | **`batch --row` は削除済み（`batch skip ID:N` へ統一）**。`batch list/skip/clear`、`--reason`、`--allow-draft`、`--json` は維持。 |
 | `profile list`, `profile --max-minutes` | プロファイル一覧 / ログイン待機分 | **維持（決定）**: プロファイル管理および待機時間調整用として残す。 |
-| `record --max-minutes`, `record --headless` (hidden) | 録画待機分 / テスト用 headless | `--max-minutes` は既定 30 分固定。`--headless` はテスト専用フラグ。 |
+| `record --max-minutes` | 録画待機分 | `--max-minutes` は既定 30 分固定。 |
+| `record --headless` (hidden) | 録画ブラウザの headless 起動 | **削除済み**（`src/commands/record.ts` から除去。指定すると不明な引数エラー）。 |
 | `check --allow-draft` | draft チェックの試行許可 | `webhand-regress` では使用禁止を明記、`webhand-verify` でも未使用。 |
 
 ### カテゴリ B: 人間向け保守・手動 CLI 用途として残すか要判断
@@ -446,7 +447,6 @@
 | `--session` | `string` (def: `new`) | スキル明記 | `webhand-teach` |
 | `--chrome` | `string` (`auto\|linux\|windows`, def: `auto`) | 暗黙・保持推奨 | スキル未明記だが WSL Chrome 指定で必要 |
 | `--max-minutes` | `float` (def: `30`) | **未利用** | 既定値固定 |
-| `--headless` (hidden) | `boolean` | **未利用** | テスト用 hidden オプション |
 
 ---
 

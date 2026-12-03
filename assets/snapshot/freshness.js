@@ -9,16 +9,17 @@
       ? [...field.selectedOptions].map((option) => option.value).join("\0")
       : (field.value ?? null);
 
+  // A property the field lacks is null, not undefined: the key is the same after the state file's JSON round trip.
   const formFieldsKey = () =>
     queryAllDeep(C.FORM_FIELD_SELECTOR)
       .filter(el.isObservableInput)
       .map((field) => [
         nodeId(field),
         fieldValue(field),
-        field.checked,
-        field.selectedIndex,
-        field.disabled,
-        field.readOnly,
+        field.checked ?? null,
+        field.selectedIndex ?? null,
+        field.disabled ?? null,
+        field.readOnly ?? null,
       ]);
 
   // API used by src/browser/ and assets/recorder.js.

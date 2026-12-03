@@ -265,46 +265,41 @@ test("the plan_lowest task passes verification only for the cheapest plan, and i
   expect((await plans.verify(browser)).success).toBe(true);
 });
 
-const reveal = (page: Page, label: string) =>
-  page.actions.find((a: Action) => a.kind === "reveal" && a.label === `Scroll to ${label}`);
+// The into-view scroll the agent makes for an element beyond the viewport.
+const reveal = (page: Page, label: string) => {
+  const { node } = find(page, (a: Action) => a.kind === "click" && a.label === label);
+  return { kind: "reveal", node, label };
+};
 const rows = () => browser.evaluate("document.querySelectorAll('#plans tr').length - 1");
 
-test("without a read layer, nothing beyond the viewport is offered", async () => {
+test("the into-view scroll brings an element into view without clicking it", async () => {
+  const plans = await loadTask("plan_lowest");
+  await browser.close();
+  await open(plans.startUrl(ROOT));
+  let page = await browser.observe();
+  const target = find(page, (a: Action) => a.kind === "click" && a.label === "Choose Flax");
+  expect(target).toMatchObject({ offscreen: true, at: expect.stringMatching(/^below \d+px$/) });
+  await browser.act(reveal(page, "Choose Flax") as never, page);
+  expect(await browser.evaluate("document.body.dataset.chosen ?? null")).toBe(null);
+  page = await browser.observe();
+  const click = find(page, (a: Action) => a.kind === "click" && a.label === "Choose Flax");
+  expect(click.offscreen).toBeUndefined();
+  await browser.act(click, page);
+  expect((await plans.verify(browser)).success).toBe(true);
+});
+
+test("the into-view scroll to a removed element changes nothing", async () => {
   const plans = await loadTask("plan_lowest");
   await browser.close();
   await open(plans.startUrl(ROOT));
   const page = await browser.observe();
-  expect(page.actions.some((a: Action) => a.kind === "reveal")).toBe(false);
-});
-
-test("SCROLL_TO brings an element beyond the viewport into view without clicking it", async () => {
-  const plans = await loadTask("plan_lowest");
-  await browser.close();
-  await open(plans.startUrl(ROOT), { read: ["table"] });
-  let page = await browser.observe();
   const target = reveal(page, "Choose Flax");
-  expect(target?.at).toMatch(/^below \d+px$/);
-  expect(page.actions.some((a: Action) => a.kind === "click" && a.label === "Choose Flax")).toBe(false);
-  await browser.act(target as never, page);
-  expect(await browser.evaluate("document.body.dataset.chosen ?? null")).toBe(null);
-  page = await browser.observe();
-  const click = page.actions.find((a: Action) => a.kind === "click" && a.label === "Choose Flax");
-  expect(click).toBeDefined();
-  await browser.act(click as never, page);
-  expect((await plans.verify(browser)).success).toBe(true);
-});
-
-test("SCROLL_TO on a removed element changes nothing", async () => {
-  const plans = await loadTask("plan_lowest");
-  await browser.close();
-  await open(plans.startUrl(ROOT), { read: ["table"] });
-  const page = await browser.observe();
   await browser.evaluate("document.querySelector('[data-plan=Flax]').closest('tr').remove()");
-  await expect(browser.act(reveal(page, "Choose Flax") as never, page)).rejects.toThrow(StalePage);
+  await expect(browser.act(target as never, page)).rejects.toThrow(StalePage);
   expect(await browser.evaluate("scrollY")).toBe(0);
 });
 
-test("in a list that loads as it is scrolled, SCROLL_TO its last element loads more", async () => {
+test("in a list that loads as it is scrolled, scrolling to its last element loads more", async () => {
   vi.stubEnv("WEBHAND_SETTLE_QUIET_MS", "150");
   const plans = await loadTask("plan_more");
   await browser.close();
@@ -312,9 +307,9 @@ test("in a list that loads as it is scrolled, SCROLL_TO its last element loads m
   let page = await browser.observe();
   expect(await rows()).toBe(10);
   for (const loaded of [20, 30, 40]) {
-    const last = page.actions.filter((a: Action) => a.kind === "reveal").at(-1);
+    const last = page.actions.filter((a: Action) => a.offscreen).at(-1);
     expect(last).toBeDefined();
-    await browser.act(last as never, page);
+    await browser.act({ kind: "reveal", node: last.node, label: last.label } as never, page);
     // Wait until the newly loaded rows are in the DOM before observing, so `page` never holds the pre-load snapshot.
     await vi.waitFor(async () => expect(await rows()).toBe(loaded), { timeout: 10_000, interval: 100 });
     page = await browser.observe();

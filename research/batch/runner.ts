@@ -18,6 +18,58 @@ function runEnds(job: Job, task: TaskSource, home: string, out: string): Json[] 
   );
 }
 
+/** Whether the engine needs a CloakBrowser container and none is given. */
+const needsManagedBrowser = (deps: Deps) =>
+  process.env.WEBHAND_ENGINE === "docker:cloakbrowser" &&
+  !process.env.WEBHAND_CLOAKBROWSER_URL &&
+  Boolean(deps.startCloakBrowser);
+
+/** Starts a CloakBrowser container for this run and sets its URLs in env. */
+async function startManagedBrowser(job: Job, task: TaskSource, env: Record<string, string>, deps: Deps) {
+  const fixtureDirs = (process.env.WEBHAND_RESEARCH_BASE_URL ? [] : (task.fixtures?.(job) ?? []))
+    .filter((dir) => existsSync(resolve(dir)))
+    .map((dir) => ({ hostPath: resolve(dir), mountPath: dir }));
+  // biome-ignore lint/style/noNonNullAssertion: needsManagedBrowser checked it.
+  const browser = await deps.startCloakBrowser!(fixtureDirs.length > 0 ? { fixtureDirs } : undefined);
+  env.WEBHAND_CLOAKBROWSER_URL = browser.url;
+  if (browser.fixtureBaseUrl) env.WEBHAND_RESEARCH_BASE_URL = browser.fixtureBaseUrl;
+  return browser;
+}
+
+/** What has been seen of a run in its pane; kept when watching fails part way. */
+interface Watch {
+  session: string | null;
+  end: Json;
+  blocked: boolean;
+  reason: string;
+}
+
+/** Waits for run_end or the time limit, then for the host to settle. */
+async function watchRun(watch: Watch, ends: () => Json, pane: string, started: number, deps: Deps): Promise<void> {
+  const pollPane = () => {
+    const paneInfo = JSON.parse(deps.herdr(["pane", "get", pane])).result.pane;
+    const value = paneInfo.agent_session?.value;
+    if (!watch.session && typeof value === "string" && value) watch.session = value;
+    return paneInfo.agent_status as string;
+  };
+  let state = "";
+  while (!watch.end && deps.now() - started < TIMEOUT_MS) {
+    await deps.sleep(POLL_MS);
+    watch.end = ends();
+    state = pollPane();
+    watch.blocked ||= state === "blocked"; // A permission prompt or a question in text. Nothing answers it here.
+  }
+  if (watch.end) {
+    watch.reason = "run_end";
+    const limit = deps.now() + SETTLE_MS;
+    while (state === "working" && deps.now() < limit) {
+      await deps.sleep(POLL_MS);
+      state = pollPane();
+      watch.blocked ||= state === "blocked";
+    }
+  } else if (state === "blocked") watch.reason = "needs_input";
+}
+
 /** One run: starts the host session in the pane and waits for run_end or the time limit. The caller replaces the pane. */
 export async function runTask(
   job: Job,
@@ -28,62 +80,29 @@ export async function runTask(
   adapter: AgentAdapter,
   deps: Deps,
 ) {
-  let session: string | null = adapter.createSession();
+  const watch: Watch = { session: adapter.createSession(), end: null, blocked: false, reason: "timeout" };
   const started = deps.now();
   let launched = false;
-  let end: Json = null;
-  let blocked = false;
-  let reason = "timeout";
   let error: string | undefined;
-  let managedBrowser: { url: string; fixtureBaseUrl?: string; stop(): Promise<void> } | null = null;
+  let managedBrowser: Awaited<ReturnType<typeof startManagedBrowser>> | null = null;
   try {
     mkdirSync(home, { recursive: true });
     const env = adapter.buildEnv(job, home, options, task);
-    if (
-      process.env.WEBHAND_ENGINE === "docker:cloakbrowser" &&
-      !process.env.WEBHAND_CLOAKBROWSER_URL &&
-      deps.startCloakBrowser
-    ) {
-      const fixtureDirs = (process.env.WEBHAND_RESEARCH_BASE_URL ? [] : (task.fixtures?.(job) ?? []))
-        .filter((dir) => existsSync(resolve(dir)))
-        .map((dir) => ({ hostPath: resolve(dir), mountPath: dir }));
-      managedBrowser = await deps.startCloakBrowser(fixtureDirs.length > 0 ? { fixtureDirs } : undefined);
-      env.WEBHAND_CLOAKBROWSER_URL = managedBrowser.url;
-      if (managedBrowser.fixtureBaseUrl) env.WEBHAND_RESEARCH_BASE_URL = managedBrowser.fixtureBaseUrl;
-    }
-    const command = adapter.buildCommand(job, env, session, options, task);
+    // Awaited only when needed: the pane command is otherwise sent before the caller's next slot starts.
+    if (needsManagedBrowser(deps)) managedBrowser = await startManagedBrowser(job, task, env, deps);
+    const command = adapter.buildCommand(job, env, watch.session, options, task);
     // An earlier, interrupted run of a WebArena task leaves its log in the same folder.
     const before = runEnds(job, task, home, options.out).length;
     deps.herdr(["pane", "run", pane, command.map(quote).join(" ")]);
     launched = true;
-    const pollPane = () => {
-      const paneInfo = JSON.parse(deps.herdr(["pane", "get", pane])).result.pane;
-      const value = paneInfo.agent_session?.value;
-      if (!session && typeof value === "string" && value) session = value;
-      return paneInfo.agent_status as string;
-    };
-    let state = "";
-    while (!end && deps.now() - started < TIMEOUT_MS) {
-      await deps.sleep(POLL_MS);
-      end = runEnds(job, task, home, options.out)[before] ?? null;
-      state = pollPane();
-      blocked ||= state === "blocked"; // A permission prompt or a question in text. Nothing answers it here.
-    }
-    if (end) {
-      reason = "run_end";
-      const limit = deps.now() + SETTLE_MS;
-      while (state === "working" && deps.now() < limit) {
-        await deps.sleep(POLL_MS);
-        state = pollPane();
-        blocked ||= state === "blocked";
-      }
-    } else if (state === "blocked") reason = "needs_input";
+    await watchRun(watch, () => runEnds(job, task, home, options.out)[before] ?? null, pane, started, deps);
   } catch (caught) {
-    if (!end) reason = launched ? "herdr_error" : "launch_failed";
+    if (!watch.end) watch.reason = launched ? "herdr_error" : "launch_failed";
     error = caught instanceof Error ? caught.message : String(caught);
   } finally {
     if (managedBrowser) await managedBrowser.stop();
   }
+  const { session, end, blocked, reason } = watch;
   return {
     verified: end?.verified ?? null,
     status: end?.status ?? null,

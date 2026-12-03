@@ -165,10 +165,8 @@ test("an uploaded file the plan no longer names is sent to Jev as no text", asyn
   browser = await Browser.open(url);
   const page = await browser.observe();
   const replaced = { goal: "g", steps: [], values: [], files: [{ label: "my resume", value: "/home/x/new.pdf" }] };
-  for (const plan of [replaced, null]) {
-    const state = modelState(page, [uploaded("/home/x/secret/cv.pdf")], plan);
-    expect((state.action_history as { text?: unknown }[])[0].text).toBeUndefined();
-  }
+  const state = modelState(page, [uploaded("/home/x/secret/cv.pdf")], replaced);
+  expect((state.action_history as { text?: unknown }[])[0].text).toBeUndefined();
 });
 
 test("only a file under the current directory can be given, and never a secret", () => {

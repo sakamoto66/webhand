@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -574,6 +574,94 @@ describe("research/webarena html report", () => {
   });
 });
 
+/** The shop's customer login: the form, its POST, and the account page. Returns false for another request. */
+function serveShop(req: IncomingMessage, res: ServerResponse, seenAuthPaths: string[]): boolean {
+  const url = req.url ?? "/";
+  const cookies = req.headers.cookie ?? "";
+  if (url === "/customer/account/login" && req.method === "GET") {
+    res
+      .writeHead(200, { "content-type": "text/html" })
+      .end(
+        '<!doctype html><title>Customer Login</title><form id="login-form" method="post" action="/customer/account/loginPost/">' +
+          '<input id="email" name="login[username]" type="email">' +
+          '<input id="pass" name="login[password]" type="password">' +
+          '<button id="send2" type="submit">Sign In</button></form>',
+      );
+    return true;
+  }
+  if (url === "/customer/account/loginPost/" && req.method === "POST") {
+    shopLogin(req, res, seenAuthPaths);
+    return true;
+  }
+  if (url === "/customer/account/") {
+    if (!cookies.includes("shop_sid=emma_cookie")) {
+      res.writeHead(302, { location: "/customer/account/login" }).end();
+      return true;
+    }
+    res
+      .writeHead(200, { "content-type": "text/html" })
+      .end("<!doctype html><title>My Account</title><p>Welcome, Emma!</p>");
+    return true;
+  }
+  return false;
+}
+
+function shopLogin(req: IncomingMessage, res: ServerResponse, seenAuthPaths: string[]): void {
+  const url = req.url ?? "/";
+  let body = "";
+  req.on("data", (chunk) => {
+    body += String(chunk);
+  });
+  req.on("end", () => {
+    const params = new URLSearchParams(body);
+    if (params.get("login[username]") === "emma@example.com" && params.get("login[password]") === "ShopPass!99") {
+      seenAuthPaths.push(url);
+      res
+        .writeHead(302, {
+          location: "/customer/account/",
+          "set-cookie": "shop_sid=emma_cookie; Path=/; HttpOnly",
+        })
+        .end();
+    } else {
+      res.writeHead(302, { location: "/customer/account/login" }).end();
+    }
+  });
+}
+
+/** The admin site: the auto-login header bootstraps the cookie that its pages need. */
+function serveAdmin(req: IncomingMessage, res: ServerResponse, seenAuthPaths: string[]): void {
+  const url = req.url ?? "/";
+  const autoLogin = req.headers["x-m2-admin-auto-login"];
+  const cookies = req.headers.cookie ?? "";
+  if (autoLogin === "admin:admin1234") {
+    if (url !== "/favicon.ico") seenAuthPaths.push(url);
+    res
+      .writeHead(200, {
+        "content-type": "text/html",
+        "set-cookie": "admin_sid=authed_cookie; Path=/; HttpOnly",
+      })
+      .end("<!doctype html><title>Bootstrap</title><p>Logged in</p>");
+    return;
+  }
+  if (!cookies.includes("admin_sid=authed_cookie")) {
+    res.writeHead(401, { "content-type": "text/html" }).end("<!doctype html><title>Login required</title>");
+    return;
+  }
+  if (url === "/admin" || url === "/admin/") {
+    res
+      .writeHead(200, { "content-type": "text/html" })
+      .end(
+        '<!doctype html><title>Admin Dashboard</title><p>Top product: Quest Band</p><a href="/admin/orders">Orders</a>',
+      );
+    return;
+  }
+  if (url === "/admin/orders") {
+    res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Orders</title><p>Order #1</p>");
+    return;
+  }
+  res.writeHead(404).end("not found");
+}
+
 describe("research/webarena CLI integration", () => {
   let cleanup: () => Promise<void>;
   let server: Server;
@@ -585,78 +673,7 @@ describe("research/webarena CLI integration", () => {
     workDir = tmpPath();
     seenAuthPaths = [];
     server = createServer((req, res) => {
-      const url = req.url ?? "/";
-      const autoLogin = req.headers["x-m2-admin-auto-login"];
-      const cookies = req.headers.cookie ?? "";
-      if (url === "/customer/account/login" && req.method === "GET") {
-        res
-          .writeHead(200, { "content-type": "text/html" })
-          .end(
-            '<!doctype html><title>Customer Login</title><form id="login-form" method="post" action="/customer/account/loginPost/">' +
-              '<input id="email" name="login[username]" type="email">' +
-              '<input id="pass" name="login[password]" type="password">' +
-              '<button id="send2" type="submit">Sign In</button></form>',
-          );
-        return;
-      }
-      if (url === "/customer/account/loginPost/" && req.method === "POST") {
-        let body = "";
-        req.on("data", (chunk) => {
-          body += String(chunk);
-        });
-        req.on("end", () => {
-          const params = new URLSearchParams(body);
-          if (params.get("login[username]") === "emma@example.com" && params.get("login[password]") === "ShopPass!99") {
-            seenAuthPaths.push(url);
-            res
-              .writeHead(302, {
-                location: "/customer/account/",
-                "set-cookie": "shop_sid=emma_cookie; Path=/; HttpOnly",
-              })
-              .end();
-          } else {
-            res.writeHead(302, { location: "/customer/account/login" }).end();
-          }
-        });
-        return;
-      }
-      if (url === "/customer/account/") {
-        if (!cookies.includes("shop_sid=emma_cookie")) {
-          res.writeHead(302, { location: "/customer/account/login" }).end();
-          return;
-        }
-        res
-          .writeHead(200, { "content-type": "text/html" })
-          .end("<!doctype html><title>My Account</title><p>Welcome, Emma!</p>");
-        return;
-      }
-      if (autoLogin === "admin:admin1234") {
-        if (url !== "/favicon.ico") seenAuthPaths.push(url);
-        res
-          .writeHead(200, {
-            "content-type": "text/html",
-            "set-cookie": "admin_sid=authed_cookie; Path=/; HttpOnly",
-          })
-          .end("<!doctype html><title>Bootstrap</title><p>Logged in</p>");
-        return;
-      }
-      if (!cookies.includes("admin_sid=authed_cookie")) {
-        res.writeHead(401, { "content-type": "text/html" }).end("<!doctype html><title>Login required</title>");
-        return;
-      }
-      if (url === "/admin" || url === "/admin/") {
-        res
-          .writeHead(200, { "content-type": "text/html" })
-          .end(
-            '<!doctype html><title>Admin Dashboard</title><p>Top product: Quest Band</p><a href="/admin/orders">Orders</a>',
-          );
-        return;
-      }
-      if (url === "/admin/orders") {
-        res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Orders</title><p>Order #1</p>");
-        return;
-      }
-      res.writeHead(404).end("not found");
+      if (!serveShop(req, res, seenAuthPaths)) serveAdmin(req, res, seenAuthPaths);
     });
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

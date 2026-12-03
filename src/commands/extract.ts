@@ -19,7 +19,7 @@ import {
 } from "../extract/index.ts";
 import { CHECK_FAIL, CHECK_INCONCLUSIVE, CliExit, EXTRACT_PARTIAL, OK, print } from "./context.ts";
 import { idOption } from "./options.ts";
-import { attach, browserView, requireSession } from "./shared.ts";
+import { attach, requireSession } from "./shared.ts";
 import type { CommandDef } from "./types.ts";
 import { inside } from "./validation.ts";
 
@@ -52,13 +52,10 @@ export function resolveOutPath(rawOut: string): string {
  * the page's own text, not Claude's transcription.
  */
 async function commandExtract(args: Args): Promise<number> {
-  // The parser has already checked both against their choices.
+  // The parser has already checked these against their choices.
   const kind = args.kind as Kind;
   const style = args.format as Format;
   const within = (args.within as string | null) ?? null;
-  if (within && !WITHIN.includes(within as (typeof WITHIN)[number])) {
-    throw new CliExit(`Unknown --within ${JSON.stringify(within)}. Regions: ${WITHIN.join(", ")}`);
-  }
   const columns = args.columns
     ? String(args.columns)
         .split(",")
@@ -69,7 +66,7 @@ async function commandExtract(args: Args): Promise<number> {
     throw new CliExit("--columns needs column names, such as --columns 'Plan,Price'");
   const outPath = args.out ? resolveOutPath(String(args.out)) : null;
   const state = requireSession();
-  const browser = await attach(state, null, browserView(state));
+  const browser = await attach(state, null, state.view);
   let raw: Raw;
   try {
     raw = (await browser.evaluate(expression(kind, within))) as Raw;
@@ -112,7 +109,7 @@ export const extractCommand: CommandDef = {
     help: "Claude: read the data of the page as it is now (table, list, link, fields, text); read-only, the page's own text",
     options: [
       idOption(),
-      { name: "within", type: "string", metavar: "REGION", help: `Only inside this region: ${WITHIN.join(", ")}` },
+      { name: "within", type: "string", metavar: "REGION", choices: [...WITHIN], help: "Only inside this region" },
       {
         name: "columns",
         type: "string",

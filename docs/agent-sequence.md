@@ -198,7 +198,7 @@ sequenceDiagram
 
 | 質問 | 型 | 聞くこと | 選択肢 |
 | --- | --- | --- | --- |
-| `operation` | `choice` | 次の操作 | ページで可能な操作（`CLICK`、`HOVER`、`TYPE_TEXT`、`UPLOAD_FILE`、`SELECT`、`SCROLL_DOWN`、`SCROLL_UP`、`WAIT`、`TAB_n`。`SCROLL_TO` は v1 の `--read` 時のみ）、`DONE`、`NEEDS_HUMAN`、`BLOCKED`、v2 は `ESCALATE` |
+| `operation` | `choice` | 次の操作 | ページで可能な操作（`CLICK`、`HOVER`、`TYPE_TEXT`、`UPLOAD_FILE`、`SELECT`、`SCROLL_DOWN`、`SCROLL_UP`、`WAIT`、`TAB_n`）、`DONE`、`NEEDS_HUMAN`、`BLOCKED`、v2 は `ESCALATE` |
 | `<操作>_target` | `choice` | その操作をする場合の対象 | 要素番号、`NOT_VISIBLE` |
 | `type_text_value` | `choice` | 入力する値 | ホストが書いた値の番号、`NONE` |
 | `upload_file_file` | `choice` | アップロードするファイル | ラベルの番号、`NONE` |
@@ -236,7 +236,7 @@ sequenceDiagram
 
 条件付きで追加:
 
-- 読み取りレイヤーがあるとき: `READ_RULES_WHOLE`。`SCROLL_TO` を使わず、画面外の要素は必要な操作で直接選び、一覧の続きは `SCROLL_DOWN` で読み込むと指示する
+- 読み取りレイヤーがあるとき: `READ_RULES_WHOLE`。画面外の要素は必要な操作で直接選び、一覧の続きは `SCROLL_DOWN` で読み込むと指示する
 - `TAB_RULES`: タブが複数あるとき
 - `COMPARED_RULES`: 比較結果があるとき
 - `INSTRUCTION_RULES`: `claude_instructions` があるとき（手順と食い違う場合は最新の指示を優先）

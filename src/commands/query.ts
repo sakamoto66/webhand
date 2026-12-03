@@ -26,7 +26,7 @@ import { runDrilldown } from "./drilldown.ts";
 import { commandFinish } from "./finish.ts";
 import { autonomyOptions, idOption, moreOption, valueOption } from "./options.ts";
 import { report } from "./report.ts";
-import { attach, browserView } from "./shared.ts";
+import { attach } from "./shared.ts";
 import { startSession } from "./start.ts";
 import type { CommandDef } from "./types.ts";
 
@@ -130,7 +130,7 @@ async function commandQuery(args: Args): Promise<number> {
     max_decisions: Budget.MAX_DECISIONS,
   });
   const policy = deps.policy();
-  const browser = await attach(state, null, browserView(state));
+  const browser = await attach(state, null, state.view);
   const recorder = new Recorder(state.log);
   let result: agent.AgentResult;
   let answered = false;

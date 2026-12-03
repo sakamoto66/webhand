@@ -283,7 +283,7 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
         }
       }
     },
-    attach: (state, url, view) => attachDaemon({ label: spec.label, guardsDocuments: false }, state, url, view),
+    attach: (state, url, view) => attachDaemon(state, url, view),
   };
 }
 

@@ -110,74 +110,83 @@ async function withContext(browser: Browser): Promise<Browser> {
   });
 }
 
+/** `tasks`: the research task names. */
+function runTasks(args: string[], io: IO | undefined): number {
+  const out = io?.out ?? ((text: string) => process.stdout.write(text));
+  if (args.includes("--help") || args.includes("-h")) {
+    out("usage: node research/webhand.ts tasks\n\nList available research task names (without reading task sources)\n");
+    return OK;
+  }
+  if (args.length > 0) throw new UsageError(`unrecognized arguments: ${args.join(" ")}`);
+  const names = listTasks();
+  if (names.length > 0) out(`${names.join("\n")}\n`);
+  return OK;
+}
+
+/** `start`: with --task, the task supplies the goal and start URL, over a research web server when one is wanted. */
+async function runStart(argv: string[], io: IO | undefined): Promise<number> {
+  const args = argv.slice(1);
+  const [name, rest] = takeTask(args);
+  if (name === null) return main(argv, io);
+  if (rest.some((arg) => /^--(goal|url)(=|$)/.test(arg))) {
+    throw new CliExit("A task supplies its own goal and start URL. Drop --goal and --url");
+  }
+  const task = await load(name);
+  const lease =
+    process.env.WEBHAND_RESEARCH_WEB === "0" || process.env.WEBHAND_RESEARCH_BASE_URL
+      ? null
+      : await acquireResearchWeb();
+  let opened = false;
+  let remembered = false;
+  try {
+    const argv2 = [
+      "start",
+      "--goal",
+      task.GOAL,
+      "--url",
+      researchStartUrl(task.startUrl(process.cwd()), process.cwd(), lease?.base),
+      ...rest,
+    ];
+    const code = await main(argv2, io, {
+      task: name,
+      beforeStart: async () => {
+        opened = true;
+      },
+    });
+    if (lease && opened) remembered = rememberLease(name, rest, lease, io);
+    return code;
+  } finally {
+    if (lease && !remembered) {
+      if (opened) remembered = rememberLease(name, rest, lease, io);
+      if (!remembered) await lease.release();
+    }
+  }
+}
+
+/** `finish`: runs the session's task verify() and releases its research web server. */
+async function runFinish(argv: string[], io: IO | undefined): Promise<number> {
+  const args = argv.slice(1);
+  session.use(session.idFrom(args));
+  const state = session.load();
+  const name = state?.task;
+  const researchWeb = state?.meta?.research_web as ResearchWebMeta | undefined;
+  const hooks: Hooks = name
+    ? { verify: async (browser) => (await loadTask(name)).verify(await withContext(browser)) }
+    : {};
+  try {
+    return await main(argv, io, hooks);
+  } finally {
+    // Invalid finish arguments leave the session active; only release after finish actually closed it.
+    if (researchWeb && !session.load()) await releaseResearchWeb(process.cwd(), researchWeb.pid);
+  }
+}
+
 /** Runs one command with research tasks and returns its exit code, as main() does. */
 export async function run(argv: string[], io?: IO): Promise<number> {
   const [command, ...args] = argv;
-  if (command === "tasks") {
-    const out = io?.out ?? ((text: string) => process.stdout.write(text));
-    if (args.includes("--help") || args.includes("-h")) {
-      out(
-        "usage: node research/webhand.ts tasks\n\nList available research task names (without reading task sources)\n",
-      );
-      return OK;
-    }
-    if (args.length > 0) throw new UsageError(`unrecognized arguments: ${args.join(" ")}`);
-    const names = listTasks();
-    if (names.length > 0) out(`${names.join("\n")}\n`);
-    return OK;
-  }
-  if (command === "start") {
-    const [name, rest] = takeTask(args);
-    if (name === null) return main(argv, io);
-    if (rest.some((arg) => /^--(goal|url)(=|$)/.test(arg))) {
-      throw new CliExit("A task supplies its own goal and start URL. Drop --goal and --url");
-    }
-    const task = await load(name);
-    const lease =
-      process.env.WEBHAND_RESEARCH_WEB === "0" || process.env.WEBHAND_RESEARCH_BASE_URL
-        ? null
-        : await acquireResearchWeb();
-    let opened = false;
-    let remembered = false;
-    try {
-      const argv2 = [
-        "start",
-        "--goal",
-        task.GOAL,
-        "--url",
-        researchStartUrl(task.startUrl(process.cwd()), process.cwd(), lease?.base),
-        ...rest,
-      ];
-      const code = await main(argv2, io, {
-        task: name,
-        beforeStart: async () => {
-          opened = true;
-        },
-      });
-      if (lease && opened) remembered = rememberLease(name, rest, lease, io);
-      return code;
-    } finally {
-      if (lease && !remembered) {
-        if (opened) remembered = rememberLease(name, rest, lease, io);
-        if (!remembered) await lease.release();
-      }
-    }
-  }
-  if (command === "finish") {
-    session.use(session.idFrom(args));
-    const state = session.load();
-    const name = state?.task;
-    const researchWeb = state?.meta?.research_web as ResearchWebMeta | undefined;
-    const hooks: Hooks = name
-      ? { verify: async (browser) => (await loadTask(name)).verify(await withContext(browser)) }
-      : {};
-    try {
-      return await main(argv, io, hooks);
-    } finally {
-      // Invalid finish arguments leave the session active; only release after finish actually closed it.
-      if (researchWeb && !session.load()) await releaseResearchWeb(process.cwd(), researchWeb.pid);
-    }
-  }
+  if (command === "tasks") return runTasks(args, io);
+  if (command === "start") return runStart(argv, io);
+  if (command === "finish") return runFinish(argv, io);
   return main(argv, io);
 }
 

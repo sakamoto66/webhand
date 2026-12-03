@@ -59,7 +59,7 @@ test("v2: elements inside a cross-origin frame are offered, typed into and click
   const pages = await framePages();
   try {
     await browser.close();
-    await open(pages.url, { whole: true });
+    await open(pages.url);
     let page = await browser.observe();
     const card = find(page, (a) => a.label === "Card number" && a.kind === "fill");
     const buy = find(page, (a) => a.label === "Buy now");
@@ -86,7 +86,7 @@ test("v2: elements inside a cross-origin frame are offered, typed into and click
 test("v2: a scripted run fills and clicks inside an iframe, and the verifier reads the frame's own state", async () => {
   const checkout = await loadTask("frame_checkout");
   await browser.close();
-  await open(checkout.startUrl(ROOT), { whole: true });
+  await open(checkout.startUrl(ROOT));
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
   const plan = { goal: checkout.GOAL, steps: [], values: [] };
   expect((await checkout.verify(browser)).success).toBe(false);
@@ -99,14 +99,6 @@ test("v2: a scripted run fills and clicks inside an iframe, and the verifier rea
   expect((await checkout.verify(browser)).success).toBe(true);
   // Typing and pressing inside the frame change the page, though the page's own text and fields stay as they were.
   expect(history.map((h) => h.page_changed)).toEqual([true, true]);
-});
-
-test("without whole, the frame's elements are not offered", async () => {
-  const checkout = await loadTask("frame_checkout");
-  await browser.close();
-  const page = await (await open(checkout.startUrl(ROOT))).observe();
-  expect(find(page, (a) => a.label === "Place order")).toBeUndefined();
-  expect(page.frames_log).toBeUndefined();
 });
 
 test("a tracking-pixel frame is not counted as a part webhand cannot see", async () => {
@@ -122,9 +114,7 @@ test("a tracking-pixel frame is not counted as a part webhand cannot see", async
     await open(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
     expect((await browser.unseen()).frames).toBe(1);
     await browser.close();
-    const page = await (
-      await open(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`, { whole: true })
-    ).observe();
+    const page = await (await open(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)).observe();
     // The large frame is blank, so nothing of it is read, and one is left unseen.
     expect(page.status.unseen.frames).toBeLessThanOrEqual(1);
   } finally {
@@ -136,7 +126,7 @@ test("v2: a run remembers what its clicks did for the next run, and never what w
   const { SiteMemory } = await import("../../src/storage/memory.ts");
   const settings = await loadTask("settings_long");
   await browser.close();
-  await open(settings.startUrl(ROOT), { whole: true });
+  await open(settings.startUrl(ROOT));
   const dir = join(tmpPath(), "memory");
   const plan = { goal: settings.GOAL, steps: [], values: [] };
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
@@ -158,7 +148,7 @@ test("v2: a run that finished as done leaves hints, and the next run's Jev state
   const menu = await loadTask("menu_invoice");
   const dir = join(tmpPath(), "memory");
   await browser.close();
-  await open(menu.startUrl(ROOT), { whole: true });
+  await open(menu.startUrl(ROOT));
   const plan = { goal: menu.GOAL, steps: [], values: [] };
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
   const history: HistoryEntry[] = [];
@@ -188,7 +178,7 @@ test("v2: a run that finished as done leaves hints, and the next run's Jev state
     },
   };
   await browser.close();
-  await open(menu.startUrl(ROOT), { whole: true });
+  await open(menu.startUrl(ROOT));
   const againLog = join(tmpPath(), "again.jsonl");
   const again = new Recorder(againLog);
   await runAgent(browser, spy as never, plan, again, new Budget(), { memory: new SiteMemory(dir) });
@@ -205,7 +195,7 @@ test("v2: a run that finished as done leaves hints, and the next run's Jev state
 test("menu_orders: a scripted run opens the Orders page, and the verifier reads the page that is open", async () => {
   const orders = await loadTask("menu_orders");
   await browser.close();
-  await open(orders.startUrl(ROOT), { whole: true });
+  await open(orders.startUrl(ROOT));
   expect((await orders.verify(browser)).success).toBe(false);
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
   const plan = { goal: orders.GOAL, steps: [], values: [] };
@@ -218,7 +208,7 @@ test("menu_orders: a scripted run opens the Orders page, and the verifier reads 
 test("menu_invoice_moved: the invoices are under Tools now, and the scripted run finds them", async () => {
   const moved = await loadTask("menu_invoice_moved");
   await browser.close();
-  await open(moved.startUrl(ROOT), { whole: true });
+  await open(moved.startUrl(ROOT));
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
   const plan = { goal: moved.GOAL, steps: [], values: [] };
   const result = await runAgent(browser, new ScriptedPolicy(moved.SCRIPT), plan, recorder);
@@ -230,7 +220,7 @@ test("menu_invoice_moved: the invoices are under Tools now, and the scripted run
 test("two_parts: the second part, pinning the note, can be done by a scripted run", async () => {
   const two = await loadTask("two_parts");
   await browser.close();
-  await open(two.startUrl(ROOT), { whole: true });
+  await open(two.startUrl(ROOT));
   expect((await two.verify(browser)).success).toBe(false);
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
   const plan = { goal: two.GOAL, steps: [], values: [] };

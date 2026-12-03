@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { noteNotVisible } from "../src/agent/execute.ts";
 import { type Actor, Budget, runAgent } from "../src/agent/index.ts";
 import { REPEATED_CLICK } from "../src/agent/outcomes.ts";
 import { Recorder } from "../src/core/metrics.ts";
@@ -360,6 +361,16 @@ test("a target Jev cannot see runs nothing, re-observes the page, and is noted",
   expect(history[0].kind).toBe("missing");
   expect(history[0].page_changed).toBe(false);
   expect(result.actions).toBe(1); // Not counted against the budget.
+});
+
+test("the log counts what was offered in view and beyond it when a target was not listed", async () => {
+  const path = join(tmpPath(), "run.jsonl");
+  const recorder = new Recorder(path);
+  const beyond = { id: "e3", kind: "click", label: "Far", node: 3, offscreen: true };
+  const shown = { ...page(), actions: [FILL, CLICK, beyond], omitted_beyond: 4 };
+  await noteNotVisible(new FakeBrowser(), recorder, [], shown, new Decision("NOT_VISIBLE", null), 1);
+  recorder.close();
+  expect(readEvents(path)[0].offered).toMatchObject({ in_view: 2, offscreen: 1, omitted_beyond: 4 });
 });
 
 test("three targets Jev cannot see are stuck", async () => {

@@ -46,8 +46,7 @@
   return {
     TEXT_LIMIT: 6000,
     MAX_ACTIONS: 250,
-    MAX_REVEALS: 60,
-    // v2: elements beyond the viewport offered as they are, the nearest first.
+    // Elements beyond the viewport offered as they are, the nearest first.
     MAX_BEYOND: 200,
     SCROLL_STEP: 560,
     MAX_REGIONS: 40,
