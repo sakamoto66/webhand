@@ -68,6 +68,11 @@ class Repo {
   }
 
   private read(line: string): Result | undefined {
+    return this.readRemote(line) ?? this.readPr(line) ?? this.readLocal(line);
+  }
+
+  /** What is published: the login, releases, remote refs and npm. */
+  private readRemote(line: string): Result | undefined {
     const starts = (prefix: string) => line.startsWith(prefix);
     if (line === "gh auth status") return ok();
     if (starts("gh release view")) {
@@ -78,6 +83,11 @@ class Repo {
       return ok(this.remote ? `${this.remote}\trefs/heads/${BRANCH}\n` : "");
     }
     if (starts("npm view")) return this.npm ? ok("0.8.0\n") : fail("npm error code E404");
+    return undefined;
+  }
+
+  private readPr(line: string): Result | undefined {
+    const starts = (prefix: string) => line.startsWith(prefix);
     if (starts("gh pr list")) {
       const pr = this.pr && {
         number: 7,
@@ -88,14 +98,6 @@ class Repo {
       };
       return ok(JSON.stringify(pr ? [pr] : []));
     }
-    if (starts("git rev-parse --verify")) return this.local ? ok(`${this.local.sha}\n`) : fail("", 1);
-    if (starts("git rev-list --count")) return ok(`${this.local?.ahead ?? 0}\n`);
-    if (line === "git branch --show-current") return ok(`${this.current}\n`);
-    if (line === "git status --porcelain") return ok(this.dirty.map((entry) => `${entry}\n`).join(""));
-    if (starts("git show ")) return ok(JSON.stringify({ version: "0.8.0" }));
-    if (starts("gh api")) {
-      return ok(JSON.stringify({ version: line.includes("ref=main ") ? this.main : "0.8.0" }));
-    }
     if (starts("gh pr view") && line.endsWith("statusCheckRollup")) {
       const statusCheckRollup = this.rollups.length > 1 ? this.rollups.shift() : this.rollups[0];
       return ok(JSON.stringify({ state: this.pr?.state, headRefOid: this.pr?.headRefOid, statusCheckRollup }));
@@ -105,18 +107,41 @@ class Repo {
     return undefined;
   }
 
+  /** The local checkout, and file contents at a ref. */
+  private readLocal(line: string): Result | undefined {
+    const starts = (prefix: string) => line.startsWith(prefix);
+    if (starts("git rev-parse --verify")) return this.local ? ok(`${this.local.sha}\n`) : fail("", 1);
+    if (starts("git rev-list --count")) return ok(`${this.local?.ahead ?? 0}\n`);
+    if (line === "git branch --show-current") return ok(`${this.current}\n`);
+    if (line === "git status --porcelain") return ok(this.dirty.map((entry) => `${entry}\n`).join(""));
+    if (starts("git show ")) return ok(JSON.stringify({ version: "0.8.0" }));
+    if (starts("gh api")) {
+      return ok(JSON.stringify({ version: line.includes("ref=main ") ? this.main : "0.8.0" }));
+    }
+    return undefined;
+  }
+
   private write(line: string): void {
-    if (line === "git fetch origin") return;
+    if (line === "git fetch origin" || line === "git add --update") return;
+    if (line.startsWith("git ")) this.writeGit(line);
+    else this.writePublish(line);
+  }
+
+  private writeGit(line: string): void {
     if (line === `git switch --no-track -c ${BRANCH} origin/main`) {
       this.local = { sha: "base", ahead: 0 };
       this.current = BRANCH;
     } else if (line.startsWith("git switch ")) this.current = line.slice("git switch ".length);
-    else if (line.startsWith("npm version 0.8.0 --no-git-tag-version")) this.dirty = [" M package.json"];
-    else if (line === "git add --update") return;
     else if (line === "git commit -m chore: release 0.8.0") {
       this.local = { sha: "c1", ahead: 1 };
       this.dirty = [];
     } else if (line === `git push --set-upstream origin ${BRANCH}`) this.remote = this.local?.sha;
+    else throw new Error(`unexpected command: ${line}`);
+  }
+
+  /** The version bump, the pull request and the release. */
+  private writePublish(line: string): void {
+    if (line.startsWith("npm version 0.8.0 --no-git-tag-version")) this.dirty = [" M package.json"];
     else if (line.startsWith("gh pr create")) this.pr = { state: "OPEN", headRefOid: this.remote ?? "" };
     else if (line === `gh pr merge 7 --merge --match-head-commit ${this.pr?.headRefOid}`) {
       if (this.pr) this.pr.state = "MERGED";

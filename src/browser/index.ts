@@ -247,7 +247,7 @@ export class Browser {
         if (this.compat) await this.evaluate(COMPAT);
         if (this.tracksWindows) await this.evaluate(TRACK_WINDOWS);
         state = await this.evaluate(readState(this.view));
-        if (state !== null && this.view?.whole) state.status = await this.evaluate(STATUS);
+        if (state !== null) state.status = await this.evaluate(STATUS);
         if (state !== null) await this.frameRegistry.observe(this.page, state, this.view, this.compat);
         if (state !== null) await this.tabs.offerTabs(this.context, this.page, state);
       } catch (error) {
@@ -270,7 +270,6 @@ export class Browser {
       {
         evaluate: (expr) => this.evaluate(expr),
         evaluateFor: (node, expr) => this.evaluateFor(node, expr),
-        whole: Boolean(this.view?.whole),
       },
       page,
       action,

@@ -31,7 +31,7 @@ import {
 } from "./options.ts";
 import { commandRun } from "./run.ts";
 import { openLogs } from "./runs.ts";
-import { attach, browserView, defaultLog } from "./shared.ts";
+import { attach, defaultLog } from "./shared.ts";
 import { exploreRule, planStart, resolveTarget, type StartSessionOptions, type StartTarget } from "./start-plan.ts";
 import type { CommandDef } from "./types.ts";
 
@@ -105,10 +105,10 @@ async function openStartPage(
   const opening = { ...chromeState, allowed_domains: state.allowed_domains, explore: state.explore };
   try {
     if (login) {
-      browser = await attach(opening, null, browserView(state), state.log);
+      browser = await attach(opening, null, state.view, state.log);
       skipped = await browser.restore(login.state, state.start_url);
     } else {
-      browser = await attach(opening, state.start_url, browserView(state), state.log);
+      browser = await attach(opening, state.start_url, state.view, state.log);
     }
     state.page = await browser.observe();
     recorder.event("run_start", {

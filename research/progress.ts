@@ -20,9 +20,10 @@
  */
 
 import { resolve } from "node:path";
-import { collect, type Options, type Plan, parseTaskList, render } from "./progress/board.ts";
+import { collect, type Options, type Plan, parseTaskList } from "./progress/board.ts";
 import { type Deps, events, type IO } from "./progress/events.ts";
 import { defaultRoots, findSessions } from "./progress/records.ts";
+import { render } from "./progress/render.ts";
 
 const USAGE = `usage: node research/progress.ts [--tasks LIST | --research N --webarena N | --total N] [--name NAME] [--since WHEN]
                                  [--stall MIN] [--dir DIR]... [--once] [--events | --log FILE]
@@ -64,56 +65,96 @@ export function parseSince(text: string, now: number): number | null {
 
 const count = (text: string | undefined) => (text && /^\d+$/.test(text) ? Number(text) : null);
 
-export async function progress(argv: string[], io: IO, deps: Deps = realDeps): Promise<number> {
-  const dirs: string[] = [];
-  let logArg: string | null = null;
-  let once = false;
-  let eventsView = false;
-  let tasks: string[] | null = null;
-  const counts = { research: 0, webarena: 0, any: 0 };
-  const given: string[] = [];
-  let since: number | null = null;
-  let stallMs = 5 * 60_000;
-  let name: string | null = null;
-  const fail = (message: string) => {
-    io.out(`${message}\n${USAGE}`);
-    return 2;
+interface Args {
+  dirs: string[];
+  logArg: string | null;
+  once: boolean;
+  eventsView: boolean;
+  tasks: string[] | null;
+  counts: { research: number; webarena: number; any: number };
+  /** The plan options as given, for the header. */
+  given: string[];
+  since: number | null;
+  stallMs: number;
+  name: string | null;
+}
+
+/** Takes the option at argv[i], and its value if it has one. Returns the index it took last, or the error. */
+function takeArg(args: Args, argv: string[], i: number, now: number): number | string {
+  const arg = argv[i];
+  const value = argv[i + 1];
+  if (arg === "--once") args.once = true;
+  else if (arg === "--events") args.eventsView = true;
+  else if (!value) return `unrecognized argument: ${arg}`;
+  else return takeValue(args, arg, value, i + 1, now);
+  return i;
+}
+
+/** An option with a value, which is at index `at`. */
+function takeValue(args: Args, arg: string, value: string, at: number, now: number): number | string {
+  if (arg === "--name") args.name = value.trim() || null;
+  else if (arg === "--dir") args.dirs.push(resolve(value));
+  else if (arg === "--log") args.logArg = resolve(value);
+  else if (arg === "--tasks") {
+    args.tasks = parseTaskList(value);
+    if (!args.tasks.length) return "--tasks needs task names or webarena/ID";
+    args.given.push(`--tasks ${args.tasks.length}`);
+  } else if ((arg === "--research" || arg === "--webarena" || arg === "--total") && count(value) !== null) {
+    const n = count(value) as number;
+    args.counts[arg === "--total" ? "any" : (arg.slice(2) as "research" | "webarena")] = n;
+    args.given.push(`${arg} ${n}`);
+  } else if (arg === "--since") {
+    args.since = parseSince(value, now);
+    if (args.since === null) return `--since: expected 30m, 2h, 14:05, or an ISO time, got ${value}`;
+  } else if (arg === "--stall" && count(value)) args.stallMs = (count(value) as number) * 60_000;
+  else return `unrecognized argument: ${arg}`;
+  return at;
+}
+
+const hasCounts = (args: Args) => Boolean(args.counts.research || args.counts.webarena || args.counts.any);
+
+/** The options, "help", or the first error. */
+function readArgs(argv: string[], deps: Deps): Args | "help" | string {
+  const args: Args = {
+    dirs: [],
+    logArg: null,
+    once: false,
+    eventsView: false,
+    tasks: null,
+    counts: { research: 0, webarena: 0, any: 0 },
+    given: [],
+    since: null,
+    stallMs: 5 * 60_000,
+    name: null,
   };
   for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    const value = argv[i + 1];
-    if (arg === "--help" || arg === "-h") {
-      io.out(USAGE);
-      return 0;
-    }
-    if (arg === "--once") once = true;
-    else if (arg === "--events") eventsView = true;
-    else if (arg === "--name" && value) name = argv[++i].trim() || null;
-    else if (arg === "--dir" && value) dirs.push(resolve(argv[++i]));
-    else if (arg === "--log" && value) logArg = resolve(argv[++i]);
-    else if (arg === "--tasks" && value) {
-      tasks = parseTaskList(argv[++i]);
-      if (!tasks.length) return fail("--tasks needs task names or webarena/ID");
-      given.push(`--tasks ${tasks.length}`);
-    } else if ((arg === "--research" || arg === "--webarena" || arg === "--total") && count(value) !== null) {
-      const n = count(argv[++i]) as number;
-      counts[arg === "--total" ? "any" : (arg.slice(2) as "research" | "webarena")] = n;
-      given.push(`${arg} ${n}`);
-    } else if (arg === "--since" && value) {
-      since = parseSince(argv[++i], deps.now());
-      if (since === null) return fail(`--since: expected 30m, 2h, 14:05, or an ISO time, got ${argv[i]}`);
-    } else if (arg === "--stall" && count(value)) stallMs = (count(argv[++i]) as number) * 60_000;
-    else return fail(`unrecognized argument: ${arg}`);
+    if (argv[i] === "--help" || argv[i] === "-h") return "help";
+    const took = takeArg(args, argv, i, deps.now());
+    if (typeof took === "string") return took;
+    i = took;
   }
-  if (tasks && (counts.research || counts.webarena || counts.any)) {
-    return fail("give either --tasks or counts (--research, --webarena, --total), not both");
+  if (args.tasks && hasCounts(args)) {
+    return "give either --tasks or counts (--research, --webarena, --total), not both";
   }
+  return args;
+}
+
+export async function progress(argv: string[], io: IO, deps: Deps = realDeps): Promise<number> {
+  const args = readArgs(argv, deps);
+  if (args === "help") {
+    io.out(USAGE);
+    return 0;
+  }
+  if (typeof args === "string") {
+    io.out(`${args}\n${USAGE}`);
+    return 2;
+  }
+  const { dirs, logArg, once, eventsView, tasks, counts, given, since, stallMs, name } = args;
   const roots = dirs.length ? dirs : defaultRoots();
   if (logArg || eventsView) return events(roots, logArg, once, io, deps);
 
   const started = deps.now();
-  const plan: Plan | null =
-    tasks || counts.research || counts.webarena || counts.any ? { tasks, counts, source: given.join(" ") } : null;
+  const plan: Plan | null = tasks || hasCounts(args) ? { tasks, counts, source: given.join(" ") } : null;
   const options: Options = {
     roots,
     plan,

@@ -9,7 +9,7 @@ import { defaults } from "./deps.ts";
 import { agentVersion, cleanCommit, openPanes, runTask } from "./runner.ts";
 import { jsonLines } from "./shared.ts";
 import { parseJobs, resolveSerial, sourceFor, TASK_SOURCES } from "./tasks/index.ts";
-import type { Deps, Job, Json } from "./types.ts";
+import type { AgentAdapter, Deps, Job, Json } from "./types.ts";
 
 const USAGE =
   `usage: node research/batch.ts [--tasks A,B,webarena/0] [--webarena 0,11] (give one or both) [--model MODEL] --out DIR ` +
@@ -17,7 +17,8 @@ const USAGE =
 
 const split = (text: string | undefined) => (text ?? "").split(",").filter(Boolean);
 
-export async function batch(argv: string[], deps: Deps = defaults): Promise<void> {
+/** The options, validated: the agent, the model, the counts, and the runs asked for. */
+function readOptions(argv: string[], deps: Deps) {
   const { values } = parseArgs({
     args: argv,
     options: {
@@ -48,6 +49,11 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
     throw new Error(USAGE);
   const specs = [...split(values.tasks), ...split(values.webarena).map((id) => `webarena/${id}`)];
   if (specs.length === 0) throw new Error(USAGE);
+  return { adapter, agent, model, full, repeat, parallel, specs, serial: values.serial, out: values.out };
+}
+
+/** The runs to make, refusing a repeat of a source that holds one run per output folder. */
+function readJobs(specs: string[], repeat: number, deps: Deps): Job[] {
   const all = parseJobs(specs, deps);
   // A source that holds one run per output folder cannot be repeated; the batch refuses before writing anything.
   const once = all.find((job) => !sourceFor(job.kind).repeatable);
@@ -56,18 +62,26 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
       `--repeat is not for ${sourceFor(once.kind).label} tasks: a task's output folder holds one run. Use another --out.`,
     );
   }
+  return all;
+}
+
+/** The specs that --serial names. */
+function serialSpecs(text: string | undefined, all: Job[]): Set<string> {
   const selected = new Set(all.map((job) => job.spec));
   const serial = new Set<string>();
   const stray: string[] = [];
-  for (const name of split(values.serial)) {
+  for (const name of split(text)) {
     // A bare ID meant a WebArena task before webarena/ID; a source resolves that compatibility alias.
     const spec = resolveSerial(name, selected);
     if (spec) serial.add(spec);
     else stray.push(name);
   }
   if (stray.length > 0) throw new Error(`--serial names a task that is not run: ${stray.join(", ")}`);
-  const out = resolve(values.out);
-  const results = join(out, "results.jsonl");
+  return serial;
+}
+
+/** HEAD and the runs already in results.jsonl, which have to be of this commit and agent. */
+function checkResults(out: string, results: string, agent: string, deps: Deps) {
   if (!relative(process.cwd(), out).startsWith("..")) {
     try {
       deps.git("check-ignore", "-q", results);
@@ -83,15 +97,19 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
   if (otherAgent) {
     throw new Error(`${results} has a run of agent ${otherAgent.agent ?? "claude"}, not ${agent}. Use a new --out.`);
   }
-  deps.herdr(["pane", "list"]); // Stops here, with nothing recorded, when herdr is not available.
-  mkdirSync(out, { recursive: true });
-  const profile = adapter.profile(full);
+  return { commit, existing };
+}
+
+type Queued = { job: Job; key: Json };
+
+/** Splits the runs into those that already have a line, those to run in parallel, and those to run one at a time. */
+function planRuns(all: Job[], repeat: number, serial: Set<string>, existing: Json[], fixed: Json) {
   const rows: Json[] = [];
-  const queued: { job: Job; key: Json }[] = [];
-  const later: typeof queued = [];
+  const queued: Queued[] = [];
+  const later: Queued[] = [];
   for (let n = 1; n <= repeat; n++) {
     for (const job of all) {
-      const key = { agent, task: job.task, n, profile, model };
+      const key = { agent: fixed.agent, task: job.task, n, profile: fixed.profile, model: fixed.model };
       const row = existing.find((one) =>
         Object.entries(key).every(([k, v]) => (k === "agent" ? (one.agent ?? "claude") : one[k]) === v),
       );
@@ -99,61 +117,92 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
       else (serial.has(job.spec) ? later : queued).push({ job, key });
     }
   }
+  return { rows, queued, later };
+}
+
+interface Batch {
+  adapter: AgentAdapter;
+  model: string | null;
+  full: boolean;
+  parallel: number;
+  out: string;
+  results: string;
+  commit: string;
+  profile: string;
+  rows: Json[];
+  deps: Deps;
+}
+
+/** One queued run in a pane: records its line in results.jsonl. */
+async function runQueued(
+  batch: Batch,
+  { job, key }: Queued,
+  pane: string,
+  serial: boolean,
+  firstOfKind: Set<string>,
+): Promise<void> {
+  const { adapter, model, full, parallel, out, results, commit, profile, rows, deps } = batch;
+  const agent = adapter.name;
+  const source = sourceFor(job.kind);
+  const first = !firstOfKind.has(job.kind);
+  firstOfKind.add(job.kind);
+  source.beforeRun?.(job, { parallel, serial, firstOfKind: first }, deps);
+  // A new home for every run, so a log left by an interrupted run is never taken for this one.
+  const home = join(out, "homes", `${job.task}-${key.n}-${randomUUID().slice(0, 8)}`);
+  if (cleanCommit(deps) !== commit) throw new Error(`HEAD moved from ${commit} during the batch. Stopped.`);
+  deps.out(`RUN ${job.task} #${key.n} (${profile})`);
+  const version = agentVersion(adapter, deps);
+  const versions = {
+    agent_version: version,
+    ...(agent === "claude" ? { claude_version: version } : {}),
+    ...(agent === "opencode" ? { opencode_version: version } : {}),
+    batch_node_version: process.version,
+  };
+  const run = await runTask(job, source, home, pane, { model, full, out }, adapter, deps);
+  const row = { ...key, commit, ...versions, serial, ...run };
+  appendFileSync(results, `${JSON.stringify(row)}\n`);
+  deps.out(`  ${job.task} #${key.n} ${source.resultLine(row)} end_reason=${row.end_reason} blocked=${row.blocked}`);
+  rows.push(row);
+}
+
+/** Runs the queued runs in a new herdr tab, in parallel, then those that have to run one at a time. */
+async function runPending(batch: Batch, all: Job[], queued: Queued[], later: Queued[]): Promise<void> {
+  const { parallel, out, deps } = batch;
   const pending = [...queued, ...later];
-  const jobsByKind = new Map(
-    TASK_SOURCES.map((source) => [source.kind, all.filter((job) => job.kind === source.kind)]),
-  );
-  if (pending.length > 0) {
-    for (const source of TASK_SOURCES) {
-      const jobs = jobsByKind.get(source.kind) ?? [];
-      if (jobs.length > 0) source.beforeAll?.(jobs, deps);
-    }
-    const firstOfKind = new Set<string>();
-    const since = new Date(deps.now()).toISOString();
-    const names = pending.map(({ job }) => job.task).join(",");
-    const board = ["node", "research/progress.ts", "--tasks", names, "--since", since, "--dir", out];
-    const panes = openPanes(Math.min(parallel, pending.length), board, deps);
-    let failure: unknown = null;
-    /** Takes the next run until the queue is empty, or until any slot has stopped the batch. */
-    const work = async (queue: typeof queued, slot: number) => {
-      while (!failure && queue.length > 0) {
-        const { job, key } = queue.shift() as (typeof queued)[number];
-        try {
-          const source = sourceFor(job.kind);
-          const first = !firstOfKind.has(job.kind);
-          firstOfKind.add(job.kind);
-          source.beforeRun?.(job, { parallel, serial: queue === later, firstOfKind: first }, deps);
-          // A new home for every run, so a log left by an interrupted run is never taken for this one.
-          const home = join(out, "homes", `${job.task}-${key.n}-${randomUUID().slice(0, 8)}`);
-          if (cleanCommit(deps) !== commit) throw new Error(`HEAD moved from ${commit} during the batch. Stopped.`);
-          deps.out(`RUN ${job.task} #${key.n} (${profile})`);
-          const version = agentVersion(adapter, deps);
-          const versions = {
-            agent_version: version,
-            ...(agent === "claude" ? { claude_version: version } : {}),
-            ...(agent === "opencode" ? { opencode_version: version } : {}),
-            batch_node_version: process.version,
-          };
-          const run = await runTask(job, source, home, panes.slots[slot], { model, full, out }, adapter, deps);
-          const row = { ...key, commit, ...versions, serial: queue === later, ...run };
-          appendFileSync(results, `${JSON.stringify(row)}\n`);
-          deps.out(
-            `  ${job.task} #${key.n} ${source.resultLine(row)} end_reason=${row.end_reason} blocked=${row.blocked}`,
-          );
-          rows.push(row);
-          panes.renew(slot);
-        } catch (caught) {
-          failure = caught;
-        }
-      }
-    };
-    await Promise.all(panes.slots.map((_, slot) => work(queued, slot)));
-    await work(later, 0);
-    panes.closeSlots();
-    if (failure) throw failure;
-  }
+  if (pending.length === 0) return;
   for (const source of TASK_SOURCES) {
-    const jobs = jobsByKind.get(source.kind) ?? [];
+    const jobs = all.filter((job) => job.kind === source.kind);
+    if (jobs.length > 0) source.beforeAll?.(jobs, deps);
+  }
+  const firstOfKind = new Set<string>();
+  const since = new Date(deps.now()).toISOString();
+  const names = pending.map(({ job }) => job.task).join(",");
+  const board = ["node", "research/progress.ts", "--tasks", names, "--since", since, "--dir", out];
+  const panes = openPanes(Math.min(parallel, pending.length), board, deps);
+  let failure: unknown = null;
+  /** Takes the next run until the queue is empty, or until any slot has stopped the batch. */
+  const work = async (queue: Queued[], slot: number) => {
+    while (!failure && queue.length > 0) {
+      const next = queue.shift() as Queued;
+      try {
+        await runQueued(batch, next, panes.slots[slot], queue === later, firstOfKind);
+        panes.renew(slot);
+      } catch (caught) {
+        failure = caught;
+      }
+    }
+  };
+  await Promise.all(panes.slots.map((_, slot) => work(queued, slot)));
+  await work(later, 0);
+  panes.closeSlots();
+  if (failure) throw failure;
+}
+
+/** Each source's summary, then the tokens of all the runs. */
+function report(batch: Batch, all: Job[]): void {
+  const { adapter, rows, out, deps } = batch;
+  for (const source of TASK_SOURCES) {
+    const jobs = all.filter((job) => job.kind === source.kind);
     if (jobs.length === 0) continue;
     // WebArena's scores are its own eval, not tasks/' verify().
     for (const line of source.afterAll?.(jobs, rows, out, deps) ?? []) deps.out(line);
@@ -162,4 +211,21 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
   deps.out(`TOKENS ${adapter.tokenKeys.map((key) => `${key}=${total(key)}`).join(" ")}`);
   const missing = rows.filter((row) => !row.tokens).length;
   if (missing > 0) deps.out(`TOKENS missing for ${missing} run(s)`);
+}
+
+export async function batch(argv: string[], deps: Deps = defaults): Promise<void> {
+  const options = readOptions(argv, deps);
+  const { adapter, agent, model, full, repeat, parallel } = options;
+  const all = readJobs(options.specs, repeat, deps);
+  const serial = serialSpecs(options.serial, all);
+  const out = resolve(options.out);
+  const results = join(out, "results.jsonl");
+  const { commit, existing } = checkResults(out, results, agent, deps);
+  deps.herdr(["pane", "list"]); // Stops here, with nothing recorded, when herdr is not available.
+  mkdirSync(out, { recursive: true });
+  const profile = adapter.profile(full);
+  const { rows, queued, later } = planRuns(all, repeat, serial, existing, { agent, profile, model });
+  const state: Batch = { adapter, model, full, parallel, out, results, commit, profile, rows, deps };
+  await runPending(state, all, queued, later);
+  report(state, all);
 }

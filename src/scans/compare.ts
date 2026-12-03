@@ -114,13 +114,6 @@ export async function compareScan(
       await browser.act(scroll(found.y - page.scroll.y), page);
       page = await browser.observe();
     }
-    const label = found.label;
-    const inView = (page.actions as Action[]).some((a) => a.kind === "click" && a.label === label);
-    const reveal = (page.actions as Action[]).find((a) => a.kind === "reveal" && a.label === `Scroll to ${label}`);
-    if (!inView && reveal) {
-      await browser.act(reveal, page);
-      page = await browser.observe();
-    }
   }
   const compared: Compared = {
     criterion,

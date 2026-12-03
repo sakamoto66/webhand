@@ -34,24 +34,19 @@ afterEach(async () => {
   await browser.close();
 });
 
-test("v2: elements beyond the viewport are offered with their own operations, and the marker stays the same", async () => {
+test("elements beyond the viewport are offered with their own operations", async () => {
   const settings = await loadTask("settings_long");
   await browser.close();
-  const plain = await (await open(settings.startUrl(ROOT))).observe();
-  await browser.close();
-  const page = await (await open(settings.startUrl(ROOT), { whole: true })).observe();
+  const page = await (await open(settings.startUrl(ROOT))).observe();
   const weekly = find(page, (a) => a.label === "Weekly summary on");
   expect(weekly).toMatchObject({ kind: "click", offscreen: true });
   expect(weekly.at).toMatch(/^below \d+px$/);
-  expect(find(plain, (a) => a.label === "Weekly summary on")).toBeUndefined();
-  // The same marker apart from when the page was loaded (two separate loads).
-  expect(page.marker.slice(1)).toEqual(plain.marker.slice(1));
 });
 
 test("v2: choosing an element beyond the viewport scrolls to it, then acts on it once", async () => {
   const settings = await loadTask("settings_long");
   await browser.close();
-  await open(settings.startUrl(ROOT), { whole: true });
+  await open(settings.startUrl(ROOT));
   const log = join(tmpPath(), "run.jsonl");
   const recorder = new Recorder(log);
   const script = [
@@ -71,49 +66,35 @@ test("v2: choosing an element beyond the viewport scrolls to it, then acts on it
   expect((await settings.verify(browser)).success).toBe(true);
 });
 
-test("v1 refuses every action while the form's own text keeps changing; v2 checks only the target", {
+test("only the target is checked while the form's own text keeps changing", {
   timeout: 60_000,
 }, async () => {
   const signup = await loadTask("signup_ticker");
   const plan = { goal: signup.GOAL, steps: [], values: [] };
-  for (const view of [null, { whole: true }]) {
-    await browser.close();
-    await open(signup.startUrl(ROOT), view);
-    const log = join(tmpPath(), "run.jsonl");
-    const recorder = new Recorder(log);
-    // Jev takes seconds to answer; here, longer than one tick of the page.
-    const scripted = new ScriptedPolicy(signup.SCRIPT);
-    const slow = {
-      name: "slow",
-      calls: scripted.calls,
-      config: () => scripted.config(),
-      choose: async (...args: Parameters<ScriptedPolicy["choose"]>) => {
-        await new Promise((resolve) => setTimeout(resolve, 900));
-        return scripted.choose(...args);
-      },
-    };
-    const result = await runAgent(browser, slow, plan, recorder, new Budget(30, 6));
-    recorder.close();
-    const stale = readFileSync(log, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line))
-      .filter((e) => e.type === "stale");
-    if (view) {
-      expect(result.outcome).toBe("GOAL_REPORTED");
-      expect((await signup.verify(browser)).success).toBe(true);
-    } else {
-      // Each refusal sees a changed page, so it never counts toward STUCK: the attempt runs out of decisions
-      // with nothing typed or pressed. (The scripted policy moves on after a refusal, so each step is refused once.)
-      expect(result).toMatchObject({ outcome: "ATTEMPT_BUDGET", actions: 0 });
-      expect(stale.map((e) => e.changed)).toEqual([["text"], ["text"], ["scope_text"]]);
-    }
-  }
+  await browser.close();
+  await open(signup.startUrl(ROOT));
+  const log = join(tmpPath(), "run.jsonl");
+  const recorder = new Recorder(log);
+  // Jev takes seconds to answer; here, longer than one tick of the page.
+  const scripted = new ScriptedPolicy(signup.SCRIPT);
+  const slow = {
+    name: "slow",
+    calls: scripted.calls,
+    config: () => scripted.config(),
+    choose: async (...args: Parameters<ScriptedPolicy["choose"]>) => {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      return scripted.choose(...args);
+    },
+  };
+  const result = await runAgent(browser, slow, plan, recorder, new Budget(30, 6));
+  recorder.close();
+  expect(result.outcome).toBe("GOAL_REPORTED");
+  expect((await signup.verify(browser)).success).toBe(true);
 });
 
 test("v2 tells what kind of page it is", async () => {
   await browser.close();
-  await open(task.startUrl(ROOT), { whole: true });
+  await open(task.startUrl(ROOT));
   expect((await browser.observe()).status).toMatchObject({ kind: "ready" });
   await browser.evaluate("document.body.append(Object.assign(document.createElement('input'), {type: 'password'}))");
   expect((await browser.observe()).status.kind).toBe("sign_in");
@@ -128,7 +109,7 @@ test("v2: a whole page over Jev's token limit is fitted; the target a few screen
 }, async () => {
   const catalog = await loadTask("catalog_big");
   await browser.close();
-  await open(catalog.startUrl(ROOT), { whole: true });
+  await open(catalog.startUrl(ROOT));
   const page = await browser.observe();
   const plan = { goal: catalog.GOAL, steps: [], values: [], whole_urls: [page.url] };
   const [, targets, controls] = actionSpace(page.actions);
@@ -351,35 +332,15 @@ test("a target under a sticky header is scrolled to the middle once, then clicke
   expect(await browser.evaluate("document.title")).toBe("pressed");
 });
 
-test("v2 never refuses a scroll or a wait for staleness; v1 does when the page's text has changed", async () => {
-  const signup = await loadTask("signup_ticker");
-  for (const view of [null, { whole: true }]) {
-    await browser.close();
-    await open(signup.startUrl(ROOT), view);
-    const page = await browser.observe();
-    await new Promise((resolve) => setTimeout(resolve, 900)); // The tip and the countdown tick every 400 ms.
-    for (const id of ["wait", "scroll_down"]) {
-      const action = find(page, (a) => a.id === id);
-      const parts = await browser.staleParts(page, action);
-      if (view) expect(parts).toEqual([]);
-      else expect(parts).toContain("text");
-    }
-  }
-});
-
-test("a scan's own scroll is never refused for staleness, in v1 too; Jev's scroll is", async () => {
+test("a scroll or a wait is never refused for staleness", async () => {
   const signup = await loadTask("signup_ticker");
   await browser.close();
   await open(signup.startUrl(ROOT));
   const page = await browser.observe();
-  await new Promise((resolve) => setTimeout(resolve, 900));
-  expect(await browser.staleParts(page, scroll(200))).toEqual([]);
-  expect(
-    await browser.staleParts(
-      page,
-      find(page, (a) => a.id === "wait"),
-    ),
-  ).toContain("text");
+  await new Promise((resolve) => setTimeout(resolve, 900)); // The tip and the countdown tick every 400 ms.
+  for (const action of [find(page, (a) => a.id === "wait"), find(page, (a) => a.id === "scroll_down"), scroll(200)]) {
+    expect(await browser.staleParts(page, action)).toEqual([]);
+  }
 });
 
 // Two servers on different hosts: the second one's frame is cross-origin (and cross-site) for the first one's page.

@@ -149,7 +149,7 @@ test("collect_pages: Next page is looked for where the cards end, above a long s
   expect(page.scroll.y).toBe(0);
 });
 
-test("asked only at the bottom of the page, the control above the small print is not in view", async () => {
+test("asked only at the bottom of the page, the control above the small print is still offered", async () => {
   const { task, recorder } = await open("collect_pages");
   const b = browser as Browser;
   const bottomOnly = Object.assign(Object.create(b), { listEnd: undefined }) as Browser;
@@ -159,8 +159,7 @@ test("asked only at the bottom of the page, the control above the small print is
     loadMore: more,
   });
   recorder.close();
-  expect(chooser.asked).toBe(1);
-  expect(collected).toMatchObject({ matched: 1, pages: 0, stopped: "bottom" });
+  expect(collected).toMatchObject({ matched: 4, pages: 3, stopped: "bottom" });
 });
 
 test("read-only: the --more control is pressed only when the refusal lets it, and a refusal presses nothing", async () => {

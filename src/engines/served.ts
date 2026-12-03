@@ -51,7 +51,6 @@ export function servedEngine(spec: {
       });
     },
     stop: stopLocal,
-    attach: (state, url, view) =>
-      attachDaemon({ label: spec.label, guardsDocuments: spec.guardsDocuments ?? false }, state, url, view),
+    attach: (state, url, view) => attachDaemon(state, url, view),
   };
 }

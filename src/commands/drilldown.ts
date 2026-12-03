@@ -23,7 +23,7 @@ import { capability } from "./capability.ts";
 import { CliExit, deps, FAILED, OK, print, UNCERTAIN } from "./context.ts";
 import { resolveOutPath } from "./extract.ts";
 import { idOption } from "./options.ts";
-import { attach, browserView, requireSession } from "./shared.ts";
+import { attach, requireSession } from "./shared.ts";
 import type { CommandDef } from "./types.ts";
 
 const FORMATS = ["json", "table", "markdown"] as const;
@@ -108,7 +108,7 @@ async function commandDrilldown(args: Args): Promise<number> {
   const state = requireSession();
   const needsPolicy = Boolean(args.match || args.more || fields || !args.link_text?.toString().trim());
   const policy = needsPolicy ? deps.policy() : null;
-  const browser = await attach(state, null, browserView(state));
+  const browser = await attach(state, null, state.view);
   const recorder = new Recorder(state.log);
   try {
     if (args.more) {

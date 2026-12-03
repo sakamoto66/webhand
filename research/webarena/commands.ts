@@ -366,6 +366,24 @@ async function commandStart(args: string[], io: IO): Promise<number> {
   return code;
 }
 
+/** After a finish: evaluates the task with --eval, else says how to. */
+function afterFinish(meta: WebArenaSessionMeta, evaluate: boolean, verbose: boolean, io: IO): void {
+  if (evaluate) {
+    const rawEvalOut = runEvalTasks(
+      { outputDir: meta.out_dir, taskIds: String(meta.task_id), configPath: meta.config_path, quiet: !verbose },
+      io,
+    );
+    const summary = summarizeEvalResult(join(meta.task_dir, meta.eval_result_file_name));
+    if (summary) io.out(`${summary}\n`);
+    else if (!verbose && rawEvalOut.trim()) io.out(`${rawEvalOut.trimEnd()}\n`);
+  } else {
+    const cfgPart = meta.config_path ? ` --config ${meta.config_path}` : "";
+    io.out(
+      `EVAL_HINT: node research/webarena.ts eval --output-dir ${meta.out_dir} --task-ids ${meta.task_id}${cfgPart}\n`,
+    );
+  }
+}
+
 async function commandFinish(args: string[], io: IO): Promise<number> {
   const { values, flags, rest } = takeOptions(
     args,
@@ -417,20 +435,7 @@ async function commandFinish(args: string[], io: IO): Promise<number> {
   writeFileSync(responsePath, `${JSON.stringify(submitted, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
   io.out(`AGENT_RESPONSE: ${responsePath}\n`);
 
-  if (flags.eval) {
-    const rawEvalOut = runEvalTasks(
-      { outputDir: meta.out_dir, taskIds: String(meta.task_id), configPath: meta.config_path, quiet: !flags.verbose },
-      io,
-    );
-    const summary = summarizeEvalResult(join(meta.task_dir, meta.eval_result_file_name));
-    if (summary) io.out(`${summary}\n`);
-    else if (!flags.verbose && rawEvalOut.trim()) io.out(`${rawEvalOut.trimEnd()}\n`);
-  } else {
-    const cfgPart = meta.config_path ? ` --config ${meta.config_path}` : "";
-    io.out(
-      `EVAL_HINT: node research/webarena.ts eval --output-dir ${meta.out_dir} --task-ids ${meta.task_id}${cfgPart}\n`,
-    );
-  }
+  afterFinish(meta, Boolean(flags.eval), Boolean(flags.verbose), io);
   return OK;
 }
 
