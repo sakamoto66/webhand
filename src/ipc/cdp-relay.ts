@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
+import { decodeWsFrame, encodeWsFrame, OPCODE } from "./ws-frame.ts";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
@@ -59,25 +60,6 @@ export function filterCdpMessage(text: string, primary: Map<string, string>): bo
   return true;
 }
 
-function encodeWsFrame(opcode: number, payload: Buffer): Buffer {
-  const len = payload.length;
-  let header: Buffer;
-  if (len < 126) {
-    header = Buffer.from([0x80 | opcode, len]);
-  } else if (len < 65536) {
-    header = Buffer.allocUnsafe(4);
-    header[0] = 0x80 | opcode;
-    header[1] = 126;
-    header.writeUInt16BE(len, 2);
-  } else {
-    header = Buffer.allocUnsafe(10);
-    header[0] = 0x80 | opcode;
-    header[1] = 127;
-    header.writeBigUInt64BE(BigInt(len), 2);
-  }
-  return Buffer.concat([header, payload]);
-}
-
 async function resolveUpstreamWsUrl(upstreamUrl: string): Promise<string> {
   if (upstreamUrl.startsWith("ws://") || upstreamUrl.startsWith("wss://")) return upstreamUrl;
   const base = upstreamUrl.replace(/\/$/, "");
@@ -91,6 +73,116 @@ async function resolveUpstreamWsUrl(upstreamUrl: string): Promise<string> {
     throw new Error("CDP /json/version missing webSocketDebuggerUrl");
   }
   return body.webSocketDebuggerUrl;
+}
+
+function acceptUpgrade(socket: Socket, key: string): void {
+  const accept = createHash("sha1")
+    .update(key + WS_GUID)
+    .digest("base64");
+  socket.write(
+    `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+  );
+}
+
+/** Reads the client's frames: answers pings, calls onClose on a close frame, and joins fragments into text messages. */
+function clientReader(socket: Socket, onText: (text: string) => void, onClose: () => void): (chunk: Buffer) => void {
+  let buf = Buffer.alloc(0);
+  let fragOpcode = 0;
+  let fragChunks: Buffer[] = [];
+
+  const onData = (opcode: number, fin: boolean, payload: Buffer): void => {
+    if (opcode !== OPCODE.continuation) {
+      fragOpcode = opcode;
+      fragChunks = [payload];
+    } else {
+      fragChunks.push(payload);
+    }
+    if (fin && fragOpcode === OPCODE.text) {
+      const text = Buffer.concat(fragChunks).toString("utf8");
+      fragChunks = [];
+      onText(text);
+    }
+  };
+
+  return (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    for (let frame = decodeWsFrame(buf); frame; frame = decodeWsFrame(buf)) {
+      const { fin, opcode, payload } = frame;
+      buf = buf.subarray(frame.size);
+      if (opcode === OPCODE.close) {
+        onClose();
+        return;
+      }
+      if (opcode === OPCODE.ping) {
+        if (!socket.destroyed) socket.write(encodeWsFrame(OPCODE.pong, payload));
+        continue;
+      }
+      if (opcode !== OPCODE.pong) onData(opcode, fin, payload);
+    }
+  };
+}
+
+/** Connects one upgraded client socket to its own upstream WebSocket until either side closes. */
+function bridgeClient(
+  socket: Socket,
+  upstreamUrl: string,
+  activeSockets: Set<Duplex>,
+  activeUpstreams: Set<WebSocket>,
+): void {
+  activeSockets.add(socket);
+  const pending: string[] = [];
+  const primary = new Map<string, string>();
+  let upstream: WebSocket | null = null;
+  let closed = false;
+
+  const shutdown = () => {
+    if (closed) return;
+    closed = true;
+    activeSockets.delete(socket);
+    if (upstream) {
+      activeUpstreams.delete(upstream);
+      closeQuietly(upstream);
+    }
+    if (!socket.destroyed) socket.destroy();
+  };
+
+  const toUpstream = (text: string) => {
+    if (upstream?.readyState === WebSocket.OPEN) upstream.send(text);
+    else pending.push(text);
+  };
+
+  const toClient = (event: MessageEvent) => {
+    const text = typeof event.data === "string" ? event.data : Buffer.from(event.data as ArrayBuffer).toString("utf8");
+    if (!filterCdpMessage(text, primary)) return;
+    if (!socket.destroyed) socket.write(encodeWsFrame(OPCODE.text, Buffer.from(text, "utf8")));
+  };
+
+  socket.on("data", clientReader(socket, toUpstream, shutdown));
+  socket.on("close", shutdown);
+  socket.on("error", shutdown);
+
+  void resolveUpstreamWsUrl(upstreamUrl)
+    .then((wsUrl) => {
+      if (closed) return;
+      const ws = new WebSocket(wsUrl);
+      upstream = ws;
+      activeUpstreams.add(ws);
+      ws.onopen = () => {
+        for (const msg of pending.splice(0)) ws.send(msg);
+      };
+      ws.onmessage = toClient;
+      ws.onclose = shutdown;
+      ws.onerror = shutdown;
+    })
+    .catch(shutdown);
+}
+
+function closeQuietly(ws: WebSocket): void {
+  try {
+    ws.close();
+  } catch {
+    // Already closed.
+  }
 }
 
 /** Starts a localhost WebSocket relay bound to 127.0.0.1:0 forwarding to upstreamUrl. */
@@ -107,113 +199,8 @@ export async function startCdpRelay(upstreamUrl: string): Promise<CdpRelay> {
       socket.destroy();
       return;
     }
-    const accept = createHash("sha1")
-      .update(key + WS_GUID)
-      .digest("base64");
-    socket.write(
-      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
-    );
-
-    activeSockets.add(socket);
-    const pending: string[] = [];
-    const primary = new Map<string, string>();
-    let upstream: WebSocket | null = null;
-    let closed = false;
-
-    const shutdown = () => {
-      if (closed) return;
-      closed = true;
-      activeSockets.delete(socket);
-      if (upstream) {
-        activeUpstreams.delete(upstream);
-        try {
-          upstream.close();
-        } catch {
-          // Already closed.
-        }
-      }
-      if (!socket.destroyed) socket.destroy();
-    };
-
-    let buf = Buffer.alloc(0);
-    let fragOpcode = 0;
-    let fragChunks: Buffer[] = [];
-
-    socket.on("data", (chunk: Buffer) => {
-      buf = Buffer.concat([buf, chunk]);
-      while (buf.length >= 2) {
-        const b0 = buf[0];
-        const b1 = buf[1];
-        const fin = (b0 & 0x80) !== 0;
-        const opcode = b0 & 0x0f;
-        const masked = (b1 & 0x80) !== 0;
-        let len = b1 & 0x7f;
-        let off = 2;
-        if (len === 126) {
-          if (buf.length < 4) return;
-          len = buf.readUInt16BE(2);
-          off = 4;
-        } else if (len === 127) {
-          if (buf.length < 10) return;
-          len = Number(buf.readBigUInt64BE(2));
-          off = 10;
-        }
-        const maskLen = masked ? 4 : 0;
-        if (buf.length < off + maskLen + len) return;
-        const payload = Buffer.allocUnsafe(len);
-        if (masked) {
-          const mask = buf.subarray(off, off + 4);
-          const data = buf.subarray(off + 4, off + 4 + len);
-          for (let i = 0; i < len; i++) payload[i] = data[i] ^ mask[i & 3];
-        } else {
-          buf.copy(payload, 0, off, off + len);
-        }
-        buf = buf.subarray(off + maskLen + len);
-        if (opcode === 0x8) {
-          shutdown();
-          return;
-        }
-        if (opcode === 0x9) {
-          if (!socket.destroyed) socket.write(encodeWsFrame(0xa, payload));
-          continue;
-        }
-        if (opcode === 0xa) continue;
-        if (opcode !== 0) {
-          fragOpcode = opcode;
-          fragChunks = [payload];
-        } else {
-          fragChunks.push(payload);
-        }
-        if (fin && fragOpcode === 0x1) {
-          const text = Buffer.concat(fragChunks).toString("utf8");
-          fragChunks = [];
-          if (upstream?.readyState === WebSocket.OPEN) upstream.send(text);
-          else pending.push(text);
-        }
-      }
-    });
-    socket.on("close", shutdown);
-    socket.on("error", shutdown);
-
-    void resolveUpstreamWsUrl(upstreamUrl)
-      .then((wsUrl) => {
-        if (closed) return;
-        const ws = new WebSocket(wsUrl);
-        upstream = ws;
-        activeUpstreams.add(ws);
-        ws.onopen = () => {
-          for (const msg of pending.splice(0)) ws.send(msg);
-        };
-        ws.onmessage = (event) => {
-          const text =
-            typeof event.data === "string" ? event.data : Buffer.from(event.data as ArrayBuffer).toString("utf8");
-          if (!filterCdpMessage(text, primary)) return;
-          if (!socket.destroyed) socket.write(encodeWsFrame(0x1, Buffer.from(text, "utf8")));
-        };
-        ws.onclose = shutdown;
-        ws.onerror = shutdown;
-      })
-      .catch(shutdown);
+    acceptUpgrade(socket, key);
+    bridgeClient(socket, upstreamUrl, activeSockets, activeUpstreams);
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -224,13 +211,7 @@ export async function startCdpRelay(upstreamUrl: string): Promise<CdpRelay> {
   return {
     url: `ws://127.0.0.1:${port}/devtools/browser`,
     async close() {
-      for (const ws of activeUpstreams) {
-        try {
-          ws.close();
-        } catch {
-          // Already closed.
-        }
-      }
+      for (const ws of activeUpstreams) closeQuietly(ws);
       for (const sock of activeSockets) sock.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
