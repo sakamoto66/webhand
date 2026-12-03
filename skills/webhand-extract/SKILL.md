@@ -68,15 +68,18 @@ webhand extract list | link | fields | text [--within REGION]
 
 Totals, groups, ranks and ties are yours, never Jev's (not through `--compare` or `--collect` either): compute them deterministically from `extract` output.
 
-- Compute only from whole data: every extraction is `COMPLETE`, no needed column is missing, and every row and period planned is there (each page of a paged list extracted; the count matches the agreed one, or the total the page states). Otherwise report what was read, say what is missing, and give no computed answer.
-- A single lookup or simple operation can be done by hand, shown with its rows. For several rows or conditions, use a local script, preferably fed by a pipe so that no file is written (`webhand extract table --rows data --format json | node -e '...'`). It reads only `extract` output and never drives the browser. It checks `result` and `missingColumns`, stops on a blank or unparsable number instead of skipping it, names every row it leaves out and why (a total row, or values repeated from merged cells, would count twice), and prints each result with the source rows behind it. If combining pages needs files, ask the user first.
+- Compute only from whole data: every extraction is `COMPLETE` with no merged-cells `NOTE`, no needed column is missing, and every row and period planned is there. The count must match the agreed one or the total the page states; with neither, confirm that you reached the end of the list or its last page. Otherwise report what was read, say what is missing, and give no computed answer.
+- A paged list: move one page at a time and extract each, and check the counts add up (`--more` serves the compare and collect scans; `extract` reads only the current DOM). If combining pages needs files, ask the user first.
+- Values matched from another page also come from `extract fields` on each detail page: `drilldown` may collect the URLs, but its `snippet` and `--match` judgments are not values to compute from.
+- Name the table and columns (and `--expect-count` for an agreed count, section 3): `webhand extract table --table N --columns "Item,Month,Quantity" --rows data --format json | node -e '...'`.
+- A single lookup or simple operation can be done by hand, shown with its rows. For several rows or conditions, use a local script, preferably fed by that pipe so that no file is written. It reads only `extract` output and never drives the browser. It computes only if `result`, `missingColumns`, `notes`, `count` and the keys of every record pass the checks above, stops on a blank or unparsable number instead of skipping it, names every row it leaves out and why (a total row would count twice), and prints each result with the source rows behind it. If running it is refused, give no result beyond what can be checked by hand, and say so.
 - Keep ties: every item equal to the rank asked for is part of the answer.
 
-Example, "which item sold most from January to March?", from rows 1 `Mug, Jan, 1`, 2 `Mug, Feb, 2` and 3 `Pen, Mar, 3`: "Mug 3 (rows 1, 2) and Pen 3 (row 3), tied; Quantity summed by Item, Month Jan to Mar".
+Example, "which item sold most from January to March?", from rows 1 `Mug, Jan, 1`, 2 `Mug, Feb, 2` and 3 `Pen, Mar, 3`: "Mug 3 and Pen 3, tied; Quantity summed by Item, Month Jan to Mar. From https://example.test/sales, `main, table 1, row 1` and `row 2` (Mug), `row 3` (Pen)".
 
 ## 5. Finish and report
 
-End with exactly one `webhand finish --status done|blocked|error --reason "..."`: `done` when `extract` ran and you can report what it gave (even `PARTIAL`), with the result in `--reason` (`extract table: COMPLETE, 31 rows`); `blocked` when the data was not reached.
+End with exactly one `webhand finish --status done|blocked|error --reason "..."`: `done` when `extract` ran and you can report what it gave (even `PARTIAL`, unless a computation was asked for), with the result in `--reason` (`extract table: COMPLETE, 31 rows`); `blocked` when the data was not reached, or when a computation was asked for and the data was too incomplete to answer it.
 
 Report:
 
