@@ -55,7 +55,7 @@ export function viewOptions(): OptionSpec[] {
       type: "string",
       multiple: true,
       metavar: "REGION",
-      help: "A region to show first, such as form:予約",
+      help: "A region to show first, such as form:Booking",
     },
     { name: "skip", type: "string", multiple: true, metavar: "REGION", help: "A region to leave out" },
     readOption(),

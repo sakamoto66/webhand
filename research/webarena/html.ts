@@ -39,7 +39,7 @@ interface PlanCheck {
   evidence?: string;
 }
 
-const STATES = { met: "達成", unmet: "未達", unknown: "未確認" };
+const STATES = { met: "Met", unmet: "Unmet", unknown: "Unknown" };
 
 type Row = ReturnType<typeof summarizeRunDir>["tasks"][number];
 
@@ -54,7 +54,9 @@ const firstLine = (value: unknown) =>
     .slice(0, 100);
 const failed = (row: Row) => !(row.eval_status === "success" || (row.eval_status === null && row.score === 1));
 const scoreText = (row: Row) =>
-  row.eval_status === null && row.score === null ? "未採点" : `${row.eval_status ?? "?"} (score ${row.score ?? "?"})`;
+  row.eval_status === null && row.score === null
+    ? "Not scored"
+    : `${row.eval_status ?? "?"} (score ${row.score ?? "?"})`;
 
 const CSS = `:root{--bg:#fff;--fg:#1c1c1c;--mute:#666;--line:#ddd;--ok:#2e7d32;--bad:#c62828;--after:#777}
 @media (prefers-color-scheme:dark){:root{--bg:#161616;--fg:#e8e8e8;--mute:#999;--line:#333;--ok:#6fcf75;--bad:#ff7b72}}
@@ -112,10 +114,10 @@ fit();
 show();
 </script>`;
 
-const NOTICE = `<p class="mute">表示ステップ番号は試行ごとに 0 から始まります(実行ログの通し番号とは異なります)。ステップの色分けと判定は notes.json に書かれた内容で、実行ログを調べた人またはエージェントの推定です(notes.json がないタスクは判定なし)。eval_result.json は採点と状態だけを表示し、中身は読んでいません。画像には入力値が写り、HAR には Cookie が含まれるため、共有しないでください。</p>`;
+const NOTICE = `<p class="mute">The step numbers shown start at 0 in each attempt (they differ from the run log's running numbers). Step colours and verdicts come from notes.json and are the estimate of the person or agent who looked at the run log (a task without notes.json has no verdict). Only the score and status of eval_result.json are shown; the rest of it is not read. Do not share this report: the images show typed values and the HAR holds cookies.</p>`;
 
 const page = (title: string, body: string, kind = "") =>
-  `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(title)}</title><style>${CSS}</style></head><body class="${kind}">${body}</body></html>\n`;
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(title)}</title><style>${CSS}</style></head><body class="${kind}">${body}</body></html>\n`;
 
 function readNotes(file: string): Record<string, Note> {
   if (!existsSync(file)) return {};
@@ -148,20 +150,20 @@ function mark(step: number, note: Note | undefined, firstBad: number | undefined
   return step === firstBad ? "problem" : "after";
 }
 
-const MARK_LABEL = { ok: "想定どおり", problem: "ずれ", after: "ずれの後", "": "" };
+const MARK_LABEL = { ok: "As planned", problem: "Went wrong", after: "After going wrong", "": "" };
 
 function eventText(x: Event): string | null {
-  if (x.type === "escalation") return `停止: ${x.reason} — ${x.detail}`;
-  if (x.type === "attempt_end") return `試行 ${x.attempt} 終了: ${x.outcome} — ${x.reason}`;
-  if (x.type === "answer") return `エージェントが回答して続行(${x.after} の後)`;
-  if (x.type === "not_visible") return `Jev: 必要な要素が一覧にない(${x.wanted})`;
-  if (x.type === "repeat_refused") return `繰り返しのクリックを実行しなかった: ${x.target}`;
-  if (x.type === "run_end") return `終了: ${x.status} — ${x.reason}`;
-  if (x.type === "webarena_error_details") return `エラーの申告理由(回答には含めない): ${x.error_details}`;
+  if (x.type === "escalation") return `Stopped: ${x.reason} — ${x.detail}`;
+  if (x.type === "attempt_end") return `Attempt ${x.attempt} ended: ${x.outcome} — ${x.reason}`;
+  if (x.type === "answer") return `The agent answered and continued (after ${x.after})`;
+  if (x.type === "not_visible") return `Jev: the needed element is not listed (${x.wanted})`;
+  if (x.type === "repeat_refused") return `Repeated click not run: ${x.target}`;
+  if (x.type === "run_end") return `Run ended: ${x.status} — ${x.reason}`;
+  if (x.type === "webarena_error_details") return `Reported error details (not part of the answer): ${x.error_details}`;
   return null;
 }
 
-const OWNERS: Record<string, string> = { agent: "ホスト LLM", jev: "Jev", extract: "extract", person: "人" };
+const OWNERS: Record<string, string> = { agent: "Host LLM", jev: "Jev", extract: "extract", person: "Person" };
 
 /** Escaped text of a `host_plan` field, which may not have the type the contract names. */
 const field = (value: unknown) => e(typeof value === "object" && value !== null ? JSON.stringify(value) : value);
@@ -171,29 +173,29 @@ function stageRow(stage: unknown, index: number): string {
   const x = (typeof stage === "object" && stage !== null ? stage : { what: stage }) as Event;
   const owner = typeof x.owner === "string" && Object.hasOwn(OWNERS, x.owner) ? OWNERS[x.owner] : field(x.owner ?? "-");
   const ends = [
-    x.done_when ? `完了条件: ${field(x.done_when)}` : "",
-    x.output ? `出力: ${field(x.output)}` : "",
+    x.done_when ? `Done when: ${field(x.done_when)}` : "",
+    x.output ? `Output: ${field(x.output)}` : "",
   ].filter(Boolean);
   return `<tr><td>${index + 1}</td><td>${owner}</td><td>${field(x.what ?? "-")}</td><td>${ends.join("<br>") || "-"}</td></tr>`;
 }
 
 /** Every overall plan the host agent recorded, oldest first: a later one is the updated version. */
 function hostPlanHtml(plans: Event[]): string {
-  const title = "<h2>全体計画(ホスト)</h2>";
-  if (!plans.length) return `${title}<p class="mute">記録なし(この実行ではホストの全体計画が記録されていません)</p>`;
+  const title = "<h2>Overall plan (host)</h2>";
+  if (!plans.length) return `${title}<p class="mute">No record (the host recorded no overall plan in this run)</p>`;
   const boxes = plans.map((x, index) => {
     const version =
-      plans.length === 1 ? "" : ` — ${index + 1} / ${plans.length}${index === plans.length - 1 ? "(最新)" : ""}`;
-    const reason = x.reason ? `<p>再計画の理由: ${field(x.reason)}</p>` : "";
+      plans.length === 1 ? "" : ` — ${index + 1} / ${plans.length}${index === plans.length - 1 ? " (latest)" : ""}`;
+    const reason = x.reason ? `<p>Replan reason: ${field(x.reason)}</p>` : "";
     const requirements = list(x.requirements);
     const needs = requirements.length
-      ? `<p>要件</p><ul>${requirements.map((one) => `<li>${field(one)}</li>`).join("")}</ul>`
+      ? `<p>Requirements</p><ul>${requirements.map((one) => `<li>${field(one)}</li>`).join("")}</ul>`
       : "";
     const stages = list(x.stages);
     const table = stages.length
-      ? `<div class="wrap"><table><tr><th>番号</th><th>担当</th><th>段階</th><th>完了条件・出力</th></tr>${stages.map(stageRow).join("")}</table></div>`
-      : '<p class="mute">段階の記録なし</p>';
-    return `<div class="box host-plan"><b>全体計画(試行 ${field(x.attempt ?? "?")})${version}</b>${reason}${needs}${table}</div>`;
+      ? `<div class="wrap"><table><tr><th>No.</th><th>Owner</th><th>Stage</th><th>Done when / output</th></tr>${stages.map(stageRow).join("")}</table></div>`
+      : '<p class="mute">No stages recorded</p>';
+    return `<div class="box host-plan"><b>Overall plan (attempt ${field(x.attempt ?? "?")})${version}</b>${reason}${needs}${table}</div>`;
   });
   return `${title}${boxes.join("")}`;
 }
@@ -203,10 +205,10 @@ function hostPlanHtml(plans: Event[]): string {
  * only), and how many plans were recorded.
  */
 function hostPlanCell(plans: Event[]): string {
-  if (!plans.length) return '<span class="mute">記録なし</span>';
+  if (!plans.length) return '<span class="mute">No record</span>';
   const staged = plans.findLast((x) => list(x.stages).length);
-  const count = `${list(staged?.stages).length} 段階`;
-  return plans.length === 1 ? count : `${count}(記録 ${plans.length} 件)`;
+  const count = `Stages: ${list(staged?.stages).length}`;
+  return plans.length === 1 ? count : `${count} (plans recorded: ${plans.length})`;
 }
 
 const stepKey = (attempt: number, step: number) => `${attempt}/${step}`;
@@ -222,8 +224,8 @@ const slideId = (check: PlanCheck, localSteps: Map<string, number>) => {
 function planHtml(x: Event, checks: PlanCheck[], ids: Set<string>, localSteps: Map<string, number>): string {
   const items: string[] = (x.steps ?? []).map((s: unknown) => String(s).replace(/^\d+\. /, ""));
   const mine = checks.filter((check) => check.attempt === x.attempt);
-  const reason = x.reason ? `<p>再計画の理由: ${e(x.reason)}</p>` : "";
-  const title = `<b>計画(試行 ${e(x.attempt)})</b>${reason}`;
+  const reason = x.reason ? `<p>Replan reason: ${e(x.reason)}</p>` : "";
+  const title = `<b>Plan (attempt ${e(x.attempt)})</b>${reason}`;
   if (!mine.length) return `<div class="event">${title}<ol>${items.map((s) => `<li>${e(s)}</li>`).join("")}</ol></div>`;
   const rows = items.map((item, index) => {
     const check = mine.find((one) => one.item === index + 1);
@@ -240,7 +242,7 @@ function planHtml(x: Event, checks: PlanCheck[], ids: Set<string>, localSteps: M
     const state = check?.state ?? "unknown";
     return `<tr><td>${index + 1}. ${e(what)}</td><td>${e(condition.join("; ") || "-")}</td><td class="${state}">${STATES[state]}</td><td class="strip">${at}</td><td>${e(check?.evidence)}</td></tr>`;
   });
-  return `<div class="event">${title}<div class="wrap"><table><tr><th>計画</th><th>完了条件</th><th>判定(推定)</th><th>ステップ</th><th>根拠</th></tr>${rows.join("")}</table></div></div>`;
+  return `<div class="event">${title}<div class="wrap"><table><tr><th>Plan</th><th>Done when</th><th>Verdict (estimate)</th><th>Step</th><th>Evidence</th></tr>${rows.join("")}</table></div></div>`;
 }
 
 /** Links to the task's files and images, relative to the page that holds them. */
@@ -251,7 +253,7 @@ function taskLinks(taskDir: string) {
     const path = join(taskDir, name);
     return existsSync(path)
       ? `<a href="${href(path, from)}">${e(label)}</a>`
-      : `<span class="mute">${e(label)}(なし)</span>`;
+      : `<span class="mute">${e(label)} (none)</span>`;
   };
   // Only the file's name is taken from the log, so a link never leaves the task's screenshot folder.
   const image = (file: unknown) => {
@@ -312,7 +314,7 @@ function taskSlides(events: Event[], note: Note | undefined, localSteps: Map<str
   const checked = (id: string) =>
     checks
       .filter((check) => slideId(check, localSteps) === id)
-      .map((check) => `<span class="${check.state}">計画 ${e(check.item)} ${STATES[check.state]}</span>`)
+      .map((check) => `<span class="${check.state}">Plan ${e(check.item)} ${STATES[check.state]}</span>`)
       .join(" ");
   const ids = slideIds(events, localSteps, withStart);
   // What comes before the first screen (the first plan) stays above the slider.
@@ -324,16 +326,16 @@ function taskSlides(events: Event[], note: Note | undefined, localSteps: Map<str
 
   /** An attempt without a first screen starts on the last attempt's final one. */
   const planStart = (x: Event): Slide => {
-    const title = `画面(試行 ${e(x.attempt)} 開始)`;
+    const title = `Screen (attempt ${e(x.attempt)} start)`;
     const previous =
       latestScreenshot && image(latestScreenshot.file)
-        ? `<div class="event"><b>${e(title)}</b><p class="mute">前の試行の最終画面を再利用</p>${image(latestScreenshot.file)}</div>`
+        ? `<div class="event"><b>${e(title)}</b><p class="mute">Reusing the previous attempt's final screen</p>${image(latestScreenshot.file)}</div>`
         : `<div class="event"><b>${e(title)}</b></div>`;
     return { id: startId(x.attempt), label: "0", mark: "", title, attempt: x.attempt, html: [previous] };
   };
   const screenSlide = (x: Event): Slide => {
     const start = x.after === "start";
-    const title = `画面(${start ? "開始" : "再開始"}、試行 ${x.attempt})`;
+    const title = `Screen (${start ? "start" : "restart"}, attempt ${x.attempt})`;
     const id = startId(x.attempt);
     const html = `<div class="event"><b>${e(title)}</b> ${checked(id)}${image(x.file)}</div>`;
     return { id, label: "0", mark: "", title, attempt: x.attempt, html: [html] };
@@ -341,11 +343,11 @@ function taskSlides(events: Event[], note: Note | undefined, localSteps: Map<str
   const stepSlide = (x: Event): Slide => {
     const m = mark(x.step, note, firstBad);
     const result = changed.get(x.step);
-    const change = result === true ? " / ページ変化あり" : result === false ? " / ページ変化なし" : "";
+    const change = result === true ? " / page changed" : result === false ? " / page unchanged" : "";
     const shot = shots.get(`${x.step}/${x.attempt}`);
     const local = localSteps.get(stepKey(x.attempt, x.step)) ?? x.step;
     const id = `s${x.attempt}-${local}`;
-    const html = `<div class="step ${m}"><p><b>ステップ ${e(local)}</b> (試行 ${e(x.attempt)}) ${e(MARK_LABEL[m])} ${e(x.operation)} ${e(firstLine(x.action))} ${checked(id)}<br><span class="mute">選択: ${e(x.decided_by)} / 確信度 ${e(x.confidence)}${change}</span></p>${shot ? image(shot) : ""}</div>`;
+    const html = `<div class="step ${m}"><p><b>Step ${e(local)}</b> (attempt ${e(x.attempt)}) ${e(MARK_LABEL[m])} ${e(x.operation)} ${e(firstLine(x.action))} ${checked(id)}<br><span class="mute">Chosen by: ${e(x.decided_by)} / confidence ${e(x.confidence)}${change}</span></p>${shot ? image(shot) : ""}</div>`;
     const title = firstLine(x.action);
     return { id, label: String(local), mark: m, title, attempt: x.attempt, html: [html] };
   };
@@ -380,7 +382,7 @@ function flowHtml(slides: Slide[], attemptPlans: Map<number, string>): string {
   const strips = [...groupedSlides]
     .map(
       ([attempt, group]) =>
-        `<div class="attempt-strip"><b class="attempt-label">試行 ${e(attempt)}</b><p class="strip">${group
+        `<div class="attempt-strip"><b class="attempt-label">Attempt ${e(attempt)}</b><p class="strip">${group
           .map((x) => `<a class="${x.mark}" href="#${x.id}" title="${e(x.title)}">${e(x.label)}</a>`)
           .join("")}</p></div>`,
     )
@@ -388,7 +390,7 @@ function flowHtml(slides: Slide[], attemptPlans: Map<number, string>): string {
   const plans = [...attemptPlans]
     .map(([attempt, html]) => `<div class="attempt-plan" data-plan-attempt="${e(attempt)}">${html}</div>`)
     .join("");
-  const nav = `<div class="nav"><div class="attempt-plans">${plans}</div><div class="attempt-strips">${strips}</div><button type="button" data-move="-1">← 前</button><button type="button" data-move="1">次 →</button><span class="mute">←→ キーや横スクロールでも移動できます</span></div>`;
+  const nav = `<div class="nav"><div class="attempt-plans">${plans}</div><div class="attempt-strips">${strips}</div><button type="button" data-move="-1">← Previous</button><button type="button" data-move="1">Next →</button><span class="mute">The ←→ keys and horizontal scrolling also move</span></div>`;
   const sections = slides.map(
     (x) => `<section class="slide" id="${x.id}" data-attempt="${e(x.attempt)}">${x.html.join("")}</section>`,
   );
@@ -397,16 +399,16 @@ function flowHtml(slides: Slide[], attemptPlans: Map<number, string>): string {
 
 /** The note's verdict on the page, and how far the run went as planned for the index. */
 function verdictHtml(note: Note | undefined, events: Event[], localSteps: Map<string, number>) {
-  if (!note) return { verdict: `<p class="mute">判定なし</p>`, rangeText: "-" };
+  if (!note) return { verdict: `<p class="mute">No verdict</p>`, rangeText: "-" };
   const okUntil =
     note.ok_until === undefined ? null : events.find((x) => x.type === "step" && x.step === note.ok_until);
   const range =
     note.ok_until === undefined
-      ? "ずれたステップの指定なし"
+      ? "No step marked as gone wrong"
       : okUntil
-        ? `試行 ${e(okUntil.attempt)} のステップ ${e(localSteps.get(stepKey(okUntil.attempt, okUntil.step)) ?? okUntil.step)} まで`
-        : `実行ログのステップ ${e(note.ok_until)} まで`;
-  const verdict = `<p><b>${e(note.summary)}</b></p><p>${e(note.detail)}</p><p>想定どおりに進んだ範囲: <b>${range}</b></p>`;
+        ? `Up to step ${e(localSteps.get(stepKey(okUntil.attempt, okUntil.step)) ?? okUntil.step)} of attempt ${e(okUntil.attempt)}`
+        : `Up to run log step ${e(note.ok_until)}`;
+  const verdict = `<p><b>${e(note.summary)}</b></p><p>${e(note.detail)}</p><p>Went as planned: <b>${range}</b></p>`;
   return { verdict, rangeText: note.ok_until === undefined ? "-" : range };
 }
 
@@ -430,14 +432,14 @@ function taskPage(
     link("webhand.jsonl"),
     link(config.agent_response_file_name),
     link(config.trace_file_name),
-    link("webhand-screenshots", "スクリーンショット一覧"),
+    link("webhand-screenshots", "Screenshots"),
   ].join(" | ");
   const hostPlans = events.filter((x) => x.type === "host_plan");
-  const body = `<p><a href="${href(join(reportDir, "index.html"))}">← 一覧</a></p><h1>タスク ${row.task_id}</h1><div class="box"><b>タスク内容</b><p>${e(goal)}</p></div><div class="box"><p>採点: <b>${e(scoreText(row))}</b> / 実行側の申告: ${e(row.status)} / 試行 ${e(row.attempts)}</p>${verdict}</div><p>${files}</p>${existsSync(response) ? `<p class="mute">提出した回答: <code>${e(readFileSync(response, "utf8"))}</code></p>` : ""}${NOTICE}${hostPlanHtml(hostPlans)}<h2>実行の流れ</h2>${intro.join("")}${flow}`;
+  const body = `<p><a href="${href(join(reportDir, "index.html"))}">← Index</a></p><h1>Task ${row.task_id}</h1><div class="box"><b>Task description</b><p>${e(goal)}</p></div><div class="box"><p>Score: <b>${e(scoreText(row))}</b> / run status: ${e(row.status)} / attempts ${e(row.attempts)}</p>${verdict}</div><p>${files}</p>${existsSync(response) ? `<p class="mute">Submitted answer: <code>${e(readFileSync(response, "utf8"))}</code></p>` : ""}${NOTICE}${hostPlanHtml(hostPlans)}<h2>Run flow</h2>${intro.join("")}${flow}`;
   const shown = existsSync(join(taskDir, config.eval_result_file_name));
   const evalLink = shown ? link(config.eval_result_file_name, config.eval_result_file_name, reportDir) : "-";
-  const indexRow = `<tr><td><a href="${row.task_id}/${row.task_id}.html">${row.task_id}</a></td><td>${e(goal)}</td><td>${e(scoreText(row))}</td><td>${e(row.status)}</td><td>${hostPlanCell(hostPlans)}</td><td>${note ? e(note.summary) : '<span class="mute">判定なし</span>'}</td><td>${rangeText}</td><td>${evalLink}</td></tr>`;
-  return { html: page(`タスク ${row.task_id}`, body, "task"), indexRow };
+  const indexRow = `<tr><td><a href="${row.task_id}/${row.task_id}.html">${row.task_id}</a></td><td>${e(goal)}</td><td>${e(scoreText(row))}</td><td>${e(row.status)}</td><td>${hostPlanCell(hostPlans)}</td><td>${note ? e(note.summary) : '<span class="mute">No verdict</span>'}</td><td>${rangeText}</td><td>${evalLink}</td></tr>`;
+  return { html: page(`Task ${row.task_id}`, body, "task"), indexRow };
 }
 
 /** Writes DIR/index.html and DIR/ID/ID.html, and returns the index's path. Failed and unscored tasks are listed first. */
@@ -454,12 +456,12 @@ export function writeHtmlReport(outputDir: string, config: WebArenaConfig, notes
     write(join(String(row.task_id), `${row.task_id}.html`), made.html);
     return made.indexRow;
   });
-  const summary = `全 ${report.total} 件: 成功 ${report.success} / 失敗 ${report.failure} / 採点エラー ${report.error} / 未採点 ${report.unevaluated}(webarena_verified_score。tasks/ の verify() とは別の指標)`;
+  const summary = `Total ${report.total}: success ${report.success} / failure ${report.failure} / evaluation error ${report.error} / not scored ${report.unevaluated} (webarena_verified_score; a separate metric from verify() in tasks/)`;
   write(
     "index.html",
     page(
-      "WebArena レポート",
-      `<h1>WebArena レポート</h1><p><code>${e(report.output_dir)}</code></p><p>${e(summary)}</p>${NOTICE}<div class="wrap"><table><tr><th>ID</th><th>タスク内容</th><th>採点</th><th>申告</th><th>全体計画</th><th>判定(推定)</th><th>想定どおりの範囲</th><th>eval_result.json</th></tr>${index.join("")}</table></div>`,
+      "WebArena report",
+      `<h1>WebArena report</h1><p><code>${e(report.output_dir)}</code></p><p>${e(summary)}</p>${NOTICE}<div class="wrap"><table><tr><th>ID</th><th>Task description</th><th>Score</th><th>Status</th><th>Overall plan</th><th>Verdict (estimate)</th><th>As planned</th><th>eval_result.json</th></tr>${index.join("")}</table></div>`,
     ),
   );
   return join(reportDir, "index.html");

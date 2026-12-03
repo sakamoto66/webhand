@@ -12,7 +12,7 @@ export interface View {
 /** Kinds the read layer can hold, by page structure. `none` clears an earlier choice. */
 export const READ_KINDS = ["outline", "text", "table", "list", "link", "control", "media"];
 
-/** Region patterns, such as "main/form:宿泊予約" or "footer". Anything else is an error. */
+/** Region patterns, such as "main/form:Booking" or "footer". Anything else is an error. */
 export function patterns(file: string, where: string, value: unknown): string[] {
   if (value === null || value === undefined) return [];
   if (!Array.isArray(value) || !value.every((item) => typeof item === "string" && item.trim())) {
