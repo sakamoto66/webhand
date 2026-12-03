@@ -138,6 +138,7 @@ npm run smoke -- --task hotel_filter     # モデルなしの SCRIPT スモー�
 ```
 
 - husky の pre-commit フックでは `npm run check` と `npm run test:unit` が走り、GitHub Actions（`check.yml`）と `release.yml` では `unit` と `browser` の両プロジェクト（`npm test` / `npm run test:coverage`）が必ず走ります。`--no-verify` で回避しないでください。
+- 例外は `check.yml` の `test` ジョブの2つです。ルートの `*.md` と `docs/` だけを変える PR は `unit` のみを実行し、`main` への push はマージ後のツリーが PR の先頭と同じならテストを省きます。`check` と `test` は必須チェックで Pending のままになるため、ワークフローを `paths` / `paths-ignore` で絞らないでください。
 - テストファイルは並列実行されます（`vitest.config.ts` で `fileParallelism: true`、ローカル最大 6 ワーカー / CI 最大 3 ワーカー）。各テストファイルは 1 テーマに絞り、ワーカー間で偏らないようにしてください。
 - `vitest.config.ts` は `WEBHAND_SETTLE_QUIET_MS=40` を設定してフィクスチャの静定待ちを短縮しています（製品の既定は `150` ms）。静定挙動そのものを検証するテストでは自分で `WEBHAND_SETTLE_QUIET_MS=150` を指定してください。
 - カバレッジの合格ラインは `unit` と `browser` の合算で lines・statements・functions・branches とも 70%（`vitest.config.ts`）で、下回ると CI が失敗します。
