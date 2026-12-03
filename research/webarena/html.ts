@@ -1,9 +1,9 @@
 /**
  * A static HTML report of a run directory: DIR/index.html and one page per task in its folder (DIR/ID/ID.html), with
- * the host agent's overall plan (`host_plan`), Jev's plan, every step, its screenshot (a run made with WEBHAND_SCREENSHOTS=1), and links to the task's files. The
- * screens are slides side by side, one to a width, each followed by what the log holds before the next one, and each
- * with its attempt-local number above it: 0 for the first screen and 1 onward for actions. A task's page links only
- * within its folder, apart from the way back to the index.
+ * the host agent's overall plan (`host_plan`), Jev's plan, every step, its screenshot (a run made with
+ * WEBHAND_SCREENSHOTS=1), and links to the task's files. The screens are slides side by side, one to a width, each
+ * followed by what the log holds before the next one, and each with its attempt-local number above it: 0 for the first
+ * screen and 1 onward for actions. A task's page links only within its folder, apart from the way back to the index.
  *
  * Of eval_result.json only the top-level score and status are shown (through report.ts); the file is linked, for a
  * person to open. Where a run went wrong is not judged here: DIR/notes.json, written by whoever looked at the
@@ -198,11 +198,14 @@ function hostPlanHtml(plans: Event[]): string {
   return `${title}${boxes.join("")}`;
 }
 
-/** The index's cell: the number of stages in the latest overall plan, and how many were recorded. */
+/**
+ * The index's cell: the number of stages in the latest overall plan that has any (a replan may record requirements
+ * only), and how many plans were recorded.
+ */
 function hostPlanCell(plans: Event[]): string {
-  const latest = plans.at(-1);
-  if (!latest) return '<span class="mute">記録なし</span>';
-  const count = `${list(latest.stages).length} 段階`;
+  if (!plans.length) return '<span class="mute">記録なし</span>';
+  const staged = plans.findLast((x) => list(x.stages).length);
+  const count = `${list(staged?.stages).length} 段階`;
   return plans.length === 1 ? count : `${count}(記録 ${plans.length} 件)`;
 }
 
