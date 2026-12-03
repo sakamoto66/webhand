@@ -123,6 +123,69 @@
     return out;
   };
 
+  // Tables on the page, outer ones only, in DOM order.
+  const outerTables = () =>
+    readElements(TABLE_SELECTOR).filter((table) => !table.parentElement?.closest(TABLE_SELECTOR));
+
+  const tableCaption = (table) => {
+    const caption = squash(table.querySelector("caption")?.textContent || table.getAttribute("aria-label"), 80);
+    return caption ? `: ${caption}` : "";
+  };
+
+  // A table's own visible rows with text: each row's cells joined. Only rendered cell text, never a field's value.
+  const tableRows = (table) =>
+    [...table.querySelectorAll('tr,[role="row"]')]
+      .filter((row) => row.closest(TABLE_SELECTOR) === table && isVisible(row))
+      .map((row) => ({
+        row,
+        line: [
+          ...row.querySelectorAll('th,td,[role="cell"],[role="gridcell"],[role="columnheader"],[role="rowheader"]'),
+        ]
+          .filter((cell) => cell.closest('tr,[role="row"]') === row)
+          // biome-ignore lint/performance/useDomNodeTextContent: rendered cell text excludes hidden markup.
+          .map((cell) => squash(cell.innerText, 80))
+          .join(" | "),
+      }))
+      .filter(({ line }) => line.replace(/[\s|]/g, ""));
+
+  // Lines taken whole until the limit; the rest is counted. Returns the text and [shown, total] characters.
+  const fitLines = (allLines, limit) => {
+    const total = allLines.reduce((sum, line) => sum + line.length + 1, 0);
+    const taken = [];
+    let used = 0;
+    for (const line of allLines) {
+      if (used + line.length + 1 > limit) {
+        if (!taken.length && limit > 1) taken.push(line.slice(0, limit - 1));
+        break;
+      }
+      taken.push(line);
+      used += line.length + 1;
+    }
+    const shown = taken.reduce((sum, line) => sum + line.length + 1, 0);
+    return { taken, shown, total, more: total > shown ? [`... ${total - shown} more characters`] : [] };
+  };
+
+  // Rows of the page's tables that lie wholly above or below the viewport. Rows in view are in the page text.
+  // Not built when the read layer reads tables, which holds them already.
+  const buildOffscreenTables = () => {
+    if (readKinds.includes("table")) return null;
+    const out = [];
+    outerTables().forEach((table, index) => {
+      const rows = tableRows(table);
+      const beyond = rows
+        .map(({ row, line }) => ({ at: where(row.getBoundingClientRect()), line }))
+        .filter((item) => item.at !== "in view");
+      if (!beyond.length) return;
+      out.push(
+        `## table ${index + 1}${tableCaption(table)} (${beyond.length} of ${rows.length} rows beyond the viewport)`,
+        ...placed(beyond),
+      );
+    });
+    if (!out.length) return null;
+    const { taken, shown, total, more } = fitLines(out, C.OFFSCREEN_TABLES_LIMIT);
+    return { text: [...taken, ...more].join("\n"), chars: [shown, total] };
+  };
+
   const buildReadLayer = (lines) => {
     if (!readKinds.length) return null;
     const readers = {
@@ -148,29 +211,13 @@
             .filter((item) => item.at !== "in view"),
         ),
       table: () =>
-        readElements(TABLE_SELECTOR)
-          .filter((table) => !table.parentElement?.closest(TABLE_SELECTOR))
-          .flatMap((table, index) => {
-            const rows = [...table.querySelectorAll('tr,[role="row"]')]
-              .filter((row) => row.closest(TABLE_SELECTOR) === table && isVisible(row))
-              .map((row) =>
-                [
-                  ...row.querySelectorAll(
-                    'th,td,[role="cell"],[role="gridcell"],[role="columnheader"],[role="rowheader"]',
-                  ),
-                ]
-                  .filter((cell) => cell.closest('tr,[role="row"]') === row)
-                  // biome-ignore lint/performance/useDomNodeTextContent: rendered cell text excludes hidden markup.
-                  .map((cell) => squash(cell.innerText, 80))
-                  .join(" | "),
-              )
-              .filter((row) => row.replace(/[\s|]/g, ""));
-            const caption = squash(table.querySelector("caption")?.textContent || table.getAttribute("aria-label"), 80);
-            return [
-              `## table ${index + 1} @ ${where(table.getBoundingClientRect())}${caption ? `: ${caption}` : ""} (${rows.length} rows)`,
-              ...rows,
-            ];
-          }),
+        outerTables().flatMap((table, index) => {
+          const rows = tableRows(table).map(({ line }) => line);
+          return [
+            `## table ${index + 1} @ ${where(table.getBoundingClientRect())}${tableCaption(table)} (${rows.length} rows)`,
+            ...rows,
+          ];
+        }),
       list: () => {
         const items = readElements(LIST_ITEM_SELECTOR).filter(
           (item) => !item.parentElement?.closest(LIST_ITEM_SELECTOR) && !item.closest(TABLE_SELECTOR),
@@ -231,24 +278,13 @@
         remaining -= given;
       });
     const chars = {};
-    const sections = full.map(({ kind, lines: kindLines, total }) => {
-      const taken = [];
-      let used = 0;
-      for (const line of kindLines) {
-        if (used + line.length + 1 > share.get(kind)) {
-          if (!taken.length && share.get(kind) > 1) taken.push(line.slice(0, share.get(kind) - 1));
-          break;
-        }
-        taken.push(line);
-        used += line.length + 1;
-      }
-      const shown = taken.reduce((sum, line) => sum + line.length + 1, 0);
+    const sections = full.map(({ kind, lines: kindLines }) => {
+      const { taken, shown, total, more } = fitLines(kindLines, share.get(kind));
       chars[kind] = [shown, total];
-      const more = total > shown ? [`... ${total - shown} more characters`] : [];
       return [`# ${kind}${kindLines.length ? "" : " (none)"}`, ...taken, ...more].join("\n");
     });
     return { kinds: readKinds, text: sections.join("\n"), chars, limit: C.READ_LIMIT };
   };
 
-  return { readKinds, inReadTable, textLines, fitText, viewText, buildReadLayer };
+  return { readKinds, inReadTable, textLines, fitText, viewText, buildReadLayer, buildOffscreenTables };
 };
