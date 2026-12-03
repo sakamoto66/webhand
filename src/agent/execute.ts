@@ -15,10 +15,10 @@ function offered(page: Page): Record<string, number> {
   const actions: Action[] = page.actions ?? [];
   const scroll = page.scroll ?? {};
   return {
-    in_view: actions.filter((a) => a.kind !== "reveal").length,
-    offscreen: actions.filter((a) => a.kind === "reveal").length,
+    in_view: actions.filter((a) => !a.offscreen).length,
+    offscreen: actions.filter((a) => a.offscreen).length,
     omitted_actions: page.omitted_actions ?? 0,
-    omitted_reveals: page.omitted_reveals ?? 0,
+    omitted_beyond: page.omitted_beyond ?? 0,
     regions_with_offscreen: (page.regions ?? []).filter((r: { offscreen_actions?: number }) => r.offscreen_actions)
       .length,
     below_px: Math.max(0, Math.round((scroll.height ?? 0) - (scroll.y ?? 0) - (page.h ?? 0))),
