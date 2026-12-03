@@ -54,6 +54,8 @@
     REGION_NAME_LIMIT: 40,
     FORMAT_HINT_LIMIT: 60,
     READ_LIMIT: 12000,
+    // Rows of tables beyond the viewport, given to Jev apart from the page text.
+    OFFSCREEN_TABLES_LIMIT: 2000,
     INTERACTIVE_ROLES,
     INTERACTIVE_SELECTOR:
       'a[href],button,input,textarea,select,summary,[contenteditable="true"],' +

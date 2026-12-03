@@ -9921,5 +9921,307 @@
         "objects": 0
       }
     }
+  },
+  "hotel_offscreen_tables": {
+    "url": "tasks/fixtures/hotel.html?scenario=travel",
+    "title": "Forma · Find a place to slow down",
+    "w": 1120,
+    "h": 780,
+    "text": "forma.\nFind a stay\nReading room\nPLACES WITH CHARACTER\nTHE SLOWER WAY TO STAY\nSomewhere you can exhale.\nSmall, considered places. A little closer to what matters.\nCURATED, NOT CROWDED\nFind stays\nCategory\nFree cancellation\n3 places\nLISBON · DESIGN\nCasa Flora\nFree cancellation · 2 guests\n€145\n/ night\nView stay ↗\nCOPENHAGEN · DESIGN\nThe Glasshouse\nFree cancellation · 2 guests\n€210\n/ night\nView stay ↗\nLISBON · NATURE\nSerra Lodge\nNon-refundable · 2 guests\n€120\n/ night\nView stay ↗",
+    "scroll": {
+      "y": 0,
+      "height": 867
+    },
+    "actions": [
+      {
+        "node": 1,
+        "role": "link",
+        "label": "forma.",
+        "rect": {
+          "x": 52,
+          "y": 19.5,
+          "w": 73.140625,
+          "h": 34
+        },
+        "kind": "click",
+        "value": "",
+        "id": "e1"
+      },
+      {
+        "node": 2,
+        "role": "link",
+        "label": "Find a stay",
+        "rect": {
+          "x": 399.1875,
+          "y": 27.5,
+          "w": 81.234375,
+          "h": 18
+        },
+        "kind": "click",
+        "value": "",
+        "id": "e2"
+      },
+      {
+        "node": 3,
+        "role": "link",
+        "label": "Reading room",
+        "rect": {
+          "x": 508.421875,
+          "y": 27.5,
+          "w": 104.46875,
+          "h": 18
+        },
+        "kind": "click",
+        "value": "",
+        "id": "e3"
+      },
+      {
+        "node": 4,
+        "role": "searchbox",
+        "label": "Destination",
+        "rect": {
+          "x": 52,
+          "y": 279,
+          "w": 862.90625,
+          "h": 46
+        },
+        "kind": "fill",
+        "value": "",
+        "id": "e4"
+      },
+      {
+        "node": 4,
+        "role": "searchbox",
+        "label": "Open Destination",
+        "rect": {
+          "x": 52,
+          "y": 279,
+          "w": 862.90625,
+          "h": 46
+        },
+        "kind": "click",
+        "value": "",
+        "id": "e5"
+      },
+      {
+        "node": 5,
+        "role": "button",
+        "label": "Find stays",
+        "rect": {
+          "x": 926.90625,
+          "y": 279,
+          "w": 141.09375,
+          "h": 46
+        },
+        "kind": "click",
+        "value": "",
+        "id": "e6"
+      },
+      {
+        "node": 6,
+        "role": "combobox",
+        "label": "Stay category → Design",
+        "rect": {
+          "x": 126.390625,
+          "y": 350,
+          "w": 101,
+          "h": 35
+        },
+        "kind": "select",
+        "value": "Design",
+        "current_value": "All stays",
+        "id": "e7"
+      },
+      {
+        "node": 6,
+        "role": "combobox",
+        "label": "Stay category → Nature",
+        "rect": {
+          "x": 126.390625,
+          "y": 350,
+          "w": 101,
+          "h": 35
+        },
+        "kind": "select",
+        "value": "Nature",
+        "current_value": "All stays",
+        "id": "e8"
+      },
+      {
+        "node": 6,
+        "role": "combobox",
+        "label": "Stay category → Coastal",
+        "rect": {
+          "x": 126.390625,
+          "y": 350,
+          "w": 101,
+          "h": 35
+        },
+        "kind": "select",
+        "value": "Coastal",
+        "current_value": "All stays",
+        "id": "e9"
+      },
+      {
+        "node": 7,
+        "role": "checkbox",
+        "label": "Free cancellation",
+        "rect": {
+          "x": 255.390625,
+          "y": 361,
+          "w": 13,
+          "h": 13
+        },
+        "checked": "false",
+        "kind": "click",
+        "value": "on",
+        "id": "e10"
+      },
+      {
+        "node": 8,
+        "role": "button",
+        "label": "View Casa Flora",
+        "rect": {
+          "x": 256.75,
+          "y": 700,
+          "w": 99.578125,
+          "h": 32
+        },
+        "kind": "click",
+        "value": "",
+        "id": "e11"
+      },
+      {
+        "node": 9,
+        "role": "button",
+        "label": "View The Glasshouse",
+        "rect": {
+          "x": 603.078125,
+          "y": 700,
+          "w": 99.578125,
+          "h": 32
+        },
+        "kind": "click",
+        "value": "",
+        "id": "e12"
+      },
+      {
+        "node": 10,
+        "role": "button",
+        "label": "View Serra Lodge",
+        "rect": {
+          "x": 949.421875,
+          "y": 700,
+          "w": 99.578125,
+          "h": 32
+        },
+        "kind": "click",
+        "value": "",
+        "id": "e13"
+      },
+      {
+        "id": "scroll_down",
+        "kind": "scroll",
+        "label": "Scroll down",
+        "delta": 560
+      },
+      {
+        "id": "wait",
+        "kind": "wait",
+        "label": "Wait for the page to update"
+      }
+    ],
+    "marker": "m",
+    "page_key": [
+      1793704935876.7,
+      "tasks/fixtures/hotel.html?scenario=travel",
+      0,
+      0,
+      1120,
+      780,
+      [
+        [
+          4,
+          "",
+          false,
+          null,
+          false,
+          false
+        ],
+        [
+          6,
+          "all",
+          null,
+          0,
+          false,
+          null
+        ],
+        [
+          7,
+          "on",
+          false,
+          null,
+          false,
+          false
+        ]
+      ]
+    ],
+    "guards": {},
+    "omitted_actions": 0,
+    "regions": [
+      {
+        "key": "header",
+        "position": "visible",
+        "text_chars": 27,
+        "shown_chars": 27,
+        "actions": 1,
+        "shown_actions": 1,
+        "offscreen_actions": 0
+      },
+      {
+        "key": "header/nav",
+        "position": "visible",
+        "text_chars": 23,
+        "shown_chars": 23,
+        "actions": 2,
+        "shown_actions": 2,
+        "offscreen_actions": 0
+      },
+      {
+        "key": "main",
+        "position": "visible",
+        "text_chars": 389,
+        "shown_chars": 389,
+        "actions": 7,
+        "shown_actions": 7,
+        "offscreen_actions": 0
+      },
+      {
+        "key": "main/form",
+        "position": "visible",
+        "text_chars": 10,
+        "shown_chars": 10,
+        "actions": 3,
+        "shown_actions": 3,
+        "offscreen_actions": 0
+      },
+      {
+        "key": "main/footer",
+        "position": "below",
+        "text_chars": 75,
+        "shown_chars": 0,
+        "actions": 0,
+        "shown_actions": 0,
+        "offscreen_actions": 0
+      }
+    ],
+    "omitted_regions": 0,
+    "offscreen_tables": {
+      "text": "## table 1: Results (4 of 9 rows beyond the viewport)\n@ below 100px\nLisbon Grand | 4.6 | €120\nPorto Inn | 4.1 | €80\n@ below 200px\nFaro Sea | 3.9 | €70\nCoimbra Hall | 4.4 | €95",
+      "chars": [
+        176,
+        176
+      ]
+    }
   }
 }

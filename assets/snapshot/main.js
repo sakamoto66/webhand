@@ -118,6 +118,7 @@
 
   state.region = (element) => regionOf(element).key;
   const read = readMod.buildReadLayer(lines);
+  const offscreenTables = readMod.buildOffscreenTables();
 
   return {
     url: location.href,
@@ -134,6 +135,7 @@
     regions: regionSummary,
     omitted_regions: outline.length - regionSummary.length,
     ...(read ? { read } : {}),
+    ...(offscreenTables ? { offscreen_tables: offscreenTables } : {}),
     ...(reveals.length > kept.length ? { omitted_reveals: reveals.length - kept.length } : {}),
     ...(beyond.length > beyondKept.length ? { omitted_beyond: beyond.length - beyondKept.length } : {}),
   };

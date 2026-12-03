@@ -19,6 +19,7 @@ export function buildQuestions(
   tabbed = false,
   files: Map<string, Value> = new Map(),
   visibleFirst = false,
+  offscreenTables = false,
 ): [Record<string, unknown>, Record<string, string>] {
-  return chooseQuestions(plan, targets, controls, values, { reading, tabbed, files, visibleFirst });
+  return chooseQuestions(plan, targets, controls, values, { reading, tabbed, files, visibleFirst, offscreenTables });
 }
