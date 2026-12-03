@@ -430,6 +430,12 @@ describe("research/webarena html report", () => {
     expect(read("7/7.html")).toContain('<section class="slide" id="s1-2" data-attempt="1"><div class="step problem">');
     expect(read("7/7.html")).toContain('<a class="problem" href="#s1-2" title="Save">2</a>');
     expect(read("index.html")).toContain("Save &lt;failed&gt;");
+    expect(read("index.html")).toContain("<td>試行 1 のステップ 1 まで</td>");
+
+    // ok_until names a step the log does not have.
+    writeFileSync(join(workDir, "notes.json"), JSON.stringify({ 7: { ok_until: 9, summary: "ok" } }));
+    await wa("html", "--output-dir", workDir, "--config", config);
+    expect(read("index.html")).toContain("<td>実行ログのステップ 9 まで</td>");
 
     const plan = [{ attempt: 1, item: 1, state: "met", step: 1, evidence: "<list>" }];
     writeFileSync(join(workDir, "notes.json"), JSON.stringify({ 7: { summary: "ok", plan } }));

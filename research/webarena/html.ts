@@ -436,8 +436,6 @@ function taskPage(
   const body = `<p><a href="${href(join(reportDir, "index.html"))}">← 一覧</a></p><h1>タスク ${row.task_id}</h1><div class="box"><b>タスク内容</b><p>${e(goal)}</p></div><div class="box"><p>採点: <b>${e(scoreText(row))}</b> / 実行側の申告: ${e(row.status)} / 試行 ${e(row.attempts)}</p>${verdict}</div><p>${files}</p>${existsSync(response) ? `<p class="mute">提出した回答: <code>${e(readFileSync(response, "utf8"))}</code></p>` : ""}${NOTICE}${hostPlanHtml(hostPlans)}<h2>実行の流れ</h2>${intro.join("")}${flow}`;
   const shown = existsSync(join(taskDir, config.eval_result_file_name));
   const evalLink = shown ? link(config.eval_result_file_name, config.eval_result_file_name, reportDir) : "-";
-  const rangeText =
-    note?.ok_until === undefined ? "-" : okUntil ? range : `実行ログのステップ ${e(note.ok_until)} まで`;
   const indexRow = `<tr><td><a href="${row.task_id}/${row.task_id}.html">${row.task_id}</a></td><td>${e(goal)}</td><td>${e(scoreText(row))}</td><td>${e(row.status)}</td><td>${hostPlanCell(hostPlans)}</td><td>${note ? e(note.summary) : '<span class="mute">判定なし</span>'}</td><td>${rangeText}</td><td>${evalLink}</td></tr>`;
   return { html: page(`タスク ${row.task_id}`, body, "task"), indexRow };
 }
