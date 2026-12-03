@@ -138,6 +138,7 @@ npm run smoke -- --task hotel_filter     # model-free run of a task's SCRIPT
 ```
 
 - The husky pre-commit hook runs `npm run check` and `npm run test:unit`; GitHub Actions (`check.yml`) and `release.yml` run both `unit` and `browser` projects (`npm test` / `npm run test:coverage`). Never bypass them with `--no-verify`.
+- Two exceptions in the `test` job of `check.yml`: a pull request that changes only the root `*.md` and `docs/` runs `unit` only, and a push to `main` skips the tests when the merged tree equals the pull request's head. Do not filter the workflow with `paths` / `paths-ignore`: `check` and `test` are required checks and would stay pending.
 - Test files run in parallel (`fileParallelism: true`, up to 6 workers locally / 3 on CI in `vitest.config.ts`). Keep each test file focused on one theme and fast so workers stay balanced.
 - `vitest.config.ts` sets `WEBHAND_SETTLE_QUIET_MS=40` so fixture observation waits stay short (product default is `150` ms). A test that exercises real settling stubs `WEBHAND_SETTLE_QUIET_MS=150` itself.
 - Coverage thresholds are 70% combined across `unit` and `browser` for lines, statements, functions, and branches (`vitest.config.ts`). Below that, CI fails.

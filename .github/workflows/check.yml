@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run. Runs on main are never cancelled.
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -33,21 +38,53 @@ jobs:
       - run: npm run build
       - run: npm run check:package
 
+  # A required check: the job always runs and only its steps are skipped, so it never stays pending.
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+        with:
+          # HEAD and its parents, to compare trees below.
+          fetch-depth: 2
+      # skip: a merge commit on main with the same tree as the merged head, which its pull request tested.
+      # unit: a pull request that changes only the root *.md and docs/.
+      # full: everything else.
+      - id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          mode=full
+          if [ "$EVENT" = push ]; then
+            if git rev-parse -q --verify 'HEAD^2' >/dev/null &&
+              [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'HEAD^2^{tree}')" ]; then
+              mode=skip
+            fi
+          else
+            # HEAD is the pull request merged into its base, so HEAD^1 is the base.
+            files=$(git diff --name-only --no-renames 'HEAD^1' HEAD)
+            if [ -n "$files" ] && ! grep -qvE '^([^/]+\.md|docs/.+)$' <<<"$files"; then
+              mode=unit
+            fi
+          fi
+          echo "mode=$mode" >>"$GITHUB_OUTPUT"
+          echo "Test mode: $mode" | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: steps.mode.outputs.mode != 'skip'
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - if: steps.mode.outputs.mode != 'skip'
+        run: npm ci
+      # Some unit tests read the Markdown pages.
+      - if: steps.mode.outputs.mode == 'unit'
+        run: npm run test:unit
       # Runs both the `unit` and `browser` Vitest projects and checks combined 70% coverage thresholds.
       # The github-actions reporter writes the test results to $GITHUB_STEP_SUMMARY.
-      - run: npx vitest run --coverage --reporter=default --reporter=github-actions
-      - if: always()
+      - if: steps.mode.outputs.mode == 'full'
+        run: npx vitest run --coverage --reporter=default --reporter=github-actions
+      - if: always() && steps.mode.outputs.mode == 'full'
         run: node scripts/coverage-summary.ts
-      - if: always()
+      - if: always() && steps.mode.outputs.mode == 'full'
         uses: actions/upload-artifact@v7
         with:
           name: coverage
