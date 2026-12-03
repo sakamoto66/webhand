@@ -3,7 +3,7 @@
 import { Browser, DEFAULT_VIEWPORT } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import type { State } from "../storage/state.ts";
-import { type Engine, rejectAllowedDomains, rejectWindowAndProfile, type StartOptions } from "./types.ts";
+import { type Engine, rejectWindowAndProfile, type StartOptions } from "./types.ts";
 
 const API = "https://api.cloudflare.com/client/v4/accounts";
 
@@ -92,7 +92,6 @@ export function cloudflareEngine(spec: { id: string; label: string; query: strin
       }
     },
     async attach(state, url, view) {
-      rejectAllowedDomains(spec.label, state);
       return await Browser.open(url, {
         endpoint: { url: state.cdp, headers: browserRunHeaders() },
         view,

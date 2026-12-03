@@ -51,16 +51,6 @@ export interface Engine {
   dedupeTargets?: boolean;
 }
 
-/** What a refusal over allowed_domains tells Claude to do instead. */
-export const ENFORCING_ENGINES = "Use --engine chrome, chrome:windows, headless-shell or lightpanda";
-
-/** A session saved with allowed_domains is not attached by an engine that cannot enforce them. */
-export function rejectAllowedDomains(label: string, state: State): void {
-  if (state.allowed_domains?.length) {
-    throw new SessionError(`${label} cannot enforce allowed_domains. ${ENFORCING_ENGINES}`);
-  }
-}
-
 /** Engines without a window have nothing to sign in in, and no saved profile: fail rather than drop the ask quietly. */
 export function rejectWindowAndProfile(name: string, options: { headed: boolean; profile: string | null }): void {
   if (options.profile) throw new SessionError(`${name} has no saved profile. Use --session new`);

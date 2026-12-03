@@ -4,8 +4,8 @@ import type { Viewport } from "../browser/index.ts";
 import { resolveViewport } from "../browser/index.ts";
 import type { Plan, Step, Value } from "../core/types.ts";
 import { resolveChromeHost } from "../engines/chrome.ts";
-import { chooseEngine, engineFor } from "../engines/index.ts";
-import { ENFORCING_ENGINES, type Engine } from "../engines/types.ts";
+import { chooseEngine, enforcingAdvice, engineFor, engineList } from "../engines/index.ts";
+import type { Engine } from "../engines/types.ts";
 import { hostAllowed, parseAllow } from "../explore.ts";
 import * as auth from "../storage/auth.ts";
 import * as batch from "../storage/batch.ts";
@@ -97,16 +97,16 @@ export function resolveTarget(args: StartSessionOptions): StartTarget {
   const chrome = resolveChromeHost(engine.id);
   checkExplore(args, profile, engine, chrome);
   if ((args.download_dir || args.file.length) && !engine.capabilities.localFiles) {
-    throw new CliExit(
-      "--file and --download-dir need a local Chrome (--engine chrome, chrome:windows, or headless-shell)",
-    );
+    const engines = engineList("localFiles", { serial: true });
+    throw new CliExit(`--file and --download-dir need a local Chrome (--engine ${engines})`);
   }
   if (args.har && !engine.capabilities.har) {
-    throw new CliExit("--har needs Chrome or headless-shell (--engine chrome, chrome:windows, or headless-shell)");
+    throw new CliExit(`--har needs Chrome or headless-shell (--engine ${engineList("har", { serial: true })})`);
   }
   if (args.download_dir && chrome !== "linux") {
+    const engines = engineList("localFiles", { except: "chrome:windows" });
     throw new CliExit(
-      "--download-dir needs Linux Chrome (--engine chrome or headless-shell): the Windows Chrome cannot save to its paths",
+      `--download-dir needs Linux Chrome (--engine ${engines}): the Windows Chrome cannot save to its paths`,
     );
   }
   const viewport = resolveViewport(service?.viewport);
@@ -132,7 +132,7 @@ function checkExplore(args: StartSessionOptions, profile: string | null, engine:
   }
   if (args.read_only) throw new CliExit("--explore and --read-only are different postures: use one");
   if (!engine.capabilities.explore || chrome !== "linux") {
-    throw new CliExit("--explore needs a local Linux Chrome (--engine chrome or headless-shell)");
+    throw new CliExit(`--explore needs a local Linux Chrome (--engine ${engineList("explore")})`);
   }
   if (args.max_total_actions == null || args.max_total_actions < 1) {
     throw new CliExit("--explore needs --max-total-actions N: how many actions the whole session may take");
@@ -188,7 +188,7 @@ export function planStart(
   }
   if (!args.explore && service?.allowed_domains?.length && !target.engine.capabilities.allowedDomains) {
     throw new CliExit(
-      `${target.engine.label} cannot enforce service ${service.service}'s allowed_domains. ${ENFORCING_ENGINES}`,
+      `${target.engine.label} cannot enforce service ${service.service}'s allowed_domains. ${enforcingAdvice()}`,
     );
   }
   if (args.allow_control.length && !args.read_only) throw new CliExit("--allow-control needs --read-only");
