@@ -412,7 +412,7 @@ describe("research/webarena html report", () => {
     const read = (name: string) => readFileSync(join(workDir, name), "utf8");
     expect(read("index.html")).toContain('href="7/7.html"');
     expect(read("index.html")).toContain('href="7/eval_result.json"');
-    expect(read("index.html")).toContain("判定なし");
+    expect(read("index.html")).toContain("No verdict");
     const plain = read("7/7.html");
     expect(plain).toContain("&lt;script&gt;x&lt;/script&gt;");
     // The page's own slider script is the only one: nothing from the log became markup.
@@ -430,21 +430,21 @@ describe("research/webarena html report", () => {
     expect(read("7/7.html")).toContain('<section class="slide" id="s1-2" data-attempt="1"><div class="step problem">');
     expect(read("7/7.html")).toContain('<a class="problem" href="#s1-2" title="Save">2</a>');
     expect(read("index.html")).toContain("Save &lt;failed&gt;");
-    expect(read("index.html")).toContain("<td>試行 1 のステップ 1 まで</td>");
+    expect(read("index.html")).toContain("<td>Up to step 1 of attempt 1</td>");
 
     // ok_until names a step the log does not have.
     writeFileSync(join(workDir, "notes.json"), JSON.stringify({ 7: { ok_until: 9, summary: "ok" } }));
     await wa("html", "--output-dir", workDir, "--config", config);
-    expect(read("index.html")).toContain("<td>実行ログのステップ 9 まで</td>");
+    expect(read("index.html")).toContain("<td>Up to run log step 9</td>");
 
     const plan = [{ attempt: 1, item: 1, state: "met", step: 1, evidence: "<list>" }];
     writeFileSync(join(workDir, "notes.json"), JSON.stringify({ 7: { summary: "ok", plan } }));
     await wa("html", "--output-dir", workDir, "--config", config);
     const checked = read("7/7.html");
     expect(checked).toContain(
-      '<td class="met">達成</td><td class="strip"><a href="#s1-1">1</a></td><td>&lt;list&gt;</td>',
+      '<td class="met">Met</td><td class="strip"><a href="#s1-1">1</a></td><td>&lt;list&gt;</td>',
     );
-    expect(checked).toContain('<span class="met">計画 1 達成</span>');
+    expect(checked).toContain('<span class="met">Plan 1 Met</span>');
 
     const wrong = [{ attempt: 1, item: 1, state: "done" }];
     writeFileSync(join(workDir, "notes.json"), JSON.stringify({ 7: { summary: "ok", plan: wrong } }));
@@ -489,21 +489,23 @@ describe("research/webarena html report", () => {
 
     await wa("html", "--output-dir", workDir, "--config", config);
     const html = readFileSync(join(workDir, "7", "7.html"), "utf8");
-    expect(html.indexOf("<h2>全体計画(ホスト)</h2>")).toBeLessThan(html.indexOf("<h2>実行の流れ</h2>"));
-    expect(html.indexOf("全体計画(試行 1) — 1 / 2<")).toBeLessThan(html.indexOf("全体計画(試行 2) — 2 / 2(最新)"));
+    expect(html.indexOf("<h2>Overall plan (host)</h2>")).toBeLessThan(html.indexOf("<h2>Run flow</h2>"));
+    expect(html.indexOf("Overall plan (attempt 1) — 1 / 2<")).toBeLessThan(
+      html.indexOf("Overall plan (attempt 2) — 2 / 2 (latest)"),
+    );
     expect(html).toContain("<li>unit: &lt;product&gt;</li>");
     expect(html).toContain(
-      "<tr><td>1</td><td>Jev</td><td>Open &lt;b&gt;orders&lt;/b&gt;</td><td>完了条件: the &quot;grid&quot; shows</td></tr>",
+      "<tr><td>1</td><td>Jev</td><td>Open &lt;b&gt;orders&lt;/b&gt;</td><td>Done when: the &quot;grid&quot; shows</td></tr>",
     );
-    expect(html).toContain("<tr><td>2</td><td>ホスト LLM</td><td>Count</td><td>出力: &lt;number&gt;</td></tr>");
-    expect(html).toContain("再計画の理由: &lt;img src=x&gt;");
+    expect(html).toContain("<tr><td>2</td><td>Host LLM</td><td>Count</td><td>Output: &lt;number&gt;</td></tr>");
+    expect(html).toContain("Replan reason: &lt;img src=x&gt;");
     expect(html).toContain("<td>extract</td>");
-    expect(html).toContain("<td>人</td>");
+    expect(html).toContain("<td>Person</td>");
     expect(html).toContain("<td>&lt;owner&gt;</td><td>{&quot;toString&quot;:&quot;x&quot;}</td><td>-</td>");
     expect(html).toContain("<tr><td>4</td><td>-</td><td>-</td><td>-</td></tr>");
     expect(html).not.toContain("<img src=x>");
     expect(html).not.toContain("<b>orders</b>");
-    expect(readFileSync(join(workDir, "index.html"), "utf8")).toContain("<td>4 段階(記録 2 件)</td>");
+    expect(readFileSync(join(workDir, "index.html"), "utf8")).toContain("<td>Stages: 4 (plans recorded: 2)</td>");
   });
 
   test("says when no host plan was recorded, and survives fields of the wrong type", async () => {
@@ -524,11 +526,11 @@ describe("research/webarena html report", () => {
 
     await wa("html", "--output-dir", workDir, "--config", config);
     const read = (name: string) => readFileSync(join(workDir, name), "utf8");
-    expect(read("7/7.html")).toContain("記録なし(この実行ではホストの全体計画が記録されていません)");
-    expect(read("8/8.html")).toContain('<b>全体計画(試行 ?)</b><p class="mute">段階の記録なし</p>');
-    expect(read("index.html")).toContain('<td><span class="mute">記録なし</span></td>');
-    expect(read("index.html")).toContain("<td>0 段階</td>");
-    expect(read("index.html")).toContain("<td>1 段階(記録 2 件)</td>");
+    expect(read("7/7.html")).toContain("No record (the host recorded no overall plan in this run)");
+    expect(read("8/8.html")).toContain('<b>Overall plan (attempt ?)</b><p class="mute">No stages recorded</p>');
+    expect(read("index.html")).toContain('<td><span class="mute">No record</span></td>');
+    expect(read("index.html")).toContain("<td>Stages: 0</td>");
+    expect(read("index.html")).toContain("<td>Stages: 1 (plans recorded: 2)</td>");
   });
 
   test("numbers each attempt from zero and links plan checks to local step numbers", async () => {
@@ -566,15 +568,15 @@ describe("research/webarena html report", () => {
 
     await wa("html", "--output-dir", workDir, "--config", config);
     const html = readFileSync(join(workDir, "7", "7.html"), "utf8");
-    expect(html).toContain('<a class="" href="#s1-0" title="画面(開始、試行 1)">0</a>');
+    expect(html).toContain('<a class="" href="#s1-0" title="Screen (start, attempt 1)">0</a>');
     expect(html).toContain('<a class="" href="#s1-1" title="Open first">1</a>');
-    expect(html).toContain('<a class="" href="#s2-0" title="画面(試行 2 開始)">0</a>');
+    expect(html).toContain('<a class="" href="#s2-0" title="Screen (attempt 2 start)">0</a>');
     expect(html).toContain('<a class="" href="#s2-1" title="Open second">1</a>');
-    expect(html).toContain('<b class="attempt-label">試行 1</b>');
-    expect(html).toContain('<b class="attempt-label">試行 2</b>');
-    expect(html).toContain("前の試行の最終画面を再利用");
-    expect(html).toContain('<td class="met">達成</td><td class="strip"><a href="#s2-1">1</a></td>');
-    expect(html).toContain("<b>ステップ 1</b> (試行 2)");
+    expect(html).toContain('<b class="attempt-label">Attempt 1</b>');
+    expect(html).toContain('<b class="attempt-label">Attempt 2</b>');
+    expect(html).toContain("Reusing the previous attempt's final screen");
+    expect(html).toContain('<td class="met">Met</td><td class="strip"><a href="#s2-1">1</a></td>');
+    expect(html).toContain("<b>Step 1</b> (attempt 2)");
     expect(html.indexOf('data-plan-attempt="2"')).toBeLessThan(html.indexOf('<div class="slider">'));
     expect(html).toContain("plan.hidden = plan.dataset.planAttempt !== attempt;");
   });
@@ -859,7 +861,7 @@ describe("research/webarena CLI integration", () => {
     await wa("html", "--output-dir", outDir, "--config", configPath);
     const html = readFileSync(join(outDir, "44", "44.html"), "utf8");
     expect(html).toContain("<li>unit: order</li>");
-    expect(html).toContain("<td>ホスト LLM</td><td>Count the orders</td><td>出力: a number</td>");
+    expect(html).toContain("<td>Host LLM</td><td>Count the orders</td><td>Output: a number</td>");
   });
 
   test("pre-authenticates shopping via local form login before HAR starts without leaking password, and fails fast on bad credentials", async () => {
