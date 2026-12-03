@@ -21,7 +21,8 @@ const FIXED = new Set([
 
 function packedFiles(): string[] {
   const out = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { encoding: "utf8" });
-  const [pack]: Pack[] = JSON.parse(out);
+  // npm 11 prints an array of packs, npm 12 an object keyed by package name.
+  const [pack] = Object.values<Pack>(JSON.parse(out));
   return pack.files.map((file) => file.path).sort();
 }
 
