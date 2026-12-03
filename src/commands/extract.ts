@@ -52,13 +52,10 @@ export function resolveOutPath(rawOut: string): string {
  * the page's own text, not Claude's transcription.
  */
 async function commandExtract(args: Args): Promise<number> {
-  // The parser has already checked both against their choices.
+  // The parser has already checked these against their choices.
   const kind = args.kind as Kind;
   const style = args.format as Format;
   const within = (args.within as string | null) ?? null;
-  if (within && !WITHIN.includes(within as (typeof WITHIN)[number])) {
-    throw new CliExit(`Unknown --within ${JSON.stringify(within)}. Regions: ${WITHIN.join(", ")}`);
-  }
   const columns = args.columns
     ? String(args.columns)
         .split(",")
@@ -112,7 +109,7 @@ export const extractCommand: CommandDef = {
     help: "Claude: read the data of the page as it is now (table, list, link, fields, text); read-only, the page's own text",
     options: [
       idOption(),
-      { name: "within", type: "string", metavar: "REGION", help: `Only inside this region: ${WITHIN.join(", ")}` },
+      { name: "within", type: "string", metavar: "REGION", choices: [...WITHIN], help: "Only inside this region" },
       {
         name: "columns",
         type: "string",
