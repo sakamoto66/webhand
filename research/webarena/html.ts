@@ -1,6 +1,6 @@
 /**
  * A static HTML report of a run directory: DIR/index.html and one page per task in its folder (DIR/ID/ID.html), with
- * the plan, every step, its screenshot (a run made with WEBHAND_SCREENSHOTS=1), and links to the task's files. The
+ * the host agent's overall plan (`host_plan`), Jev's plan, every step, its screenshot (a run made with WEBHAND_SCREENSHOTS=1), and links to the task's files. The
  * screens are slides side by side, one to a width, each followed by what the log holds before the next one, and each
  * with its attempt-local number above it: 0 for the first screen and 1 onward for actions. A task's page links only
  * within its folder, apart from the way back to the index.
@@ -159,6 +159,51 @@ function eventText(x: Event): string | null {
   if (x.type === "run_end") return `終了: ${x.status} — ${x.reason}`;
   if (x.type === "webarena_error_details") return `エラーの申告理由(回答には含めない): ${x.error_details}`;
   return null;
+}
+
+const OWNERS: Record<string, string> = { agent: "ホスト LLM", jev: "Jev", extract: "extract", person: "人" };
+
+/** Escaped text of a `host_plan` field, which may not have the type the contract names. */
+const field = (value: unknown) => e(typeof value === "object" && value !== null ? JSON.stringify(value) : value);
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+function stageRow(stage: unknown, index: number): string {
+  const x = (typeof stage === "object" && stage !== null ? stage : { what: stage }) as Event;
+  const owner = typeof x.owner === "string" && Object.hasOwn(OWNERS, x.owner) ? OWNERS[x.owner] : field(x.owner ?? "-");
+  const ends = [
+    x.done_when ? `完了条件: ${field(x.done_when)}` : "",
+    x.output ? `出力: ${field(x.output)}` : "",
+  ].filter(Boolean);
+  return `<tr><td>${index + 1}</td><td>${owner}</td><td>${field(x.what ?? "-")}</td><td>${ends.join("<br>") || "-"}</td></tr>`;
+}
+
+/** Every overall plan the host agent recorded, oldest first: a later one is the updated version. */
+function hostPlanHtml(plans: Event[]): string {
+  const title = "<h2>全体計画(ホスト)</h2>";
+  if (!plans.length) return `${title}<p class="mute">記録なし(この実行ではホストの全体計画が記録されていません)</p>`;
+  const boxes = plans.map((x, index) => {
+    const version =
+      plans.length === 1 ? "" : ` — ${index + 1} / ${plans.length}${index === plans.length - 1 ? "(最新)" : ""}`;
+    const reason = x.reason ? `<p>再計画の理由: ${field(x.reason)}</p>` : "";
+    const requirements = list(x.requirements);
+    const needs = requirements.length
+      ? `<p>要件</p><ul>${requirements.map((one) => `<li>${field(one)}</li>`).join("")}</ul>`
+      : "";
+    const stages = list(x.stages);
+    const table = stages.length
+      ? `<div class="wrap"><table><tr><th>番号</th><th>担当</th><th>段階</th><th>完了条件・出力</th></tr>${stages.map(stageRow).join("")}</table></div>`
+      : '<p class="mute">段階の記録なし</p>';
+    return `<div class="box host-plan"><b>全体計画(試行 ${field(x.attempt ?? "?")})${version}</b>${reason}${needs}${table}</div>`;
+  });
+  return `${title}${boxes.join("")}`;
+}
+
+/** The index's cell: the number of stages in the latest overall plan, and how many were recorded. */
+function hostPlanCell(plans: Event[]): string {
+  const latest = plans.at(-1);
+  if (!latest) return '<span class="mute">記録なし</span>';
+  const count = `${list(latest.stages).length} 段階`;
+  return plans.length === 1 ? count : `${count}(記録 ${plans.length} 件)`;
 }
 
 const stepKey = (attempt: number, step: number) => `${attempt}/${step}`;
@@ -329,12 +374,13 @@ function taskPage(
     link(config.trace_file_name),
     link("webhand-screenshots", "スクリーンショット一覧"),
   ].join(" | ");
-  const body = `<p><a href="${href(join(reportDir, "index.html"))}">← 一覧</a></p><h1>タスク ${row.task_id}</h1><div class="box"><b>タスク内容</b><p>${e(goal)}</p></div><div class="box"><p>採点: <b>${e(scoreText(row))}</b> / 実行側の申告: ${e(row.status)} / 試行 ${e(row.attempts)}</p>${verdict}</div><p>${files}</p>${existsSync(response) ? `<p class="mute">提出した回答: <code>${e(readFileSync(response, "utf8"))}</code></p>` : ""}${NOTICE}<h2>実行の流れ</h2>${intro.join("")}${flow}`;
+  const hostPlans = events.filter((x) => x.type === "host_plan");
+  const body = `<p><a href="${href(join(reportDir, "index.html"))}">← 一覧</a></p><h1>タスク ${row.task_id}</h1><div class="box"><b>タスク内容</b><p>${e(goal)}</p></div><div class="box"><p>採点: <b>${e(scoreText(row))}</b> / 実行側の申告: ${e(row.status)} / 試行 ${e(row.attempts)}</p>${verdict}</div><p>${files}</p>${existsSync(response) ? `<p class="mute">提出した回答: <code>${e(readFileSync(response, "utf8"))}</code></p>` : ""}${NOTICE}${hostPlanHtml(hostPlans)}<h2>実行の流れ</h2>${intro.join("")}${flow}`;
   const shown = existsSync(join(taskDir, config.eval_result_file_name));
   const evalLink = shown ? link(config.eval_result_file_name, config.eval_result_file_name, reportDir) : "-";
   const rangeText =
     note?.ok_until === undefined ? "-" : okUntil ? range : `実行ログのステップ ${e(note.ok_until)} まで`;
-  const indexRow = `<tr><td><a href="${row.task_id}/${row.task_id}.html">${row.task_id}</a></td><td>${e(goal)}</td><td>${e(scoreText(row))}</td><td>${e(row.status)}</td><td>${note ? e(note.summary) : '<span class="mute">判定なし</span>'}</td><td>${rangeText}</td><td>${evalLink}</td></tr>`;
+  const indexRow = `<tr><td><a href="${row.task_id}/${row.task_id}.html">${row.task_id}</a></td><td>${e(goal)}</td><td>${e(scoreText(row))}</td><td>${e(row.status)}</td><td>${hostPlanCell(hostPlans)}</td><td>${note ? e(note.summary) : '<span class="mute">判定なし</span>'}</td><td>${rangeText}</td><td>${evalLink}</td></tr>`;
   return { html: page(`タスク ${row.task_id}`, body, "task"), indexRow };
 }
 
@@ -357,7 +403,7 @@ export function writeHtmlReport(outputDir: string, config: WebArenaConfig, notes
     "index.html",
     page(
       "WebArena レポート",
-      `<h1>WebArena レポート</h1><p><code>${e(report.output_dir)}</code></p><p>${e(summary)}</p>${NOTICE}<div class="wrap"><table><tr><th>ID</th><th>タスク内容</th><th>採点</th><th>申告</th><th>判定(推定)</th><th>想定どおりの範囲</th><th>eval_result.json</th></tr>${index.join("")}</table></div>`,
+      `<h1>WebArena レポート</h1><p><code>${e(report.output_dir)}</code></p><p>${e(summary)}</p>${NOTICE}<div class="wrap"><table><tr><th>ID</th><th>タスク内容</th><th>採点</th><th>申告</th><th>全体計画</th><th>判定(推定)</th><th>想定どおりの範囲</th><th>eval_result.json</th></tr>${index.join("")}</table></div>`,
     ),
   );
   return join(reportDir, "index.html");
