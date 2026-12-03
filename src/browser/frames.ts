@@ -1,5 +1,5 @@
 /**
- * v2 iframe support: elements inside frames are observed in place, one snapshot per visible frame.
+ * Iframe support: elements inside frames are observed in place, one snapshot per visible frame.
  * A node id encodes its frame: frame number * FRAME_BASE + the frame's own snapshot id (main page is 0).
  */
 
@@ -127,9 +127,8 @@ export class FrameRegistry {
     }
   }
 
-  /** v2: appends elements of visible frames to the page's own actions, before scroll and wait controls. */
+  /** Appends elements of visible frames to the page's own actions, before scroll and wait controls. */
   async observe(page: PlaywrightPage, state: Page, view: ViewChoice | null, compat: boolean): Promise<void> {
-    if (!view?.whole) return;
     const main = page.mainFrame();
     const frames = page.frames().filter((f) => f !== main && !f.isDetached());
     const added: Action[] = [];

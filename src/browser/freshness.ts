@@ -20,9 +20,9 @@ const GUARD_PARTS = [
   "scope_text",
   "scope_kind",
 ];
-// v2: what the freshness check leaves out.
-const V2_IGNORED = new Set(["scroll", "viewport"]);
-const V2_IGNORED_PAGE = new Set(["scroll", "viewport", "title", "text"]);
+// What the freshness check leaves out.
+const IGNORED = new Set(["scroll", "viewport"]);
+const IGNORED_PAGE = new Set(["scroll", "viewport", "title", "text"]);
 const UNCHANGING = new Set(["scroll", "wait"]);
 const MARKER_PARTS = [...VIEWPORT_PARTS, "title", "text", "semantics", "form_fields"];
 
@@ -39,12 +39,11 @@ export interface FreshnessEvaluator {
   evaluate(expression: string): Promise<any>;
   // biome-ignore lint/suspicious/noExplicitAny: page values are untyped JSON.
   evaluateFor(node: unknown, expression: string): Promise<any>;
-  whole: boolean;
 }
 
 async function differingParts(ctx: FreshnessEvaluator, page: Page, action: Action | null): Promise<string[]> {
-  // v2 checks typing against its field too, instead of against the whole viewport's text.
-  const targeted = ["click", "hover", "select", "reveal", "upload", ...(ctx.whole ? ["fill"] : [])];
+  // Typing is checked against its field too, not against the whole viewport's text.
+  const targeted = ["click", "hover", "select", "reveal", "upload", "fill"];
   if (action !== null && targeted.includes(action.kind)) {
     const node = action.node;
     if (!Number.isInteger(node)) return ["target_unknown"];
@@ -69,10 +68,9 @@ export async function staleParts(ctx: FreshnessEvaluator, page: Page, action: Ac
   // A compare or collect scan's own scroll: no decision to be stale.
   if (action?.scan) return [];
   const parts = await differingParts(ctx, page, action);
-  if (!ctx.whole) return parts;
   // Scrolling and waiting change nothing on the page, and waiting is for the page to change.
   if (action !== null && UNCHANGING.has(action.kind)) return [];
-  if (action === null) return parts.filter((part) => !V2_IGNORED_PAGE.has(part));
+  if (action === null) return parts.filter((part) => !IGNORED_PAGE.has(part));
   const item = page.guards?.[String(action.node)]?.[14] === "item";
-  return parts.filter((part) => !V2_IGNORED.has(part) && (item || part !== "scope_text"));
+  return parts.filter((part) => !IGNORED.has(part) && (item || part !== "scope_text"));
 }

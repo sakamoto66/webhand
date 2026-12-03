@@ -19,7 +19,7 @@ import {
 } from "../extract/index.ts";
 import { CHECK_FAIL, CHECK_INCONCLUSIVE, CliExit, EXTRACT_PARTIAL, OK, print } from "./context.ts";
 import { idOption } from "./options.ts";
-import { attach, browserView, requireSession } from "./shared.ts";
+import { attach, requireSession } from "./shared.ts";
 import type { CommandDef } from "./types.ts";
 import { inside } from "./validation.ts";
 
@@ -66,7 +66,7 @@ async function commandExtract(args: Args): Promise<number> {
     throw new CliExit("--columns needs column names, such as --columns 'Plan,Price'");
   const outPath = args.out ? resolveOutPath(String(args.out)) : null;
   const state = requireSession();
-  const browser = await attach(state, null, browserView(state));
+  const browser = await attach(state, null, state.view);
   let raw: Raw;
   try {
     raw = (await browser.evaluate(expression(kind, within))) as Raw;

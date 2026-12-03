@@ -64,7 +64,7 @@ export async function openPage(
   read: string[] = [],
   replaceRead = false,
 ): Promise<void> {
-  const view = browserView(state);
+  const view = state.view ?? null;
   // `read` is for this observation only: the session's saved view is not changed.
   let effectiveView: ViewChoice | null = view;
   if (read.includes("none")) {
@@ -121,11 +121,6 @@ export function jevDiagnostic(error: Error): { jev?: Record<string, unknown> } {
 
 export function hasRegionFilter(state: session.State): boolean {
   return Boolean(state.view?.focus?.length || state.view?.skip?.length);
-}
-
-/** The snapshot's view: saved and Claude's regions, and whole page. */
-export function browserView(state: session.State): ViewChoice {
-  return { ...(state.view ?? {}), whole: true };
 }
 
 /**
