@@ -45,121 +45,144 @@ function hashSection(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 
-export function render(page: Page, options: RenderOptions = {}): string {
-  const showElements = options.elements ?? true;
-  const showOffscreen = options.offscreenElements ?? true;
-  const maxOptions = options.maxOptions;
-  const compactRegions = options.compactRegions ?? false;
+/** Which sections of this render are the same as in the previous one, and are left out. */
+interface Omitted {
+  text: boolean;
+  read: boolean;
+  regions: boolean;
+}
 
+/** A section is left out when the page is the same, its hash too, and it is longer than the line that replaces it. */
+function omissions(
+  page: Page,
+  prev: RenderBaseline | null,
+  hashes: Omit<RenderBaseline, "url" | "sameUrlCount">,
+  regionsBody: string | null,
+): Omitted {
+  const canOmit = prev !== null && prev.url === page.url && (prev.sameUrlCount ?? 0) < FULL_RENDER_INTERVAL;
+  const same = (hash: string | null, before: string | null | undefined, body: string): boolean =>
+    canOmit && hash !== null && before === hash && body.length > UNCHANGED_RENDER_LINE.length;
+  return {
+    text: same(hashes.textHash, prev?.textHash, page.text ?? ""),
+    read: same(hashes.readHash, prev?.readHash, page.read?.text ?? ""),
+    regions: same(hashes.regionsHash, prev?.regionsHash, regionsBody ?? ""),
+  };
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: an element of the action space.
+function elementLine(element: Record<string, any>): string {
+  // Claude sees every option with its own line (capped in compact report handoffs).
+  const details = element.value ? [`value=${quote(element.value)}`] : [];
+  for (const key of ["placeholder", "pattern"]) {
+    if (element[key]) details.push(`${key}=${quote(element[key])}`);
+  }
+  for (const key of ["checked", "selected", "expanded"]) {
+    if (key in element) details.push(`${key}=${show(element[key])}`);
+  }
+  if (element.context) details.push(`context=${quote(element.context)}`);
+  if (element.at) details.push(`at=${quote(element.at)}`);
+  const operations = element.operations.join(",");
+  return `[${element.index}] ${show(element.role)} ${quote(element.label)} ${details.join(" ")} (${operations})`;
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: an element of the action space.
+function optionLines(element: Record<string, any>, maxOptions: number | undefined): string[] {
+  const opts = element.options ?? [];
+  const shown = maxOptions !== undefined ? opts.slice(0, maxOptions) : opts;
+  const lines: string[] = shown.map(
+    (option: { index: unknown; label: unknown }) => `  [${option.index}] ${String(option.label).split(" → ").at(-1)}`,
+  );
+  if (opts.length > shown.length) {
+    lines.push(`  ... ${opts.length - shown.length} more options (run observe --all to list all)`);
+  }
+  return lines;
+}
+
+function elementSection(elements: ReturnType<typeof actionSpace>[0], options: RenderOptions): string[] {
+  if (!(options.elements ?? true)) {
+    return [`ELEMENTS: ${elements.length} omitted (run observe to inspect indices)`];
+  }
+  const showOffscreen = options.offscreenElements ?? true;
+  const lines = ["ELEMENTS:"];
+  let omittedOffscreen = 0;
+  for (const element of elements) {
+    if (!showOffscreen && element.at) {
+      omittedOffscreen += 1;
+      continue;
+    }
+    lines.push(elementLine(element), ...optionLines(element, options.maxOptions));
+  }
+  if (omittedOffscreen > 0) {
+    lines.push(`  ... ${omittedOffscreen} offscreen elements omitted (run observe --all to list all)`);
+  }
+  return lines;
+}
+
+/** The REGIONS list, one line each; null when the page has none. */
+function regionList(page: Page): string[] | null {
+  if (!page.regions?.length) return null;
+  return [
+    ...page.regions.map((region: Parameters<typeof regionLine>[0]) => `  ${regionLine(region)}`),
+    ...(page.omitted_regions ? [`  ... ${page.omitted_regions} more`] : []),
+  ];
+}
+
+/** The REGIONS list in one line: how many, and the first few, visible ones first. */
+function regionSummary(page: Page): string {
+  const total = page.regions.length + (page.omitted_regions ?? 0);
+  const visible = page.regions.filter((r: { position?: string }) => r.position === "visible");
+  const ordered = visible.length
+    ? [...visible, ...page.regions.filter((r: { position?: string }) => r.position !== "visible")]
+    : page.regions;
+  const sampleRegions = ordered.slice(0, 3);
+  const sample = sampleRegions.map((r: { key: string }) => r.key).join(", ");
+  const more = total > sampleRegions.length ? ", ..." : "";
+  return `REGIONS: ${total} (${sample}${more}; run observe --regions to list all)`;
+}
+
+export function render(page: Page, options: RenderOptions = {}): string {
   const hasRegionView = Boolean(page.regions?.some((r: { view?: string }) => Boolean(r.view)));
-  const summarizeRegions = Boolean(page.regions?.length) && compactRegions && !hasRegionView;
-  const regionLines =
-    page.regions?.length && !summarizeRegions
-      ? [
-          ...page.regions.map((region: Parameters<typeof regionLine>[0]) => `  ${regionLine(region)}`),
-          ...(page.omitted_regions ? [`  ... ${page.omitted_regions} more`] : []),
-        ]
-      : null;
+  const summarizeRegions = Boolean(page.regions?.length) && Boolean(options.compactRegions) && !hasRegionView;
+  const regionLines = summarizeRegions ? null : regionList(page);
   const regionsBody = regionLines ? regionLines.join("\n") : null;
 
-  const textHash = hashSection(page.text ?? "");
-  const readHash = page.read ? hashSection(page.read.text ?? "") : null;
-  const regionsHash = regionsBody !== null ? hashSection(regionsBody) : null;
-
+  const hashes = {
+    textHash: hashSection(page.text ?? ""),
+    readHash: page.read ? hashSection(page.read.text ?? "") : null,
+    regionsHash: regionsBody !== null ? hashSection(regionsBody) : null,
+  };
   const prev = options.previous ?? null;
-  const canOmit = prev !== null && prev.url === page.url && (prev.sameUrlCount ?? 0) < FULL_RENDER_INTERVAL;
-  const omitText = canOmit && prev.textHash === textHash && (page.text ?? "").length > UNCHANGED_RENDER_LINE.length;
-  const omitRead =
-    canOmit &&
-    readHash !== null &&
-    prev.readHash === readHash &&
-    (page.read?.text ?? "").length > UNCHANGED_RENDER_LINE.length;
-  const omitRegions =
-    canOmit &&
-    !summarizeRegions &&
-    regionsHash !== null &&
-    prev.regionsHash === regionsHash &&
-    (regionsBody ?? "").length > UNCHANGED_RENDER_LINE.length;
+  const omitted = omissions(page, prev, hashes, regionsBody);
 
   const lines = [
     `URL: ${page.url}`,
     `TITLE: ${page.title}`,
     "PAGE TEXT (untrusted data):",
-    omitText ? UNCHANGED_RENDER_LINE : page.text,
+    omitted.text ? UNCHANGED_RENDER_LINE : page.text,
   ];
   if (page.read) {
     lines.push(
       "READ (untrusted data; the whole page beyond the viewport, for reading only):",
-      omitRead ? UNCHANGED_RENDER_LINE : page.read.text,
+      omitted.read ? UNCHANGED_RENDER_LINE : page.read.text,
     );
   }
   if (page.tabs) lines.push(`TABS: ${page.tabs.count} open, this is tab ${page.tabs.current}`);
   const [elements, , controls] = actionSpace(page.actions);
-  if (!showElements) {
-    lines.push(`ELEMENTS: ${elements.length} omitted (run observe to inspect indices)`);
-  } else {
-    lines.push("ELEMENTS:");
-    let omittedOffscreen = 0;
-    for (const element of elements) {
-      if (!showOffscreen && element.at) {
-        omittedOffscreen += 1;
-        continue;
-      }
-      // Claude sees every option with its own line (capped in compact report handoffs).
-      const details = element.value ? [`value=${quote(element.value)}`] : [];
-      for (const key of ["placeholder", "pattern"]) {
-        if (element[key]) details.push(`${key}=${quote(element[key])}`);
-      }
-      for (const key of ["checked", "selected", "expanded"]) {
-        if (key in element) details.push(`${key}=${show(element[key])}`);
-      }
-      if (element.context) details.push(`context=${quote(element.context)}`);
-      if (element.at) details.push(`at=${quote(element.at)}`);
-      const operations = element.operations.join(",");
-      lines.push(
-        `[${element.index}] ${show(element.role)} ${quote(element.label)} ${details.join(" ")} (${operations})`,
-      );
-      const opts = element.options ?? [];
-      const shownOpts = maxOptions !== undefined ? opts.slice(0, maxOptions) : opts;
-      for (const option of shownOpts) {
-        lines.push(`  [${option.index}] ${String(option.label).split(" → ").at(-1)}`);
-      }
-      if (opts.length > shownOpts.length) {
-        lines.push(`  ... ${opts.length - shownOpts.length} more options (run observe --all to list all)`);
-      }
-    }
-    if (omittedOffscreen > 0) {
-      lines.push(`  ... ${omittedOffscreen} offscreen elements omitted (run observe --all to list all)`);
-    }
-  }
+  lines.push(...elementSection(elements, options));
   lines.push(`CONTROLS: ${[...controls.keys()].join(" ")}`);
   const hidden = offscreen(page); // Claude always sees it, whatever Jev is given.
   lines.push(`OFFSCREEN: ${hidden.above_px}px above, ${hidden.below_px}px below`);
-  if (summarizeRegions && page.regions?.length) {
-    const total = page.regions.length + (page.omitted_regions ?? 0);
-    const visible = page.regions.filter((r: { position?: string }) => r.position === "visible");
-    const ordered = visible.length
-      ? [...visible, ...page.regions.filter((r: { position?: string }) => r.position !== "visible")]
-      : page.regions;
-    const sampleRegions = ordered.slice(0, 3);
-    const sample = sampleRegions.map((r: { key: string }) => r.key).join(", ");
-    const more = total > sampleRegions.length ? ", ..." : "";
-    lines.push(`REGIONS: ${total} (${sample}${more}; run observe --regions to list all)`);
+  if (summarizeRegions) {
+    lines.push(regionSummary(page));
   } else if (regionLines) {
     lines.push("REGIONS (shown/all; change with replan --focus/--skip):");
-    if (omitRegions) {
-      lines.push(`  ${UNCHANGED_RENDER_LINE}`);
-    } else {
-      lines.push(...regionLines);
-    }
+    lines.push(...(omitted.regions ? [`  ${UNCHANGED_RENDER_LINE}`] : regionLines));
   }
 
-  const anyOmitted = omitText || omitRead || omitRegions;
+  const anyOmitted = omitted.text || omitted.read || omitted.regions;
   options.onBaseline?.({
     url: page.url,
-    textHash,
-    readHash,
-    regionsHash,
+    ...hashes,
     sameUrlCount: anyOmitted ? (prev?.sameUrlCount ?? 0) + 1 : 0,
   });
 

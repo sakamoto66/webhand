@@ -1,6 +1,6 @@
 /** Progress tracking, stuck/looping detectors, page comparison, and attempt stop conditions. */
 
-import type { HistoryEntry, Page } from "../core/types.ts";
+import type { Decision, HistoryEntry, Page } from "../core/types.ts";
 import { ATTEMPT_BUDGET, type Budget, MISSING, STALE, STUCK } from "./outcomes.ts";
 
 /** Executed actions only, in every attempt: not a person's step, self-check, recovery, NOT_VISIBLE, or refused stale. */
@@ -116,4 +116,17 @@ export function stopReason(
     return [ATTEMPT_BUDGET, `${done} actions, ${decisions} decisions`];
   }
   return null;
+}
+
+/** A fill or upload for which the plan has no value: what Claude is told about the field, else null. */
+export function missingValue(decision: Decision): { detail: string; field: Record<string, unknown> } | null {
+  const { action } = decision;
+  if (!action || (action.kind !== "fill" && action.kind !== "upload") || decision.text !== null) return null;
+  const field: Record<string, unknown> = {};
+  for (const key of ["label", "role", "value"]) field[key] = action[key] ?? null;
+  for (const key of ["placeholder", "pattern"]) {
+    if (action[key]) field[key] = action[key];
+  }
+  const what = action.kind === "upload" ? "file" : "value";
+  return { detail: `no ${what} from the plan fits this field`, field };
 }

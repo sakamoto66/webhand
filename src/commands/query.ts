@@ -5,8 +5,7 @@
  */
 
 import * as agent from "../agent/index.ts";
-import { Budget, runAgent } from "../agent/index.ts";
-import { inForce } from "../agent/readonly.ts";
+import { Budget } from "../agent/index.ts";
 import type { Args } from "../args.ts";
 import { Recorder } from "../core/metrics.ts";
 import type { Policy } from "../core/types.ts";
@@ -20,9 +19,9 @@ import {
 } from "../extract/index.ts";
 import type { Driver } from "../ipc/remote.ts";
 import { DEFAULT_MAX_ITEMS, formatDrilldown, textBlocks } from "../scans/drilldown.ts";
-import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
 import * as session from "../storage/session.ts";
-import { CliExit, deps, FAILED, OK, print } from "./context.ts";
+import { runSessionAgent } from "./attempt.ts";
+import { deps, FAILED, OK, print } from "./context.ts";
 import { runDrilldown } from "./drilldown.ts";
 import { commandFinish } from "./finish.ts";
 import { autonomyOptions, idOption, moreOption, valueOption } from "./options.ts";
@@ -80,8 +79,7 @@ async function produceCompactAnswer(
   const snippet = String(state.page.text ?? "").slice(0, 1500);
   if (blocks.length > 1 && policy.selectBlocks) {
     const matchedKeys = await policy.selectBlocks(state.page, state.plan, queryText, blocks);
-    for (const call of policy.calls) recorder.call(call);
-    policy.calls.length = 0;
+    recorder.flushCalls(policy);
     const matched = blocks.filter((b) => matchedKeys.has(b.key)).map((b) => b.text);
     if (matched.length) {
       print(`QUERY ANSWER (${state.page.url}):\n${matched.join("\n---\n")}`);
@@ -96,38 +94,41 @@ async function produceCompactAnswer(
 }
 
 async function commandQuery(args: Args): Promise<number> {
-  if (args.extract_kind && !EXTRACT_KINDS.includes(args.extract_kind as ExtractKind)) {
-    throw new CliExit(`Unknown --extract-kind ${JSON.stringify(args.extract_kind)}`);
-  }
-  const startArgs: Args = {
-    ...args,
+  // Only what the options of `query` give; the rest is fixed: read-only, headless, a new plan with nothing saved.
+  const { state } = await startSession({
+    goal: args.goal,
+    url: args.url,
+    step: args.step,
+    value: args.value,
+    expect: args.expect,
+    session: args.session,
+    auth: args.auth,
     read_only: true,
+    allow_control: [],
     explore: false,
     allow_domain: [],
     max_total_actions: null,
     file: [],
     download_dir: null,
-    batch: null,
-    compare: null,
-    collect: null,
-    more: null,
-    recover: true,
+    har: null,
     service: null,
     runbook: null,
+    batch: null,
     param: [],
     allow_draft: false,
     focus: [],
     skip: [],
     read: [],
-    allow_control: [],
-    har: null,
+    compare: null,
+    collect: null,
+    more: null,
+    recover: true,
     headed: false,
     engine: process.env.WEBHAND_ENGINE ?? "auto",
     max_attempts: DEFAULT_ATTEMPTS,
     max_actions: Budget.MAX_ACTIONS,
     max_decisions: Budget.MAX_DECISIONS,
-  };
-  const { state } = await startSession(startArgs);
+  });
   const policy = deps.policy();
   const browser = await attach(state, null, browserView(state));
   const recorder = new Recorder(state.log);
@@ -135,29 +136,7 @@ async function commandQuery(args: Args): Promise<number> {
   let answered = false;
   try {
     state.attempt_unused = false;
-    result = await runAgent(browser, policy, state.plan, recorder, new Budget(state.max_actions, state.max_decisions), {
-      history: state.history,
-      readOnly: inForce(state),
-      page: state.page,
-      decisions: state.attempt_decisions,
-      memory: memoryEnabled() ? new SiteMemory(undefined, memoryUseEnabled()) : undefined,
-      onChange: (page) => {
-        state.page = page;
-        session.save(state);
-      },
-      onDecision: (count) => {
-        state.attempt_decisions = count;
-        state.decisions += 1;
-      },
-    });
-    state.page = result.page;
-    state.outcome = result.outcome;
-    recorder.event("escalation", {
-      reason: result.outcome,
-      attempt: state.plan.attempt,
-      detail: result.detail,
-      ...(result.jev ? { jev: result.jev } : {}),
-    });
+    result = await runSessionAgent(state, browser, policy, recorder, state.max_actions);
     session.save(state);
 
     if (result.outcome === agent.GOAL_REPORTED) {

@@ -1,7 +1,6 @@
 /** The `run` command. */
 
 import * as agent from "../agent/index.ts";
-import { Budget, runAgent } from "../agent/index.ts";
 import { inForce, refusal } from "../agent/readonly.ts";
 import type { Args } from "../args.ts";
 import { logOnce, Recorder } from "../core/metrics.ts";
@@ -11,9 +10,10 @@ import { collectedLine, comparedLine } from "../output.ts";
 import { type Collector, collectScan } from "../scans/collect.ts";
 import { type Comparer, compareScan, type Reader } from "../scans/compare.ts";
 import { loadMore, type MoreChooser } from "../scans/more.ts";
-import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
 import * as session from "../storage/session.ts";
-import { BUDGET, CliExit, deps, FAILED, OK, print, UNCERTAIN } from "./context.ts";
+import { runSessionAgent } from "./attempt.ts";
+import { capability } from "./capability.ts";
+import { BUDGET, deps, FAILED, OK, print, UNCERTAIN } from "./context.ts";
 import { fileOption, idOption, valueOption } from "./options.ts";
 import { report } from "./report.ts";
 import {
@@ -125,12 +125,12 @@ async function runScanStep<T>(
 async function compareStep(ctx: RunScan): Promise<number | null> {
   const { state, browser, policy, recorder } = ctx;
   if (!state.plan.compare || state.plan.compared) return null;
-  if (!("compare" in policy)) throw new CliExit("This chooser cannot compare items");
+  const comparer = capability<Comparer>(policy, ["compare"], "This chooser cannot compare items");
   return runScanStep(
     ctx,
     "compare",
     () =>
-      compareScan(browser, policy as unknown as Comparer, state.plan, state.plan.compare, recorder, {
+      compareScan(browser, comparer, state.plan, state.plan.compare, recorder, {
         loadMore: ctx.more(),
       }),
     (scan) => {
@@ -147,12 +147,12 @@ async function compareStep(ctx: RunScan): Promise<number | null> {
 async function collectStep(ctx: RunScan): Promise<number | null> {
   const { state, browser, policy, recorder } = ctx;
   if (!state.plan.collect || state.plan.collected) return null;
-  if (!("collect" in policy)) throw new CliExit("This chooser cannot collect items");
+  const collector = capability<Collector>(policy, ["collect"], "This chooser cannot collect items");
   return runScanStep(
     ctx,
     "collect",
     () =>
-      collectScan(browser, policy as unknown as Collector, state.plan, state.plan.collect, recorder, {
+      collectScan(browser, collector, state.plan, state.plan.collect, recorder, {
         loadMore: ctx.more(),
       }),
     (scan) => {
@@ -180,38 +180,9 @@ function attemptActions(state: session.State): number {
 /** One attempt of the agent loop, and what the log and the state keep of how it ended. */
 async function runAttempt(ctx: RunScan): Promise<agent.AgentResult> {
   const { state, browser, policy, recorder } = ctx;
-  const result = await runAgent(
-    browser,
-    policy,
-    state.plan,
-    recorder,
-    new Budget(attemptActions(state), state.max_decisions),
-    {
-      history: state.history,
-      readOnly: inForce(state),
-      page: state.page,
-      decisions: state.attempt_decisions,
-      // Remember what operations did, for the next run on the site (WEBHAND_MEMORY=0 turns it off).
-      memory: memoryEnabled() ? new SiteMemory(undefined, memoryUseEnabled()) : undefined,
-      onChange: (page) => {
-        state.page = page;
-        session.save(state);
-        recordFindings(state, browser, recorder);
-      },
-      onDecision: (count) => {
-        state.attempt_decisions = count;
-        state.decisions += 1;
-      },
-    },
+  const result = await runSessionAgent(state, browser, policy, recorder, attemptActions(state), () =>
+    recordFindings(state, browser, recorder),
   );
-  state.page = result.page;
-  state.outcome = result.outcome;
-  recorder.event("escalation", {
-    reason: result.outcome,
-    attempt: state.plan.attempt,
-    detail: result.detail,
-    ...(result.jev ? { jev: result.jev } : {}),
-  });
   if (agent.CHECKED_OUTCOMES.includes(result.outcome)) {
     await agent.checkPage(browser, recorder, "escalation", state.plan.attempt, result.page.url);
   }
@@ -244,10 +215,10 @@ export async function commandRun(args: Args): Promise<number> {
     more: () => {
       const control = state.plan.more;
       if (!control) return null;
-      if (!("more" in policy)) throw new CliExit("This chooser cannot find a control for more items");
+      const chooser = capability<MoreChooser>(policy, ["more"], "This chooser cannot find a control for more items");
       return loadMore(
         browser as Reader,
-        policy as unknown as MoreChooser,
+        chooser,
         state.plan,
         control,
         recorder,

@@ -52,7 +52,6 @@ const METHODS = [
   "storageState",
   "restore",
   "guardDocuments",
-  "shutdown",
 ] as const;
 
 export type Method = (typeof METHODS)[number];

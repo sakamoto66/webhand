@@ -5,85 +5,28 @@
  *   runs reuse that sign-in. It is never the person's everyday Chrome profile.
  *
  * On WSL, Chrome can be the Windows one. It is reachable only with mirrored networking, because
- * Chrome serves its debugging port on the Windows loopback.
+ * Chrome serves its debugging port on the Windows loopback (see windows-host.ts).
  */
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
 import { Browser, DEFAULT_VIEWPORT, type ViewChoice, type Viewport } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import { quote, sleep } from "../core/format.ts";
 import * as workspace from "../core/workspace.ts";
 import type { Driver } from "../ipc/remote.ts";
-import type { State } from "../storage/session.ts";
-import { childExited, children, exited, isFile, reachable, run, which } from "./process.ts";
+import type { State } from "../storage/state.ts";
+import { childExited, children, isFile, reachable, stopLocal, which } from "./process.ts";
 import type { Engine, StartOptions } from "./types.ts";
+import { probes, resolveChromeHost, windowsLocalAppData } from "./windows-host.ts";
+
+export { browserUrl, checkWindowsChrome, probes, resolveChromeHost } from "./windows-host.ts";
 
 /** Chrome engines (--engine chrome / chrome:windows). */
 export const CHROME_ENGINE_CHOICES = ["chrome", "chrome:windows"] as const;
 export const PROFILE_NAME = /^[\p{L}\p{N}_-]+$/u;
-const WINDOWS_CHROME = [
-  "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe",
-  "/mnt/c/Program Files (x86)/Google/Chrome/Application/chrome.exe",
-];
-
-/** What the host looks like. Tests replace these. */
-export const probes = {
-  onWsl(): boolean {
-    return Boolean(process.env.WSL_INTEROP) || existsSync("/proc/sys/fs/binfmt_misc/WSLInterop");
-  },
-  windowsChrome(): string | null {
-    return WINDOWS_CHROME.find(isFile) ?? null;
-  },
-  networkingMode(): string | null {
-    try {
-      return run("wslinfo", ["--networking-mode"], { timeout: 5000 }) || null;
-    } catch {
-      return null;
-    }
-  },
-  toWindows(path: string): string {
-    return run("wslpath", ["-w", path]);
-  },
-};
-
-function windowsLocalAppData(): string {
-  let folder = "";
-  try {
-    folder = run("cmd.exe", ["/c", "echo %LOCALAPPDATA%"], { cwd: "/mnt/c", timeout: 10_000 });
-  } catch {
-    folder = "";
-  }
-  if (!folder || folder.includes("%")) throw new SessionError("Could not read %LOCALAPPDATA% from Windows");
-  return run("wslpath", ["-u", folder]);
-}
-
-/** Returns null if Windows Chrome on WSL is usable, or the reason why it is not. */
-export function checkWindowsChrome(): string | null {
-  if (!probes.onWsl()) return "not running on WSL";
-  if (!probes.windowsChrome()) return "chrome.exe was not found on Windows";
-  if (probes.networkingMode() !== "mirrored") {
-    return (
-      "WSL networking is not mirrored, so the Windows Chrome debugging port is unreachable. " +
-      "Add networkingMode=mirrored under [wsl2] in %USERPROFILE%\\.wslconfig and run wsl --shutdown"
-    );
-  }
-  return null;
-}
-
-/** Resolves the Chrome host ('linux' or 'windows') for a Chrome engine ID, verifying Windows Chrome prerequisites. */
-export function resolveChromeHost(engine: string): "linux" | "windows" {
-  if (engine === "chrome:windows") {
-    const reason = checkWindowsChrome();
-    if (reason !== null) throw new SessionError(`Cannot use the Windows Chrome: ${reason}`);
-    return "windows";
-  }
-  return "linux";
-}
-
 function profilesRoot(chrome: string): string {
   if (chrome === "windows") return join(windowsLocalAppData(), "webhand", "profiles");
   return join(workspace.stateHome(), "profiles");
@@ -101,17 +44,6 @@ export function listProfiles(chrome: string): string[] {
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
-}
-
-/** A local file under WSL must be addressed through \\wsl.localhost for the Windows Chrome. */
-export function browserUrl(url: string, chrome: string): string {
-  if (chrome !== "windows" || !url.startsWith("file:///")) return url;
-  const rest = url.slice("file://".length);
-  const at = rest.indexOf("?");
-  const local = at < 0 ? rest : rest.slice(0, at);
-  const query = at < 0 ? "" : rest.slice(at + 1);
-  const unc = probes.toWindows(local).replaceAll("\\", "/"); // //wsl.localhost/Ubuntu/...
-  return `file:${unc}${query ? `?${query}` : ""}`;
 }
 
 export function chromeArgs(
@@ -193,53 +125,6 @@ export async function launchChrome(
     throw new SessionError(`Chrome exited at once. Is profile ${quote(profile)} open in another Chrome window?`);
   }
   throw new SessionError("Chrome did not open a reachable debugging port");
-}
-
-/** The only way to close the Windows Chrome: the WSL pid is just the interop proxy. */
-async function closeOverCdp(port: number): Promise<boolean> {
-  try {
-    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 5000 });
-    try {
-      const cdp = await browser.newBrowserCDPSession();
-      await cdp.send("Browser.close").catch(() => {});
-    } finally {
-      await browser.close().catch(() => {});
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Ends a browser process of this machine (Chrome, the headless shell, or an engine's daemon) and its temporary folder. */
-export async function stopLocal(state: State): Promise<void> {
-  // A saved profile closes over CDP too, so Chrome writes its cookies before it exits.
-  if ((state.chrome === "windows" || state.saved_profile) && state.port) {
-    if (await closeOverCdp(state.port)) await exited(state.pid, 10_000); // Let Chrome finish writing first.
-  }
-  try {
-    process.kill(-state.pid, "SIGTERM");
-  } catch {
-    // Already gone.
-  }
-  if (!(await exited(state.pid, state.chrome === "windows" ? 5000 : 2000))) {
-    // A browser slow to exit (a loaded machine) is still writing into its folder: end it, or the folder cannot go.
-    try {
-      process.kill(-state.pid, "SIGKILL");
-    } catch {
-      // Already gone.
-    }
-    await exited(state.pid, 2000);
-  }
-  if (!state.saved_profile) {
-    // A temporary folder is only tidying: it may not fail the call, which has done what it was asked to
-    // (round of full test runs at once: ENOTEMPTY turned "the browser did not start" into a crash).
-    try {
-      rmSync(state.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    } catch {
-      // Left behind in the temporary folder.
-    }
-  }
 }
 
 /** Connects to a local Chrome or headless-shell instance over its debugging port. */

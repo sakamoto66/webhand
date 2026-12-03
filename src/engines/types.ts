@@ -3,7 +3,7 @@
 import type { ViewChoice, Viewport } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import type { Driver } from "../ipc/remote.ts";
-import type { State } from "../storage/session.ts";
+import type { State } from "../storage/state.ts";
 
 export interface StartOptions {
   headed: boolean;
@@ -47,8 +47,6 @@ export interface Engine {
   notes?: { start?: string; auth?: string };
   /** An engine held by a daemon (see ipc/daemon.ts): its own command line, and whether the page needs snapshot compat. */
   serve?: { arguments(port: number): string[]; compat: boolean };
-  /** Whether a daemon-attached page needs snapshot compat (used by engines without `serve`, e.g. Docker). */
-  compat?: boolean;
   /** Whether daemon endpoint connections deduplicate Target.attachedToTarget events via a localhost CDP relay. */
   dedupeTargets?: boolean;
 }

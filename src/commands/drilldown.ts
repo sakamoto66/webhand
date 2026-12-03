@@ -19,6 +19,7 @@ import {
 } from "../scans/drilldown.ts";
 import { loadMore, type MoreChooser } from "../scans/more.ts";
 import * as session from "../storage/session.ts";
+import { capability } from "./capability.ts";
 import { CliExit, deps, FAILED, OK, print, UNCERTAIN } from "./context.ts";
 import { resolveOutPath } from "./extract.ts";
 import { idOption } from "./options.ts";
@@ -47,10 +48,10 @@ export async function runDrilldown(
   const moreControl = options.more ?? state.plan.more ?? null;
   let moreFn = null;
   if (moreControl) {
-    if (!policy || !("more" in policy)) throw new CliExit("This chooser cannot find a control for more items");
+    const chooser = capability<MoreChooser>(policy, ["more"], "This chooser cannot find a control for more items");
     moreFn = loadMore(
       browser as Reader,
-      policy as unknown as MoreChooser,
+      chooser,
       state.plan,
       moreControl,
       recorder,
@@ -59,25 +60,17 @@ export async function runDrilldown(
     );
   }
   const collector = options.match
-    ? policy && "collect" in policy
-      ? (policy as unknown as Collector)
-      : (() => {
-          throw new CliExit("This chooser cannot filter drilldown rows with --match");
-        })()
+    ? capability<Collector>(policy, ["collect"], "This chooser cannot filter drilldown rows with --match")
     : null;
   const linkChooser = options.linkText?.trim()
     ? null
-    : policy && "detailLink" in policy
-      ? (policy as unknown as LinkChooser)
-      : (() => {
-          throw new CliExit("This chooser cannot pick drilldown detail links; use --link-text");
-        })();
+    : capability<LinkChooser>(
+        policy,
+        ["detailLink"],
+        "This chooser cannot pick drilldown detail links; use --link-text",
+      );
   const fieldJudge = options.fields?.length
-    ? policy && "matchFields" in policy && "selectBlocks" in policy
-      ? (policy as unknown as FieldJudge)
-      : (() => {
-          throw new CliExit("This chooser cannot match drilldown --fields");
-        })()
+    ? capability<FieldJudge>(policy, ["matchFields", "selectBlocks"], "This chooser cannot match drilldown --fields")
     : null;
   const allowedDomains = state.explore?.allow ?? state.allowed_domains ?? null;
   return drilldownScan(
@@ -101,7 +94,6 @@ export async function runDrilldown(
 
 async function commandDrilldown(args: Args): Promise<number> {
   const style = (args.format ?? "json") as DrilldownFormat;
-  if (!FORMATS.includes(style)) throw new CliExit(`Unknown --format. Formats: ${FORMATS.join(", ")}`);
   const maxItems = args.max_items ?? DEFAULT_MAX_ITEMS;
   if (maxItems < 1 || maxItems > HARD_MAX_ITEMS) {
     throw new CliExit(`--max-items must be between 1 and ${HARD_MAX_ITEMS}`);

@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { startCloakBrowserContainer } from "../../src/engines/index.ts";
+import { startCloakBrowserContainer } from "../lib/cloakbrowser-container.ts";
 import { resetShoppingAdminBookmarks } from "../webarena/commands.ts";
 import { loadConfig } from "../webarena/config.ts";
 import { listTasksPublic, resolveDatasetPath } from "../webarena/dataset.ts";

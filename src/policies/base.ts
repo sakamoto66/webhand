@@ -157,7 +157,13 @@ export function jevGoal(plan: Plan): string {
   return `${planText(plan).join(" ")}${values ? ` Values Claude wrote: ${values}.` : ""}`;
 }
 
-export function modelState(page: Page, history: HistoryEntry[], plan: Plan | null = null): Record<string, unknown> {
+/** `elements` is the page's action space, for a caller that has already built it. */
+export function modelState(
+  page: Page,
+  history: HistoryEntry[],
+  plan: Plan | null = null,
+  elements: Element[] = actionSpace(page.actions)[0],
+): Record<string, unknown> {
   const state: Record<string, unknown> = {};
   if (plan) {
     const service = plan.service || ({} as { description?: string; facts?: string[] });
@@ -193,7 +199,7 @@ export function modelState(page: Page, history: HistoryEntry[], plan: Plan | nul
       operations: page.known,
     };
   }
-  state.elements = actionSpace(page.actions)[0].map(compactElement);
+  state.elements = elements.map(compactElement);
   state.action_history = history.slice(-HISTORY_LIMIT).map((h) => {
     const entry: Record<string, unknown> = {
       attempt: h.attempt ?? null,

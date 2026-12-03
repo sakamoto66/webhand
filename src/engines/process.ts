@@ -1,10 +1,13 @@
-/** What every engine that runs a local process needs: finding binaries, watching children, waiting on ports and sockets. */
+/** What every engine that runs a local process needs: finding binaries, watching and ending children, waiting on ports and sockets. */
 
 import { type ChildProcess, execFileSync } from "node:child_process";
+import { rmSync } from "node:fs";
 import { type AddressInfo, connect, createServer } from "node:net";
 import { delimiter, join } from "node:path";
+import { chromium } from "playwright-core";
 import { sleep } from "../core/format.ts";
 import { isFile } from "../core/fs.ts";
+import type { State } from "../storage/state.ts";
 
 export { isFile };
 
@@ -82,5 +85,57 @@ export async function reachable(port: number): Promise<boolean> {
     return response.ok;
   } catch {
     return false;
+  }
+}
+
+/** SIGTERM to a detached child's process group, then SIGKILL if it is still there after graceMs. */
+export async function terminateProcessGroup(pid: number, graceMs = 2000): Promise<void> {
+  try {
+    process.kill(-pid, "SIGTERM");
+  } catch {
+    // Already gone.
+  }
+  if (!(await exited(pid, graceMs))) {
+    // A browser slow to exit (a loaded machine) is still writing into its folder: end it, or the folder cannot go.
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      // Already gone.
+    }
+    await exited(pid, 2000);
+  }
+}
+
+/** The only way to close the Windows Chrome: the WSL pid is just the interop proxy. */
+async function closeOverCdp(port: number): Promise<boolean> {
+  try {
+    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 5000 });
+    try {
+      const cdp = await browser.newBrowserCDPSession();
+      await cdp.send("Browser.close").catch(() => {});
+    } finally {
+      await browser.close().catch(() => {});
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Ends a browser process of this machine (Chrome, the headless shell, or an engine's daemon) and its temporary folder. */
+export async function stopLocal(state: State): Promise<void> {
+  // A saved profile closes over CDP too, so Chrome writes its cookies before it exits.
+  if ((state.chrome === "windows" || state.saved_profile) && state.port) {
+    if (await closeOverCdp(state.port)) await exited(state.pid, 10_000); // Let Chrome finish writing first.
+  }
+  await terminateProcessGroup(state.pid, state.chrome === "windows" ? 5000 : 2000);
+  if (!state.saved_profile) {
+    // A temporary folder is only tidying: it may not fail the call, which has done what it was asked to
+    // (round of full test runs at once: ENOTEMPTY turned "the browser did not start" into a crash).
+    try {
+      rmSync(state.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {
+      // Left behind in the temporary folder.
+    }
   }
 }

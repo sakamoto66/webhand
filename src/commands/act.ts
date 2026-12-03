@@ -4,7 +4,7 @@ import { inForce, refusal } from "../agent/readonly.ts";
 import type { Args } from "../args.ts";
 import { Recorder } from "../core/metrics.ts";
 import { Decision, MutationUncertain, PolicyError, StalePage } from "../core/types.ts";
-import { COMPACT_RENDER_OPTIONS, render } from "../output.ts";
+import { COMPACT_RENDER_OPTIONS } from "../output.ts";
 import { actionSpace, resolve } from "../policies/base.ts";
 import * as session from "../storage/session.ts";
 import { BUDGET, FAILED, OK, print, STALE, UNCERTAIN } from "./context.ts";
@@ -17,6 +17,7 @@ import {
   hasRegionFilter,
   loggable,
   recordFindings,
+  renderForSession,
   requireSession,
   withoutRead,
 } from "./shared.ts";
@@ -125,16 +126,7 @@ async function performAct(
     }
     recordFindings(state, browser, recorder);
     if (!runAfter) {
-      print(
-        render(state.page, {
-          ...COMPACT_RENDER_OPTIONS,
-          compactRegions: !hasRegionFilter(state),
-          previous: state.last_render ?? null,
-          onBaseline: (b) => {
-            state.last_render = b;
-          },
-        }),
-      );
+      print(renderForSession(state, { ...COMPACT_RENDER_OPTIONS, compactRegions: !hasRegionFilter(state) }));
       session.save(state);
     }
     succeeded = true;
@@ -142,14 +134,7 @@ async function performAct(
     if (error instanceof StalePage) {
       state.attempt_unused = unused;
       state.page = await browser.observe();
-      const rendered = render(state.page, {
-        ...COMPACT_RENDER_OPTIONS,
-        compactRegions: !hasRegionFilter(state),
-        previous: state.last_render ?? null,
-        onBaseline: (b) => {
-          state.last_render = b;
-        },
-      });
+      const rendered = renderForSession(state, { ...COMPACT_RENDER_OPTIONS, compactRegions: !hasRegionFilter(state) });
       session.save(state);
       print(`STALE, nothing executed: ${error.message}\n${rendered}`);
       return STALE;

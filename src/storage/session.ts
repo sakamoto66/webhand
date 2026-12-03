@@ -9,37 +9,17 @@ import { resolveViewport, type Viewport } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import { quote, sleep } from "../core/format.ts";
 import { writeFileAtomic } from "../core/fs.ts";
-import * as workspace from "../core/workspace.ts";
 import { PROFILE_NAME } from "../engines/chrome.ts";
 import { engineFor } from "../engines/index.ts";
 import { alive, childExited, reachable } from "../engines/process.ts";
+import { DEFAULT_ID, file, home, id, tabPath, use } from "./session-paths.ts";
+import type { State } from "./state.ts";
 
 /** How long a browser may take to start. Tests set WEBHAND_STARTUP_MS higher: several suites at once load the machine. */
 const STARTUP_MS = Number(process.env.WEBHAND_STARTUP_MS) || 15_000;
 
-export { SessionError };
-
-// biome-ignore lint/suspicious/noExplicitAny: the session state is a JSON document shared by every command.
-export type State = Record<string, any>;
-
-export function home(): string {
-  return workspace.stateHome();
-}
-
-export const DEFAULT_ID = "default";
-const ID_PATTERN = /^[A-Za-z0-9_-]{1,40}$/;
-let currentId = DEFAULT_ID;
-
-/** Which session the commands that follow work on. Several can run at once, each with its own Chrome and state. */
-export function use(id: string = DEFAULT_ID): void {
-  if (!ID_PATTERN.test(id))
-    throw new SessionError(`Expected --id of letters, digits, - or _ (up to 40), got ${quote(id)}`);
-  currentId = id;
-}
-
-export function id(): string {
-  return currentId;
-}
+export type { State };
+export { DEFAULT_ID, home, id, SessionError, tabPath, use };
 
 /** The value of --id (or --id=ID) in the arguments, for callers that look at the session before main() does. */
 export function idFrom(argv: string[]): string {
@@ -50,18 +30,8 @@ export function idFrom(argv: string[]): string {
   return DEFAULT_ID;
 }
 
-/** The default session keeps the file names it always had. */
-function file(stem: string, extension = ""): string {
-  return join(home(), currentId === DEFAULT_ID ? `${stem}${extension}` : `${stem}-${currentId}${extension}`);
-}
-
 function path(): string {
   return file("session", ".json");
-}
-
-/** Where the tab the run is on is kept between commands. */
-export function tabPath(): string {
-  return file("tab");
 }
 
 export function load(): State | null {
@@ -100,7 +70,7 @@ export function lock(): () => void {
       const holder = Number.parseInt(readFileSync(target, "utf8"), 10);
       if (attempt > 0 || (Number.isInteger(holder) && holder !== process.pid && alive(holder))) {
         throw new SessionError(
-          `Session ${quote(currentId)} is busy: another webhand command is using it (pid ${holder}). Wait for it, or use another --id`,
+          `Session ${quote(id())} is busy: another webhand command is using it (pid ${holder}). Wait for it, or use another --id`,
         );
       }
       rmSync(target, { force: true });

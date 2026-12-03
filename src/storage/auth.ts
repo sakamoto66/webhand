@@ -12,7 +12,7 @@ import type { BrowserContext } from "playwright-core";
 import { SessionError } from "../core/errors.ts";
 import { quote } from "../core/format.ts";
 import { writeFileAtomic } from "../core/fs.ts";
-import { home } from "./session.ts";
+import { home } from "./session-paths.ts";
 
 export type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 

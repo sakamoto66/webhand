@@ -2,13 +2,12 @@
 
 import type { Args } from "../args.ts";
 import { logOnce, safeUrl } from "../core/metrics.ts";
-import { hostAllowed } from "../explore.ts";
 import * as session from "../storage/session.ts";
 import { FAILED, print } from "./context.ts";
 import { fileOption, idOption, valueOption } from "./options.ts";
 import { ANSWERABLE } from "./report.ts";
 import { commandRun } from "./run.ts";
-import { mergeValues, openPage, parseFiles, parseValues, requireSession, resolveCliUrl } from "./shared.ts";
+import { mergeValues, openPage, parseFiles, parseValues, requireSession, resolveSessionUrl } from "./shared.ts";
 import type { CommandDef } from "./types.ts";
 
 /** Claude answers Jev's question. The same attempt continues: history and budget are kept. */
@@ -22,17 +21,9 @@ async function commandAnswer(args: Args): Promise<number> {
     return FAILED;
   }
   if (args.url) {
-    const resolved = resolveCliUrl(args.url, state.chrome ?? "linux");
+    const resolved = resolveSessionUrl(args.url, state);
     if (!resolved.ok) {
       print(`REJECTED: ${resolved.reason}`);
-      return FAILED;
-    }
-    if (state.allowed_domains?.length && !hostAllowed(resolved.url, state.allowed_domains)) {
-      print(`REJECTED: --url is outside allowed_domains (${state.allowed_domains.join(", ")})`);
-      return FAILED;
-    }
-    if (state.explore && !hostAllowed(resolved.url, state.explore.allow)) {
-      print(`REJECTED: --url is outside --allow-domain (${state.explore.allow.join(", ")})`);
       return FAILED;
     }
     await openPage(state, resolved.url, true);

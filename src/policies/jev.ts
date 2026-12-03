@@ -7,9 +7,8 @@
 import { Agent, fetch as undiciFetch } from "undici";
 import { toJson } from "../core/format.ts";
 import {
-  type Action,
   type ClaimVerdict,
-  Decision,
+  type Decision,
   type HistoryEntry,
   type ModelCall,
   modelCall,
@@ -17,60 +16,28 @@ import {
   type Plan,
   type Policy,
   PolicyError,
-  type Value,
 } from "../core/types.ts";
-import { MATCH, NO, type Row } from "../scans/collect.ts";
-import { type Best, type Candidate, KEEP, NONE } from "../scans/compare.ts";
+import type { Row } from "../scans/collect.ts";
+import type { Best, Candidate } from "../scans/compare.ts";
 import type { FieldMatch, LabelView, LinkView } from "../scans/drilldown.ts";
-import { actionSpace, fileChoices, modelState, resolve, valueChoices } from "./base.ts";
+import { fileChoices, modelState, valueChoices } from "./base.ts";
 import { type Fetch, type Json, postJson, validateChoice, validateNoul } from "./jev-client.ts";
 import { estimateTokens, FIT_TRIES, fitChoose, OVER_LIMIT, requestSize, SHRINK, TOKEN_BUDGET } from "./jev-fit.ts";
+import { buildRecoveryQuestion, buildVerifyClaims, parseRecovery, parseVerifyClaims } from "./tasks/attempt.ts";
+import { ASK_WHOLE, chooseRequest, parseChoice, viewportSkipReason, visibleOnly } from "./tasks/choose.ts";
+import { buildDetailLink, buildFieldMatch, parseDetailLink, parseFieldMatch } from "./tasks/drilldown.ts";
 import {
-  buildBlockSelect,
   buildCollect,
   buildCompare,
-  buildDetailLink,
-  buildFieldMatch,
   buildMore,
-  buildNoulQuestions,
-  buildQuestions,
-  buildRecoveryQuestion,
-  buildVerifyClaims,
   compareState,
-  NO_VALUE,
-} from "./jev-questions.ts";
-import {
-  CLAIM_MET,
-  CLAIM_NOT_MET,
-  CLAIM_UNKNOWN,
-  ESCALATE,
-  NOT_VISIBLE,
-  OPERATIONS,
-  RECOVERY_STRATEGIES,
-} from "./prompts.ts";
+  parseCompare,
+  parseMatches,
+  parseMore,
+} from "./tasks/list.ts";
+import { buildBlockSelect, buildNoulQuestions, parseNouls } from "./tasks/read.ts";
 
 export { type Fetch, validateChoice, validateNoul };
-
-/** Viewport-first asks the whole page at once when fewer elements than this lie beyond the viewport. */
-const MIN_HIDDEN_ELEMENTS = 20;
-/** Answers to the viewport alone that elements beyond it could change. */
-const ASK_WHOLE: string[] = [NOT_VISIBLE, "BLOCKED", ESCALATE];
-const CLAIM_VERDICTS: ClaimVerdict[] = [CLAIM_MET, CLAIM_NOT_MET, CLAIM_UNKNOWN];
-
-/**
- * The page with the elements in the viewport only, and how many were left out. Scrolling and waiting are not offered:
- * an element that is not listed is asked for with the whole page, which offers both.
- */
-function visibleOnly(page: Page): Page {
-  const hidden = new Set<unknown>();
-  const actions = (page.actions ?? []).filter((action: Action) => {
-    if (action.kind === "scroll" || action.kind === "wait") return false;
-    if (!(action.kind in OPERATIONS) || !action.offscreen) return true;
-    hidden.add(action.node);
-    return false;
-  });
-  return { ...page, actions, hidden_elements: hidden.size };
-}
 
 export class JevPolicy implements Policy {
   name = "jev";
@@ -121,72 +88,43 @@ export class JevPolicy implements Policy {
     candidates: Candidate[],
   ): Promise<string> {
     const questions = buildCompare(plan, criterion, best, candidates);
-    const body = { model: this.model, state: compareState(page, plan), questions };
-    const result = await this.post(body, "compare");
-    const keys = [...candidates.map((item) => item.key), best ? KEEP : NONE];
-    return validateChoice(result?.answers?.compare ?? {}, keys).choice;
+    const answers = await this.ask(compareState(page, plan), questions, "compare");
+    return parseCompare(answers, best, candidates);
   }
 
   async more(page: Page, plan: Plan, control: string, candidates: Candidate[]): Promise<string> {
-    const body = { model: this.model, state: modelState(page, [], plan), questions: buildMore(control, candidates) };
-    const result = await this.post(body, "more");
-    const keys = [...candidates.map((item) => item.key), NONE];
-    return validateChoice(result?.answers?.more ?? {}, keys).choice;
+    const answers = await this.ask(modelState(page, [], plan), buildMore(control, candidates), "more");
+    return parseMore(answers, candidates);
   }
 
   async collect(page: Page, plan: Plan, criterion: string, rows: Row[]): Promise<Set<string>> {
-    const body = { model: this.model, state: compareState(page, plan), questions: buildCollect(criterion, rows) };
-    const answers = (await this.post(body, "collect")).answers ?? {};
-    const keys = new Set<string>();
-    for (const row of rows) {
-      if (validateChoice(answers[`item_${row.key}`] ?? {}, [MATCH, NO]).choice === MATCH) keys.add(row.key);
-    }
-    return keys;
+    const answers = await this.ask(compareState(page, plan), buildCollect(criterion, rows), "collect");
+    return parseMatches(answers, "item", rows);
   }
 
   async detailLink(row: string, links: LinkView[]): Promise<{ key: string; noul: number }> {
-    const body = { model: this.model, state: { row, links }, questions: buildDetailLink(links) };
-    const answers = (await this.post(body, "detail_link")).answers ?? {};
-    const noul = validateNoul(answers.has_detail_link);
-    const keys = links.map((link) => link.key);
-    const key = links.length > 1 ? validateChoice(answers.detail_link ?? {}, keys).choice : keys[0];
-    return { key, noul };
+    const answers = await this.ask({ row, links }, buildDetailLink(links), "detail_link");
+    return parseDetailLink(answers, links);
   }
 
   async matchFields(wanted: string[], labels: LabelView[]): Promise<Map<string, FieldMatch>> {
     const state = { field_names: labels.map((item) => item.label) };
-    const body = { model: this.model, state, questions: buildFieldMatch(wanted, labels) };
-    const answers = (await this.post(body, "match_fields")).answers ?? {};
-    const keys = labels.map((item) => item.key);
-    return new Map(
-      wanted.map((word, i) => {
-        const noul = validateNoul(answers[`field_${i + 1}_exists`]);
-        const key = labels.length > 1 ? validateChoice(answers[`field_${i + 1}`] ?? {}, keys).choice : keys[0];
-        return [word, { key, noul }];
-      }),
-    );
+    const answers = await this.ask(state, buildFieldMatch(wanted, labels), "match_fields");
+    return parseFieldMatch(answers, wanted, labels);
   }
 
   async verifyClaims(page: Page, plan: Plan, claims: string[]): Promise<Map<string, ClaimVerdict>> {
     const state = modelState(page, [], plan);
     delete state.elements; // Verification inspects URL, title, text, read layer, and regions only.
-    const body = { model: this.model, state, questions: buildVerifyClaims(plan, claims) };
-    const answers = (await this.post(body, "verify")).answers ?? {};
-    const verdicts = new Map<string, ClaimVerdict>();
-    claims.forEach((claim, i) => {
-      const choice = validateChoice(answers[`claim_${i + 1}`] ?? {}, CLAIM_VERDICTS).choice as ClaimVerdict;
-      verdicts.set(claim, choice);
-    });
-    return verdicts;
+    const answers = await this.ask(state, buildVerifyClaims(plan, claims), "verify");
+    return parseVerifyClaims(answers, claims);
   }
 
   async recover(page: Page, plan: Plan, history: HistoryEntry[]): Promise<{ strategy: string; confidence: number }> {
     const state = modelState(page, history, plan);
     delete state.elements;
-    const body = { model: this.model, state, questions: buildRecoveryQuestion(plan) };
-    const answers = (await this.post(body, "recover")).answers ?? {};
-    const parsed = validateChoice(answers.recovery ?? {}, Object.keys(RECOVERY_STRATEGIES));
-    return { strategy: parsed.choice, confidence: parsed.confidence };
+    const answers = await this.ask(state, buildRecoveryQuestion(plan), "recover");
+    return parseRecovery(answers);
   }
 
   async selectBlocks(
@@ -195,13 +133,8 @@ export class JevPolicy implements Policy {
     query: string,
     blocks: { key: string; text: string }[],
   ): Promise<Set<string>> {
-    const body = { model: this.model, state: compareState(page, plan), questions: buildBlockSelect(query, blocks) };
-    const answers = (await this.post(body, "select_blocks")).answers ?? {};
-    const keys = new Set<string>();
-    for (const block of blocks) {
-      if (validateChoice(answers[`block_${block.key}`] ?? {}, [MATCH, NO]).choice === MATCH) keys.add(block.key);
-    }
-    return keys;
+    const answers = await this.ask(compareState(page, plan), buildBlockSelect(query, blocks), "select_blocks");
+    return parseMatches(answers, "block", blocks);
   }
 
   async scoreNoul(
@@ -210,13 +143,14 @@ export class JevPolicy implements Policy {
     purpose = "noul",
   ): Promise<Map<string, number>> {
     if (!items.length) return new Map();
-    const body = { model: this.model, state, questions: buildNoulQuestions(items) };
-    const answers = (await this.post(body, purpose)).answers ?? {};
-    const scores = new Map<string, number>();
-    for (const item of items) {
-      scores.set(item.key, validateNoul(answers[item.key]));
-    }
-    return scores;
+    const answers = await this.ask(state, buildNoulQuestions(items), purpose);
+    return parseNouls(answers, items);
+  }
+
+  /** One request over a state, and its answers. */
+  private async ask(state: unknown, questions: Record<string, unknown>, purpose: string): Promise<Json> {
+    const body = { model: this.model, state, questions };
+    return (await this.post(body, purpose)).answers ?? {};
   }
 
   private async post(body: unknown, purpose: string, extra: Partial<ModelCall> = {}): Promise<Json> {
@@ -239,22 +173,15 @@ export class JevPolicy implements Policy {
     return isObject ? result : {};
   }
 
-  async choose(whole: Page, plan: Plan, history: HistoryEntry[]): Promise<Decision> {
-    return this.chooseVisibleFirst(whole, plan, history);
-  }
-
   /**
    * Viewport-first: asks about the elements in the viewport, and about the whole page only when the answer says
    * nothing listed serves. A page with few elements beyond the viewport, an address where that happened before,
    * or an address where a previous attempt replanned without navigating away is asked about whole at once.
    */
-  private async chooseVisibleFirst(whole: Page, plan: Plan, history: HistoryEntry[]): Promise<Decision> {
+  async choose(whole: Page, plan: Plan, history: HistoryEntry[]): Promise<Decision> {
     const first = visibleOnly(whole);
     const hidden = first.hidden_elements ?? 0;
-    let skipReason: string | null = null;
-    if (hidden < MIN_HIDDEN_ELEMENTS) skipReason = "few_hidden";
-    else if (this.missedViewport.has(whole.url)) skipReason = "missed_before";
-    else if (typeof whole.url === "string" && plan.whole_urls?.includes(whole.url)) skipReason = "replan_same_url";
+    const skipReason = viewportSkipReason(whole, plan, hidden, this.missedViewport);
     if (skipReason) {
       this.events.push({
         type: "context_visible",
@@ -283,27 +210,13 @@ export class JevPolicy implements Policy {
   private async chooseFrom(whole: Page, plan: Plan, history: HistoryEntry[]): Promise<Decision> {
     const values = valueChoices(plan);
     const files = fileChoices(plan);
-    const build = (page: Page) => {
-      const [, targets, controls] = actionSpace(page.actions);
-      const [questions, operations] = buildQuestions(
-        plan,
-        targets,
-        controls,
-        values,
-        Boolean(page.read),
-        Boolean(page.tabs),
-        files,
-        Boolean(page.hidden_elements),
-      );
-      return {
-        targets,
-        questions,
-        operations,
-        body: { model: this.model, state: modelState(page, history, plan), questions },
-      };
-    };
+    const { result, fitted } = await this.postFitted(whole, chooseRequest(this.model, plan, history, values, files));
+    return parseChoice(result.answers || {}, fitted, values, files);
+  }
+
+  /** Posts a choose request fitted to the budget; one Jev refuses as over its limit is fitted again, smaller. */
+  private async postFitted(whole: Page, build: ReturnType<typeof chooseRequest>) {
     let fitted = fitChoose(whole, build, this.budget);
-    let result: Json;
     const refused: NonNullable<ModelCall["refused"]> = [];
     for (let tries = 1; ; tries++) {
       const extra: Partial<ModelCall> = fitted.dropped
@@ -313,8 +226,8 @@ export class JevPolicy implements Policy {
       if (refused.length) extra.refused = refused;
       extra.request = requestSize(fitted);
       try {
-        result = await this.post(fitted.body, "choose", extra);
-        break;
+        const result: Json = await this.post(fitted.body, "choose", extra);
+        return { result, fitted };
       } catch (error) {
         const over = error instanceof PolicyError && String(error.diagnostic?.error ?? "").includes(OVER_LIMIT);
         if (!over) throw error;
@@ -326,36 +239,5 @@ export class JevPolicy implements Policy {
         fitted = fitChoose(whole, build, this.budget);
       }
     }
-    const { page, targets, operations } = fitted;
-    const answers = result.answers || {};
-    const operationAnswer = validateChoice(answers.operation ?? {}, Object.keys(operations));
-    const operation: string = operationAnswer.choice;
-    const confidences: number[] = [operationAnswer.confidence];
-    let target: string | null = null;
-    const candidates = targets.get(operation);
-    if (candidates) {
-      const targetAnswer = validateChoice(answers[`${operation.toLowerCase()}_target`] ?? {}, [
-        ...candidates.keys(),
-        NOT_VISIBLE,
-      ]);
-      target = targetAnswer.choice;
-      confidences.push(targetAnswer.confidence);
-      if (target === NOT_VISIBLE) {
-        return new Decision(NOT_VISIBLE, null, { confidence: Math.min(...confidences), wanted: operation });
-      }
-    }
-    const decision = resolve(page, operation, target);
-    if (operation === "TYPE_TEXT") {
-      const valueAnswer = validateChoice(answers.type_text_value ?? {}, [...values.keys(), NO_VALUE]);
-      confidences.push(valueAnswer.confidence);
-      if (valueAnswer.choice !== NO_VALUE) decision.text = (values.get(valueAnswer.choice) as Value).value;
-    }
-    if (operation === "UPLOAD_FILE") {
-      const fileAnswer = validateChoice(answers.upload_file_file ?? {}, [...files.keys(), NO_VALUE]);
-      confidences.push(fileAnswer.confidence);
-      if (fileAnswer.choice !== NO_VALUE) decision.text = (files.get(fileAnswer.choice) as Value).value;
-    }
-    decision.confidence = Math.min(...confidences);
-    return decision;
   }
 }

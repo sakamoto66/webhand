@@ -48,6 +48,9 @@ async function drill(
   const events: { type: string; fields: Record<string, unknown> }[] = [];
   const recorder = {
     call: () => {},
+    flushCalls: (source: { calls: unknown[] }) => {
+      source.calls.length = 0;
+    },
     event: (type: string, fields: Record<string, unknown>) => events.push({ type, fields }),
   } as unknown as Recorder;
   const later = [...more];

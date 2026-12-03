@@ -48,8 +48,7 @@ export function loadMore(
   return async (page) => {
     const items = await candidates(browser, page);
     const choice = items.length ? await chooser.more(page, plan, control, items) : NONE;
-    for (const call of chooser.calls) recorder.call(call);
-    chooser.calls.length = 0;
+    recorder.flushCalls(chooser);
     const chosen = items.find((item) => item.key === choice);
     if (!chosen && choice !== NONE) throw new PolicyError(`Choice ${choice} is not offered; nothing was pressed.`);
     if (!chosen) {

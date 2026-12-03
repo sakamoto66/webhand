@@ -60,36 +60,28 @@ export async function postJson(fetchJson: Fetch, key: string, body: unknown): Pr
   throw new PolicyError("Jev unavailable; no action executed.");
 }
 
+const isProbability = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1;
+
+/** The choice is one of the offered ids, every id has a probability, they add up to 1, and none beats the choice. */
+function isValidChoice(answer: Json, keys: Set<string>): boolean {
+  const probabilities = answer?.probabilities;
+  if (!probabilities || typeof probabilities !== "object" || Array.isArray(probabilities)) return false;
+  if (typeof answer.choice !== "string" || !keys.has(answer.choice)) return false;
+  const given = Object.keys(probabilities);
+  if (given.length !== keys.size || !given.every((k) => keys.has(k))) return false;
+  const values = Object.values(probabilities);
+  if (!values.every(isProbability) || !isProbability(answer.confidence)) return false;
+  if (Math.abs(values.reduce((a, b) => a + b, 0) - 1) >= 0.02) return false;
+  return probabilities[answer.choice] >= Math.max(...values) - 1e-6;
+}
+
 export function validateChoice(answer: Json, ids: Iterable<string>): Json {
-  const keys = new Set(ids);
-  let valid = false;
-  try {
-    const probabilities = answer.probabilities;
-    if (probabilities && typeof probabilities === "object" && !Array.isArray(probabilities)) {
-      const given = Object.keys(probabilities);
-      const values = Object.values(probabilities) as unknown[];
-      const numbers = [...values, answer.confidence];
-      const max = Math.max(...(values as number[]));
-      valid =
-        typeof answer.choice === "string" &&
-        keys.has(answer.choice) &&
-        given.length === keys.size &&
-        given.every((k) => keys.has(k)) &&
-        numbers.every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1) &&
-        Math.abs((values as number[]).reduce((a, b) => a + b, 0) - 1) < 0.02 &&
-        probabilities[answer.choice] >= max - 1e-6;
-    }
-  } catch {
-    valid = false;
-  }
-  if (!valid) throw new PolicyError("Invalid Jev response; no action executed.");
+  if (!isValidChoice(answer, new Set(ids))) throw new PolicyError("Invalid Jev response; no action executed.");
   return answer;
 }
 
 export function validateNoul(answer: Json): number {
   const n = answer && typeof answer === "object" && !Array.isArray(answer) ? answer.noul : null;
-  if (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 1) {
-    throw new PolicyError("Invalid Jev noul response; no action executed.");
-  }
+  if (!isProbability(n)) throw new PolicyError("Invalid Jev noul response; no action executed.");
   return n;
 }
