@@ -77,7 +77,7 @@ hooks/               Claude Code の `hooks.json` と共通スクリプト `ask-
 .claude-plugin/      Claude Code プラグイン／マーケットプレイス設定
 .antigravity-plugin/ Antigravity ネイティブプラグイン設定
 .codex-plugin/       Codex プラグイン設定
-.agents/             Codex マーケットプレイス設定と研究用スキル（`.claude/skills/` からシンボリックリンク）
+.agents/             Codex マーケットプレイス設定とリポジトリ専用スキル（研究とリファクタリング。`.claude/skills/` からシンボリックリンク）
 .webhand/services/   このリポジトリ自身の手順書
 research/            研究専用エントリポイント（`webhand.ts`, `tasks.ts`, `batch.ts`, `smoke.ts`, `progress.ts`, `webarena/`）。配布外
 tasks/               独立検証 `verify()` つき研究タスクとローカル HTML フィクスチャ。配布外

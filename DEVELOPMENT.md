@@ -77,7 +77,7 @@ hooks/               Claude Code `hooks.json` and shared `ask-allow-control.mjs`
 .claude-plugin/      Claude Code plugin and marketplace manifests
 .antigravity-plugin/ Antigravity native plugin manifest
 .codex-plugin/       Codex plugin manifest
-.agents/             Codex marketplace manifest and research-only skills (`.claude/skills/` symlinks here)
+.agents/             Codex marketplace manifest and repository-only skills (research and refactoring; `.claude/skills/` symlinks here)
 .webhand/services/   this repository's own runbooks
 research/            research-only entry points (`webhand.ts`, `tasks.ts`, `batch.ts`, `smoke.ts`, `progress.ts`, `webarena/`); not shipped
 tasks/               research tasks with independent `verify()` and local HTML fixtures; not shipped
