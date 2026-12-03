@@ -25,6 +25,7 @@ import {
   ESCALATE_RULES,
   INSTRUCTION_RULES,
   NEXT_ACTION_WHOLE,
+  OFFSCREEN_TABLES_RULES,
   TARGET,
 } from "../src/policies/prompts.ts";
 import { ScriptedPolicy } from "../src/policies/scripted.ts";
@@ -870,6 +871,24 @@ test("buildQuestions keeps operation rules on operation and scopes target rules 
   const [ctxQuestions] = buildQuestions(withContext, targets, controls, new Map()) as [any, unknown];
   expect(ctxQuestions.click_target.instructions.rules).toContain(COMPARED_RULES);
   expect(ctxQuestions.click_target.instructions.rules).toContain(INSTRUCTION_RULES);
+});
+
+test("rows of tables beyond the viewport reach Jev's state and rules only when the page has them", () => {
+  const tables = { text: "## table 1 (1 of 3 rows beyond the viewport)\n@ below 100px\nA | 1", chars: [61, 61] };
+  const withTables = { ...PAGE, offscreen_tables: { ...tables, extra: "not passed" } };
+  expect((modelState(withTables, [], PLAN) as { page: Record<string, unknown> }).page.offscreen_tables).toEqual(tables);
+  expect((modelState(PAGE, [], PLAN) as { page: Record<string, unknown> }).page).not.toHaveProperty("offscreen_tables");
+
+  const [, targets, controls] = actionSpace(PAGE.actions);
+  const rulesOf = (offscreenTables: boolean, reading = false) =>
+    // biome-ignore lint/suspicious/noExplicitAny: inspecting question structure.
+    (buildQuestions(PLAN, targets, controls, new Map(), reading, false, new Map(), false, offscreenTables) as any)[0]
+      .operation.instructions.rules as string;
+  expect(rulesOf(true)).toContain(OFFSCREEN_TABLES_RULES);
+  expect(rulesOf(false)).not.toContain(OFFSCREEN_TABLES_RULES);
+  expect(rulesOf(true, true).indexOf(OFFSCREEN_TABLES_RULES)).toBeGreaterThan(0);
+  // The existing rule on page text is kept as it is.
+  expect(rulesOf(true)).toContain("Page text covers only the visible viewport;");
 });
 
 test("modelState omits null text and current-page url in action_history while preserving non-empty differences", () => {

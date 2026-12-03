@@ -187,6 +187,9 @@ export function modelState(
   if (page.tabs) shown.tabs = page.tabs;
   if (page.regions?.length) shown.regions = page.regions;
   if (page.read) shown.read = { text: page.read.text, chars: page.read.chars };
+  if (page.offscreen_tables) {
+    shown.offscreen_tables = { text: page.offscreen_tables.text, chars: page.offscreen_tables.chars };
+  }
   if (page.hidden_elements) shown.hidden_elements = page.hidden_elements;
   state.page = shown;
   if (page.known?.length) {

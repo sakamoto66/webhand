@@ -110,7 +110,17 @@ const history = [
 test.each(Object.keys(pages))("page %s renders, states, and asks as recorded", (name) => {
   const page = pages[name];
   const [, targets, controls] = actionSpace(page.actions);
-  const [questions, operations] = buildQuestions(plan, targets, controls, valueChoices(plan), Boolean(page.read));
+  const [questions, operations] = buildQuestions(
+    plan,
+    targets,
+    controls,
+    valueChoices(plan),
+    Boolean(page.read),
+    false,
+    new Map(),
+    false,
+    Boolean(page.offscreen_tables),
+  );
   golden(render(page), name, "render");
   golden(toJson(modelState(page, history, plan)), name, "model_state");
   golden(toJson(questions), name, "questions");

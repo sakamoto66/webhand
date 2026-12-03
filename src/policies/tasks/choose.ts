@@ -14,6 +14,7 @@ import {
   NEXT_ACTION_WHOLE,
   NOT_VISIBLE,
   NOT_VISIBLE_HELP,
+  OFFSCREEN_TABLES_RULES,
   OPERATION_HELP,
   OPERATIONS,
   READ_RULES_WHOLE,
@@ -57,6 +58,8 @@ export function viewportSkipReason(whole: Page, plan: Plan, hidden: number, miss
 export interface ChooseOptions {
   /** The page has a read layer. */
   reading?: boolean;
+  /** The page has rows of tables beyond the viewport. */
+  offscreenTables?: boolean;
   /** More than one tab is open. */
   tabbed?: boolean;
   files?: Map<string, Value>;
@@ -113,12 +116,19 @@ export function chooseQuestions(
   targets: Targets,
   controls: Controls,
   values: Map<string, Value>,
-  { reading = false, tabbed = false, files = new Map(), visibleFirst = false }: ChooseOptions = {},
+  {
+    reading = false,
+    offscreenTables = false,
+    tabbed = false,
+    files = new Map(),
+    visibleFirst = false,
+  }: ChooseOptions = {},
 ): [Record<string, unknown>, Record<string, string>] {
   const brief = taskBrief(plan);
   const rules = [
     visibleFirst ? NEXT_ACTION_VISIBLE_FIRST : NEXT_ACTION_WHOLE,
     ...(reading ? [READ_RULES_WHOLE] : []),
+    ...(offscreenTables ? [OFFSCREEN_TABLES_RULES] : []),
     ...(tabbed ? [TAB_RULES] : []),
     ...planRules(plan),
     ESCALATE_RULES,
@@ -162,6 +172,7 @@ export function chooseRequest(
     const [elements, targets, controls] = actionSpace(page.actions);
     const [questions, operations] = chooseQuestions(plan, targets, controls, values, {
       reading: Boolean(page.read),
+      offscreenTables: Boolean(page.offscreen_tables),
       tabbed: Boolean(page.tabs),
       files,
       visibleFirst: Boolean(page.hidden_elements),
