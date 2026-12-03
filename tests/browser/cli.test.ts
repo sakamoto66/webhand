@@ -242,7 +242,10 @@ async function blockedRun(): Promise<void> {
 
 test("the whole plan is only logged as host_plan: after the plan on start and replan, never to Jev", async () => {
   const first = ["--stage", "jev: STAGEMARK filter; done when STAGEMARK is shown", "--requirement", "REQMARK unit"];
-  await begin(...first);
+  const started = await research("start", "--task", "hotel_filter", "--value", "Destination=Lisbon", ...first);
+  expect(started.code).toBe(OK);
+  expect(started.out).toContain("NEXT: webhand run");
+  expect(started.out).not.toMatch(/STAGEMARK|REQMARK/);
   await blockedRun();
   const replanned = await cli(
     "replan",
@@ -308,6 +311,14 @@ test("a --stage that does not parse is REJECTED, and nothing is saved or logged"
   const replan = await cli("replan", "--reason", "x", "--step", "Other", "--stage", "robot: go; output: y");
   expect(replan.code).toBe(FAILED);
   expect(replan.out).toContain("REJECTED: --stage");
+  expect(JSON.stringify(session.load())).toBe(saved);
+  expect(events().filter((e) => e.type !== "handoff")).toEqual(logged);
+
+  // A valid --stage on a replan refused for another reason is not logged either.
+  const both = ["--url", "http://localhost/x", "--restart", "--stage", "jev: go; output: y"];
+  const refusedReplan = await cli("replan", "--reason", "x", ...both);
+  expect(refusedReplan.code).toBe(FAILED);
+  expect(refusedReplan.out).toContain("REJECTED: use --url or --restart, not both");
   expect(JSON.stringify(session.load())).toBe(saved);
   expect(events().filter((e) => e.type !== "handoff")).toEqual(logged);
 });
