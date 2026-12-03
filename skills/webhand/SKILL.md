@@ -32,6 +32,7 @@ Run `webhand catalog`. It prints a compact summary of known services (descriptio
 
 - When a classification word is not settled by the service information or the page's columns and attributes ("product type" where the page has both a category and a format column), ask the user which is meant. Never substitute another attribute.
 - Plan by stage, each with an owner and an output: Jev operates (reach, search, filter, period), `webhand extract` reads, you compute, and you check the result against the requirements and answer. Done means every row, column and period needed was obtained, not only that something was read. With several stages, show this plan before starting.
+- Record this whole plan in the run log: on `start`, one `--stage "OWNER: WHAT; done when CONDITION"` (or `"...; output: OUTPUT"`) per stage, OWNER being `jev`, `extract`, `agent` or `person`, including the stages left before `finish` that Jev does not do (extract, your computing, checking and answering), and one `--requirement "TEXT"` per requirement broken down above. When the stages change, give all of both again on `replan`. Jev never sees them, but the log keeps them: write no secrets or personal information, so name an input value, never quote it.
 - To read and compute, follow sections 3 (extract) and 4 (compute; never left to Jev) of the `webhand-extract` skill (`../webhand-extract/SKILL.md`), and report the evidence its section 5 lists; its read-only and other rules do not apply here. Extract the whole range before `finish`, which closes the browser. If running the script is refused, give no result beyond what can be checked by hand, and say so.
 
 From the request and the catalog, write:
@@ -62,7 +63,7 @@ Ask the user (using your question tool if available), unless the request already
 ## 3. Start and run
 
 ```
-webhand start --goal "..." --url "..." --step "..." --step "[person] Sign in" --value "氏名=..." --service SERVICE --session new --run
+webhand start --goal "..." --url "..." --step "..." --step "[person] Sign in" --value "氏名=..." --stage "jev: ...; done when ..." --stage "agent: ...; output: ..." [--requirement "..."] --service SERVICE --session new --run
 ```
 
 Add `--run` to `start` (or `replan` / `act`) to hand straight to Jev in the same command without an extra round trip; leave `--run` out and follow with `webhand run` when you want to inspect the start page first. Add `--headed` when there are `[person]` steps, when the goal may stop at something only the user can do (signing in, paying, a CAPTCHA, as an order or an account page often does), or when the user wants to watch. Without it the user cannot see the window to do their part. With `--runbook`, `--goal`, `--url`, and the steps come from the runbook unless you give them.
@@ -86,7 +87,7 @@ Add `--run` to `start` (or `replan` / `act`) to hand straight to Jev in the same
 When an attempt falls short, read the actions and page printed, decide why, and start the next attempt:
 
 ```
-webhand replan --reason "Search was never submitted; Find stays must be pressed" [--step ...] [--value ...] [--focus ...] [--skip ...] [--restart] --run
+webhand replan --reason "Search was never submitted; Find stays must be pressed" [--step ...] [--stage ... --requirement ...] [--value ...] [--focus ...] [--skip ...] [--restart] --run
 ```
 
 `--reason` reaches Jev, so state the fact it missed. A reason alone often does not change what Jev does next: also rewrite the steps with `--step`, putting what not to do first into the first step and the visible condition into the step that went wrong too early. For `--focus`/`--skip`, `--compare`, `--collect`, or `--more` on `replan`, read `references/advanced-options.md`. When Jev scrolled up and down on a long page looking for something, add `--read KIND` for that attempt; omitting `--read` on `replan` clears an earlier `--read` (`--read none` also clears a service/runbook read). Use `--restart` to open the start URL again when the page is in a bad state; leave it out to continue from the current page. Do not restart after something was submitted on a real service. `replan` starts the next attempt only when something ran in the current one (`run`, `act`, or `drilldown --more`, however it ended); before that it revises the plan and the attempt stays the same, so you may look at the start page first. `replan` refuses after the attempt limit (3 by default); then finish `blocked`.
