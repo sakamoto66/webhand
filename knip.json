@@ -12,6 +12,7 @@
     "research/auto-answer.ts",
     "research/batch/agents/pi-deny.ts",
     "research/shared.ts",
+    "research/batch-sessions.ts",
     "tasks/*.ts",
     "scripts/*.ts",
     "tests/**/*.test.ts"

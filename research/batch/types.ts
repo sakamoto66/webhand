@@ -28,6 +28,16 @@ export interface TaskGuard {
   commands: { regex: string; glob: string }[];
 }
 
+/** One task session of a run: its log, and what its run_end says (null without one). */
+export interface Session {
+  log: string;
+  status: string | null;
+  verified: boolean | null;
+  /** The browser actions: run_end's count, else the step lines written so far. */
+  actions: number;
+  run_end: boolean;
+}
+
 export interface TaskSource {
   kind: string;
   /** The namespace before `/`; null handles bare names (a tasks/ name). */
@@ -46,6 +56,8 @@ export interface TaskSource {
   env(job: Job, options: Options): Record<string, string>;
   /** The run logs to watch: one per started run. */
   logs(job: Job, home: string, out: string): string[];
+  /** Every session of a run, for MULTI_SESSION; absent when they are not counted. */
+  sessions?(job: Job, home: string): Session[];
   /** Directories the managed browser should mount for this task. */
   fixtures?(job: Job): string[];
   /** Null or absent when the run needs no extra guard. */

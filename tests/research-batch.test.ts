@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { reply } from "../research/auto-answer.ts";
 import piDeny from "../research/batch/agents/pi-deny.ts";
 import { batch, type Deps, detectCallerAgent } from "../research/batch.ts";
+import { batchSessions } from "../research/batch-sessions.ts";
 import { acquireResearchWeb, downResearchWeb } from "../research/web.ts";
 import { idleProcess, inDirectory, processAlive, processGone, readEvents, tmpPath } from "./helpers.ts";
 
@@ -880,6 +881,111 @@ describe("research/batch.ts", () => {
     expect(deny.paths).toContain(webarenaOut);
     expect(deny.commands).not.toContain(webarenaOut);
     expect(deny.patterns).toContain("eval_result\\.json");
+  });
+});
+
+describe("research/batch.ts sessions of a run", () => {
+  const step = { type: "step" };
+  const homeIn = (command: string) => /'WEBHAND_HOME=([^']+)'/.exec(command)?.[1] as string;
+  const session = (home: string, stamp: string, ...lines: unknown[]) =>
+    write(join(home, "runs", stamp, "hotel_filter.jsonl"), { type: "run_start" }, ...lines);
+  const end = (verified: boolean, actions: number) => ({ type: "run_end", status: "done", verified, actions });
+
+  /** A batch whose runs leave one finished session, then what `more` adds at the given herdr command. */
+  async function run(out: string, at: "run" | "close", more: (home: string) => void) {
+    const herdr = fake({});
+    let home = "";
+    const deps: Deps = {
+      ...herdr.deps,
+      herdr(call) {
+        const result = herdr.deps.herdr(call);
+        if (call[1] === "run" && call[3].includes("'claude'")) {
+          home = homeIn(call[3]);
+          session(home, "1", step, end(false, 1));
+          if (at === "run") more(home);
+        }
+        // The run's pane closes after its line is written.
+        if (call[1] === "close" && at === "close" && home) {
+          more(home);
+          home = "";
+        }
+        return result;
+      },
+    };
+    await batch(args(out), deps);
+    return { row: readEvents(join(out, "results.jsonl"))[0], output: herdr.output };
+  }
+
+  it("keeps the result of the first run_end and records every session of the task", async () => {
+    const out = tmpPath();
+    const { row, output } = await run(out, "run", (home) => {
+      session(home, "2", step, step, end(true, 2));
+      write(join(home, "runs", "3", "adhoc.jsonl"), { type: "run_start" }, end(true, 0));
+    });
+    expect(row).toMatchObject({
+      verified: false,
+      status: "done",
+      log: join(row.home, "runs", "1", "hotel_filter.jsonl"),
+    });
+    expect(row.sessions).toEqual([
+      { log: row.log, status: "done", verified: false, actions: 1, run_end: true },
+      {
+        log: join(row.home, "runs", "2", "hotel_filter.jsonl"),
+        status: "done",
+        verified: true,
+        actions: 2,
+        run_end: true,
+      },
+    ]);
+    expect(output).toContain("VERIFIED 0/1 (0%)");
+    expect(output.join("\n")).toContain("MULTI_SESSION 1/1");
+  });
+
+  it("records a session without run_end that starts after the line was written", async () => {
+    const { row, output } = await run(tmpPath(), "close", (home) => session(home, "2", step));
+    expect(row.verified).toBe(false);
+    expect(row.sessions[1]).toMatchObject({ status: null, verified: null, actions: 1, run_end: false });
+    expect(output.join("\n")).toContain("MULTI_SESSION 1/1");
+    expect(output.join("\n")).toContain("no run_end actions=1");
+  });
+
+  it("does not count webhand query's adhoc.jsonl as a session", async () => {
+    const { row, output } = await run(tmpPath(), "run", (home) =>
+      write(join(home, "runs", "2", "adhoc.jsonl"), { type: "run_start" }),
+    );
+    expect(row.sessions).toHaveLength(1);
+    expect(output.join("\n")).toContain("MULTI_SESSION 0/1");
+  });
+
+  it("reads a finished folder again without writing it, counting what it cannot read as unchecked", async () => {
+    const out = tmpPath();
+    const { row } = await run(out, "run", () => {});
+    session(row.home, "2", end(true, 0)); // After the batch ended.
+    const old = (task: string, n: number, log: string | null) => ({ task, n, model: "m", verified: null, log });
+    const home = (name: string) => join(out, "homes", name);
+    // Rows from before `home`: found by the log's path, by the only folder of that name, or not at all.
+    session(home("hotel_filter-2-0000000a"), "1", end(true, 1));
+    session(home("hotel_filter-3-0000000b"), "1", end(true, 1));
+    session(home("hotel_filter-3-0000000b"), "2", end(true, 1));
+    for (const name of ["hotel_filter-4-0000000c", "hotel_filter-4-0000000d"]) session(home(name), "1", end(true, 1));
+    const results = join(out, "results.jsonl");
+    const lines = [
+      row,
+      // A log path from before the folder was moved.
+      old("hotel_filter", 2, "/moved/homes/hotel_filter-2-0000000a/runs/1/hotel_filter.jsonl"),
+      old("hotel_filter", 3, null),
+      old("hotel_filter", 4, null),
+      old("webarena_0", 1, null),
+    ];
+    write(results, ...lines);
+    const before = readFileSync(results, "utf8");
+    const output: string[] = [];
+    batchSessions([out], (text) => output.push(text));
+    expect(output.join("\n")).toContain("MULTI_SESSION 2/3");
+    expect(output).toContain("SESSIONS_UNCHECKED 1 run(s): no session log read");
+    expect(output).toContain("WEBARENA_SKIPPED 1 run(s): their sessions are not counted");
+    expect(readFileSync(results, "utf8")).toBe(before);
+    expect(() => batchSessions([tmpPath()], () => {})).toThrow("No results.jsonl");
   });
 });
 
