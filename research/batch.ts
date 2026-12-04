@@ -12,7 +12,10 @@
  * Pi -> pi, else claude). When --model is omitted, claude and agy use their default model; opencode uses the model its
  * caller's session has selected when the batch starts (from /api/session/{OPENCODE_SESSION_ID}). Opencode without a
  * caller session, and pi, pass no model unless one is named.
- * --serial names the tasks that run one at a time after all the others (those that change data a site shares).
+ * All batches of the machine together keep at most three runs under way, in the order the batches started; --parallel
+ * (at most 3) is a batch's own limit within that (research/batch/registry.ts).
+ * --serial names the tasks that run after all the others of the batch, each alone on the machine's queue (those that
+ * change data a site shares).
  * It stops on uncommitted files, and when DIR/results.jsonl or the next run is not on the commit it started on.
  *
  * The pieces live in research/batch/ (types, specs, shared, detect, agents/<name>, runner, deps, cli), one file per agent

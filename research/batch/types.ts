@@ -38,6 +38,13 @@ export interface Session {
   run_end: boolean;
 }
 
+interface RunContext {
+  parallel: number;
+  serial: boolean;
+  firstOfKind: boolean;
+  others: number;
+}
+
 export interface TaskSource {
   kind: string;
   /** The namespace before `/`; null handles bare names (a tasks/ name). */
@@ -63,10 +70,11 @@ export interface TaskSource {
   /** Null or absent when the run needs no extra guard. */
   guard?(job: Job, env: Record<string, string>, out: string): TaskGuard | null;
 
-  /** Before the first pane starts, once per source. */
-  beforeAll?(jobs: Job[], deps: Deps): void;
-  /** Before each run; `firstOfKind` is true for the first run of this source. */
-  beforeRun?(job: Job, context: { parallel: number; serial: boolean; firstOfKind: boolean }, deps: Deps): void;
+  /**
+   * Before each run, while no batch can start another one. `firstOfKind` is true for the batch's first run of this
+   * source; `others` counts the runs of this source that are under way in any batch.
+   */
+  beforeRun?(job: Job, context: RunContext, deps: Deps): void;
   /** After all runs: scores and summary lines, in report order. */
   afterAll?(jobs: Job[], rows: Json[], out: string, deps: Deps): string[];
   resultLine(row: Json): string;
@@ -93,6 +101,8 @@ export interface ProcessInfo {
 }
 
 export interface Deps {
+  /** The database of the machine's batches: the run queue and what each batch has done. */
+  registry(): string;
   herdr(args: string[]): string;
   /** Starts a guard that sends `key` to the panes still added to it when the batch's process ends, however it ends. */
   guardPanes(key: string): PaneGuard;

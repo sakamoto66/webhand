@@ -9,6 +9,7 @@ import { reapSession } from "../session-reaper.ts";
 import { releaseResearchWeb } from "../web.ts";
 import { AGENT_CHOICES, agentFor } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
+import { MAX_RUNNING, register, type Ticket } from "./registry.ts";
 import { agentVersion, cleanCommit, openPanes, runTask } from "./runner.ts";
 import { refreshSessions, saveKey, trySessions } from "./sessions.ts";
 import { jsonLines, list } from "./shared.ts";
@@ -45,15 +46,21 @@ function readOptions(argv: string[], deps: Deps) {
   // Snapshot when verification starts, so the children use the model the parent has selected right now.
   const model = values.model ?? (agent === "opencode" ? deps.parentModel() : adapter.defaultModel);
   const repeat = Number(values.repeat);
-  const parallel = Number(values.parallel);
+  const asked = Number(values.parallel);
   const positive = (n: number) => Number.isInteger(n) && n >= 1;
   const given = [values.tasks, values.webarena].filter(Boolean).length;
   // An agent with a default model needs one; opencode omits it unless the caller names one.
   const needsModel = adapter.defaultModel !== null;
-  if (given === 0 || !values.out || !positive(repeat) || !positive(parallel) || (needsModel && !model))
+  if (given === 0 || !values.out || !positive(repeat) || !positive(asked) || (needsModel && !model))
     throw new Error(USAGE);
   const specs = [...split(values.tasks), ...split(values.webarena).map((id) => `webarena/${id}`)];
   if (specs.length === 0) throw new Error(USAGE);
+  const parallel = Math.min(asked, MAX_RUNNING);
+  if (asked > MAX_RUNNING) {
+    deps.out(
+      `NOTE: --parallel ${asked} is ${MAX_RUNNING}: no more than ${MAX_RUNNING} runs are under way over all batches`,
+    );
+  }
   return { adapter, agent, model, full, repeat, parallel, specs, serial: values.serial, out: values.out };
 }
 
@@ -140,22 +147,21 @@ interface Batch {
   guard: PaneGuard | null;
 }
 
+/** A new home for every run, so a log left by an interrupted run is never taken for this one. */
+const newHome = (out: string, { job, key }: Queued) =>
+  join(out, "homes", `${job.task}-${key.n}-${randomUUID().slice(0, 8)}`);
+
 /** One queued run in a pane: records its line in results.jsonl. */
 async function runQueued(
   batch: Batch,
   { job, key }: Queued,
   pane: string,
   serial: boolean,
-  firstOfKind: Set<string>,
-): Promise<string> {
-  const { adapter, model, full, parallel, out, results, commit, profile, rows, deps, guard } = batch;
+  home: string,
+): Promise<void> {
+  const { adapter, model, full, out, results, commit, profile, rows, deps, guard } = batch;
   const agent = adapter.name;
   const source = sourceFor(job.kind);
-  const first = !firstOfKind.has(job.kind);
-  firstOfKind.add(job.kind);
-  source.beforeRun?.(job, { parallel, serial, firstOfKind: first }, deps);
-  // A new home for every run, so a log left by an interrupted run is never taken for this one.
-  const home = join(out, "homes", `${job.task}-${key.n}-${randomUUID().slice(0, 8)}`);
   if (cleanCommit(deps) !== commit) throw new Error(`HEAD moved from ${commit} during the batch. Stopped.`);
   deps.out(`RUN ${job.task} #${key.n} (${profile})`);
   const version = agentVersion(adapter, deps);
@@ -175,7 +181,6 @@ async function runQueued(
   deps.out(`  ${job.task} #${key.n} ${source.resultLine(row)} end_reason=${row.end_reason} blocked=${row.blocked}`);
   if (row.restarts > 0) deps.out(restartWarning(row));
   rows.push(row);
-  return home;
 }
 
 /**
@@ -208,40 +213,89 @@ async function cleanLeftSessions(home: string, deps: Deps): Promise<void> {
   }
 }
 
-/** Runs the queued runs in a new herdr tab, in parallel, then those that have to run one at a time. */
-async function runPending(batch: Batch, all: Job[], queued: Queued[], later: Queued[]): Promise<void> {
+const QUEUE_POLL_MS = 2_000;
+
+/** Asks until `take` gets a run or there is none left to ask for, saying once why it waits. */
+async function waitTurn(take: () => Ticket | null, told: () => void, deps: Deps): Promise<boolean> {
+  for (;;) {
+    const ticket = take();
+    if (!ticket) return false;
+    if (ticket.started) return true;
+    if (ticket.running > 0) told();
+    await deps.sleep(QUEUE_POLL_MS);
+  }
+}
+
+/**
+ * Runs the queued runs, in parallel, then those that have to run one at a time, each when the machine's queue gives it
+ * a slot. The herdr tab is made when the first run gets one.
+ */
+async function runPending(batch: Batch, queued: Queued[], later: Queued[]): Promise<void> {
   const { adapter, parallel, out, deps } = batch;
   const pending = [...queued, ...later];
   if (pending.length === 0) return;
-  for (const source of TASK_SOURCES) {
-    const jobs = all.filter((job) => job.kind === source.kind);
-    if (jobs.length > 0) source.beforeAll?.(jobs, deps);
-  }
+  const registration = register(
+    deps.registry(),
+    { out, cwd: process.cwd(), agent: adapter.name, model: batch.model, commit: batch.commit, parallel },
+    pending.map((one) => ({ task: one.job.task, n: one.key.n, kind: one.job.kind, serial: later.includes(one) })),
+  );
   const firstOfKind = new Set<string>();
   const since = new Date(deps.now()).toISOString();
   const names = pending.map(({ job }) => job.task).join(",");
   const board = ["node", "research/progress.ts", "--tasks", names, "--since", since, "--dir", out];
-  const panes = openPanes(Math.min(parallel, pending.length), board, deps);
-  batch.guard = adapter.interruptKey ? deps.guardPanes(adapter.interruptKey) : null;
+  const count = Math.min(parallel, pending.length);
+  let panes: ReturnType<typeof openPanes> | null = null;
   let failure: unknown = null;
+  let waiting = false;
+  const told = () => {
+    if (!waiting) deps.out("WAIT: queued behind runs under way; the next run starts when a slot is free");
+    waiting = true;
+  };
   /** Takes the next run until the queue is empty, or until any slot has stopped the batch. */
   const work = async (queue: Queued[], slot: number) => {
     while (!failure && queue.length > 0) {
-      const next = queue.shift() as Queued;
       try {
+        let taken: Queued | null = null;
+        // The run leaves the queue as it gets its slot, so another worker cannot ask for it again.
+        const take = (others: number) => {
+          taken = queue.shift() as Queued;
+          const { kind } = taken.job;
+          const context = { parallel, serial: queue === later, firstOfKind: !firstOfKind.has(kind), others };
+          firstOfKind.add(kind);
+          sourceFor(kind).beforeRun?.(taken.job, context, deps);
+        };
+        const ask = () =>
+          failure || queue.length === 0 ? null : registration.tryStart(pending.indexOf(queue[0]), take);
+        if (!(await waitTurn(ask, told, deps))) return;
+        const next = taken as unknown as Queued;
+        const seq = pending.indexOf(next);
+        const home = newHome(out, next);
+        registration.home(seq, home);
+        if (!panes) {
+          panes = openPanes(count, board, deps);
+          batch.guard = adapter.interruptKey ? deps.guardPanes(adapter.interruptKey) : null;
+        }
         panes.ensure(slot);
-        const home = await runQueued(batch, next, panes.slots[slot], queue === later, firstOfKind);
+        await runQueued(batch, next, panes.slots[slot], queue === later, home);
         panes.renew(slot);
         await cleanLeftSessions(home, deps);
+        // After the run's browsers are gone.
+        registration.finish(seq);
       } catch (caught) {
         failure = caught;
+        // At once, so that the places of the runs this batch will not make do not hold back other batches.
+        registration.giveUp();
       }
     }
   };
-  await Promise.all(panes.slots.map((_, slot) => work(queued, slot)));
-  await work(later, 0);
+  try {
+    await Promise.all(Array.from({ length: count }, (_, slot) => work(queued, slot)));
+    await work(later, 0);
+  } finally {
+    registration.end(failure ? "stopped" : "finished");
+  }
   batch.guard?.end();
-  panes.closeSlots();
+  (panes as ReturnType<typeof openPanes> | null)?.closeSlots();
   if (failure) throw failure;
 }
 
@@ -316,7 +370,7 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
   const profile = adapter.profile(full);
   const { rows, queued, later } = planRuns(all, repeat, serial, existing, { agent, profile, model });
   const state: Batch = { adapter, model, full, parallel, out, results, commit, profile, rows, deps, guard: null };
-  await runPending(state, all, queued, later);
+  await runPending(state, queued, later);
   recordLateSessions(state, all);
   recordLateRestarts(state);
   report(state, all);
