@@ -406,6 +406,11 @@ test("Claude's override lets Jev continue the attempt", async () => {
   expect(state.history.map((s: Record<string, unknown>) => [s.decided_by, s.action])).toEqual([
     ["claude", "Free cancellation"],
   ]);
+  // Replanning with no outcome (the host stepped in itself): Jev's note names no particular host.
+  expect((await cli("replan", "--reason", "Another way")).code).toBe(OK);
+  ScriptedJev.moves = [["DONE", null, null]];
+  await cli("run");
+  expect(ScriptedJev.plans.at(-1)?.notes).toEqual(["Attempt 1 ended with HOST_STOPPED. Host agent: Another way"]);
 });
 
 test("the attempt budget returns to Claude", async () => {

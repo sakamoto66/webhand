@@ -164,7 +164,7 @@ function reviseAttempt(args: Args, state: session.State, url: string | null): vo
 /** Closes the attempt that ended and opens the next: the outcome, Claude's reason, and the new plan, saved and logged. */
 function startNextAttempt(args: Args, state: session.State, url: string | null): void {
   const plan = state.plan;
-  const ended = state.outcome || "CLAUDE_STOPPED";
+  const ended = state.outcome || "HOST_STOPPED";
   state.outcomes.push({ attempt: plan.attempt, outcome: ended, reason: args.reason });
   plan.notes.push(`Attempt ${plan.attempt} ended with ${ended}. Host agent: ${args.reason}`);
   plan.attempt += 1;
