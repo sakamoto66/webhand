@@ -194,9 +194,32 @@ describe("research/batches.ts", () => {
     const lines = batchReport([], registry);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^#2 resumed .* 3件 {2}OK 1 {2}NG 1 {2}未完了 1 .* 終了 /);
+    expect(batchReport(["2"], registry).join("\n")).not.toContain("claude/haiku end");
     // Either start's ID names the folder.
     expect(batchReport(["1"], registry)).toEqual(batchReport(["2"], registry));
     expect(batchReport(["2"], registry)).toHaveLength(4);
+  });
+
+  it("keeps both lines of a run made again with another profile, and names what made each", () => {
+    const registry = join(tmpPath(), "b.db");
+    const first = made(registry, "twice", [plan("hotel_filter", 1)], 1);
+    first.line(0, true);
+    first.batch.end("finished");
+    const again = register(
+      registry,
+      { out: first.out, cwd: "/repo", agent: "claude", model: "haiku", commit: "c", parallel: 3 },
+      [plan("hotel_filter", 1)],
+    );
+    const home = join(first.out, "homes", "full");
+    again.start(0, home);
+    const kept = readFileSync(join(first.out, "results.jsonl"), "utf8");
+    const row = { task: "hotel_filter", n: 1, home, verified: false, status: "done", profile: "full" };
+    writeFileSync(join(first.out, "results.jsonl"), `${kept}${JSON.stringify({ ...row, end_reason: "run_end" })}\n`);
+    again.end("finished");
+    const [folder, ...runs] = batchReport(["2"], registry);
+    expect(folder).toContain("2件  OK 1  NG 1");
+    expect(runs.filter((line) => line.endsWith("claude/haiku full"))).toHaveLength(1);
+    expect(runs.filter((line) => line.endsWith("claude/haiku"))).toHaveLength(1);
   });
 
   it("says when a batch's results are gone, and refuses an unknown ID", () => {

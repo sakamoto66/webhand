@@ -70,11 +70,12 @@ const RUN_STATES: Record<string, string> = {
   dropped: "実行せず",
 };
 
-function runLine({ run, result, row }: Outcome): string {
+function runLine({ run, result, row }: Outcome, host: string | null): string {
   const how = row
     ? `end_reason=${clip(row.end_reason, 20)} status=${clip(row.status ?? "-", 20)}`
     : (RUN_STATES[run.state] ?? run.state);
-  return `  ${clip(run.task, 40).padEnd(30)} #${run.n}  ${RESULTS[result].padEnd(5)} ${how}`;
+  const by = host ? `  ${host}` : "";
+  return `  ${clip(run.task, 40).padEnd(30)} #${run.n}  ${RESULTS[result].padEnd(5)} ${how}${by}`;
 }
 
 /** The lines to print; throws on a wrong argument or an unknown ID. */
@@ -94,7 +95,11 @@ export function batchReport(argv: string[], registry = registryFile()): string[]
   // The ID of any start of the folder names it.
   const starts = all.find((one) => one.some((batch) => String(batch.id) === id.replace(/^#/, "")));
   if (!starts) throw new Error(`No batch ${id} in ${registry}\n${USAGE}`);
-  return [folderLine(starts), ...summarize(...starts).outcomes.map(runLine)];
+  const { outcomes } = summarize(...starts);
+  // The host and model, with the profile, are named on each run only when the runs differ in them.
+  const by = outcomes.map(({ host, row }) => clip(row?.profile ? `${host} ${row.profile}` : host, 60));
+  const mixed = new Set(by).size > 1;
+  return [folderLine(starts), ...outcomes.map((one, i) => runLine(one, mixed ? by[i] : null))];
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

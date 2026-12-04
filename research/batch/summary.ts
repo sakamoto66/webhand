@@ -57,17 +57,21 @@ const outcomesOf = (batch: BatchRecord): Outcome[] => {
   });
 };
 
-/** The runs of one batch, or of the starts of one folder given latest first: each run once, as its latest start had it. */
+/**
+ * The runs of one batch, or of the starts of one folder given latest first. Every line counts, since a start makes no
+ * run that has one (a second line of a task and repeat is a run with another model or profile). A run without a line
+ * counts once, as its latest start had it, and not when an earlier or later start has its line.
+ */
 export function summarize(...starts: BatchRecord[]): Summary {
-  const runs = new Map<string, Outcome>();
-  for (const batch of [...starts].reverse()) {
-    for (const one of outcomesOf(batch)) {
-      const key = JSON.stringify([one.host, one.run.task, one.run.n]);
-      // A line counts over a later start that has made none: the run was not made again.
-      if (one.row || !runs.get(key)?.row) runs.set(key, one);
-    }
-  }
-  const outcomes = [...runs.values()];
+  const all = starts.flatMap(outcomesOf);
+  const keyOf = (one: Outcome) => JSON.stringify([one.host, one.run.task, one.run.n]);
+  const seen = new Set(all.filter((one) => one.row).map(keyOf));
+  const outcomes = all.filter((one) => {
+    if (one.row) return true;
+    if (seen.has(keyOf(one))) return false;
+    seen.add(keyOf(one));
+    return true;
+  });
   const count = (result: Result) => outcomes.filter((one) => one.result === result).length;
   return {
     outcomes,
