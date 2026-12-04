@@ -402,9 +402,10 @@ async function serve(root: string, manual: boolean): Promise<void> {
     leases: 0,
   };
   writeState(resolvedRoot, state);
-  let lastRequest = Date.now();
+  // Monotonic: the wall clock can step (WSL2 time sync moves it over a second), which is not idle time.
+  let lastRequest = performance.now();
   server.on("request", () => {
-    lastRequest = Date.now();
+    lastRequest = performance.now();
   });
   let closing = false;
   const close = () => {
@@ -423,7 +424,7 @@ async function serve(root: string, manual: boolean): Promise<void> {
   process.once("SIGINT", close);
 
   const idleMs = Number(process.env.WEBHAND_RESEARCH_WEB_IDLE_MS) || IDLE_MS;
-  const idle = () => Date.now() - lastRequest >= idleMs;
+  const idle = () => performance.now() - lastRequest >= idleMs;
   /** Under the lock, so no start can take a lease and no `up` can make the server manual while it decides. */
   const closeIfIdle = async () => {
     if (!existsSync(resolvedRoot)) return close();
