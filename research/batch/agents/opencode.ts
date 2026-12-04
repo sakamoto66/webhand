@@ -69,7 +69,8 @@ export const opencodeAdapter: AgentAdapter = {
   buildCommand: (job, env, _session, options, task) => [
     "env",
     ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
-    // A private server dies with the pane even when the key never reaches the client (a pane closed by hand).
+    // A private server dies with the pane even when the key never reaches the client (a pane closed by hand), so the
+    // work stops. On its own that does not mark the session interrupted: a later start of the service can resume it.
     ...["opencode", "run", task.prompt(job, options.out, (name) => `/${name}`), "--auto", "--standalone"],
     // A model is named only when the caller names one.
     ...(options.model ? ["--model", options.model] : []),
