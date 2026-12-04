@@ -150,7 +150,7 @@ function logPlan(args: Args, state: session.State, url: string | null, extra: Re
     restart: args.restart,
     ...(url ? { url: safeUrl(url) } : {}),
     ...extra,
-    source: "claude",
+    source: "host",
   });
 }
 

@@ -429,7 +429,7 @@ skip = ["header", "footer"]
 | --- | --- |
 | `run_start` | 目標、Chrome（linux / windows）、セッションの種類、git commit、手順書、サービス |
 | `start_failed` | `start` がページを開けなかった理由（エラーの1行目。URL の値は伏せる）、開始 URL、Chrome、セッションの種類。この実行には `run_start` がない |
-| `plan` | 試行ごとの手順、入力値のラベル、その出所（`claude` / `runbook`）、`restart` |
+| `plan` | 試行ごとの手順、入力値のラベル、その出所（`host` / `runbook`。以前の版のログは、ここと step の判断者が `host` の代わりに `claude`）、`restart` |
 | `call` | Jev の呼び出しごとのトークンと遅延 |
 | `step` / `step_result` | 実行した操作、その領域、入力した値のラベル（値そのものは残さない）と `text_chars`、試行番号、判断者、確信度、ページの変化。URL のクエリ値は伏せる |
 | `page` | 開始時とページが変わるたびの領域の要約（キーと件数だけ。本文は入れない）。`--read` があるときは、`read` に種類ごとの表示した字数と全体の字数が入る |

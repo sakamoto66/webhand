@@ -106,7 +106,7 @@ async function performAct(
   try {
     state.attempt_unused = false;
     await execute(browser, state.page, decision, state.history, recorder, {
-      decidedBy: "claude",
+      decidedBy: "host",
       attempt: state.plan.attempt,
       values: loggable(state.plan),
       onChange: (page) => {

@@ -140,7 +140,7 @@ async function openStartPage(
       ...(plan.more ? { more: plan.more } : {}),
       ...(args.read_only ? { read_only: { allow: args.allow_control } } : {}),
       ...(state.explore ? { explore: state.explore } : {}),
-      source: book && !args.step.length ? "runbook" : "claude",
+      source: book && !args.step.length ? "runbook" : "host",
     });
     if (args.host_plan) recorder.event("host_plan", { attempt: 1, ...args.host_plan });
     recorder.event("page", pageEvent(state.page, 1));

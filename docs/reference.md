@@ -429,7 +429,7 @@ Logs are written as JSONL to `runs/<timestamp>/` in the user folder (`~/.webhand
 | --- | --- |
 | `run_start` | Goal, Chrome (linux / windows), session kind, git commit, runbook, service |
 | `start_failed` | Why `start` could not open the page (the error's first line with URL values masked), the start URL, Chrome, session kind. The run has no `run_start` |
-| `plan` | Steps per attempt, input value labels and their source (`claude` / `runbook`), `restart` |
+| `plan` | Steps per attempt, input value labels and their source (`host` / `runbook`; logs from earlier versions have `claude` for `host`, here and as a step's decider), `restart` |
 | `call` | Tokens and latency of each Jev call |
 | `step` / `step_result` | The action taken, its region, the label of the value typed (never the text) and `text_chars`, attempt number, decider, confidence, page change. URL query values are masked |
 | `page` | The region outline at start and after each page change (keys and counts only, no page text). With `--read`, `read` holds the shown and total characters per kind |
