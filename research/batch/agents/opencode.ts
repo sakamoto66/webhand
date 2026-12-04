@@ -109,8 +109,8 @@ export const opencodeAdapter: AgentAdapter = {
   createSession: () => `ses_${randomUUID().replaceAll("-", "").slice(0, 26)}`,
   // `opencode run` is a client, of the background service when one is running and else of a server of its own. Closing
   // its terminal does not mark the session interrupted; Ctrl+C does, and two at once can end the client before it has
-  // interrupted. opencode-hangup.ts runs it so that a closed pane interrupts it too, and passes one SIGINT on. Where
-  // nothing reaches it (a batch ended by SIGKILL, whose run pane stays open), it goes on working.
+  // interrupted. opencode-hangup.ts runs it so that a closed pane interrupts it too, and passes one SIGINT on; guard.ts
+  // sends the key when the batch itself ends and leaves the pane open.
   launch: "hangup-wrapper",
   interruptKey: "ctrl+c",
   buildEnv: runEnv,
