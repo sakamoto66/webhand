@@ -1,21 +1,24 @@
 /**
  * Stops the browser of a research run that never reaches finish: only finish closes the detached browser. The batch
  * calls reapSession after it closes a run's pane. For runs nothing cleans up (a killed batch, a closed tab, an
- * abandoned interactive run), each browser a research command opens gets a watcher, `node research/session-reaper.ts watch ...`, that
- * stops the browser once the session has been idle for a while and then exits. Only a process whose command line
- * names the session's own profile folder or socket is stopped; the session and its logs are left as they are.
+ * abandoned interactive run), each browser a research command opens gets a watcher,
+ * `node research/session-reaper.ts watch ...`, that stops the browser once the session has been idle for a while and
+ * then exits. Only a process whose command line names the session's own profile folder or socket is stopped; the
+ * session and its logs are left as they are. A HAR recorder is killed without saving: its path can be shared with
+ * another run (WebArena's network.har), which a late save would overwrite.
+ *
+ * A watcher stays for every open browser, so only light modules are imported up front, and the rest when needed.
  */
 
 import { execFileSync, spawn } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
-import { basename } from "node:path";
+import { readFileSync, rmSync, statSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { type IO, main } from "../src/cli.ts";
+import type { IO } from "../src/cli.ts";
 import type { Hooks } from "../src/commands/context.ts";
-import { stopHarRecorder } from "../src/har/session.ts";
-import * as session from "../src/storage/session.ts";
-import { file as sessionFile } from "../src/storage/session-paths.ts";
+import { file as sessionFile, id as sessionId, use as useSession } from "../src/storage/session-paths.ts";
+import type { State } from "../src/storage/state.ts";
 
 // The same limit as the research web server's. WEBHAND_RESEARCH_SESSION_IDLE_MS shortens it for tests.
 const IDLE_MS = 30 * 60_000;
@@ -37,7 +40,7 @@ const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const names = (args: string, pattern: string) => new RegExp(`(^|\\s)${pattern}(\\s|$)`).test(args);
 
 /** Whether the session's pid is still the process this session started, not another one that got the number. */
-function ownsBrowser(state: session.State): boolean {
+function ownsBrowser(state: State): boolean {
   const args = commandLine(state.pid);
   // A daemon engine's process names the session's socket; a local browser names its profile folder.
   if (typeof state.socket === "string") return names(args, escaped(state.socket));
@@ -47,18 +50,45 @@ function ownsBrowser(state: session.State): boolean {
   return names(args, `--user-data-dir=${escaped(state.profile)}`);
 }
 
-const ownsRecorder = (state: session.State) =>
+const ownsRecorder = (state: State) =>
   Boolean(state.har?.socket) && names(commandLine(state.har.pid), escaped(state.har.socket));
 
-/** Stops the session's HAR recorder, which saves the HAR, and then its browser. */
-export async function reapSession(state: session.State): Promise<void> {
-  let harError: string | undefined;
-  if (ownsRecorder(state)) harError = (await stopHarRecorder(state.har)).error;
-  if (ownsBrowser(state)) await session.stopChrome(state);
-  if (harError) throw new Error(`HAR recorder: ${harError}`);
+/**
+ * The HAR recorders of the session's browser. A session `start` has not saved yet names none, so they are found by the
+ * browser's debugging port, which no other browser holds while this one runs.
+ */
+function recorders(state: State): { pid: number; socket: string }[] {
+  if (state.har) return ownsRecorder(state) ? [state.har] : [];
+  if (!state.port || !ownsBrowser(state)) return [];
+  const recorder = new RegExp(`har/daemon\\.[tj]s (\\S+) ${Number(state.port)} `);
+  return execFileSync("ps", ["-ww", "-eo", "pid=,args="], { encoding: "utf8" })
+    .split("\n")
+    .flatMap((line) => {
+      const socket = recorder.exec(line)?.[1];
+      return socket ? [{ pid: Number.parseInt(line, 10), socket }] : [];
+    });
 }
 
-function readState(file: string): session.State | null {
+/**
+ * Kills the session's HAR recorder, then stops its browser. SIGKILL, and first: the recorder saves its HAR on SIGTERM
+ * and when the browser goes away.
+ */
+export async function reapSession(state: State): Promise<void> {
+  const { stopChrome } = await import("../src/storage/session.ts");
+  const { exited } = await import("../src/engines/process.ts");
+  for (const { pid, socket } of recorders(state)) {
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      // Already gone.
+    }
+    await exited(pid, 2000);
+    rmSync(dirname(socket), { recursive: true, force: true });
+  }
+  if (ownsBrowser(state)) await stopChrome(state);
+}
+
+function readState(file: string): State | null {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch {
@@ -73,12 +103,12 @@ const modified = (file: unknown) =>
  * Watches one session's browser until the session ends (finish, or another browser under the same id) or the browser
  * is gone, and stops it when neither the session nor its log has changed for idleMs and no command holds its lock.
  */
-async function watch(id: string, file: string, launched: session.State, idleMs: number): Promise<void> {
-  session.use(id);
+async function watch(id: string, file: string, launched: State, idleMs: number): Promise<void> {
+  useSession(id);
   const started = Date.now();
   let saved = false;
   /** The session as it is now (before `start` saves it, what was launched); null when there is nothing to watch. */
-  const current = (): session.State | null => {
+  const current = (): State | null => {
     const state = readState(file);
     const mine = state?.pid === launched.pid && state?.profile === launched.profile;
     if (mine) saved = true;
@@ -86,15 +116,16 @@ async function watch(id: string, file: string, launched: session.State, idleMs: 
     const watched = mine && state ? state : launched;
     return ownsBrowser(watched) || ownsRecorder(watched) ? watched : null;
   };
-  const idle = (state: session.State) => Date.now() - Math.max(started, modified(file), modified(state.log)) >= idleMs;
+  const idle = (state: State) => Date.now() - Math.max(started, modified(file), modified(state.log)) >= idleMs;
   for (;;) {
     await delay(Math.min(idleMs / 4, POLL_MS));
     const seen = current();
     if (!seen) return;
     if (!idle(seen)) continue;
+    const { lock } = await import("../src/storage/session.ts");
     let release: () => void;
     try {
-      release = session.lock(); // Held by a command that is running; then the session is not idle.
+      release = lock(); // Held by a command that is running; then the session is not idle.
     } catch {
       continue;
     }
@@ -110,11 +141,11 @@ async function watch(id: string, file: string, launched: session.State, idleMs: 
   }
 }
 
-function spawnWatcher(launched: session.State): void {
-  // The id and file are those `start` is working on: main() has chosen them.
+function spawnWatcher(launched: State): void {
+  // The id and file are those the command is working on: main() has chosen them.
   const child = spawn(
     process.execPath,
-    [fileURLToPath(import.meta.url), "watch", session.id(), sessionFile("session", ".json"), JSON.stringify(launched)],
+    [fileURLToPath(import.meta.url), "watch", sessionId(), sessionFile("session", ".json"), JSON.stringify(launched)],
     { detached: true, stdio: "ignore" },
   );
   child.on("error", () => {});
@@ -122,10 +153,11 @@ function spawnWatcher(launched: session.State): void {
 }
 
 /**
- * main() for a research command that may open a browser (`start`, `query`): leaves a watcher as soon as the browser is up, so one is there even when the command
- * is killed during `--run`. Nothing is printed.
+ * main() for a research command that may open a browser (`start`, `query`): leaves a watcher as soon as the browser is
+ * up, so one is there even when the command is killed during `--run`. Nothing is printed.
  */
-export function startWatched(argv: string[], io: IO | undefined, hooks: Hooks = {}): Promise<number> {
+export async function startWatched(argv: string[], io: IO | undefined, hooks: Hooks = {}): Promise<number> {
+  const { main } = await import("../src/cli.ts");
   return main(argv, io, {
     ...hooks,
     beforeStart: async (launched) => {

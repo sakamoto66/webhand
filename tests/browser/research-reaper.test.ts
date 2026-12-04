@@ -1,10 +1,11 @@
 /** The browser of a research run is stopped by finish, or by the run's watcher when nothing finishes it. Real Chrome. */
 
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { reapSession } from "../../research/session-reaper.ts";
 import { OK } from "../../src/commands/context.ts";
 import * as session from "../../src/storage/session.ts";
 import { file as sessionFile } from "../../src/storage/session-paths.ts";
@@ -39,15 +40,41 @@ test("finish closes the browser and the watcher exits", async () => {
   await processGone(watcher);
 });
 
-test("the watcher stops an abandoned run's browser, saves its HAR, keeps its record, and exits", async () => {
+test("the watcher stops an abandoned run's browser, keeps its record and another run's HAR, and exits", async () => {
   vi.stubEnv("WEBHAND_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
   const { state, har, watcher } = await startWithHar();
+  // The HAR path can be shared: here another run has finished and saved it.
+  writeFileSync(har, "another run's HAR");
   await processGone(watcher);
   expect(processAlive(state.pid)).toBe(false);
   expect(processAlive(state.har.pid)).toBe(false);
   expect(existsSync(state.profile)).toBe(false);
-  expect(existsSync(har)).toBe(true);
+  expect(existsSync(state.har.dir)).toBe(false);
+  expect(readFileSync(har, "utf8")).toBe("another run's HAR");
   expect(session.load()?.pid).toBe(state.pid);
+});
+
+test("reaping a session writes no HAR, also before `start` has saved its recorder", async () => {
+  const { state, har } = await startWithHar();
+  const { har: recorder, ...launched } = state;
+  await reapSession(launched);
+  await processGone(state.pid);
+  await processGone(recorder.pid);
+  expect(existsSync(har)).toBe(false);
+});
+
+test("the watcher leaves a browser alone while the session or its log keeps changing", async () => {
+  vi.stubEnv("WEBHAND_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
+  const { state, watcher } = await startWithHar();
+  for (const file of [sessionFile("session", ".json"), state.log]) {
+    // Longer than the limit, with only this file changing.
+    for (const until = Date.now() + IDLE_MS * 2; Date.now() < until; await delay(IDLE_MS / 6)) {
+      utimesSync(file, new Date(), new Date());
+    }
+    expect(processAlive(state.pid)).toBe(true);
+  }
+  await processGone(watcher);
+  expect(processAlive(state.pid)).toBe(false);
 });
 
 test("the watcher leaves a browser alone while a command holds the session", async () => {

@@ -158,7 +158,7 @@ npm run smoke -- --task hotel_filter     # モデルなしの SCRIPT スモー�
 - `tests/helpers.ts` は `cli(...)`、`cliExit(...)`、`research(...)` / `researchExit(...)`、`readEvents(log)`、`tmpPath()`、`inDirectory(dir, fn)` を提供します。
 - ブラウザテストは実際の Linux Chrome を並列（`fileParallelism: true`、タイムアウト 60 秒）で動かします。Chrome がリークしないよう、必ず `isolate()` の `cleanup()` を呼んでください。
 - フィクスチャは `tasks/fixtures/` 配下のローカルファイルです。外部ネットワークや有料 API は使いません。
-- `finish` に到達しない研究の実行は、ブラウザを残しません。`research/batch.ts` は、実行の pane を閉じた後、残ったセッションのブラウザ（と HAR レコーダー）を停止します。また、研究のコマンドが開くブラウザ（`start`、`query`）にはすべて見張り（`research/session-reaper.ts`）が付き、セッションと実行ログが30分間更新されず、実行中のコマンドもなければブラウザを停止します（`WEBHAND_RESEARCH_SESSION_IDLE_MS` はテストで上限を短くするためのもので、batch の pane には渡りません）。セッションの記録と実行ログは残ります。
+- `finish` に到達しない研究の実行は、ブラウザを残しません。`research/batch.ts` は、実行の pane を閉じた後、残ったセッションのブラウザ（と HAR レコーダー）を停止します。また、研究のコマンドが開くブラウザ（`start`、`query`）にはすべて見張り（`research/session-reaper.ts`）が付き、セッションと実行ログが30分間更新されず、実行中のコマンドもなければブラウザを停止します（`WEBHAND_RESEARCH_SESSION_IDLE_MS` はテストで上限を短くするためのもので、batch の pane には渡りません）。セッションの記録と実行ログは残ります。この場合 HAR は保存しません（出力先が別の実行の `network.har` と共有されることがあるため）。30分を超えて放置され、見張りがブラウザを止めた後の `finish` は、`verify()` がページに届かないので `verified=false` になります。
 - `node research/webhand.ts start --task NAME` はリポジトリ内のタスクページを loopback HTTP で自動配信するため、`file:` URL を開けないエンジンでも同じタスクを実行できます。ポートは OS が空きものを選び、`/` には `tasks/fixtures/` と `research/sites/` の HTML ページへのリンクを表示します。最後のアクティブなタスクが終わるとサーバも停止します。`research/batch.ts` は、`finish` されないまま残ったセッションの分も、その実行の pane を閉じた後に解放します。また、自動起動のサーバは30分間リクエストがなければ、未 finish のセッションがあっても自分で停止します（`WEBHAND_RESEARCH_WEB_IDLE_MS` はテストで上限を短くするためのもので、batch の pane には渡りません）。手動では `npm run research-web up` / `npm run research-web down` を使い、起動済みの手動サーバは再利用して終了時にも残します。
 
 ### golden 出力
