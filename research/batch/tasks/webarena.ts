@@ -70,18 +70,10 @@ export const webarenaSource: TaskSource = {
   logs: (job, _home, out) => [join(out, String(idOf(job)), "webhand.jsonl")],
   guard: (_job, env, out) => guardOf(env, out),
 
-  beforeRun: (job, { parallel, serial, firstOfKind, others }, deps) => {
-    // Concurrent runs cannot share the admin grid reset: it is made only while no WebArena run is under way in any
-    // batch, before the batch's first WebArena run that finds it so, and before each serial or parallel=1 run.
-    if (!firstOfKind && parallel > 1 && !serial) return undefined;
-    if (others === 0) {
-      resetBookmarks(deps);
-      return true;
-    }
-    if (deps.resetWebArenaBookmarks) {
-      deps.out(`WARNING: bookmarks not reset before ${job.task}: ${others} other WebArena run(s) are under way`);
-    }
-    return false;
+  beforeAll: (_jobs, deps) => resetBookmarks(deps),
+  beforeRun: (_job, { parallel, serial, firstOfKind }, deps) => {
+    // Concurrent runs cannot share the admin grid reset; serial and parallel=1 runs can.
+    if (!firstOfKind && (parallel === 1 || serial)) resetBookmarks(deps);
   },
   afterAll(jobs, rows, out, deps) {
     const lines = [

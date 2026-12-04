@@ -1,8 +1,8 @@
 /**
  * The batches of this machine and their runs, in one SQLite database that every checkout and worktree shares: the
- * queue that keeps all batches together at MAX_RUNNING runs, and the record of what each batch plans and has done.
- * No server runs. Each change is one immediate transaction, which a process that dies lets go of by itself, and the
- * runs of a batch whose process is gone are taken back by the next batch that looks.
+ * queue in which batches run one at a time, in the order they started, and the record of what each batch plans and has
+ * done. No server runs. Each change is one immediate transaction, which a process that dies lets go of by itself, and
+ * the turn of a batch whose process is gone is taken back by the next batch that looks.
  */
 
 import { mkdirSync, readFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-/** The runs that may be under way at once, over all batches: more browsers than this are not stable. */
+/** The runs a batch may have under way at once: more browsers than this are not stable. */
 export const MAX_RUNNING = 3;
 const BUSY_MS = 60_000;
 
@@ -34,7 +34,7 @@ export interface BatchInfo {
   agent: string;
   model: string | null;
   commit: string;
-  /** The batch's own limit; MAX_RUNNING still holds over all batches. */
+  /** The runs the batch has under way at once, at most MAX_RUNNING. */
   parallel: number;
 }
 
@@ -46,16 +46,12 @@ export interface PlannedRun {
 }
 
 export interface Registration {
-  /**
-   * Takes a slot for the run when it is this batch's turn. `onStart` is called while no other batch can start a run,
-   * with the number of runs of the same kind that are under way. False when the run has to wait.
-   */
-  tryStart(seq: number, onStart: (sameKind: number) => void): boolean;
-  home(seq: number, home: string): void;
-  finish(seq: number, state?: "done" | "interrupted"): void;
-  /** Drops the runs not started; those under way keep their slots. */
-  giveUp(): void;
-  /** Gives up the runs not started. Safe to call again. */
+  /** Whether it is this batch's turn: every batch that started before it has ended. Once true, it stays true. */
+  myTurn(): boolean;
+  /** Run `seq` is under way, in this home. */
+  start(seq: number, home: string): void;
+  finish(seq: number): void;
+  /** Gives up the turn, or the place in the queue. Safe to call again. */
   end(reason: "finished" | "stopped"): void;
 }
 
@@ -116,43 +112,6 @@ function reap(db: DatabaseSync): void {
   }
 }
 
-interface Open {
-  id: number;
-  parallel: number;
-  running: number;
-  waiting: number;
-  /** The waiting runs before the first serial one. */
-  together: number;
-}
-
-const OPEN = `
-SELECT b.id AS id, b.parallel AS parallel,
-  COUNT(CASE WHEN r.state = 'running' THEN 1 END) AS running,
-  COUNT(CASE WHEN r.state = 'waiting' THEN 1 END) AS waiting,
-  COUNT(CASE WHEN r.state = 'waiting' AND r.seq < COALESCE(
-    (SELECT MIN(s.seq) FROM runs s WHERE s.batch = b.id AND s.state = 'waiting' AND s.serial = 1), 1e18)
-    THEN 1 END) AS together
-FROM batches b JOIN runs r ON r.batch = b.id WHERE b.ended_at IS NULL GROUP BY b.id ORDER BY b.id`;
-
-/**
- * Whether batch `id` may start its next run. Batches are served in the order they were registered: a slot is left for
- * every run an earlier batch could start now. A serial run runs alone, and no later batch passes one that is next.
- */
-function turn(db: DatabaseSync, id: number, serial: boolean): boolean {
-  const open = db.prepare(OPEN).all() as unknown as Open[];
-  const running = open.reduce((sum, one) => sum + one.running, 0);
-  const alone = db.prepare("SELECT 1 FROM runs WHERE state = 'running' AND serial = 1").get();
-  const mine = open.find((one) => one.id === id);
-  if (alone || !mine || mine.running >= mine.parallel) return false;
-  let kept = 0;
-  for (const one of open) {
-    if (one.id >= id) break;
-    if (one.waiting > 0 && one.together === 0) return false;
-    kept += Math.max(0, Math.min(one.together, one.parallel - one.running));
-  }
-  return serial ? running === 0 && kept === 0 : running + kept < MAX_RUNNING;
-}
-
 /** Puts a batch and its runs, in the order they are to start, at the end of the queue. */
 export function register(file: string, info: BatchInfo, runs: PlannedRun[]): Registration {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
@@ -191,24 +150,21 @@ export function register(file: string, info: BatchInfo, runs: PlannedRun[]): Reg
   let ended = false;
   const run = (sql: string, ...values: (string | number)[]) => transaction(db, () => db.prepare(sql).run(...values));
   return {
-    tryStart: (seq, onStart) =>
+    myTurn: () =>
       transaction(db, () => {
         reap(db);
-        const next = db
-          .prepare("SELECT kind, serial FROM runs WHERE batch = ? AND seq = ? AND state = 'waiting'")
-          .get(id, seq);
-        if (!next || !turn(db, id, next.serial === 1)) return false;
-        const sameKind = db
-          .prepare("SELECT COUNT(*) AS n FROM runs WHERE state = 'running' AND kind = ?")
-          .get(next.kind as string);
-        db.prepare("UPDATE runs SET state = 'running', started_at = ? WHERE batch = ? AND seq = ?").run(now(), id, seq);
-        onStart(Number(sameKind?.n ?? 0));
-        return true;
+        return !db.prepare("SELECT 1 FROM batches WHERE ended_at IS NULL AND id < ?").get(id);
       }),
-    home: (seq, home) => void run("UPDATE runs SET home = ? WHERE batch = ? AND seq = ?", home, id, seq),
-    finish: (seq, state = "done") =>
-      void run("UPDATE runs SET state = ?, ended_at = ? WHERE batch = ? AND seq = ?", state, now(), id, seq),
-    giveUp: () => void run("UPDATE runs SET state = 'dropped' WHERE batch = ? AND state = 'waiting'", id),
+    start: (seq, home) =>
+      void run(
+        "UPDATE runs SET state = 'running', home = ?, started_at = ? WHERE batch = ? AND seq = ?",
+        home,
+        now(),
+        id,
+        seq,
+      ),
+    finish: (seq) =>
+      void run("UPDATE runs SET state = 'done', ended_at = ? WHERE batch = ? AND seq = ?", now(), id, seq),
     end: (reason) => {
       if (ended) return;
       transaction(db, () => close(db, id, reason));

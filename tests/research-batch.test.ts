@@ -4,11 +4,9 @@ import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { reply } from "../research/auto-answer.ts";
 import piDeny from "../research/batch/agents/pi-deny.ts";
-import { webarenaSource } from "../research/batch/tasks/webarena.ts";
 import { batch, type Deps, detectCallerAgent } from "../research/batch.ts";
 import { batchSessions } from "../research/batch-sessions.ts";
 import { acquireResearchWeb, downResearchWeb } from "../research/web.ts";
@@ -394,47 +392,42 @@ describe("research/batch.ts", () => {
     expect(whole).toEqual(shared);
   });
 
-  /** Two or more fakes on one queue; `alive` holds the host panes not yet closed, `peak` the most at once. */
+  /** Fakes on one queue, with pane ids none of them shares; `order` is what their panes and tabs did. */
   function sharing(count: number) {
     const registry = join(tmpPath(), "batches.db");
-    const alive = new Set<string>();
-    const seen = { peak: 0, order: [] as string[] };
+    const order: string[] = [];
     let panes = 0;
     const fakes = Array.from({ length: count }, (_, i) => {
       const one = fake({ hotel_filter: true });
       const herdr = one.deps.herdr;
       one.deps.registry = () => registry;
       one.deps.herdr = (args) => {
-        const reply = herdr(args);
-        // Pane ids that no two fakes share.
-        if (args[1] === "create") seen.order.push(`tab${i}`);
-        const renamed = reply.replace(/"pane_id":"p\d+"/, () => `"pane_id":"q${++panes}"`);
-        if (args[1] === "run" && args[3].includes("'claude'")) {
-          alive.add(args[2]);
-          seen.order.push(`${i}`);
-          seen.peak = Math.max(seen.peak, alive.size);
-        }
-        if (args[1] === "close") alive.delete(args[2]);
-        return renamed;
+        if (args[1] === "create") order.push(`tab${i}`);
+        if (args[1] === "run" && args[3].includes("'claude'")) order.push(`${i}`);
+        return herdr(args).replace(/"pane_id":"p\d+"/, () => `"pane_id":"q${++panes}"`);
       };
       return one;
     });
-    return { fakes, seen };
+    return { fakes, order };
   }
 
-  it("holds all batches to three runs at a time, the earlier batch first, and opens no tab while waiting", async () => {
-    const { fakes, seen } = sharing(2);
-    const [first, second] = fakes;
+  it("runs one batch at a time, in the order they started, and opens no tab while waiting", async () => {
+    const { fakes, order } = sharing(3);
+    for (const [i, one] of fakes.entries()) {
+      one.deps.resetWebArenaBookmarks = () => {
+        order.push(`reset${i}`);
+        return { container: "c", deleted: 0 };
+      };
+    }
     await Promise.all([
-      batch(args(tmpPath(), "--repeat", "5"), first.deps),
-      batch(args(tmpPath(), "--repeat", "2"), second.deps),
+      batch(args(tmpPath(), "--repeat", "5"), fakes[0].deps),
+      batch(["--webarena", "0", "--model", "m", "--out", tmpPath()], fakes[1].deps),
+      batch(args(tmpPath()), fakes[2].deps),
     ]);
-    expect(seen.peak).toBe(3);
-    // The second batch's tab comes only once it has a slot.
-    expect(seen.order).toEqual(["tab0", "0", "0", "0", "0", "0", "tab1", "1", "1"]);
-    expect(second.output.filter((line) => line.startsWith("WAIT:"))).toHaveLength(1);
-    expect(first.output.filter((line) => line.startsWith("WAIT:"))).toHaveLength(0);
-    expect(second.output).toContain("VERIFIED 2/2 (100%)");
+    // The first batch has free slots at its end, and the others still wait for it to end.
+    expect(order).toEqual(["tab0", "0", "0", "0", "0", "0", "reset1", "tab1", "1", "tab2", "2"]);
+    expect(fakes.map((one) => one.output.filter((line) => line.startsWith("WAIT:")).length)).toEqual([0, 1, 1]);
+    expect(fakes[2].output).toContain("VERIFIED 1/1 (100%)");
   });
 
   it("does not count the time in the queue as the run's", async () => {
@@ -444,89 +437,31 @@ describe("research/batch.ts", () => {
     expect(readEvents(join(out, "results.jsonl"))[0].duration_ms).toBe(5_000);
   });
 
-  it("opens no tab for a batch that stops before it gets a slot", async () => {
-    const { fakes } = sharing(2);
-    const [first, second] = fakes;
+  it("gives the turn on when a batch stops on an error, or while it waits", async () => {
+    const { fakes } = sharing(3);
+    const [first, second, third] = fakes;
+    // The first stops during its turn; the second while it waits.
+    let heads = 0;
+    const git = first.deps.git;
+    first.deps.git = (...command) => (command[0] === "rev-parse" && ++heads > 1 ? "b".repeat(40) : git(...command));
     second.deps.sleep = async () => {
       throw new Error("stopped while waiting");
     };
     const results = await Promise.allSettled([
-      batch(args(tmpPath(), "--repeat", "3"), first.deps),
+      batch(args(tmpPath()), first.deps),
       batch(args(tmpPath()), second.deps),
+      batch(args(tmpPath()), third.deps),
     ]);
-    expect(results.map((result) => result.status)).toEqual(["fulfilled", "rejected"]);
+    expect(results.map((result) => result.status)).toEqual(["rejected", "rejected", "fulfilled"]);
     expect(second.calls.filter((call) => call[1] === "create")).toEqual([]);
   });
 
   it("caps --parallel at three and says so", async () => {
     const herdr = fake({ hotel_filter: true });
     await batch(args(tmpPath(), "--repeat", "5", "--parallel", "5"), herdr.deps);
-    expect(herdr.output[0]).toBe("NOTE: --parallel 5 is 3: no more than 3 runs are under way over all batches");
+    expect(herdr.output[0]).toBe("NOTE: --parallel 5 is 3: a batch has no more than 3 runs under way");
+    // Three splits make the three run panes beside the board, and each of the five runs' panes is replaced.
     expect(herdr.calls.filter((call) => call[1] === "split")).toHaveLength(3 + 5);
-  });
-
-  it("frees the slot of a run that stops its batch, while the batch's other runs go on", async () => {
-    const { fakes } = sharing(1);
-    const [only] = fakes;
-    const db = only.deps.registry();
-    const herdr = only.deps.herdr;
-    let hosts = 0;
-    const states: unknown[] = [];
-    only.deps.herdr = (args) => {
-      if (args[1] === "run" && args[3].includes("'claude'") && ++hosts === 2) {
-        // The second run's own failure is recorded in its line; the third stops the batch before its launch.
-        only.deps.git = (...command) => (command[0] === "rev-parse" ? "b".repeat(40) : "");
-      }
-      return herdr(args);
-    };
-    const sleep = only.deps.sleep;
-    only.deps.sleep = async (ms) => {
-      await new Promise(setImmediate); // Lets the other slots go as far as they can.
-      await sleep(ms);
-      // The other two runs are still under way: the batch has not ended.
-      const open = new DatabaseSync(db);
-      states.push(open.prepare("SELECT group_concat(state) AS s FROM runs").get()?.s);
-      open.close();
-    };
-    await expect(batch(args(tmpPath(), "--repeat", "3"), only.deps)).rejects.toThrow("HEAD moved");
-    expect(states).toContain("running,running,interrupted");
-  });
-
-  it("says that the bookmark reset is still to be made when it had to be skipped", () => {
-    let resets = 0;
-    const { deps } = fake({});
-    deps.resetWebArenaBookmarks = () => {
-      resets++;
-      return { container: "c", deleted: 0 };
-    };
-    const job = { spec: "webarena/0", task: "webarena_0", kind: "webarena", data: { id: 0 } };
-    const prepare = (parallel: number, firstOfKind: boolean, others: number) =>
-      webarenaSource.beforeRun?.(job, { parallel, serial: false, firstOfKind, others }, deps);
-    // Skipped: the batch still counts the run to come as the one before which to reset.
-    expect(prepare(3, true, 1)).toBe(false);
-    expect(resets).toBe(0);
-    expect(prepare(3, true, 0)).toBe(true);
-    expect(prepare(3, false, 0)).toBeUndefined();
-    expect(prepare(1, false, 0)).toBe(true);
-    expect(resets).toBe(2);
-  });
-
-  it("warns, and resets nothing, while another batch has a WebArena run under way", async () => {
-    const { fakes } = sharing(2);
-    let resets = 0;
-    for (const one of fakes) {
-      one.deps.resetWebArenaBookmarks = () => {
-        resets++;
-        return { container: "c", deleted: 0 };
-      };
-    }
-    await Promise.all(
-      fakes.map((one, i) => batch(["--webarena", `${[0, 11][i]}`, "--model", "m", "--out", tmpPath()], one.deps)),
-    );
-    expect(resets).toBe(1);
-    expect(fakes[1].output).toContain(
-      "WARNING: bookmarks not reset before webarena_11: 1 other WebArena run(s) are under way",
-    );
   });
 
   it("runs --parallel at a time, then the --serial ones one by one", async () => {

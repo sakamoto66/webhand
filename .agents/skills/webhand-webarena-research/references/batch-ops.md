@@ -11,10 +11,10 @@
 
 ## More than one task
 
-`research/batch.ts` runs each task in its own new Claude Code session, three at a time in a new herdr tab with a `research/progress.ts` pane, then runs `eval` and `report`. All batches of the machine share those three slots: a batch started while another runs waits its turn (a `WAIT:` line; its tab opens when its first run starts), so keep waiting for it. Report any `WARNING: bookmarks not reset` line. Do not start webhand sessions yourself. Name a WebArena task `webarena/ID` in the same `--tasks` list as any `tasks/` names; `--webarena ID` still means the same thing, so both kinds can run in one batch.
+`research/batch.ts` runs each task in its own new Claude Code session, three at a time in a new herdr tab with a `research/progress.ts` pane, then runs `eval` and `report`. Batches of the machine run one at a time: a batch started while another runs waits for it to end (a `WAIT:` line; its tab opens when its turn comes), so keep waiting for it. Do not start webhand sessions yourself. Name a WebArena task `webarena/ID` in the same `--tasks` list as any `tasks/` names; `--webarena ID` still means the same thing, so both kinds can run in one batch.
 
 1. Run `doctor` and `list` (above) to check the environment and get the IDs and intents.
-2. Choose `--serial`: every task whose intent could change data on a site (create, update, delete, cancel, approve, set, send, and the like), and every one you are unsure about. Judge from the public intent only. These run one at a time after all the others, with no run of any batch beside them, because tasks on a site share its container.
+2. Choose `--serial`: every task whose intent could change data on a site (create, update, delete, cancel, approve, set, send, and the like), and every one you are unsure about. Judge from the public intent only. These run one at a time after all the others, because tasks on a site share its container.
 3. When strict isolation is needed, have the user recreate the site container first (above) and record whether it was reset.
 4. Run from the repository root, as a background command, and wait for it to end:
 
