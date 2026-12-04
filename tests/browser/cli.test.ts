@@ -225,7 +225,7 @@ test("a stuck attempt is replanned from the start URL", async () => {
   await cli("run");
   const plan = ScriptedJev.plans.at(-1);
   expect(plan?.attempt).toBe(2);
-  expect(plan?.notes).toEqual(["Attempt 1 ended with STUCK. Claude: Search did nothing; type first"]);
+  expect(plan?.notes).toEqual(["Attempt 1 ended with STUCK. Host agent: Search did nothing; type first"]);
   const first = ScriptedJev.states[0] as { action_history: { attempt: number }[] };
   expect(first.action_history[0].attempt).toBe(1); // Earlier attempts stay visible.
   await research("finish", "--status", "done");
@@ -340,8 +340,8 @@ test("replan before anything ran revises the plan of the same attempt, even at t
   const state = session.load() as session.State;
   expect([state.plan.attempt, state.outcomes]).toEqual([1, []]);
   expect(state.plan.notes).toEqual([
-    "Plan revised before attempt 1 ran. Claude: The goal is now known",
-    "Plan revised before attempt 1 ran. Claude: Once more",
+    "Plan revised before attempt 1 ran. Host agent: The goal is now known",
+    "Plan revised before attempt 1 ran. Host agent: Once more",
   ]);
   const plans = events().filter((e) => e.type === "plan");
   expect(plans.map((e) => [e.attempt, e.reason])).toEqual([
@@ -767,8 +767,8 @@ test("ESCALATE stops with a diagnosis, and answer continues the same attempt", a
   const plan = ScriptedJev.plans.at(-1);
   expect(plan?.attempt).toBe(1);
   expect(plan?.instructions).toEqual(["Skip the cookie banner; search Lisbon"]);
-  const seen = ScriptedJev.states.at(-1) as { plan: { claude_instructions: string[] }; action_history: unknown[] };
-  expect(seen.plan.claude_instructions).toHaveLength(1);
+  const seen = ScriptedJev.states.at(-1) as { plan: { host_agent_instructions: string[] }; action_history: unknown[] };
+  expect(seen.plan.host_agent_instructions).toHaveLength(1);
   expect(seen.action_history.length).toBeGreaterThan(1); // The history was kept.
   const answer = events().find((e) => e.type === "answer");
   expect(answer.after).toBe("ESCALATE");

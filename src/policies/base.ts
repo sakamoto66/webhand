@@ -154,7 +154,7 @@ export function jevGoal(plan: Plan): string {
   }
   if (!plan.collected || !plan.steps.length) return plan.goal;
   const values = plan.values.map((value) => `${value.label}: ${value.value}`).join("; ");
-  return `${planText(plan).join(" ")}${values ? ` Values Claude wrote: ${values}.` : ""}`;
+  return `${planText(plan).join(" ")}${values ? ` Values the host agent wrote: ${values}.` : ""}`;
 }
 
 /** `elements` is the page's action space, for a caller that has already built it. */
@@ -180,7 +180,7 @@ export function modelState(
     notes_from_earlier_attempts: plan.notes ?? [],
   };
   if (plan.compared) (state.plan as Record<string, unknown>).compared = plan.compared;
-  if (plan.instructions?.length) (state.plan as Record<string, unknown>).claude_instructions = plan.instructions;
+  if (plan.instructions?.length) (state.plan as Record<string, unknown>).host_agent_instructions = plan.instructions;
   const shown: Record<string, unknown> = { url: page.url, title: page.title, text: page.text };
   shown.offscreen = offscreen(page);
   if (page.status) shown.status = page.status;

@@ -156,7 +156,7 @@ function logPlan(args: Args, state: session.State, url: string | null, extra: Re
 
 /** Nothing ran in this attempt, so there is nothing to try again: the new plan stays in it. */
 function reviseAttempt(args: Args, state: session.State, url: string | null): void {
-  state.plan.notes.push(`Plan revised before attempt ${state.plan.attempt} ran. Claude: ${args.reason}`);
+  state.plan.notes.push(`Plan revised before attempt ${state.plan.attempt} ran. Host agent: ${args.reason}`);
   session.save(state);
   logPlan(args, state, url, { reason: args.reason });
 }
@@ -166,7 +166,7 @@ function startNextAttempt(args: Args, state: session.State, url: string | null):
   const plan = state.plan;
   const ended = state.outcome || "CLAUDE_STOPPED";
   state.outcomes.push({ attempt: plan.attempt, outcome: ended, reason: args.reason });
-  plan.notes.push(`Attempt ${plan.attempt} ended with ${ended}. Claude: ${args.reason}`);
+  plan.notes.push(`Attempt ${plan.attempt} ended with ${ended}. Host agent: ${args.reason}`);
   plan.attempt += 1;
   state.outcome = null;
   state.attempt_decisions = 0;

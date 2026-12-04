@@ -434,11 +434,11 @@ test("dropdown options reach Jev once each in short form", async () => {
 test("Claude's answers reach Jev only when there are some, and ESCALATE is offered", () => {
   const plan: Plan = { goal: "g", steps: [], values: [] };
   const page = { url: "u", title: "t", text: "x", actions: [] };
-  expect("claude_instructions" in (modelState(page, [], plan).plan as object)).toBe(false);
+  expect("host_agent_instructions" in (modelState(page, [], plan).plan as object)).toBe(false);
   const answered = { ...plan, instructions: ["Use the second tab"] };
-  expect((modelState(page, [], answered).plan as { claude_instructions: string[] }).claude_instructions).toEqual([
-    "Use the second tab",
-  ]);
+  expect(
+    (modelState(page, [], answered).plan as { host_agent_instructions: string[] }).host_agent_instructions,
+  ).toEqual(["Use the second tab"]);
   const [, ops] = buildQuestions(plan, new Map(), new Map(), new Map());
   expect(Object.keys(ops)).toContain("ESCALATE");
 });

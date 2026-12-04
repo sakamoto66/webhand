@@ -87,7 +87,7 @@ test("--collect gathers every matching item, acts on nothing, and stops; the nex
   expect(again.out).not.toContain("COLLECTED");
   expect(ScriptedJev.plans).toHaveLength(3);
   const goal = (ScriptedJev.states[0] as { plan: { goal: string } }).plan.goal;
-  expect(goal).toMatch(/^1\. .*Values Claude wrote: Plan names: /);
+  expect(goal).toMatch(/^1\. .*Values the host agent wrote: Plan names: /);
   expect(goal).not.toContain("All plans table");
   const finished = await research("finish", "--status", "done", "--reason", "Names sent");
   expect(finished.out).toContain("verified=true");

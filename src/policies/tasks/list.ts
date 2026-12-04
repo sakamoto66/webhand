@@ -46,7 +46,7 @@ export function parseCompare(answers: Json, best: Best | null, candidates: Candi
 export function buildMore(control: string, candidates: Candidate[]): Record<string, unknown> {
   const criteria = new Map<string, string>();
   for (const item of candidates) criteria.set(item.key, candidateCriterion(item));
-  criteria.set(NONE, "Claude's control is not listed, or it is disabled");
+  criteria.set(NONE, "The host agent's control is not listed, or it is disabled");
   return { more: { type: "choice", criteria, instructions: { control, rules: MORE_RULES } } };
 }
 
