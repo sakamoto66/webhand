@@ -56,7 +56,7 @@ async function commandCheck(args: Args): Promise<number> {
     const reason = outcome.reason ? ` ${outcome.reason}` : "";
     print(`${at + 1} ${outcome.verdict}${reason}  ${quote(items[at].raw)}  ${outcome.evidence}`);
   });
-  for (const line of saved?.manual ?? []) print(`MANUAL (Claude judges by reading the page)  ${quote(line)}`);
+  for (const line of saved?.manual ?? []) print(`MANUAL (the host agent judges by reading the page)  ${quote(line)}`);
   const count = (verdict: string) => outcomes.filter((outcome) => outcome.verdict === verdict).length;
   print(`RESULT: ${count("PASS")} PASS, ${count("FAIL")} FAIL, ${count("INCONCLUSIVE")} INCONCLUSIVE`);
   const verdict = count("FAIL") ? "FAIL" : count("INCONCLUSIVE") ? "INCONCLUSIVE" : "PASS";
@@ -86,7 +86,7 @@ export const checkCommand: CommandDef = {
   name: "check",
   session: "required",
   spec: () => ({
-    help: "Claude: compare expectations with the page as it is now (read-only; evidence, not the verdict)",
+    help: "Host agent: compare expectations with the page as it is now (read-only; evidence, not the verdict)",
     options: [
       idOption(),
       {

@@ -59,7 +59,7 @@ export const answerCommand: CommandDef = {
   name: "answer",
   session: "required",
   spec: () => ({
-    help: "Claude (v2): answer Jev's question and continue the same attempt",
+    help: "Host agent (v2): answer Jev's question and continue the same attempt",
     options: [
       idOption(),
       { name: "note", type: "string", required: true, help: "A short instruction for Jev; it sees it" },

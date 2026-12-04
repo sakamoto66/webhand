@@ -85,7 +85,7 @@ function mainHelp(specs: Record<string, CommandSpec>): string {
   const lines = [
     `usage: webhand {${visible.map(([name]) => name).join(",")}} ...`,
     "",
-    "CLI for the Claude + Jev agent. Each call is one short process.",
+    "CLI for the host agent + Jev. Each call is one short process.",
     "",
   ];
   for (const [name, spec] of visible) lines.push(`  ${name.padEnd(9)} ${spec.help}`);

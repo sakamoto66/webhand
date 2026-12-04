@@ -169,7 +169,7 @@ export const actCommand: CommandDef = {
   name: "act",
   session: "required",
   spec: () => ({
-    help: "Claude: override Jev with one operation",
+    help: "Host agent: override Jev with one operation",
     options: [
       idOption(),
       { name: "text", type: "string" },

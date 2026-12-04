@@ -28,7 +28,7 @@ export const findingsCommand: CommandDef = {
   name: "findings",
   session: "required",
   spec: () => ({
-    help: "Claude: the faults an exploring session noted (candidates, not verdicts) and the steps that led to them",
+    help: "Host agent: the faults an exploring session noted (candidates, not verdicts) and the steps that led to them",
     options: [idOption()],
   }),
   run: commandFindings,

@@ -755,7 +755,7 @@ test("ESCALATE stops with a diagnosis, and answer continues the same attempt", a
   const first = await cli("run");
   expect(first.code).toBe(OK);
   expect(first.out).toContain("OUTCOME ESCALATE (attempt 1/3)");
-  expect(first.out).toContain("WHY: Jev handed the decision to Claude");
+  expect(first.out).toContain("WHY: Jev handed the decision to the host agent");
   expect(first.out).toContain("NEXT: answer --note");
   expect(session.load()?.outcome).toBe("ESCALATE");
   expect((await cli("run")).code).toBe(FAILED); // Not without an answer.
@@ -787,7 +787,7 @@ test.each([
   vi.spyOn(Browser.prototype, "fresh").mockResolvedValue(true); // Keep the marked page: no new observation.
   ScriptedJev.moves = [["DONE", null, null]];
   const { out } = await cli("run");
-  expect(out).toContain("WHY: Jev thinks the goal is met and asks Claude to check the page");
+  expect(out).toContain("WHY: Jev thinks the goal is met and asks the host agent to check the page");
   expect(out).toContain(`The page has ${sign}; check whether it blocks the goal`);
 });
 
@@ -804,8 +804,8 @@ test("GOAL_REPORTED on an error page still says it is an error page", async () =
 
 test.each([
   ["STUCK", [], "the last three actions did not change the page"],
-  ["BLOCKED", [["BLOCKED", null, null]], "Jev handed the decision to Claude"],
-  ["ESCALATE", [["ESCALATE", null, null]], "Jev handed the decision to Claude"],
+  ["BLOCKED", [["BLOCKED", null, null]], "Jev handed the decision to the host agent"],
+  ["ESCALATE", [["ESCALATE", null, null]], "Jev handed the decision to the host agent"],
 ])("%s on a page marked sign_in keeps its own diagnosis and names the password field", async (outcome, moves, why) => {
   await begin();
   const state = session.load() as session.State;
