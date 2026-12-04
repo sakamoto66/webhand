@@ -124,6 +124,8 @@ export interface AgentAdapter {
   profile(full: boolean): "lean" | "full";
   version(deps: Deps): string;
   createSession(): string | null;
+  /** Sent to the pane before it closes, for a host whose session outlives its terminal. */
+  interruptKey?: string;
   buildEnv(job: Job, home: string, options: Options, task: TaskSource): Record<string, string>;
   buildCommand(
     job: Job,

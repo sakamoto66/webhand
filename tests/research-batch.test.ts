@@ -831,7 +831,7 @@ describe("research/batch.ts", () => {
       parentModel: () => "opencode/big-pickle",
     });
     expect(herdr.commands()[0]).toContain(
-      "'opencode' 'run' '/webhand-research hotel_filter (session: new)' '--auto' '--model' 'opencode/big-pickle'",
+      "'opencode' 'run' '/webhand-research hotel_filter (session: new)' '--auto' '--standalone' '--model' 'opencode/big-pickle'",
     );
     expect(readEvents(join(out, "results.jsonl"))[0]).toMatchObject({
       agent: "opencode",
@@ -854,6 +854,22 @@ describe("research/batch.ts", () => {
     const herdr = fake({ hotel_filter: true });
     await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", tmpPath()], herdr.deps);
     expect(herdr.commands()[0]).not.toContain("'--model'");
+  });
+
+  it("interrupts an opencode host before its pane closes, finished or timed out, and no other host", async () => {
+    for (const verified of [{ hotel_filter: true }, {}] as Record<string, boolean>[]) {
+      const herdr = fake(verified, "working");
+      await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", tmpPath()], herdr.deps);
+      const of = (verb: string) => herdr.calls.findIndex((call) => call[1] === verb);
+      const sent = herdr.calls[of("send-keys")];
+      expect(sent?.[3]).toBe("ctrl+c");
+      const closed = herdr.calls.findIndex((call) => call[1] === "close" && call[2] === sent?.[2]);
+      expect(closed).toBeGreaterThan(of("send-keys"));
+    }
+
+    const claude = fake({ hotel_filter: true });
+    await batch(args(tmpPath()), claude.deps);
+    expect(claude.calls.some((call) => call[1] === "send-keys")).toBe(false);
   });
 
   it("starts pi with /skill: prompts, no model unless named, and its guard only for WebArena", async () => {

@@ -8,6 +8,7 @@ import type { AgentAdapter, Deps, Job, Json, Options, TaskSource } from "./types
 const TIMEOUT_MS = 20 * 60_000;
 const SETTLE_MS = 60_000; // After run_end, how long the host may take to write its report (its tokens count too).
 const POLL_MS = 5_000;
+const INTERRUPT_MS = 2_000; // For the interrupt to reach the host's server before the pane closes.
 
 /** The run_end lines of a run's logs; the task source knows where its host writes them. */
 function runEnds(job: Job, task: TaskSource, home: string, out: string): Json[] {
@@ -70,6 +71,16 @@ async function watchRun(watch: Watch, ends: () => Json, pane: string, started: n
   } else if (state === "blocked") watch.reason = "needs_input";
 }
 
+/** Stops a host that would go on working after its pane closes; harmless when it has already exited. */
+async function interrupt(key: string, pane: string, deps: Deps) {
+  try {
+    deps.herdr(["pane", "send-keys", pane, key]);
+    await deps.sleep(INTERRUPT_MS);
+  } catch {
+    deps.out(`WARNING: could not interrupt pane ${pane}; its host may still be working`);
+  }
+}
+
 /** One run: starts the host session in the pane and waits for run_end or the time limit. The caller replaces the pane. */
 export async function runTask(
   job: Job,
@@ -84,6 +95,7 @@ export async function runTask(
   const started = deps.now();
   let launched = false;
   let error: string | undefined;
+  let duration = 0;
   let managedBrowser: Awaited<ReturnType<typeof startManagedBrowser>> | null = null;
   try {
     mkdirSync(home, { recursive: true });
@@ -100,6 +112,9 @@ export async function runTask(
     if (!watch.end) watch.reason = launched ? "herdr_error" : "launch_failed";
     error = caught instanceof Error ? caught.message : String(caught);
   } finally {
+    duration = deps.now() - started;
+    // Before the browser goes: a host still working would act on it.
+    if (launched && adapter.interruptKey) await interrupt(adapter.interruptKey, pane, deps);
     if (managedBrowser) await managedBrowser.stop();
   }
   const { session, end, blocked, reason } = watch;
@@ -107,7 +122,7 @@ export async function runTask(
     verified: end?.verified ?? null,
     status: end?.status ?? null,
     attempts: end?.attempts ?? null,
-    duration_ms: deps.now() - started,
+    duration_ms: duration,
     tokens: adapter.tokens(deps, session),
     end_reason: reason,
     blocked,
