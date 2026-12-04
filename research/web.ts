@@ -1,6 +1,7 @@
 /**
  * Loopback HTTP server for research fixtures. `up`/`down` control it manually; research task starts acquire a lease
- * so the last finish stops an automatically started server. The OS chooses a free port.
+ * so the last finish stops an automatically started server. An automatic server that gets no request for a while
+ * also stops by itself, whatever leases remain: an interrupted run never releases its lease. The OS chooses a free port.
  */
 
 import { spawn } from "node:child_process";
@@ -22,6 +23,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HEALTH_PATH = "/__webhand/health";
+// Longer than a batch run's time limit. WEBHAND_RESEARCH_WEB_IDLE_MS shortens it for tests.
+const IDLE_MS = 30 * 60_000;
 const INDEX_ROOTS = ["tasks/fixtures", "research/sites"];
 const DENIED_SEGMENTS = new Set(["node_modules", "runs", "state", "dist", "coverage"]);
 const CONTENT_TYPES: Record<string, string> = {
@@ -399,6 +402,10 @@ async function serve(root: string, manual: boolean): Promise<void> {
     leases: 0,
   };
   writeState(resolvedRoot, state);
+  let lastRequest = Date.now();
+  server.on("request", () => {
+    lastRequest = Date.now();
+  });
   let closing = false;
   const close = () => {
     if (closing) return;
@@ -414,6 +421,28 @@ async function serve(root: string, manual: boolean): Promise<void> {
   };
   process.once("SIGTERM", close);
   process.once("SIGINT", close);
+
+  const idleMs = Number(process.env.WEBHAND_RESEARCH_WEB_IDLE_MS) || IDLE_MS;
+  const idle = () => Date.now() - lastRequest >= idleMs;
+  /** Under the lock, so no start can take a lease and no `up` can make the server manual while it decides. */
+  const closeIfIdle = async () => {
+    if (!existsSync(resolvedRoot)) return close();
+    await withStateLock(resolvedRoot, async () => {
+      const current = readState(resolvedRoot);
+      // A server the state no longer names is out of reach of release and down, so it may go however it was started.
+      if (idle() && !(current?.pid === process.pid && current.manual)) close();
+    });
+  };
+  const watch = () => {
+    setTimeout(
+      async () => {
+        if (idle()) await closeIfIdle().catch(() => {}); // A lock that timed out is tried again.
+        if (!closing) watch();
+      },
+      Math.min(idleMs / 4, 60_000),
+    ).unref();
+  };
+  watch();
 }
 
 async function main(argv: string[]): Promise<void> {

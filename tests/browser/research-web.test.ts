@@ -1,12 +1,12 @@
 /** A research task is served over HTTP automatically and the server stops at finish, on real Chrome. */
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { downResearchWeb } from "../../research/web.ts";
 import { OK } from "../../src/commands/context.ts";
 import * as session from "../../src/storage/session.ts";
-import { ROOT, research } from "../helpers.ts";
+import { processGone, ROOT, research } from "../helpers.ts";
 import { isolate } from "../jev.ts";
 
 let cleanup: () => Promise<void>;
@@ -32,7 +32,11 @@ test("start --task serves the fixture over HTTP and finish stops the automatic s
   const index = await (await fetch(new URL("/", state.page.url))).text();
   expect(index).toContain('href="/tasks/fixtures/hotel.html"');
 
+  const server = join(ROOT, "runs", "research-web", "server.json");
+  const { pid } = JSON.parse(readFileSync(server, "utf8"));
+
   expect((await research("finish", "--status", "abandoned")).code).toBe(OK);
+  await processGone(pid);
   expect(session.load()).toBeNull();
-  expect(existsSync(join(ROOT, "runs", "research-web", "server.json"))).toBe(false);
+  expect(existsSync(server)).toBe(false);
 });

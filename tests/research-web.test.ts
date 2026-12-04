@@ -3,11 +3,12 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { acquireResearchWeb, downResearchWeb, startResearchServer, upResearchWeb } from "../research/web.ts";
 import { researchStartUrl, run } from "../research/webhand.ts";
-import { inDirectory, tmpPath } from "./helpers.ts";
+import { inDirectory, processAlive, processGone, tmpPath } from "./helpers.ts";
 
 const roots: string[] = [];
 
@@ -84,6 +85,45 @@ describe("research web server", () => {
     await lease.release();
     expect(await reachable(manual.base)).toBe(true);
     await downResearchWeb(root);
+  });
+
+  const IDLE_MS = 1_000;
+  test("an idle automatic server stops by itself, even with a lease nobody released", async () => {
+    vi.stubEnv("WEBHAND_RESEARCH_WEB_IDLE_MS", String(IDLE_MS));
+    const root = fixtureRoot();
+    const lease = await acquireResearchWeb(root);
+    // Requests keep it up past the limit.
+    for (let i = 0; i < 6; i++) {
+      await delay(IDLE_MS / 4);
+      expect(await reachable(lease.base)).toBe(true);
+    }
+    await processGone(lease.pid);
+    expect(existsSync(join(root, "runs", "research-web", "server.json"))).toBe(false);
+    await lease.release();
+  });
+
+  test("an idle manual server stays up, also when `up` came after the automatic start", async () => {
+    vi.stubEnv("WEBHAND_RESEARCH_WEB_IDLE_MS", String(IDLE_MS));
+    const manual = await upResearchWeb(fixtureRoot());
+    const root = fixtureRoot();
+    const lease = await acquireResearchWeb(root);
+    expect((await upResearchWeb(root)).pid).toBe(lease.pid);
+    await delay(IDLE_MS * 3);
+    expect(processAlive(manual.pid)).toBe(true);
+    expect(processAlive(lease.pid)).toBe(true);
+  });
+
+  test("a server the state no longer names stops when idle, even a manual one", async () => {
+    vi.stubEnv("WEBHAND_RESEARCH_WEB_IDLE_MS", String(IDLE_MS));
+    const root = fixtureRoot();
+    const orphan = await upResearchWeb(root);
+    rmSync(join(root, "runs", "research-web", "server.json"));
+    try {
+      await processGone(orphan.pid);
+    } finally {
+      // `down` cannot reach it, so a failure here would leave it running.
+      if (processAlive(orphan.pid)) process.kill(orphan.pid);
+    }
   });
 
   test("maps repository file URLs to HTTP without changing external URLs", () => {
