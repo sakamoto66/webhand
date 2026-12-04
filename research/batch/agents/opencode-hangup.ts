@@ -7,10 +7,11 @@
  * the terminal's reach: whatever signal arrives (also Ctrl+C) becomes one SIGINT to it, never a second, which would end
  * it before it has interrupted. The exit code is the host's.
  *
- * A watchdog, started before any signal and out of the pane's reach, covers what is left: when this process is gone
- * (killed with its pane, or alone by SIGKILL) and the host is still there GRACE seconds later, it sends SIGINT, and
- * KILL seconds after that kills the host's process group. That bounds the client only: work that OpenCode's service
- * has not been told to stop goes on there.
+ * A watchdog, started before any signal and out of the pane's reach, covers what is left. Its stdin is a pipe from this
+ * process, which writes to it before it sends the SIGINT, so the watchdog knows whether one was sent. When the pipe
+ * closes (this process ended, in whatever way) and the host is still there GRACE seconds later, it sends the SIGINT only
+ * if none was sent, and KILL seconds after that kills the host's process group. That bounds the client only: work that
+ * OpenCode's service has not been told to stop goes on there.
  */
 
 import { spawn } from "node:child_process";
@@ -19,12 +20,14 @@ import { constants } from "node:os";
 const GRACE = process.env.WEBHAND_HANGUP_GRACE_S ?? "3";
 const KILL = process.env.WEBHAND_HANGUP_KILL_S ?? "10";
 
-/** $1 this process, $2 the host, $3 GRACE, $4 KILL. */
-const WATCHDOG = `while kill -0 "$1" 2>/dev/null; do sleep 0.5; done
+/** $1 the host, $2 GRACE, $3 KILL. A line on stdin says the SIGINT was sent; its end, that this process is gone. */
+const WATCHDOG = `sent=
+while read -r line; do sent=1; done
+sleep "$2"
+kill -0 "$1" 2>/dev/null || exit 0
+[ -n "$sent" ] || kill -INT "$1" 2>/dev/null
 sleep "$3"
-kill -INT "$2" 2>/dev/null || exit 0
-sleep "$4"
-kill -KILL "-$2" 2>/dev/null`;
+kill -KILL "-$1" 2>/dev/null`;
 
 // herdr tells a pane's agent by the name of its process, and the host is not in the pane's own processes.
 process.title = "opencode";
@@ -35,6 +38,8 @@ let interrupted = false;
 function interrupt(): void {
   if (interrupted) return;
   interrupted = true;
+  // First, so that there is no moment at which this process can be killed with a SIGINT sent and not told.
+  watchdog?.stdin.write("sent\n");
   host.kill("SIGINT");
 }
 
@@ -48,8 +53,13 @@ host.on("error", (error) => {
   process.stderr.write(`${error.message}\n`);
   process.exit(127);
 });
-if (host.pid) {
-  const watched = [String(process.pid), String(host.pid), GRACE, KILL];
-  spawn("sh", ["-c", WATCHDOG, "opencode-watchdog", ...watched], { detached: true, stdio: "ignore" }).unref();
-}
+// Signals are handled only after this code has run, so the watchdog is there for the first one.
+const watchdog = host.pid
+  ? spawn("sh", ["-c", WATCHDOG, "opencode-watchdog", String(host.pid), GRACE, KILL], {
+      detached: true,
+      stdio: ["pipe", "ignore", "ignore"],
+    })
+  : null;
+watchdog?.stdin.on("error", () => {});
+watchdog?.unref();
 host.on("exit", (code, signal) => process.exit(code ?? 128 + constants.signals[signal as NodeJS.Signals]));

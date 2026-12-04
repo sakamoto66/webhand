@@ -1605,6 +1605,15 @@ note(String(process.pid));`;
     expect(run.got()).toEqual(["SIGINT"]);
   });
 
+  it("sends no second SIGINT when the wrapper is killed after it has passed one on", async () => {
+    const run = await wrapped(null);
+    run.child.kill("SIGHUP");
+    await until(() => run.got().includes("SIGINT"));
+    run.child.kill("SIGKILL");
+    await until(() => !processAlive(run.host));
+    expect(run.got()).toEqual(["SIGINT"]);
+  }, 20_000);
+
   it("interrupts, then kills, a host whose wrapper was killed", async () => {
     const run = await wrapped(null);
     run.child.kill("SIGKILL");
