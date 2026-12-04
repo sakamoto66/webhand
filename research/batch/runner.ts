@@ -129,7 +129,9 @@ export async function runTask(
     // Before the launch, so that a batch ended at any moment after it has left the session's id.
     if (adapter.marked && watch.session)
       recordStarted(options.out, { session_id: watch.session, task: job.task, home });
-    // Before the launch, so that there is no moment at which the host runs unguarded.
+    // Before the launch, so that a batch that ends from here on has the pane listed. The guard sends its key once: one
+    // that arrives before the pane's shell has started the command (or, when the batch alone is killed and `pane run`
+    // lives on, before the command line itself) is lost, and the host then runs unguarded.
     guard?.add(pane);
     deps.herdr(["pane", "run", pane, command.map(quote).join(" ")]);
     launched = true;
