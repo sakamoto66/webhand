@@ -74,7 +74,7 @@ Add `--run` to `start` (or `replan` / `act`) to hand straight to Jev in the same
 | --- | --- |
 | `GOAL_REPORTED` | If the plan still has an extract or compute stage (section 1), do that now: do not answer from `PAGE TEXT` or finish yet. Otherwise check the printed `PAGE TEXT` against every requirement of the goal. If already proven met, finish `done` without running `observe`; run `observe` / `observe --read` only if needed evidence is missing or offscreen. If requirements remain unmet, use `answer` (section 4b) or `replan` |
 | `NEEDS_VALUE` | `run --value "LABEL=VALUE"` with a value the goal or the user gave, where LABEL is the field's label exactly as the output shows it. Ask the user if you do not have it |
-| `NEEDS_HUMAN` | Ask the user to do it in the Chrome window, wait for them, then `run --human-done` |
+| `NEEDS_HUMAN` | Ask the user (using your question tool if available) to do it in the Chrome window, wait for them, then `run --human-done` |
 | `ESCALATE` | Jev handed the decision to you. Read `WHY:`, then answer (section 4b) so the same attempt goes on. It is not the end of the goal: do not finish while parts of the goal are still undone |
 | `BLOCKED`, `STUCK` | Replan (section 4), or `act` once and `run` again. If the page is out of reach, section 5 |
 | `ATTEMPT_BUDGET` | The attempt used up its actions or decisions, and `run` cannot go on in it, even after `act`. Replan (section 4), or `finish`. If the page is out of reach, section 5 |
