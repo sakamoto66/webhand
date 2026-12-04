@@ -252,14 +252,14 @@ const restartWarning = (row: Json) =>
 
 /**
  * Reads every run's restarts again: a server that starts later resumes a session whose host was never interrupted. A
- * run that cannot be read now keeps what was read before.
+ * count only grows; a run that cannot be read now keeps what was read before.
  */
 function recordLateRestarts(batch: Batch): void {
   const { adapter, rows, deps } = batch;
   if (!adapter.restarts) return;
   for (const row of rows) {
     const now = adapter.restarts(deps, row.session_id ?? null);
-    if (now === null || now === row.restarts) continue;
+    if (now === null || (typeof row.restarts === "number" && now <= row.restarts)) continue;
     row.restarts = now;
     if (now > 0) deps.out(restartWarning(row));
   }
@@ -274,7 +274,7 @@ function restartLines(rows: Json[]): string[] {
   return [
     `RESTARTS ${resumed.length}/${read.length} (runs a server resumed after a restart / runs checked)`,
     ...resumed.map((row) => `  ${row.task} #${row.n} restarts=${row.restarts} verified=${row.verified}`),
-    ...(unchecked > 0 ? [`RESTARTS_UNCHECKED ${unchecked} run(s): the host's database could not be read`] : []),
+    ...(unchecked > 0 ? [`RESTARTS_UNCHECKED ${unchecked} run(s): restarts could not be read`] : []),
   ];
 }
 
