@@ -4,8 +4,9 @@
  */
 
 import { UsageError } from "../src/args.ts";
-import { type IO, main } from "../src/cli.ts";
+import type { IO } from "../src/cli.ts";
 import { CliExit } from "../src/commands/context.ts";
+import { startWatched } from "./session-reaper.ts";
 import { COMMANDS } from "./webarena/commands.ts";
 import { WebArenaError } from "./webarena/sites.ts";
 
@@ -24,7 +25,7 @@ export async function run(argv: string[], io: IO = processIO): Promise<number> {
   try {
     const handler = command && Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : null;
     if (handler) return await handler(args, io);
-    return await main(argv, io);
+    return await startWatched(argv, io); // `query` also opens a browser; for the other commands this is main().
   } catch (error) {
     if (error instanceof WebArenaError) throw new CliExit(error.message);
     throw error;

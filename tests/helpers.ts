@@ -1,3 +1,4 @@
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -73,6 +74,25 @@ export const processGone = (pid: number) =>
     },
     { timeout: 10_000 },
   );
+
+/** The pids of the research watchers of the session saved in this file. */
+export function watchersOf(sessionFile: string): number[] {
+  return execFileSync("ps", ["-ww", "-eo", "pid=,args="], { encoding: "utf8" })
+    .split("\n")
+    .filter((line) => line.includes("session-reaper.ts watch ") && line.includes(` ${sessionFile} `))
+    .map((line) => Number.parseInt(line, 10));
+}
+
+/** A stand-in for a detached browser: its own process group, with these arguments on its command line. */
+export async function idleProcess(...args: string[]): Promise<number> {
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "--", ...args], {
+    detached: true,
+    stdio: "ignore",
+  });
+  await new Promise((done) => child.once("spawn", done));
+  child.unref();
+  return child.pid as number;
+}
 
 /** Runs fn with the current directory changed, as a person running webhand from a project would. */
 export async function inDirectory<T>(dir: string, fn: () => Promise<T> | T): Promise<T> {
