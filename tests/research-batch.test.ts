@@ -8,7 +8,8 @@ import { describe, expect, it, vi } from "vitest";
 import { reply } from "../research/auto-answer.ts";
 import piDeny from "../research/batch/agents/pi-deny.ts";
 import { batch, type Deps, detectCallerAgent } from "../research/batch.ts";
-import { readEvents, tmpPath } from "./helpers.ts";
+import { acquireResearchWeb, downResearchWeb } from "../research/web.ts";
+import { inDirectory, processAlive, processGone, readEvents, tmpPath } from "./helpers.ts";
 
 const write = (file: string, ...lines: unknown[]) => {
   mkdirSync(dirname(file), { recursive: true });
@@ -241,6 +242,56 @@ describe("research/batch.ts", () => {
       [2, null, "launch_failed"],
     ]);
     expect(rows[0]).toMatchObject({ error: "no tab", claude_version: null });
+  });
+
+  it("releases the research web leases of sessions left without finish, after closing the run's pane", async () => {
+    const root = tmpPath();
+    write(join(root, "tasks", "hotel_filter.ts"), "");
+    const out = tmpPath();
+    // What two `start --task` commands in each of two runs hold when none of them finishes.
+    const leases = [
+      await acquireResearchWeb(root),
+      await acquireResearchWeb(root),
+      await acquireResearchWeb(root),
+      await acquireResearchWeb(root),
+    ];
+    const { pid } = leases[0];
+    const other = await acquireResearchWeb(root); // Another batch's run on the same server.
+    const sessions: string[] = [];
+    const herdr = fake({}, "idle");
+    const left = [...leases];
+    const aliveAtClose: boolean[] = [];
+    const deps: Deps = {
+      ...herdr.deps,
+      herdr(args) {
+        if (args[1] === "close") aliveAtClose.push(processAlive(pid));
+        const result = herdr.deps.herdr(args);
+        if (args[1] !== "run" || !args[3].includes("'claude'")) return result;
+        const state = join(/'WEBHAND_HOME=([^']+)'/.exec(args[3])?.[1] as string, "state");
+        for (const name of ["session.json", "session-2.json"]) {
+          const lease = left.shift() as (typeof leases)[number];
+          write(join(state, name), { task: name, meta: { research_web: { pid: lease.pid, base: lease.base } } });
+          sessions.push(join(state, name));
+        }
+        write(join(state, "session-broken.json"), "{");
+        return result;
+      },
+    };
+    try {
+      await inDirectory(root, () => batch(args(out, "--repeat", "2", "--parallel", "1"), deps));
+      // A later finish of these sessions finds no lease to release a second time.
+      expect(sessions.map((file) => JSON.parse(readFileSync(file, "utf8")))).toEqual(
+        ["session.json", "session-2.json", "session.json", "session-2.json"].map((task) => ({ task, meta: {} })),
+      );
+      expect(processAlive(pid)).toBe(true);
+      await other.release();
+      await processGone(pid);
+      expect(aliveAtClose.slice(0, 2)).toEqual([true, true]);
+      expect(readEvents(join(out, "results.jsonl")).map((row) => row.end_reason)).toEqual(["timeout", "timeout"]);
+      expect(herdr.output.filter((line) => line.startsWith("WARNING: could not release"))).toHaveLength(2);
+    } finally {
+      await downResearchWeb(root);
+    }
   });
 
   it("lightens the session unless --full", async () => {

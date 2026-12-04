@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { vi } from "vitest";
 import { run } from "../research/webhand.ts";
 import { type IO, main } from "../src/cli.ts";
 import { CliExit } from "../src/commands/context.ts";
@@ -53,6 +54,25 @@ export function readEvents(log: string): any[] {
     .filter((line) => line.trim())
     .map((line) => JSON.parse(line));
 }
+
+/** Whether a process with this pid is still there. */
+export function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Waits until no process has this pid. A stopped server closes its port a moment before its process exits. */
+export const processGone = (pid: number) =>
+  vi.waitFor(
+    () => {
+      if (processAlive(pid)) throw new Error(`Process ${pid} is still there`);
+    },
+    { timeout: 10_000 },
+  );
 
 /** Runs fn with the current directory changed, as a person running webhand from a project would. */
 export async function inDirectory<T>(dir: string, fn: () => Promise<T> | T): Promise<T> {

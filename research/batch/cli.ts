@@ -1,13 +1,15 @@
 /** The batch command line: validates the options, resumes a DIR, and works through the runs. */
 
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { writeFileAtomic } from "../../src/core/fs.ts";
+import { releaseResearchWeb } from "../web.ts";
 import { AGENT_CHOICES, agentFor } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
 import { agentVersion, cleanCommit, openPanes, runTask } from "./runner.ts";
-import { jsonLines } from "./shared.ts";
+import { jsonLines, list } from "./shared.ts";
 import { parseJobs, resolveSerial, sourceFor, TASK_SOURCES } from "./tasks/index.ts";
 import type { AgentAdapter, Deps, Job, Json } from "./types.ts";
 
@@ -140,7 +142,7 @@ async function runQueued(
   pane: string,
   serial: boolean,
   firstOfKind: Set<string>,
-): Promise<void> {
+): Promise<string> {
   const { adapter, model, full, parallel, out, results, commit, profile, rows, deps } = batch;
   const agent = adapter.name;
   const source = sourceFor(job.kind);
@@ -163,6 +165,31 @@ async function runQueued(
   appendFileSync(results, `${JSON.stringify(row)}\n`);
   deps.out(`  ${job.task} #${key.n} ${source.resultLine(row)} end_reason=${row.end_reason} blocked=${row.blocked}`);
   rows.push(row);
+  return home;
+}
+
+/**
+ * Releases the research web leases of the sessions a run left without finish (a timeout, a second session), so the
+ * server can stop. Call it after the run's pane is closed. A released lease is taken out of its session, so a later
+ * finish of that session does not release it again and stop a server other runs use.
+ */
+async function releaseLeftLeases(home: string, deps: Deps): Promise<void> {
+  const state = join(home, "state");
+  for (const name of list(state)) {
+    if (!/^session(-[A-Za-z0-9_-]+)?\.json$/.test(name)) continue;
+    try {
+      const file = join(state, name);
+      const saved = JSON.parse(readFileSync(file, "utf8"));
+      const pid = saved.meta?.research_web?.pid;
+      if (!Number.isInteger(pid)) continue;
+      await releaseResearchWeb(process.cwd(), pid);
+      delete saved.meta.research_web;
+      writeFileAtomic(file, JSON.stringify(saved), { mode: 0o600 });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      deps.out(`WARNING: could not release the research web server of ${join(state, name)}: ${reason}`);
+    }
+  }
 }
 
 /** Runs the queued runs in a new herdr tab, in parallel, then those that have to run one at a time. */
@@ -185,8 +212,9 @@ async function runPending(batch: Batch, all: Job[], queued: Queued[], later: Que
     while (!failure && queue.length > 0) {
       const next = queue.shift() as Queued;
       try {
-        await runQueued(batch, next, panes.slots[slot], queue === later, firstOfKind);
+        const home = await runQueued(batch, next, panes.slots[slot], queue === later, firstOfKind);
         panes.renew(slot);
+        await releaseLeftLeases(home, deps);
       } catch (caught) {
         failure = caught;
       }
