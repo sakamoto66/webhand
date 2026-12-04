@@ -2,6 +2,7 @@
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -100,6 +101,29 @@ describe("the batch registry", () => {
       expect(rows(db, "SELECT end_reason FROM batches WHERE id = 1")).toEqual([{ end_reason: "dead" }]);
     } finally {
       child.kill("SIGKILL");
+    }
+  });
+
+  it.runIf(process.platform === "linux")("counts a process that has ended but was not reaped as gone", async () => {
+    const db = file();
+    const module = pathToFileURL(resolve("research/batch/registry.ts")).href;
+    const script = `
+      const { register } = await import(${JSON.stringify(module)});
+      register(${JSON.stringify(db)}, ${JSON.stringify(info("/a"))}, ${JSON.stringify(runs(1))});`;
+    // The shell starts the batch and never waits for it, so it stays a zombie while the shell sleeps.
+    const parent = spawn("sh", [
+      "-c",
+      '"$0" --input-type=module -e "$1" & echo $!; exec sleep 60',
+      process.execPath,
+      script,
+    ]);
+    try {
+      const [data] = await once(parent.stdout, "data");
+      const pid = Number(String(data));
+      await vi.waitFor(() => expect(readFileSync(`/proc/${pid}/stat`, "utf8")).toContain(") Z "), { timeout: 20_000 });
+      expect(register(db, info("/b"), runs(1)).myTurn()).toBe(true);
+    } finally {
+      parent.kill("SIGKILL");
     }
   });
 

@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { reply } from "../research/auto-answer.ts";
 import piDeny from "../research/batch/agents/pi-deny.ts";
+import { register } from "../research/batch/registry.ts";
 import { batch, type Deps, detectCallerAgent } from "../research/batch.ts";
 import { batchSessions } from "../research/batch-sessions.ts";
 import { acquireResearchWeb, downResearchWeb } from "../research/web.ts";
@@ -454,6 +455,21 @@ describe("research/batch.ts", () => {
     ]);
     expect(results.map((result) => result.status)).toEqual(["rejected", "rejected", "fulfilled"]);
     expect(second.calls.filter((call) => call[1] === "create")).toEqual([]);
+  });
+
+  it("refuses a --out whose batch has not ended, also when there is nothing left to run", async () => {
+    const out = tmpPath();
+    await batch(args(out), fake({ hotel_filter: true }).deps);
+    const herdr = fake({ hotel_filter: true });
+    const other = register(
+      herdr.deps.registry(),
+      { out, cwd: "/", agent: "claude", model: "m", commit: HEAD, parallel: 3 },
+      [{ task: "hotel_filter", n: 2, kind: "research", serial: false }],
+    );
+    const before = readFileSync(join(out, "results.jsonl"), "utf8");
+    await expect(batch(args(out), herdr.deps)).rejects.toThrow("running or waiting");
+    expect(readFileSync(join(out, "results.jsonl"), "utf8")).toBe(before);
+    other.end("finished");
   });
 
   it("caps --parallel at three and says so", async () => {

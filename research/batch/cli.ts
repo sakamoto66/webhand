@@ -9,7 +9,7 @@ import { reapSession } from "../session-reaper.ts";
 import { releaseResearchWeb } from "../web.ts";
 import { AGENT_CHOICES, agentFor } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
-import { MAX_RUNNING, type Registration, register } from "./registry.ts";
+import { checkOut, MAX_RUNNING, type Registration, register } from "./registry.ts";
 import { agentVersion, cleanCommit, openPanes, runTask } from "./runner.ts";
 import { refreshSessions, saveKey, trySessions } from "./sessions.ts";
 import { jsonLines, list } from "./shared.ts";
@@ -366,6 +366,7 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
   for (const line of orphanLines(out, jsonLines(results), adapter, deps)) deps.out(line);
   const { commit, existing } = checkResults(out, results, agent, deps);
   deps.herdr(["pane", "list"]); // Stops here, with nothing recorded, when herdr is not available.
+  checkOut(deps.registry(), out); // Also for a batch with nothing to run, which rewrites results.jsonl all the same.
   mkdirSync(out, { recursive: true });
   const profile = adapter.profile(full);
   const { rows, queued, later } = planRuns(all, repeat, serial, existing, { agent, profile, model });
