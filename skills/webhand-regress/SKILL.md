@@ -18,7 +18,7 @@ You repeat checks a person approved. Jev only operates; `webhand check --saved` 
 
 ## 1. Choose
 
-`webhand catalog` lists the saved checks (`CHECKS service/name [status] env=...`) with each check's steps, parameters and `depends_on`. A check file that shows `UNUSABLE` is reported with its reason and not run. Run the one the user named, or every `approved` check when they asked for all. Ask for the value of each `param` (never invent one; never ask for a password, code or card number: that is a `[person]` step).
+`webhand catalog` lists the saved checks (`CHECKS service/name [status] env=...`) with each check's steps, parameters and `depends_on`. A check file that shows `UNUSABLE` is reported with its reason and not run. Run the one the user named, or every `approved` check when they asked for all. Ask (using your question tool if available) for the value of each `param` (never invent one; never ask for a password, code or card number: that is a `[person]` step).
 
 ## 2. Environment (always)
 
@@ -50,4 +50,4 @@ One table: check, previous (from `check-last`), now, evidence (quoted from the `
 - `RECOVERED`: `PASS` now, `FAIL` before
 - `PASS`, `INCONCLUSIVE`, `CHANGED CHECK` (digest differs, not compared), `SKIPPED (draft / real service)`
 
-**Overall**: `NO REGRESSION` only when every check is `PASS` or `STILL FAILING` with no `INCONCLUSIVE`; any `NEW FAIL` is `REGRESSION`; otherwise `NOT CONFIRMED`, saying which checks and why. Add the log path of each run. Posting a comment on a PR or an issue is outward-facing: ask first.
+**Overall**: `NO REGRESSION` only when every check is `PASS` or `STILL FAILING` with no `INCONCLUSIVE`; any `NEW FAIL` is `REGRESSION`; otherwise `NOT CONFIRMED`, saying which checks and why. Add the log path of each run. Posting a comment on a PR or an issue is outward-facing: ask first (using your question tool if available).
