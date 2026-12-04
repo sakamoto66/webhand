@@ -33,7 +33,10 @@ export function opencodeParentModel(env: Record<string, string | undefined> = pr
   }
 }
 
-/** OpenCode's usage from the session row in its SQLite database. */
+/**
+ * OpenCode's usage from its SQLite database: the session's row plus those of the subagent sessions under it, which
+ * their parent's row does not include. Null when none of them was written.
+ */
 function tokens(db: string, session: string | null): TokenCounts | null {
   if (!session) return null;
   let row: Record<string, number> | null;
@@ -44,7 +47,10 @@ function tokens(db: string, session: string | null): TokenCounts | null {
         [
           "-json",
           db,
-          `SELECT tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write FROM session_v2 WHERE id='${session}';`,
+          `WITH RECURSIVE tree(id) AS (SELECT id FROM session_v2 WHERE id='${session}'
+             UNION SELECT child.id FROM session_v2 child JOIN tree ON child.parent_id=tree.id)
+           SELECT * FROM (SELECT count(*) AS sessions, ${TOKENS.map((key) => `sum(${key}) AS ${key}`).join(", ")}
+             FROM session_v2 WHERE id IN tree) WHERE sessions>0;`,
         ],
         { encoding: "utf8" },
       ),

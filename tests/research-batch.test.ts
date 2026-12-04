@@ -992,20 +992,21 @@ describe("research/batch.ts", () => {
     expect(claude.calls.some((call) => ["process-info", "send-keys"].includes(call[1]))).toBe(false);
   });
 
-  /** A session row as opencode leaves it; every row has the same directory and title. */
-  const sessionRow = (db: string, id: string, base: number) =>
+  /** A session row as opencode leaves it; every row has the same directory and title. A subagent's names its parent. */
+  const sessionRow = (db: string, id: string, base: number, parent: string | null = null) =>
     sqlite(
       db,
-      `INSERT INTO session_v2 (id, project_id, slug, directory, title, version, tokens_input, tokens_output,
+      `INSERT INTO session_v2 (id, parent_id, project_id, slug, directory, title, version, tokens_input, tokens_output,
         tokens_reasoning, tokens_cache_read, tokens_cache_write, time_created, time_updated)
-       VALUES ('${id}', 'p', 's', '/repo', 't', '2.4.3', ${base}, ${base + 1}, ${base + 2}, ${base + 3}, ${base + 4}, 1, 1);`,
+       VALUES ('${id}', ${parent ? `'${parent}'` : "NULL"}, 'p', 's', '/repo', 't', '2.4.3', ${base}, ${base + 1}, ${base + 2}, ${base + 3}, ${base + 4}, 1, 1);`,
     );
 
-  it("names each opencode session and reads that session's tokens from session_v2", async () => {
+  it("names each opencode session and sums the tokens of that session and its subagents", async () => {
     const out = tmpPath();
     const herdr = fake({ hotel_filter: true });
     // Another session in the same directory, such as the user's own.
     sessionRow(herdr.deps.opencodeDb, "ses_someoneelse", 9000);
+    sessionRow(herdr.deps.opencodeDb, "ses_theirchild", 9000, "ses_someoneelse");
     const started: { session: string; home: string; base: number }[] = [];
     const deps: Deps = {
       ...herdr.deps,
@@ -1016,6 +1017,8 @@ describe("research/batch.ts", () => {
           const base = 100 * (started.length + 1);
           started.push({ session, home, base });
           sessionRow(herdr.deps.opencodeDb, session, base);
+          sessionRow(herdr.deps.opencodeDb, `${session}_child`, 10, session);
+          sessionRow(herdr.deps.opencodeDb, `${session}_grandchild`, 1, `${session}_child`);
         }
         return herdr.deps.herdr(call);
       },
@@ -1032,11 +1035,11 @@ describe("research/batch.ts", () => {
       const row = rows.find((one) => one.session_id === session);
       expect(row?.log.startsWith(home)).toBe(true);
       expect(row?.tokens).toEqual({
-        tokens_input: base,
-        tokens_output: base + 1,
-        tokens_reasoning: base + 2,
-        tokens_cache_read: base + 3,
-        tokens_cache_write: base + 4,
+        tokens_input: base + 11,
+        tokens_output: base + 14,
+        tokens_reasoning: base + 17,
+        tokens_cache_read: base + 20,
+        tokens_cache_write: base + 23,
       });
     }
   });
