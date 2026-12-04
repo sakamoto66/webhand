@@ -9,6 +9,7 @@ import { reapSession } from "../session-reaper.ts";
 import { releaseResearchWeb } from "../web.ts";
 import { AGENT_CHOICES, agentFor } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
+import { checkOut, MAX_RUNNING, type Registration, register } from "./registry.ts";
 import { agentVersion, cleanCommit, openPanes, runTask } from "./runner.ts";
 import { refreshSessions, saveKey, trySessions } from "./sessions.ts";
 import { jsonLines, list } from "./shared.ts";
@@ -45,15 +46,19 @@ function readOptions(argv: string[], deps: Deps) {
   // Snapshot when verification starts, so the children use the model the parent has selected right now.
   const model = values.model ?? (agent === "opencode" ? deps.parentModel() : adapter.defaultModel);
   const repeat = Number(values.repeat);
-  const parallel = Number(values.parallel);
+  const asked = Number(values.parallel);
   const positive = (n: number) => Number.isInteger(n) && n >= 1;
   const given = [values.tasks, values.webarena].filter(Boolean).length;
   // An agent with a default model needs one; opencode omits it unless the caller names one.
   const needsModel = adapter.defaultModel !== null;
-  if (given === 0 || !values.out || !positive(repeat) || !positive(parallel) || (needsModel && !model))
+  if (given === 0 || !values.out || !positive(repeat) || !positive(asked) || (needsModel && !model))
     throw new Error(USAGE);
   const specs = [...split(values.tasks), ...split(values.webarena).map((id) => `webarena/${id}`)];
   if (specs.length === 0) throw new Error(USAGE);
+  const parallel = Math.min(asked, MAX_RUNNING);
+  if (asked > MAX_RUNNING) {
+    deps.out(`NOTE: --parallel ${asked} is ${MAX_RUNNING}: a batch has no more than ${MAX_RUNNING} runs under way`);
+  }
   return { adapter, agent, model, full, repeat, parallel, specs, serial: values.serial, out: values.out };
 }
 
@@ -147,6 +152,7 @@ async function runQueued(
   pane: string,
   serial: boolean,
   firstOfKind: Set<string>,
+  started: (home: string) => void,
 ): Promise<string> {
   const { adapter, model, full, parallel, out, results, commit, profile, rows, deps, guard } = batch;
   const agent = adapter.name;
@@ -158,6 +164,7 @@ async function runQueued(
   const home = join(out, "homes", `${job.task}-${key.n}-${randomUUID().slice(0, 8)}`);
   if (cleanCommit(deps) !== commit) throw new Error(`HEAD moved from ${commit} during the batch. Stopped.`);
   deps.out(`RUN ${job.task} #${key.n} (${profile})`);
+  started(home);
   const version = agentVersion(adapter, deps);
   const versions = {
     agent_version: version,
@@ -208,11 +215,54 @@ async function cleanLeftSessions(home: string, deps: Deps): Promise<void> {
   }
 }
 
-/** Runs the queued runs in a new herdr tab, in parallel, then those that have to run one at a time. */
+const QUEUE_POLL_MS = 2_000;
+
+/** Waits until every batch that started before this one has ended. */
+async function waitTurn(registration: Registration, deps: Deps): Promise<void> {
+  if (registration.myTurn()) return;
+  deps.out("WAIT: queued behind another batch; this one starts when the batches before it have ended");
+  do await deps.sleep(QUEUE_POLL_MS);
+  while (!registration.myTurn());
+}
+
+/**
+ * Takes this batch's place in the machine's queue and, when its turn comes, runs its runs; gives the turn up when they
+ * are done or the batch stops.
+ */
 async function runPending(batch: Batch, all: Job[], queued: Queued[], later: Queued[]): Promise<void> {
   const { adapter, parallel, out, deps } = batch;
   const pending = [...queued, ...later];
   if (pending.length === 0) return;
+  const registration = register(
+    deps.registry(),
+    { out, cwd: process.cwd(), agent: adapter.name, model: batch.model, commit: batch.commit, parallel },
+    pending.map((one) => ({ task: one.job.task, n: one.key.n, kind: one.job.kind, serial: later.includes(one) })),
+  );
+  let reason: "finished" | "stopped" = "stopped";
+  try {
+    await waitTurn(registration, deps);
+    await runTurn(batch, all, queued, later, registration);
+    reason = "finished";
+  } finally {
+    try {
+      registration.end(reason);
+    } catch (error) {
+      // Not instead of what stopped the batch; the next batch to look takes the turn back.
+      deps.out(`WARNING: could not leave the queue: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+}
+
+/** Runs the queued runs in a new herdr tab, in parallel, then those that have to run one at a time. */
+async function runTurn(
+  batch: Batch,
+  all: Job[],
+  queued: Queued[],
+  later: Queued[],
+  registration: Registration,
+): Promise<void> {
+  const { adapter, parallel, out, deps } = batch;
+  const pending = [...queued, ...later];
   for (const source of TASK_SOURCES) {
     const jobs = all.filter((job) => job.kind === source.kind);
     if (jobs.length > 0) source.beforeAll?.(jobs, deps);
@@ -228,11 +278,15 @@ async function runPending(batch: Batch, all: Job[], queued: Queued[], later: Que
   const work = async (queue: Queued[], slot: number) => {
     while (!failure && queue.length > 0) {
       const next = queue.shift() as Queued;
+      const seq = pending.indexOf(next);
       try {
         panes.ensure(slot);
-        const home = await runQueued(batch, next, panes.slots[slot], queue === later, firstOfKind);
+        const started = (home: string) => registration.start(seq, home);
+        const home = await runQueued(batch, next, panes.slots[slot], queue === later, firstOfKind, started);
         panes.renew(slot);
         await cleanLeftSessions(home, deps);
+        // After the run's browsers are gone.
+        registration.finish(seq);
       } catch (caught) {
         failure = caught;
       }
@@ -312,6 +366,7 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
   for (const line of orphanLines(out, jsonLines(results), adapter, deps)) deps.out(line);
   const { commit, existing } = checkResults(out, results, agent, deps);
   deps.herdr(["pane", "list"]); // Stops here, with nothing recorded, when herdr is not available.
+  checkOut(deps.registry(), out); // Also for a batch with nothing to run, which rewrites results.jsonl all the same.
   mkdirSync(out, { recursive: true });
   const profile = adapter.profile(full);
   const { rows, queued, later } = planRuns(all, repeat, serial, existing, { agent, profile, model });

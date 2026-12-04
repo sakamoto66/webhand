@@ -11,7 +11,7 @@
 
 ## More than one task
 
-`research/batch.ts` runs each task in its own new Claude Code session, three at a time in a new herdr tab with a `research/progress.ts` pane, then runs `eval` and `report`. Do not start webhand sessions yourself. Name a WebArena task `webarena/ID` in the same `--tasks` list as any `tasks/` names; `--webarena ID` still means the same thing, so both kinds can run in one batch.
+`research/batch.ts` runs each task in its own new Claude Code session, three at a time in a new herdr tab with a `research/progress.ts` pane, then runs `eval` and `report`. Batches of the machine run one at a time: a batch started while another runs waits for it to end (a `WAIT:` line; its tab opens when its turn comes), so keep waiting for it. Do not start webhand sessions yourself. Name a WebArena task `webarena/ID` in the same `--tasks` list as any `tasks/` names; `--webarena ID` still means the same thing, so both kinds can run in one batch.
 
 1. Run `doctor` and `list` (above) to check the environment and get the IDs and intents.
 2. Choose `--serial`: every task whose intent could change data on a site (create, update, delete, cancel, approve, set, send, and the like), and every one you are unsure about. Judge from the public intent only. These run one at a time after all the others, because tasks on a site share its container.

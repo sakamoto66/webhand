@@ -93,6 +93,8 @@ export interface ProcessInfo {
 }
 
 export interface Deps {
+  /** The database of the machine's batches: whose turn it is, and what each batch plans and has done. */
+  registry(): string;
   herdr(args: string[]): string;
   /** Starts a guard that sends `key` to the panes still added to it when the batch's process ends, however it ends. */
   guardPanes(key: string): PaneGuard;

@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { reply } from "../research/auto-answer.ts";
 import piDeny from "../research/batch/agents/pi-deny.ts";
+import { register } from "../research/batch/registry.ts";
 import { batch, type Deps, detectCallerAgent } from "../research/batch.ts";
 import { batchSessions } from "../research/batch-sessions.ts";
 import { acquireResearchWeb, downResearchWeb } from "../research/web.ts";
@@ -104,7 +105,9 @@ function fake(verified: Record<string, boolean>, status = "idle") {
   const scored: string[][] = [];
   let time = 0;
   let panes = 0;
+  const registry = join(tmpPath(), "batches.db");
   const deps: Deps = {
+    registry: () => registry,
     herdr(args) {
       calls.push(args);
       if (args[1] === "create") return JSON.stringify({ result: { root_pane: { pane_id: `p${++panes}` } } });
@@ -388,6 +391,93 @@ describe("research/batch.ts", () => {
     expect(full.commands()[0]).not.toContain("--tools");
     const { env: _, ...whole } = settings(full.commands()[0]);
     expect(whole).toEqual(shared);
+  });
+
+  /** Fakes on one queue, with pane ids none of them shares; `order` is what their panes and tabs did. */
+  function sharing(count: number) {
+    const registry = join(tmpPath(), "batches.db");
+    const order: string[] = [];
+    let panes = 0;
+    const fakes = Array.from({ length: count }, (_, i) => {
+      const one = fake({ hotel_filter: true });
+      const herdr = one.deps.herdr;
+      one.deps.registry = () => registry;
+      one.deps.herdr = (args) => {
+        if (args[1] === "create") order.push(`tab${i}`);
+        if (args[1] === "run" && args[3].includes("'claude'")) order.push(`${i}`);
+        return herdr(args).replace(/"pane_id":"p\d+"/, () => `"pane_id":"q${++panes}"`);
+      };
+      return one;
+    });
+    return { fakes, order };
+  }
+
+  it("runs one batch at a time, in the order they started, and opens no tab while waiting", async () => {
+    const { fakes, order } = sharing(3);
+    for (const [i, one] of fakes.entries()) {
+      one.deps.resetWebArenaBookmarks = () => {
+        order.push(`reset${i}`);
+        return { container: "c", deleted: 0 };
+      };
+    }
+    await Promise.all([
+      batch(args(tmpPath(), "--repeat", "5"), fakes[0].deps),
+      batch(["--webarena", "0", "--model", "m", "--out", tmpPath()], fakes[1].deps),
+      batch(args(tmpPath()), fakes[2].deps),
+    ]);
+    // The first batch has free slots at its end, and the others still wait for it to end.
+    expect(order).toEqual(["tab0", "0", "0", "0", "0", "0", "reset1", "tab1", "1", "tab2", "2"]);
+    expect(fakes.map((one) => one.output.filter((line) => line.startsWith("WAIT:")).length)).toEqual([0, 1, 1]);
+    expect(fakes[2].output).toContain("VERIFIED 1/1 (100%)");
+  });
+
+  it("does not count the time in the queue as the run's", async () => {
+    const { fakes } = sharing(2);
+    const out = tmpPath();
+    await Promise.all([batch(args(tmpPath(), "--repeat", "6"), fakes[0].deps), batch(args(out), fakes[1].deps)]);
+    expect(readEvents(join(out, "results.jsonl"))[0].duration_ms).toBe(5_000);
+  });
+
+  it("gives the turn on when a batch stops on an error, or while it waits", async () => {
+    const { fakes } = sharing(3);
+    const [first, second, third] = fakes;
+    // The first stops during its turn; the second while it waits.
+    let heads = 0;
+    const git = first.deps.git;
+    first.deps.git = (...command) => (command[0] === "rev-parse" && ++heads > 1 ? "b".repeat(40) : git(...command));
+    second.deps.sleep = async () => {
+      throw new Error("stopped while waiting");
+    };
+    const results = await Promise.allSettled([
+      batch(args(tmpPath()), first.deps),
+      batch(args(tmpPath()), second.deps),
+      batch(args(tmpPath()), third.deps),
+    ]);
+    expect(results.map((result) => result.status)).toEqual(["rejected", "rejected", "fulfilled"]);
+    expect(second.calls.filter((call) => call[1] === "create")).toEqual([]);
+  });
+
+  it("refuses a --out whose batch has not ended, also when there is nothing left to run", async () => {
+    const out = tmpPath();
+    await batch(args(out), fake({ hotel_filter: true }).deps);
+    const herdr = fake({ hotel_filter: true });
+    const other = register(
+      herdr.deps.registry(),
+      { out, cwd: "/", agent: "claude", model: "m", commit: HEAD, parallel: 3 },
+      [{ task: "hotel_filter", n: 2, kind: "research", serial: false }],
+    );
+    const before = readFileSync(join(out, "results.jsonl"), "utf8");
+    await expect(batch(args(out), herdr.deps)).rejects.toThrow("running or waiting");
+    expect(readFileSync(join(out, "results.jsonl"), "utf8")).toBe(before);
+    other.end("finished");
+  });
+
+  it("caps --parallel at three and says so", async () => {
+    const herdr = fake({ hotel_filter: true });
+    await batch(args(tmpPath(), "--repeat", "5", "--parallel", "5"), herdr.deps);
+    expect(herdr.output[0]).toBe("NOTE: --parallel 5 is 3: a batch has no more than 3 runs under way");
+    // Three splits make the three run panes beside the board, and each of the five runs' panes is replaced.
+    expect(herdr.calls.filter((call) => call[1] === "split")).toHaveLength(3 + 5);
   });
 
   it("runs --parallel at a time, then the --serial ones one by one", async () => {
