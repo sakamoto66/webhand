@@ -87,6 +87,11 @@ export interface ProcessInfo {
 
 export interface Deps {
   herdr(args: string[]): string;
+  /** Starts herdr in its own process group and does not wait for it, so it still runs when the batch is killed. */
+  herdrDetached(args: string[]): void;
+  /** Calls handler for SIGINT, SIGTERM and SIGHUP instead of ending the process; returns the removal. */
+  onSignals(handler: (signal: NodeJS.Signals) => void): () => void;
+  exit(code: number): void;
   sleep(ms: number): Promise<unknown>;
   now(): number;
   defaultAgent(): AgentName;
@@ -143,5 +148,12 @@ export interface AgentAdapter {
    * Absent for a host that does not resume sessions.
    */
   restarts?(deps: Deps, session: string | null): number | null;
+  /**
+   * Whether the host still marks the session or its subagents as running; null when that cannot be read. Only reads
+   * files. Absent, with interruptCommand, for a host that does not resume sessions.
+   */
+  marked?(deps: Deps, session: string): boolean | null;
+  /** The command that stops the session by hand. */
+  interruptCommand?(session: string): string;
   autoAnswers(home: string): number;
 }

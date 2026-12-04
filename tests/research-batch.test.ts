@@ -118,6 +118,9 @@ function fake(verified: Record<string, boolean>, status = "idle") {
       }
       return "";
     },
+    herdrDetached: (args) => calls.push(["detached", ...args]),
+    onSignals: () => () => {},
+    exit: () => {},
     sleep: async (ms) => {
       time += ms;
     },
@@ -997,6 +1000,121 @@ describe("research/batch.ts", () => {
     expect(claude.calls.some((call) => ["process-info", "send-keys"].includes(call[1]))).toBe(false);
   });
 
+  /**
+   * A two-run, two-pane batch whose hosts never finish, with the signal handler captured. `during` is called on every
+   * sleep with the handler, once both hosts are in their panes.
+   */
+  async function signalled(during: (send: (signal: NodeJS.Signals) => void, calls: string[][]) => void) {
+    const herdr = fake({});
+    const exits: number[] = [];
+    let handler: ((signal: NodeJS.Signals) => void) | null = null;
+    let removed = false;
+    const deps: Deps = {
+      ...herdr.deps,
+      onSignals: (given) => {
+        handler = given;
+        return () => {
+          removed = true;
+        };
+      },
+      exit: (code) => exits.push(code),
+      sleep: async (ms) => {
+        await herdr.deps.sleep(ms);
+        if (herdr.commands().length === 2 && handler) during(handler, herdr.calls);
+      },
+    };
+    await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--repeat", "2", "--out", tmpPath()], deps);
+    const panes = herdr.calls
+      .filter((call) => call[1] === "run" && call[3].includes("'opencode'"))
+      .map((call) => call[2]);
+    const keys = (kind: "pane" | "detached") =>
+      herdr.calls.filter((call) => call[0] === kind && call.includes("send-keys")).map((call) => call.join(" "));
+    return { exits, removed, panes, keys };
+  }
+
+  it.each([
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+    ["SIGHUP", 129],
+  ] as const)("interrupts every running opencode host once on %s and exits %i", async (signal, code) => {
+    let sent = false;
+    const run = await signalled((send) => {
+      if (sent) return;
+      sent = true;
+      // A closing terminal sends SIGHUP more than once.
+      send(signal);
+      send(signal);
+    });
+    expect(run.exits[0]).toBe(code);
+    expect(run.keys("detached")).toEqual(run.panes.map((pane) => `detached pane send-keys ${pane} ctrl+c`));
+    // The runs go on here, since the fake exit returns: they send no second key.
+    expect(run.keys("pane")).toEqual([]);
+    expect(run.removed).toBe(true);
+  });
+
+  it("sends a signalled batch no key for a pane its run has already interrupted", async () => {
+    let sent = false;
+    const run = await signalled((send, calls) => {
+      if (sent || calls.filter((call) => call[1] === "send-keys").length < 2) return;
+      sent = true;
+      send("SIGINT");
+    });
+    expect(run.keys("pane")).toHaveLength(2);
+    expect(run.keys("detached")).toEqual([]);
+    expect(run.exits).toEqual([130]);
+  });
+
+  it("leaves signals alone for a host that stops with its pane", async () => {
+    const herdr = fake({ hotel_filter: true });
+    const onSignals = vi.fn(() => () => {});
+    await batch(args(tmpPath()), { ...herdr.deps, onSignals });
+    expect(onSignals).not.toHaveBeenCalled();
+  });
+
+  /** A herdr whose hosts never finish, and in which panes stop existing while the first one runs. */
+  function closingByHand(close: (pane: string) => boolean) {
+    const herdr = fake({});
+    const closed = new Set<string>();
+    let first: string | null = null;
+    const gone = (pane: string) => {
+      if (closed.has(pane)) throw new Error(`Command failed: herdr pane\n{"error":{"code":"pane_not_found"}}`);
+    };
+    const deps: Deps = {
+      ...herdr.deps,
+      herdr(call) {
+        if (call[1] === "get" && !first && herdr.commands().length === 1) {
+          first = call[2];
+          for (let n = 1; n <= 9; n++) if (close(`p${n}`)) closed.add(`p${n}`);
+          closed.add(first);
+        }
+        if (["get", "run", "send-keys", "close", "split"].includes(call[1])) gone(call[2]);
+        return herdr.deps.herdr(call);
+      },
+    };
+    return { herdr, deps };
+  }
+
+  const threeRuns = (out: string) => args(out, "--repeat", "3", "--parallel", "1");
+
+  it("gives a slot whose pane was closed by hand a new pane for the next run", async () => {
+    const out = tmpPath();
+    const { herdr, deps } = closingByHand(() => false);
+    await batch(threeRuns(out), deps);
+    const rows = readEvents(join(out, "results.jsonl"));
+    expect(rows.map((row) => row.end_reason)).toEqual(["herdr_error", "timeout", "timeout"]);
+    expect(herdr.output).toContain("WARNING: pane p2 is gone; the next run uses a new pane");
+  });
+
+  it("stops without a line for the queued runs when no new pane can be made", async () => {
+    const out = tmpPath();
+    const { herdr, deps } = closingByHand(() => true);
+    await expect(batch(threeRuns(out), deps)).rejects.toThrow(
+      "Pane p2 is gone and no new pane could be made. Stopped.",
+    );
+    expect(readEvents(join(out, "results.jsonl")).map((row) => row.end_reason)).toEqual(["herdr_error"]);
+    expect(herdr.commands()).toHaveLength(1);
+  });
+
   /** A session row as opencode leaves it; every row has the same directory and title. A subagent's names its parent. */
   const sessionRow = (db: string, id: string, base: number, parent: string | null = null) =>
     sqlite(
@@ -1361,6 +1479,89 @@ describe("research/batch.ts sessions of a run", () => {
     expect(output).toContain("WEBARENA_SKIPPED 1 run(s): their sessions are not counted");
     expect(readFileSync(results, "utf8")).toBe(before);
     expect(() => batchSessions([tmpPath()], () => {})).toThrow("No results.jsonl");
+  });
+});
+
+describe("research/batch.ts opencode sessions left running", () => {
+  const argv = (out: string) => ["--tasks", "hotel_filter", "--agent", "opencode", "--out", out];
+  const left = (db: string, id: string, suspended: number | null, parent: string | null = null) =>
+    sqlite(
+      db,
+      `INSERT INTO session_v2 (id, parent_id, project_id, slug, directory, version, time_created, time_updated,
+        time_suspended) VALUES ('${id}', ${parent ? `'${parent}'` : "NULL"}, 'p', 's', '/repo', '2.4.3', 1, 1, ${suspended});`,
+    );
+  const started = (out: string, ...ids: string[]) =>
+    write(join(out, "started.jsonl"), ...ids.map((id) => ({ session_id: id, task: "hotel_filter", home: "h" })));
+  const warned = (output: string[]) => output.filter((line) => line.includes("still marked as running"));
+
+  /** A batch on a DIR that an earlier batch left `ids` in, with no result line. */
+  async function again(ids: string[], rows: (db: string) => void) {
+    const out = tmpPath();
+    started(out, ...ids);
+    const herdr = fake({ hotel_filter: true });
+    rows(herdr.deps.opencodeDb);
+    await batch(argv(out), herdr.deps);
+    return { out, herdr };
+  }
+
+  it("records a run's session id before its host is launched", async () => {
+    const out = tmpPath();
+    const herdr = fake({ hotel_filter: true });
+    let atLaunch: unknown[] = [];
+    await batch(argv(out), {
+      ...herdr.deps,
+      herdr(call) {
+        if (call[1] === "run" && call[3].includes("'opencode'")) atLaunch = readEvents(join(out, "started.jsonl"));
+        return herdr.deps.herdr(call);
+      },
+    });
+    const [row] = readEvents(join(out, "results.jsonl"));
+    expect(atLaunch).toEqual([{ session_id: row.session_id, task: "hotel_filter", home: row.home }]);
+  });
+
+  it("records no session ids for a host that does not resume sessions", async () => {
+    const out = tmpPath();
+    await batch(args(out), fake({ hotel_filter: true }).deps);
+    expect(existsSync(join(out, "started.jsonl"))).toBe(false);
+  });
+
+  it("warns of a marked session with no result line, with the command and when not to run it", async () => {
+    const { herdr } = await again(["ses_left", "ses_parent", "ses_idle", "ses_never"], (db) => {
+      left(db, "ses_left", 5);
+      left(db, "ses_parent", null);
+      left(db, "ses_child", 5, "ses_parent");
+      left(db, "ses_idle", null);
+      left(db, "ses_theirs", 5);
+    });
+    expect(warned(herdr.output).map((line) => /ses_\w+/.exec(line)?.[0])).toEqual(["ses_left", "ses_parent"]);
+    const text = herdr.output.join("\n");
+    expect(text).toContain("may be running now");
+    expect(text).toContain("Only while the service is running (check with `opencode service status`)");
+    expect(text).toContain("opencode api post /api/session/ses_left/interrupt");
+    expect(text).toContain("While the service is stopped, do not run that command: it starts the service");
+    expect(text).not.toContain("ses_theirs");
+    expect(herdr.calls.flat().join(" ")).not.toContain("interrupt");
+  });
+
+  it("does not warn of a marked session that has a result line", async () => {
+    const out = tmpPath();
+    const herdr = fake({ hotel_filter: true });
+    await batch(argv(out), herdr.deps);
+    const [row] = readEvents(join(out, "results.jsonl"));
+    left(herdr.deps.opencodeDb, row.session_id, 5);
+    await batch(argv(out), herdr.deps);
+    expect(warned(herdr.output)).toEqual([]);
+  });
+
+  it("says so when the database cannot be read", async () => {
+    const { herdr } = await again(["ses_left"], (db) => rmSync(db));
+    expect(herdr.output.join("\n")).toContain("WARNING: could not check 1 started session(s)");
+    expect(warned(herdr.output)).toEqual([]);
+  });
+
+  it("does not query an id that is not of the form the batch writes", async () => {
+    const { herdr } = await again(["x' OR '1'='1"], (db) => left(db, "ses_theirs", 5));
+    expect(herdr.output.join("\n")).not.toContain("WARNING");
   });
 });
 
