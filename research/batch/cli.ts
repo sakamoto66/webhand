@@ -10,7 +10,7 @@ import { releaseResearchWeb } from "../web.ts";
 import { AGENT_CHOICES, agentFor } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
 import { agentVersion, cleanCommit, openPanes, runTask } from "./runner.ts";
-import { refreshSessions, saveSessions, trySessions } from "./sessions.ts";
+import { refreshSessions, saveKey, trySessions } from "./sessions.ts";
 import { jsonLines, list } from "./shared.ts";
 import { parseJobs, resolveSerial, sourceFor, TASK_SOURCES } from "./tasks/index.ts";
 import type { AgentAdapter, Deps, Job, Json } from "./types.ts";
@@ -169,6 +169,7 @@ async function runQueued(
   const row = { ...key, commit, ...versions, serial, ...run, home, ...(sessions ? { sessions } : {}) };
   appendFileSync(results, `${JSON.stringify(row)}\n`);
   deps.out(`  ${job.task} #${key.n} ${source.resultLine(row)} end_reason=${row.end_reason} blocked=${row.blocked}`);
+  if (row.restarts > 0) deps.out(restartWarning(row));
   rows.push(row);
   return home;
 }
@@ -242,7 +243,39 @@ function recordLateSessions(batch: Batch, all: Job[]): void {
   const counted = new Set(all.filter((job) => sourceFor(job.kind).sessions).map((job) => job.task));
   const rows = batch.rows.filter((row) => counted.has(row.task));
   refreshSessions(batch.out, rows, batch.deps.out);
-  saveSessions(batch.results, rows);
+  saveKey(batch.results, rows, "sessions");
+}
+
+const restartWarning = (row: Json) =>
+  `WARNING: ${row.task} #${row.n} session ${row.session_id} was resumed ${row.restarts} time(s) after a server ` +
+  "restart: a server that started during the run may have run the host a second time";
+
+/**
+ * Reads every run's restarts again: a server that starts later resumes a session whose host was never interrupted. A
+ * run that cannot be read now keeps what was read before.
+ */
+function recordLateRestarts(batch: Batch): void {
+  const { adapter, rows, deps } = batch;
+  if (!adapter.restarts) return;
+  for (const row of rows) {
+    const now = adapter.restarts(deps, row.session_id ?? null);
+    if (now === null || now === row.restarts) continue;
+    row.restarts = now;
+    if (now > 0) deps.out(restartWarning(row));
+  }
+  saveKey(batch.results, rows, "restarts");
+}
+
+/** RESTARTS k/N: of the N runs whose restarts were read, the k a server resumed. Unread runs are counted apart. */
+function restartLines(rows: Json[]): string[] {
+  const read = rows.filter((row) => typeof row.restarts === "number");
+  const resumed = read.filter((row) => row.restarts > 0);
+  const unchecked = rows.length - read.length;
+  return [
+    `RESTARTS ${resumed.length}/${read.length} (runs a server resumed after a restart / runs checked)`,
+    ...resumed.map((row) => `  ${row.task} #${row.n} restarts=${row.restarts} verified=${row.verified}`),
+    ...(unchecked > 0 ? [`RESTARTS_UNCHECKED ${unchecked} run(s): the host's database could not be read`] : []),
+  ];
 }
 
 /** Each source's summary, then the tokens of all the runs. */
@@ -258,6 +291,7 @@ function report(batch: Batch, all: Job[]): void {
   deps.out(`TOKENS ${adapter.tokenKeys.map((key) => `${key}=${total(key)}`).join(" ")}`);
   const missing = rows.filter((row) => !row.tokens).length;
   if (missing > 0) deps.out(`TOKENS missing for ${missing} run(s)`);
+  if (adapter.restarts) for (const line of restartLines(rows)) deps.out(line);
 }
 
 export async function batch(argv: string[], deps: Deps = defaults): Promise<void> {
@@ -275,5 +309,6 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
   const state: Batch = { adapter, model, full, parallel, out, results, commit, profile, rows, deps };
   await runPending(state, all, queued, later);
   recordLateSessions(state, all);
+  recordLateRestarts(state);
   report(state, all);
 }

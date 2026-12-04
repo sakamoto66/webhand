@@ -145,6 +145,8 @@ export async function runTask(
     attempts: end?.attempts ?? null,
     duration_ms: deps.now() - started - interrupting,
     tokens: adapter.tokens(deps, session),
+    // Null is unchecked, not none.
+    ...(adapter.restarts ? { restarts: adapter.restarts(deps, session) } : {}),
     end_reason: reason,
     blocked,
     auto_answers: adapter.autoAnswers(home),

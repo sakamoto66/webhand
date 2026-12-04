@@ -86,6 +86,11 @@ const SESSION_V2 = `CREATE TABLE session_v2 (
   time_compacting integer, time_archived integer, time_suspended integer, resume_attempts integer DEFAULT 0 NOT NULL,
   time_idle integer, time_viewed integer, idle_outcome text, time_busy integer);`;
 
+/** The message table of opencode v2.4.3, without its foreign key. */
+const SESSION_MESSAGE = `CREATE TABLE session_message (
+  id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, seq integer NOT NULL,
+  time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL);`;
+
 const sqlite = (db: string, sql: string) => execFileSync("sqlite3", [db, sql]);
 
 /** A herdr whose panes finish at once when `verified` names the task, and otherwise stay in `status`. */
@@ -93,7 +98,7 @@ function fake(verified: Record<string, boolean>, status = "idle") {
   const claudeDir = tmpPath();
   const agyDir = tmpPath();
   const opencodeDb = join(tmpPath(), "opencode.db");
-  sqlite(opencodeDb, SESSION_V2);
+  sqlite(opencodeDb, SESSION_V2 + SESSION_MESSAGE);
   const calls: string[][] = [];
   const output: string[] = [];
   const scored: string[][] = [];
@@ -1042,6 +1047,93 @@ describe("research/batch.ts", () => {
         tokens_cache_write: base + 23,
       });
     }
+  });
+
+  /** The notice opencode's background service adds to a session it resumes when it starts. */
+  const restartNotice = (db: string, session: string, id: string) =>
+    sqlite(
+      db,
+      `INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data)
+       VALUES ('${id}', '${session}', 'synthetic', 9, 1, 1, '${JSON.stringify({
+         metadata: { notice: "restart" },
+         text: "The server restarted while you were working. Continue from where you left off without repeating completed work.",
+         description: "Continuing after restart",
+       })}');`,
+    );
+
+  /**
+   * One opencode run whose session is written at launch; `resume` adds restart notices to it and its subagent at
+   * launch, or once the run's pane is closed after its line was written.
+   */
+  async function resumedRun(resume: "none" | "launch" | "late", db?: string) {
+    const out = tmpPath();
+    const herdr = fake({ hotel_filter: true });
+    const opencodeDb = db ?? herdr.deps.opencodeDb;
+    let session = "";
+    const notices = () => {
+      restartNotice(opencodeDb, session, "msg_1");
+      restartNotice(opencodeDb, `${session}_child`, "msg_2");
+    };
+    const deps: Deps = {
+      ...herdr.deps,
+      opencodeDb,
+      herdr(call) {
+        if (call[1] === "run" && call[3].includes("'opencode'")) {
+          session = /'--session' '(ses_[0-9a-f]{26})'/.exec(call[3])?.[1] as string;
+          sessionRow(opencodeDb, session, 100);
+          sessionRow(opencodeDb, `${session}_child`, 10, session);
+          if (resume === "launch") notices();
+        }
+        if (call[1] === "close" && resume === "late" && session && existsSync(join(out, "results.jsonl"))) {
+          resume = "none";
+          notices();
+        }
+        return herdr.deps.herdr(call);
+      },
+    };
+    await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", out], deps);
+    return { row: readEvents(join(out, "results.jsonl"))[0], output: herdr.output.join("\n") };
+  }
+
+  it("records how often a server resumed an opencode session, and warns, without changing the result", async () => {
+    const run = await resumedRun("launch");
+    expect(run.row).toMatchObject({ restarts: 2, verified: true, end_reason: "run_end" });
+    expect(run.output).toMatch(/WARNING: hotel_filter #1 session ses_[0-9a-f]{26} was resumed 2 time\(s\)/);
+    expect(run.output).toContain("RESTARTS 1/1");
+    expect(run.output).toContain("  hotel_filter #1 restarts=2 verified=true");
+  });
+
+  it("records zero restarts for an opencode session no server resumed", async () => {
+    const run = await resumedRun("none");
+    expect(run.row.restarts).toBe(0);
+    expect(run.output).not.toContain("WARNING");
+    expect(run.output).toContain("RESTARTS 0/1");
+    expect(run.output).not.toContain("RESTARTS_UNCHECKED");
+  });
+
+  it("reads restarts again at the end, for a session resumed after its line was written", async () => {
+    const run = await resumedRun("late");
+    expect(run.row).toMatchObject({ restarts: 2, verified: true });
+    expect(run.output).toMatch(/WARNING: hotel_filter #1 session ses_[0-9a-f]{26} was resumed 2 time\(s\)/);
+    expect(run.output).toContain("RESTARTS 1/1");
+  });
+
+  it("counts a run apart as unchecked when its restarts cannot be read", async () => {
+    // A database from before session_message: the tokens are read, the restarts are not.
+    const old = join(tmpPath(), "opencode.db");
+    sqlite(old, SESSION_V2);
+    const run = await resumedRun("none", old);
+    expect(run.row.restarts).toBeNull();
+    expect(run.output).toContain("RESTARTS 0/0");
+    expect(run.output).toContain("RESTARTS_UNCHECKED 1 run(s)");
+  });
+
+  it("records no restarts for a host that does not resume sessions", async () => {
+    const out = tmpPath();
+    const claude = fake({ hotel_filter: true });
+    await batch(args(out), claude.deps);
+    expect(readEvents(join(out, "results.jsonl"))[0]).not.toHaveProperty("restarts");
+    expect(claude.output.join("\n")).not.toContain("RESTARTS");
   });
 
   it("records no opencode tokens when the named session was never written", async () => {

@@ -92,10 +92,10 @@ export function refreshSessions(out: string, rows: Json[], warn: (text: string) 
   });
 }
 
-/** Writes the rows' sessions into their lines of results.jsonl, matched by home; nothing else in a line changes. */
-export function saveSessions(results: string, rows: Json[]): void {
+/** Writes one key of the rows into their lines of results.jsonl, matched by home; nothing else in a line changes. */
+export function saveKey(results: string, rows: Json[], key: "sessions" | "restarts"): void {
   if (!existsSync(results)) return;
-  const sessions = new Map(rows.filter((row) => row.home).map((row) => [row.home, row.sessions]));
+  const values = new Map(rows.filter((row) => row.home).map((row) => [row.home, row[key]]));
   const before = readFileSync(results, "utf8");
   const after = before
     .split("\n")
@@ -103,7 +103,7 @@ export function saveSessions(results: string, rows: Json[]): void {
       try {
         const row = JSON.parse(line);
         // An undefined value removes the key.
-        return sessions.has(row.home) ? JSON.stringify({ ...row, sessions: sessions.get(row.home) }) : line;
+        return values.has(row.home) ? JSON.stringify({ ...row, [key]: values.get(row.home) }) : line;
       } catch {
         return line;
       }

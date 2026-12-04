@@ -138,5 +138,10 @@ export interface AgentAdapter {
     task: TaskSource,
   ): string[];
   tokens(deps: Deps, session: string | null): TokenCounts | null;
+  /**
+   * How many times a server resumed the session after what it took for its own restart; null when that cannot be read.
+   * Absent for a host that does not resume sessions.
+   */
+  restarts?(deps: Deps, session: string | null): number | null;
   autoAnswers(home: string): number;
 }
