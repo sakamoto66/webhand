@@ -232,7 +232,7 @@ export const replanCommand: CommandDef = {
   name: "replan",
   session: "required",
   spec: () => ({
-    help: "Claude: revise the plan and start the next attempt (the same one if nothing ran in it)",
+    help: "Host agent: revise the plan and start the next attempt (the same one if nothing ran in it)",
     options: [
       idOption(),
       { name: "reason", type: "string", required: true, help: "Why the last attempt fell short; Jev sees it" },

@@ -69,14 +69,14 @@ async function commandCheckLast(args: Args): Promise<number> {
       `${check.id} ${run.verdict} at ${run.at} digest ${run.digest} (${same})${run.manual ? ` manual ${run.manual} not in the verdict` : ""}`,
     );
   }
-  print(`(automatic verdicts only; ${quote("MANUAL")} items are judged by Claude and not recorded here)`);
+  print(`(automatic verdicts only; ${quote("MANUAL")} items are judged by the host agent and not recorded here)`);
   return OK;
 }
 
 export const checkLastCommand: CommandDef = {
   name: "check-last",
   spec: () => ({
-    help: "Claude: the previous result of each check of a saved check file, from the run logs (read-only)",
+    help: "Host agent: the previous result of each check of a saved check file, from the run logs (read-only)",
     options: [],
     positionals: [{ name: "name" }],
   }),

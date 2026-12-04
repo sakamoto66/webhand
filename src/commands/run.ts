@@ -258,7 +258,7 @@ export const runCommand: CommandDef = {
   name: "run",
   session: "required",
   spec: () => ({
-    help: "Jev: work toward the goal until Claude or a person is needed",
+    help: "Jev: work toward the goal until the host agent or a person is needed",
     options: [
       idOption(),
       valueOption("Add or replace a value"),

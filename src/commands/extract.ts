@@ -106,7 +106,7 @@ export const extractCommand: CommandDef = {
   name: "extract",
   session: "required",
   spec: () => ({
-    help: "Claude: read the data of the page as it is now (table, list, link, fields, text); read-only, the page's own text",
+    help: "Host agent: read the data of the page as it is now (table, list, link, fields, text); read-only, the page's own text",
     options: [
       idOption(),
       { name: "within", type: "string", metavar: "REGION", choices: [...WITHIN], help: "Only inside this region" },

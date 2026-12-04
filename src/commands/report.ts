@@ -25,7 +25,7 @@ const PAGE_STATUS_DIAGNOSIS: Record<string, string> = {
 const OUTCOME_DIAGNOSIS: Record<string, string> = {
   [agent.READ_ONLY]:
     "the session is read-only and Jev chose an action it refuses; nothing ran. Answer with another way that only reads, or finish",
-  [agent.GOAL_REPORTED]: "Jev thinks the goal is met and asks Claude to check the page",
+  [agent.GOAL_REPORTED]: "Jev thinks the goal is met and asks the host agent to check the page",
   [agent.JEV_FAILED]: "Jev gave no usable decision; nothing was executed",
 };
 
@@ -72,7 +72,7 @@ function diagnoseOutcome(state: session.State, outcome: string): string {
   if (outcome === agent.STUCK) return diagnoseStuck(state);
   if (outcome in OUTCOME_DIAGNOSIS) return OUTCOME_DIAGNOSIS[outcome];
   const handed =
-    "Jev handed the decision to Claude: the page is not what the plan expects, nothing offered fits, or the operation cannot be undone";
+    "Jev handed the decision to the host agent: the page is not what the plan expects, nothing offered fits, or the operation cannot be undone";
   return `${handed}${unseenHint(state.page)}`;
 }
 

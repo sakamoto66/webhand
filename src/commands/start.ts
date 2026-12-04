@@ -268,7 +268,7 @@ export const startCommand: CommandDef = {
   name: "start",
   session: "required",
   spec: () => ({
-    help: "Record Claude's plan and open the start page",
+    help: "Record the host agent's plan and open the start page",
     options: [
       idOption(),
       { name: "goal", type: "string" },
