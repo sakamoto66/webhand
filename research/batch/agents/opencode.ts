@@ -2,6 +2,7 @@
 
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { runEnv } from "../shared.ts";
 import type { AgentAdapter, Deps, TokenCounts } from "../types.ts";
 
@@ -12,6 +13,8 @@ const TOKENS = [
   "tokens_cache_read",
   "tokens_cache_write",
 ] as const;
+
+const HANGUP = join(import.meta.dirname, "opencode-hangup.ts");
 
 /** The caller's selected OpenCode model in `provider/model#variant` form, for the child sessions. */
 export function opencodeParentModel(env: Record<string, string | undefined> = process.env): string | null {
@@ -105,14 +108,16 @@ export const opencodeAdapter: AgentAdapter = {
   // the working directory and may share the prompt, and herdr reports no agent_session without its integration.
   createSession: () => `ses_${randomUUID().replaceAll("-", "").slice(0, 26)}`,
   // `opencode run` is a client, of the background service when one is running and else of a server of its own. Closing
-  // the pane does not mark the session interrupted; Ctrl+C does, and two at once can end the client before it has
-  // interrupted. Where the key never arrives (a run pane closed by hand, a batch ended by SIGKILL), the host goes on
-  // working in a running service, or is resumed when the service next starts.
+  // its terminal does not mark the session interrupted; Ctrl+C does, and two at once can end the client before it has
+  // interrupted. opencode-hangup.ts runs it so that a closed pane interrupts it too, and passes one SIGINT on. Where
+  // nothing reaches it (a batch ended by SIGKILL, whose run pane stays open), it goes on working.
+  launch: "hangup-wrapper",
   interruptKey: "ctrl+c",
   buildEnv: runEnv,
   buildCommand: (job, env, session, options, task) => [
     "env",
     ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
+    ...[process.execPath, HANGUP],
     ...["opencode", "run", task.prompt(job, options.out, (name) => `/${name}`), "--auto"],
     // A model is named only when the caller names one.
     ...(options.model ? ["--model", options.model] : []),

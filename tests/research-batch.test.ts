@@ -1,7 +1,7 @@
 /** research/batch.ts with a fake herdr: no Claude, no Jev, no browser. */
 
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -118,9 +118,7 @@ function fake(verified: Record<string, boolean>, status = "idle") {
       }
       return "";
     },
-    herdrDetached: (args) => calls.push(["detached", ...args]),
-    onSignals: () => () => {},
-    exit: () => {},
+    guardPanes: () => ({ add: () => {}, remove: () => {}, end: () => {} }),
     sleep: async (ms) => {
       time += ms;
     },
@@ -1000,75 +998,83 @@ describe("research/batch.ts", () => {
     expect(claude.calls.some((call) => ["process-info", "send-keys"].includes(call[1]))).toBe(false);
   });
 
-  /**
-   * A two-run, two-pane batch whose hosts never finish, with the signal handler captured. `during` is called on every
-   * sleep with the handler, once both hosts are in their panes.
-   */
-  async function signalled(during: (send: (signal: NodeJS.Signals) => void, calls: string[][]) => void) {
-    const herdr = fake({});
-    const exits: number[] = [];
-    let handler: ((signal: NodeJS.Signals) => void) | null = null;
-    let removed = false;
+  /** The fake herdr's calls with what the batch tells its guard, in order. */
+  function guarded(verified: Record<string, boolean>) {
+    const herdr = fake(verified);
+    const log: string[] = [];
     const deps: Deps = {
       ...herdr.deps,
-      onSignals: (given) => {
-        handler = given;
-        return () => {
-          removed = true;
+      herdr(call) {
+        if (call[1] === "send-keys") log.push(`key ${call[2]}`);
+        if (call[1] === "run" && call[3].includes("'opencode'")) log.push(`run ${call[2]}`);
+        return herdr.deps.herdr(call);
+      },
+      guardPanes: (key) => {
+        log.push(`guard ${key}`);
+        return {
+          add: (pane) => log.push(`add ${pane}`),
+          remove: (pane) => log.push(`remove ${pane}`),
+          end: () => log.push("end"),
         };
       },
-      exit: (code) => exits.push(code),
-      sleep: async (ms) => {
-        await herdr.deps.sleep(ms);
-        if (herdr.commands().length === 2 && handler) during(handler, herdr.calls);
-      },
     };
-    await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--repeat", "2", "--out", tmpPath()], deps);
-    const panes = herdr.calls
-      .filter((call) => call[1] === "run" && call[3].includes("'opencode'"))
-      .map((call) => call[2]);
-    const keys = (kind: "pane" | "detached") =>
-      herdr.calls.filter((call) => call[0] === kind && call.includes("send-keys")).map((call) => call.join(" "));
-    return { exits, removed, panes, keys };
+    return { deps, log };
   }
 
-  it.each([
-    ["SIGINT", 130],
-    ["SIGTERM", 143],
-    ["SIGHUP", 129],
-  ] as const)("interrupts every running opencode host once on %s and exits %i", async (signal, code) => {
-    let sent = false;
-    const run = await signalled((send) => {
-      if (sent) return;
-      sent = true;
-      // A closing terminal sends SIGHUP more than once.
-      send(signal);
-      send(signal);
-    });
-    expect(run.exits[0]).toBe(code);
-    expect(run.keys("detached")).toEqual(run.panes.map((pane) => `detached pane send-keys ${pane} ctrl+c`));
-    // The runs go on here, since the fake exit returns: they send no second key.
-    expect(run.keys("pane")).toEqual([]);
-    expect(run.removed).toBe(true);
+  it("guards a pane from before its host is launched until it has been sent the key", async () => {
+    const { deps, log } = guarded({ hotel_filter: true });
+    await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", tmpPath()], deps);
+    expect(log).toEqual(["guard ctrl+c", "add p2", "run p2", "key p2", "remove p2", "end"]);
   });
 
-  it("sends a signalled batch no key for a pane its run has already interrupted", async () => {
-    let sent = false;
-    const run = await signalled((send, calls) => {
-      if (sent || calls.filter((call) => call[1] === "send-keys").length < 2) return;
-      sent = true;
-      send("SIGINT");
+  it("removes from the guard a pane whose host never launched", async () => {
+    const { deps, log } = guarded({});
+    await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", tmpPath()], {
+      ...deps,
+      herdr(call) {
+        if (call[1] === "run" && call[3].includes("'opencode'")) throw new Error("no tab");
+        return deps.herdr(call);
+      },
     });
-    expect(run.keys("pane")).toHaveLength(2);
-    expect(run.keys("detached")).toEqual([]);
-    expect(run.exits).toEqual([130]);
+    expect(log).toEqual(["guard ctrl+c", "add p2", "remove p2", "end"]);
   });
 
-  it("leaves signals alone for a host that stops with its pane", async () => {
+  it("starts no guard for a host that stops with its pane", async () => {
     const herdr = fake({ hotel_filter: true });
-    const onSignals = vi.fn(() => () => {});
-    await batch(args(tmpPath()), { ...herdr.deps, onSignals });
-    expect(onSignals).not.toHaveBeenCalled();
+    const guardPanes = vi.fn();
+    await batch(args(tmpPath()), { ...herdr.deps, guardPanes });
+    expect(guardPanes).not.toHaveBeenCalled();
+  });
+
+  /** A process that starts a guard with a fake herdr on PATH, tells it `panes`, then does `then`. */
+  async function guardProcess(then: string) {
+    const bin = tmpPath();
+    const log = join(bin, "log");
+    write(join(bin, "herdr"), "#!/bin/sh", `echo "$@" >> '${log}'`);
+    chmodSync(join(bin, "herdr"), 0o755);
+    const script = `const { guardPanes } = await import(${JSON.stringify(resolve("research/batch/guard.ts"))});
+const guard = guardPanes("ctrl+c");
+for (const pane of ["w1:p1", "w1:p2", "w1:p3"]) guard.add(pane);
+guard.remove("w1:p2");
+${then}`;
+    const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    });
+    await new Promise((done) => child.on("exit", done));
+    return () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
+  }
+
+  const keys = ["pane send-keys w1:p1 ctrl+c", "pane send-keys w1:p3 ctrl+c"];
+
+  it.each(["SIGINT", "SIGTERM", "SIGHUP", "SIGKILL"])("keys the guarded panes when %s ends the batch", async (name) => {
+    const sent = await guardProcess(`process.kill(process.pid, "${name}"); setInterval(() => {}, 1000);`);
+    await vi.waitFor(() => expect(sent()).toEqual(keys), { timeout: 5_000 });
+  });
+
+  it("sends nothing when every pane has been removed", async () => {
+    const sent = await guardProcess(`guard.remove("w1:p1"); guard.remove("w1:p3"); guard.end();`);
+    await new Promise((done) => setTimeout(done, 500));
+    expect(sent()).toEqual([]);
   });
 
   /** A herdr whose hosts never finish, and in which panes stop existing while the first one runs. */
@@ -1563,6 +1569,49 @@ describe("research/batch.ts opencode sessions left running", () => {
     const { herdr } = await again(["x' OR '1'='1"], (db) => left(db, "ses_theirs", 5));
     expect(herdr.output.join("\n")).not.toContain("WARNING");
   });
+});
+
+describe("research/batch/agents/opencode-hangup.ts", () => {
+  const wrapper = resolve("research/batch/agents/opencode-hangup.ts");
+  /** A host that writes its pid, then each signal it gets; on SIGINT it ends with `code`, or goes on when null. */
+  const HOST = `const { appendFileSync } = require("node:fs");
+const [log, code] = process.argv.slice(1);
+const note = (what) => appendFileSync(log, what + "\\n");
+for (const signal of ["SIGINT", "SIGHUP"])
+  process.on(signal, () => { note(signal); if (signal === "SIGINT" && code !== "null") setTimeout(() => process.exit(+code), 200); });
+setInterval(() => {}, 1000);
+note(String(process.pid));`;
+
+  async function until(check: () => boolean) {
+    for (let n = 0; n < 200 && !check(); n++) await new Promise((done) => setTimeout(done, 50));
+    expect(check()).toBe(true);
+  }
+
+  async function wrapped(code: number | null) {
+    const log = join(tmpPath(), "host.log");
+    const env = { ...process.env, WEBHAND_HANGUP_GRACE_S: "1", WEBHAND_HANGUP_KILL_S: "1" };
+    const child = spawn(process.execPath, [wrapper, process.execPath, "-e", HOST, log, String(code)], { env });
+    const exit = new Promise<number | null>((done) => child.on("exit", done));
+    const lines = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
+    await until(() => lines().length === 1);
+    const host = Number(lines()[0]);
+    return { child, exit, host, got: () => lines().slice(1) };
+  }
+
+  it("passes the signals of a closing pane on as one SIGINT and ends with the host's code", async () => {
+    const run = await wrapped(130);
+    for (const signal of ["SIGHUP", "SIGHUP", "SIGINT", "SIGTERM"] as const) run.child.kill(signal);
+    expect(await run.exit).toBe(130);
+    expect(run.got()).toEqual(["SIGINT"]);
+  });
+
+  it("interrupts, then kills, a host whose wrapper was killed", async () => {
+    const run = await wrapped(null);
+    run.child.kill("SIGKILL");
+    await until(() => run.got().includes("SIGINT"));
+    await until(() => !processAlive(run.host));
+    expect(run.got()).toEqual(["SIGINT"]);
+  }, 20_000);
 });
 
 describe("detectCallerAgent", () => {

@@ -1,6 +1,6 @@
 /** The real implementations behind Deps: herdr, the host CLIs, WebArena and git. */
 
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { startCloakBrowserContainer } from "../lib/cloakbrowser-container.ts";
@@ -9,24 +9,12 @@ import { loadConfig } from "../webarena/config.ts";
 import { listTasksPublic, resolveDatasetPath } from "../webarena/dataset.ts";
 import { opencodeParentModel } from "./agents/opencode.ts";
 import { detectCallerAgent } from "./detect.ts";
+import { guardPanes } from "./guard.ts";
 import type { Deps } from "./types.ts";
 
 export const defaults: Deps = {
   herdr: (args) => execFileSync("herdr", args, { encoding: "utf8" }),
-  herdrDetached: (args) => {
-    // A failure to start is not reported: the batch is ending, and its terminal may be gone.
-    spawn("herdr", args, { detached: true, stdio: "ignore" })
-      .on("error", () => {})
-      .unref();
-  },
-  onSignals: (handler) => {
-    const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-    for (const signal of signals) process.on(signal, handler);
-    return () => {
-      for (const signal of signals) process.off(signal, handler);
-    };
-  },
-  exit: (code) => process.exit(code),
+  guardPanes,
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
   now: Date.now,
   defaultAgent: () => detectCallerAgent(),

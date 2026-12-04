@@ -1,11 +1,10 @@
 /** One run in a pane, the panes of a batch, and the small guards around them. */
 
 import { existsSync, mkdirSync } from "node:fs";
-import { constants } from "node:os";
 import { resolve } from "node:path";
 import { jsonLines, quote } from "./shared.ts";
 import { recordStarted } from "./started.ts";
-import type { AgentAdapter, Deps, Job, Json, Options, TaskSource } from "./types.ts";
+import type { AgentAdapter, Deps, Job, Json, Options, PaneGuard, TaskSource } from "./types.ts";
 
 const TIMEOUT_MS = 20 * 60_000;
 const SETTLE_MS = 60_000; // After run_end, how long the host may take to write its report (its tokens count too).
@@ -90,30 +89,14 @@ async function watchRun(
   } else if (state === "blocked") watch.reason = "needs_input";
 }
 
-/**
- * `live` holds the panes whose host has not been sent the interrupt key. Whoever takes a pane out of it sends the key,
- * so a pane gets it once.
- *
- * While runs are in panes, a signal to the batch interrupts their hosts, which its end does not reach, and then ends
- * the batch. The keys go through detached herdr processes: closing the batch's pane kills the batch about half a second
- * later, before it has waited for one herdr reply per pane. SIGKILL cannot be caught.
- */
-export function interruptOnSignal(key: string, live: Set<string>, deps: Deps): () => void {
-  return deps.onSignals((signal) => {
-    for (const pane of live) deps.herdrDetached(["pane", "send-keys", pane, key]);
-    live.clear();
-    // Nothing is written: the batch's terminal may be gone.
-    deps.exit(128 + constants.signals[signal]);
-  });
-}
-
 /** Stops a host that would go on working after its pane closes; harmless when it has already exited. */
-async function interrupt(key: string, pane: string, live: Set<string>, deps: Deps) {
-  if (!live.delete(pane)) return;
+async function interrupt(key: string, pane: string, guard: PaneGuard | null, deps: Deps) {
   try {
     deps.herdr(["pane", "send-keys", pane, key]);
+    guard?.remove(pane);
     await deps.sleep(INTERRUPT_MS);
   } catch {
+    guard?.remove(pane);
     deps.out(`WARNING: could not interrupt pane ${pane}; its host may still be working`);
   }
 }
@@ -127,7 +110,7 @@ export async function runTask(
   options: Options,
   adapter: AgentAdapter,
   deps: Deps,
-  live: Set<string> = new Set(),
+  guard: PaneGuard | null = null,
 ) {
   const watch: Watch = { session: adapter.createSession(), end: null, blocked: false, reason: "timeout" };
   const started = deps.now();
@@ -146,9 +129,10 @@ export async function runTask(
     // Before the launch, so that a batch ended at any moment after it has left the session's id.
     if (adapter.marked && watch.session)
       recordStarted(options.out, { session_id: watch.session, task: job.task, home });
+    // Before the launch, so that there is no moment at which the host runs unguarded.
+    guard?.add(pane);
     deps.herdr(["pane", "run", pane, command.map(quote).join(" ")]);
     launched = true;
-    if (adapter.interruptKey) live.add(pane);
     const ends = () => runEnds(job, task, home, options.out)[before] ?? null;
     await watchRun(watch, ends, pane, started, Boolean(adapter.interruptKey), deps);
   } catch (caught) {
@@ -156,9 +140,10 @@ export async function runTask(
     error = caught instanceof Error ? caught.message : String(caught);
   } finally {
     // Before the browser goes: a host still working would act on it.
-    if (launched && adapter.interruptKey) {
+    if (!launched) guard?.remove(pane);
+    else if (adapter.interruptKey) {
       const from = deps.now();
-      await interrupt(adapter.interruptKey, pane, live, deps);
+      await interrupt(adapter.interruptKey, pane, guard, deps);
       interrupting = deps.now() - from;
     }
     if (managedBrowser) await managedBrowser.stop();

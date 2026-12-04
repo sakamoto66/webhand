@@ -9,12 +9,12 @@ import { reapSession } from "../session-reaper.ts";
 import { releaseResearchWeb } from "../web.ts";
 import { AGENT_CHOICES, agentFor } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
-import { agentVersion, cleanCommit, interruptOnSignal, openPanes, runTask } from "./runner.ts";
+import { agentVersion, cleanCommit, openPanes, runTask } from "./runner.ts";
 import { refreshSessions, saveKey, trySessions } from "./sessions.ts";
 import { jsonLines, list } from "./shared.ts";
 import { orphanLines } from "./started.ts";
 import { parseJobs, resolveSerial, sourceFor, TASK_SOURCES } from "./tasks/index.ts";
-import type { AgentAdapter, Deps, Job, Json } from "./types.ts";
+import type { AgentAdapter, Deps, Job, Json, PaneGuard } from "./types.ts";
 
 const USAGE =
   `usage: node research/batch.ts [--tasks A,B,webarena/0] [--webarena 0,11] (give one or both) [--model MODEL] --out DIR ` +
@@ -136,8 +136,8 @@ interface Batch {
   profile: string;
   rows: Json[];
   deps: Deps;
-  /** The panes whose host has not been sent the interrupt key. */
-  live: Set<string>;
+  /** For a host with an interrupt key, while there are panes: interrupts them when the batch's process ends. */
+  guard: PaneGuard | null;
 }
 
 /** One queued run in a pane: records its line in results.jsonl. */
@@ -148,7 +148,7 @@ async function runQueued(
   serial: boolean,
   firstOfKind: Set<string>,
 ): Promise<string> {
-  const { adapter, model, full, parallel, out, results, commit, profile, rows, deps, live } = batch;
+  const { adapter, model, full, parallel, out, results, commit, profile, rows, deps, guard } = batch;
   const agent = adapter.name;
   const source = sourceFor(job.kind);
   const first = !firstOfKind.has(job.kind);
@@ -164,8 +164,9 @@ async function runQueued(
     ...(agent === "claude" ? { claude_version: version } : {}),
     ...(agent === "opencode" ? { opencode_version: version } : {}),
     batch_node_version: process.version,
+    ...(adapter.launch ? { launch: adapter.launch } : {}),
   };
-  const run = await runTask(job, source, home, pane, { model, full, out }, adapter, deps, live);
+  const run = await runTask(job, source, home, pane, { model, full, out }, adapter, deps, guard);
   const read = source.sessions;
   const sessions = read ? trySessions(() => read(job, home), home, deps.out) : null;
   // The line is written even when the sessions cannot be read; without them the run is counted as unchecked.
@@ -209,7 +210,7 @@ async function cleanLeftSessions(home: string, deps: Deps): Promise<void> {
 
 /** Runs the queued runs in a new herdr tab, in parallel, then those that have to run one at a time. */
 async function runPending(batch: Batch, all: Job[], queued: Queued[], later: Queued[]): Promise<void> {
-  const { adapter, parallel, out, deps, live } = batch;
+  const { adapter, parallel, out, deps } = batch;
   const pending = [...queued, ...later];
   if (pending.length === 0) return;
   for (const source of TASK_SOURCES) {
@@ -221,7 +222,7 @@ async function runPending(batch: Batch, all: Job[], queued: Queued[], later: Que
   const names = pending.map(({ job }) => job.task).join(",");
   const board = ["node", "research/progress.ts", "--tasks", names, "--since", since, "--dir", out];
   const panes = openPanes(Math.min(parallel, pending.length), board, deps);
-  const unwatch = adapter.interruptKey ? interruptOnSignal(adapter.interruptKey, live, deps) : null;
+  batch.guard = adapter.interruptKey ? deps.guardPanes(adapter.interruptKey) : null;
   let failure: unknown = null;
   /** Takes the next run until the queue is empty, or until any slot has stopped the batch. */
   const work = async (queue: Queued[], slot: number) => {
@@ -239,7 +240,7 @@ async function runPending(batch: Batch, all: Job[], queued: Queued[], later: Que
   };
   await Promise.all(panes.slots.map((_, slot) => work(queued, slot)));
   await work(later, 0);
-  unwatch?.();
+  batch.guard?.end();
   panes.closeSlots();
   if (failure) throw failure;
 }
@@ -314,8 +315,7 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
   mkdirSync(out, { recursive: true });
   const profile = adapter.profile(full);
   const { rows, queued, later } = planRuns(all, repeat, serial, existing, { agent, profile, model });
-  const live = new Set<string>();
-  const state: Batch = { adapter, model, full, parallel, out, results, commit, profile, rows, deps, live };
+  const state: Batch = { adapter, model, full, parallel, out, results, commit, profile, rows, deps, guard: null };
   await runPending(state, all, queued, later);
   recordLateSessions(state, all);
   recordLateRestarts(state);
