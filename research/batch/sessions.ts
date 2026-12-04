@@ -62,14 +62,32 @@ function homesOf(out: string, rows: Json[]): (string | null)[] {
 
 const sessionKey = (session: Session) => `${basename(dirname(session.log))}/${basename(session.log)}`;
 
-/** Reads the rows' homes again. A session a row already holds stays when its log is gone. Changes no file. */
-export function refreshSessions(out: string, rows: Json[]): void {
+/** readSessions, or null with a warning when a log cannot be read: the run is then unchecked, not stopped. */
+export function trySessions(read: () => Session[], home: string, warn: (text: string) => void): Session[] | null {
+  try {
+    return read();
+  } catch (error) {
+    warn(`WARNING: could not read the sessions of ${home}: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+}
+
+/**
+ * Reads the rows' homes again. A session a row already holds stays when its log is gone. A row whose home cannot be
+ * read loses a record of fewer than two sessions, so that it is not counted as single. Changes no file.
+ */
+export function refreshSessions(out: string, rows: Json[], warn: (text: string) => void): void {
   const homes = homesOf(out, rows);
   rows.forEach((row, i) => {
     const home = homes[i];
     const found = new Map<string, Session>();
     for (const one of (row.sessions ?? []) as Session[]) found.set(sessionKey(one), one);
-    for (const one of home ? readSessions(home, row.task) : []) found.set(sessionKey(one), one);
+    const read = home ? trySessions(() => readSessions(home, row.task), home, warn) : [];
+    if (!read) {
+      if (!(row.sessions?.length > 1)) delete row.sessions;
+      return;
+    }
+    for (const one of read) found.set(sessionKey(one), one);
     row.sessions = [...found].sort(([a], [b]) => a.localeCompare(b)).map(([, one]) => one);
   });
 }
@@ -84,8 +102,8 @@ export function saveSessions(results: string, rows: Json[]): void {
     .map((line) => {
       try {
         const row = JSON.parse(line);
-        const found = sessions.get(row.home);
-        return found ? JSON.stringify({ ...row, sessions: found }) : line;
+        // An undefined value removes the key.
+        return sessions.has(row.home) ? JSON.stringify({ ...row, sessions: sessions.get(row.home) }) : line;
       } catch {
         return line;
       }

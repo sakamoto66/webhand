@@ -1,7 +1,7 @@
 /** research/batch.ts with a fake herdr: no Claude, no Jev, no browser. */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -955,6 +955,63 @@ describe("research/batch.ts sessions of a run", () => {
     );
     expect(row.sessions).toHaveLength(1);
     expect(output.join("\n")).toContain("MULTI_SESSION 0/1");
+  });
+
+  it("gives each repeated run the sessions of its own home", async () => {
+    const out = tmpPath();
+    const herdr = fake({ hotel_filter: true });
+    let runs = 0;
+    const deps: Deps = {
+      ...herdr.deps,
+      herdr(call) {
+        const result = herdr.deps.herdr(call);
+        if (call[1] === "run" && call[3].includes("'claude'") && ++runs === 2) {
+          session(homeIn(call[3]), "z", end(true, 1));
+        }
+        return result;
+      },
+    };
+    await batch(args(out, "--repeat", "2", "--parallel", "1"), deps);
+    const rows = readEvents(join(out, "results.jsonl"));
+    expect(rows.map((row) => row.sessions.map((one: { log: string }) => one.log))).toEqual([
+      [join(rows[0].home, "runs", "now", "hotel_filter.jsonl")],
+      [join(rows[1].home, "runs", "now", "hotel_filter.jsonl"), join(rows[1].home, "runs", "z", "hotel_filter.jsonl")],
+    ]);
+    expect(herdr.output.join("\n")).toContain("MULTI_SESSION 1/2");
+  });
+
+  it.each(["run", "close"] as const)(
+    "writes the line and counts the run as unchecked when a log added at %s cannot be read",
+    async (at) => {
+      const { row, output } = await run(tmpPath(), at, (home) =>
+        write(join(home, "runs", "2", "hotel_filter.jsonl"), "null"),
+      );
+      expect(row.home).toBeTruthy();
+      expect(row).not.toHaveProperty("sessions");
+      expect(output.join("\n")).toContain("WARNING: could not read the sessions of");
+      expect(output.join("\n")).toContain("MULTI_SESSION 0/0");
+      expect(output).toContain("SESSIONS_UNCHECKED 1 run(s): no session log read");
+    },
+  );
+
+  it("does not guess a home that two old rows could have run in", () => {
+    const out = tmpPath();
+    session(join(out, "homes", "hotel_filter-1-0000000a"), "1", end(true, 1));
+    const old = { task: "hotel_filter", n: 1, log: null };
+    write(join(out, "results.jsonl"), { ...old, model: "a" }, { ...old, model: "b" });
+    const output: string[] = [];
+    batchSessions([out], (text) => output.push(text));
+    expect(output.join("\n")).toContain("MULTI_SESSION 0/0");
+    expect(output).toContain("SESSIONS_UNCHECKED 2 run(s): no session log read");
+  });
+
+  it("keeps the sessions a line holds after their logs are removed", async () => {
+    const out = tmpPath();
+    const { row } = await run(out, "run", (home) => session(home, "2", end(true, 1)));
+    rmSync(join(row.home, "runs"), { recursive: true });
+    const output: string[] = [];
+    batchSessions([out], (text) => output.push(text));
+    expect(output.join("\n")).toContain("MULTI_SESSION 1/1");
   });
 
   it("reads a finished folder again without writing it, counting what it cannot read as unchecked", async () => {

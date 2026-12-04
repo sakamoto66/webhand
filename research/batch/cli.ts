@@ -10,7 +10,7 @@ import { releaseResearchWeb } from "../web.ts";
 import { AGENT_CHOICES, agentFor } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
 import { agentVersion, cleanCommit, openPanes, runTask } from "./runner.ts";
-import { refreshSessions, saveSessions } from "./sessions.ts";
+import { refreshSessions, saveSessions, trySessions } from "./sessions.ts";
 import { jsonLines, list } from "./shared.ts";
 import { parseJobs, resolveSerial, sourceFor, TASK_SOURCES } from "./tasks/index.ts";
 import type { AgentAdapter, Deps, Job, Json } from "./types.ts";
@@ -163,8 +163,10 @@ async function runQueued(
     batch_node_version: process.version,
   };
   const run = await runTask(job, source, home, pane, { model, full, out }, adapter, deps);
-  const sessions = source.sessions ? { sessions: source.sessions(job, home) } : {};
-  const row = { ...key, commit, ...versions, serial, ...run, home, ...sessions };
+  const read = source.sessions;
+  const sessions = read ? trySessions(() => read(job, home), home, deps.out) : null;
+  // The line is written even when the sessions cannot be read; without them the run is counted as unchecked.
+  const row = { ...key, commit, ...versions, serial, ...run, home, ...(sessions ? { sessions } : {}) };
   appendFileSync(results, `${JSON.stringify(row)}\n`);
   deps.out(`  ${job.task} #${key.n} ${source.resultLine(row)} end_reason=${row.end_reason} blocked=${row.blocked}`);
   rows.push(row);
@@ -239,7 +241,7 @@ async function runPending(batch: Batch, all: Job[], queued: Queued[], later: Que
 function recordLateSessions(batch: Batch, all: Job[]): void {
   const counted = new Set(all.filter((job) => sourceFor(job.kind).sessions).map((job) => job.task));
   const rows = batch.rows.filter((row) => counted.has(row.task));
-  refreshSessions(batch.out, rows);
+  refreshSessions(batch.out, rows, batch.deps.out);
   saveSessions(batch.results, rows);
 }
 

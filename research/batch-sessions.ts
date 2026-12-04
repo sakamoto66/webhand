@@ -25,7 +25,7 @@ export function batchSessions(dirs: string[], out: (text: string) => void): void
     const rows = jsonLines(join(dir, "results.jsonl"));
     const research = rows.filter((row) => !row.task.startsWith("webarena_"));
     webarena += rows.length - research.length;
-    refreshSessions(dir, research);
+    refreshSessions(dir, research, out);
     out(`DIR ${dir}`);
     report(research);
     all.push(...research);
