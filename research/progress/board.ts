@@ -117,7 +117,7 @@ export function parseTaskList(text: string): string[] {
 }
 
 /** Only the top-level score and status. The file also holds the expected answers; nothing else is kept or shown. */
-function scoreOf(taskDir: string): { score: number | null; status: string | null } | null {
+export function scoreOf(taskDir: string): { score: number | null; status: string | null } | null {
   try {
     const parsed = JSON.parse(readFileSync(join(taskDir, "eval_result.json"), "utf8")) as Record<string, unknown>;
     return {

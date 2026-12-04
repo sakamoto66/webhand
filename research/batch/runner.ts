@@ -170,20 +170,31 @@ export async function runTask(
 
 const paneId = (reply: string, key: "pane" | "root_pane"): string => JSON.parse(reply).result[key].pane_id;
 
-/**
- * A new herdr tab in the workspace the batch is started from (else herdr's current one): the progress board in its
- * first pane, and one shell pane per parallel run.
- */
-export function openPanes(count: number, board: string[], deps: Deps) {
-  const cwd = ["--cwd", process.cwd(), "--no-focus"];
+/** The arguments of a new tab in the workspace the batch is started from (else herdr's current one). */
+const newTab = (label: string) => {
   const here = process.env.HERDR_WORKSPACE_ID;
-  const tab = ["tab", "create", ...(here ? ["--workspace", here] : []), "--label", "batch", ...cwd];
-  const root = paneId(deps.herdr(tab), "root_pane");
+  return ["tab", "create", ...(here ? ["--workspace", here] : []), "--label", label, ...inCheckout()];
+};
+const inCheckout = () => ["--cwd", process.cwd(), "--no-focus"];
+
+/** Opens the machine's dashboard (research/progress.ts) in a tab of its own, which stays when the batch ends. */
+export function openDashboard(registry: string, deps: Deps): void {
+  const pane = paneId(deps.herdr(newTab("dashboard")), "root_pane");
+  const command = ["env", `WEBHAND_RESEARCH_BATCHES=${registry}`, "node", "research/progress.ts"];
+  deps.herdr(["pane", "run", pane, command.map(quote).join(" ")]);
+}
+
+/**
+ * A new herdr tab for one batch, with one shell pane per parallel run; closing the last pane closes the tab. With one
+ * run at a time there is also a spare pane, so that a new one can be split off when the run's pane is closed by hand.
+ */
+export function openPanes(count: number, label: string, deps: Deps) {
   const split = (from: string, direction: string) =>
-    paneId(deps.herdr(["pane", "split", from, "--direction", direction, ...cwd]), "pane");
-  const slots = [split(root, "down")];
+    paneId(deps.herdr(["pane", "split", from, "--direction", direction, ...inCheckout()]), "pane");
+  const root = paneId(deps.herdr(newTab(label)), "root_pane");
+  const spare = count === 1 ? [root] : [];
+  const slots = [count === 1 ? split(root, "down") : root];
   while (slots.length < count) slots.push(split(slots[slots.length - 1], "right"));
-  deps.herdr(["pane", "run", root, board.map(quote).join(" ")]);
   const close = (pane: string) => {
     try {
       deps.herdr(["pane", "close", pane]);
@@ -207,7 +218,7 @@ export function openPanes(count: number, board: string[], deps: Deps) {
   const ensure = (slot: number) => {
     const used = slots[slot];
     if (!gone(used)) return;
-    for (const from of [...slots.filter((pane) => pane !== used), root]) {
+    for (const from of [...slots.filter((pane) => pane !== used), ...spare]) {
       try {
         slots[slot] = split(from, "down");
         deps.out(`WARNING: pane ${used} is gone; the next run uses a new pane`);
@@ -228,7 +239,7 @@ export function openPanes(count: number, board: string[], deps: Deps) {
     }
     close(used);
   };
-  return { slots, ensure, renew, closeSlots: () => slots.forEach(close) };
+  return { slots, ensure, renew, closeSlots: () => [...slots, ...spare].forEach(close) };
 }
 
 export function agentVersion(adapter: AgentAdapter, deps: Deps): string | null {

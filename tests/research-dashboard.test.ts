@@ -1,0 +1,162 @@
+/** research/progress.ts's dashboard and research/batches.ts, from a registry and run folders made by hand. */
+
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import {
+  claimDashboard,
+  dashboardRuns,
+  type PlannedRun,
+  register,
+  releaseDashboard,
+} from "../research/batch/registry.ts";
+import { batchReport } from "../research/batches.ts";
+import { newKept, screen } from "../research/progress/dashboard.ts";
+import { progress } from "../research/progress.ts";
+import { tmpPath } from "./helpers.ts";
+
+const write = (file: string, ...lines: unknown[]) => {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
+};
+
+const plan = (task: string, n: number, kind = "research", serial = false): PlannedRun => ({ task, n, kind, serial });
+const START = (task: string) => ({ type: "run_start", task, started_at: new Date().toISOString() });
+
+/** A batch in `out` with its first `started` runs taken; `line` records one as results.jsonl does. */
+function made(registry: string, name: string, runs: PlannedRun[], started: number) {
+  const out = join(tmpPath(), name);
+  mkdirSync(out, { recursive: true });
+  const batch = register(
+    registry,
+    { out, cwd: "/repo", agent: "claude", model: "haiku", commit: "c", parallel: 3 },
+    runs,
+  );
+  const homes = runs.map((run, seq) => join(out, "homes", `${run.task}-${run.n}-${seq}`));
+  for (let seq = 0; seq < started; seq++) {
+    batch.tryStart(seq, () => {});
+    batch.home(seq, homes[seq]);
+  }
+  const lines: unknown[] = [];
+  const line = (seq: number, verified: boolean | null, end_reason = "run_end") => {
+    lines.push({ task: runs[seq].task, n: runs[seq].n, home: homes[seq], verified, status: "done", end_reason });
+    write(join(out, "results.jsonl"), ...lines);
+    batch.finish(seq);
+  };
+  return { out, batch, homes, line };
+}
+
+const screenOf = (registry: string, roots: string[] = []) => screen(newKept(registry, roots, 300_000), Date.now());
+
+describe("the dashboard", () => {
+  it("says that nothing runs when there is no record yet, and writes none", () => {
+    const registry = join(tmpPath(), "none.db");
+    expect(screenOf(registry)).toBe(
+      "実行中 0/3　待ち 0\n実行中の batch はありません\nbatch 外の実行\n  なし\n終了した batch（直近）\n  なし\n",
+    );
+    expect(batchReport([], registry)).toEqual([`No batch is recorded in ${registry}`]);
+  });
+
+  it("shows each batch's own runs apart, with OK, NG and what waits", () => {
+    const registry = join(tmpPath(), "b.db");
+    const done = made(registry, "hab-A", [plan("hotel_filter", 1), plan("qty_stepper", 1)], 2);
+    done.line(0, true);
+    done.line(1, false);
+    done.batch.end("finished");
+    const hab = made(registry, "hab-B", [plan("hotel_filter", 1), plan("plan_lowest", 1), plan("cookie_wall", 1)], 3);
+    hab.line(0, true);
+    hab.line(2, null, "timeout");
+    write(join(hab.homes[1], "runs", "now", "plan_lowest.jsonl"), START("plan_lowest"), {
+      type: "step",
+      step: 6,
+      action: "SECRET",
+    });
+    const ten = made(registry, "ng10", [plan("terms_scroll", 1), plan("terms_scroll", 2)], 0);
+
+    const shown = screenOf(registry);
+    expect(shown).toContain("実行中 1/3　待ち 2");
+    expect(shown).toMatch(
+      /batch #2 hab-B {2}claude\/haiku {2}開始 \d\d:\d\d {2}完了 2\/3 {2}OK 1 {2}NG 1\n {2}▶ plan_lowest +step 6 /,
+    );
+    expect(shown).toMatch(/batch #3 ng10 .*完了 0\/2 {2}OK 0 {2}NG 0\n {2}… 待ち 2\n/);
+    expect(shown).toContain("  #1 hab-A  2/2  OK 1  NG 1\n");
+    expect(shown).not.toContain("SECRET");
+    hab.batch.end("stopped");
+    ten.batch.end("stopped");
+    expect(screenOf(registry)).toContain("  #2 hab-B  2/3  OK 1  NG 1  エラーで停止\n");
+  });
+
+  it("lists runs made without a batch, and none of a batch's runs among them", () => {
+    const registry = join(tmpPath(), "b.db");
+    const root = tmpPath();
+    const hab = made(registry, "hab", [plan("hotel_filter", 1)], 1);
+    write(join(hab.homes[0], "runs", "now", "hotel_filter.jsonl"), START("hotel_filter"));
+    write(join(root, "runs", "now", "qty_stepper.jsonl"), START("qty_stepper"), { type: "run_end", verified: true });
+    const shown = screenOf(registry, [root, hab.out]);
+    expect(shown).toContain("batch 外の実行\n  - qty_stepper              完了 OK\n終了した batch");
+    hab.batch.end("finished");
+  });
+
+  it("is what research/progress.ts shows without options that name runs", async () => {
+    vi.stubEnv("HOME", tmpPath()); // The person's ~/.webhand is not looked in.
+    let out = "";
+    const code = await progress(["--once"], { out: (text) => (out += text) }, { now: Date.now, sleep: async () => {} });
+    expect(code).toBe(0);
+    expect(out).toContain("実行中 0/3　待ち 0");
+  });
+
+  it("is claimed by one batch until it is given back, and by a dashboard while that runs", () => {
+    const registry = join(tmpPath(), "b.db");
+    expect(claimDashboard(registry)).toBe(true);
+    expect(claimDashboard(registry)).toBe(false);
+    releaseDashboard(registry);
+    expect(claimDashboard(registry)).toBe(true);
+    dashboardRuns(registry);
+    releaseDashboard(registry); // Gives back a claim only, not a running dashboard.
+    expect(claimDashboard(registry)).toBe(false);
+  });
+});
+
+describe("research/batches.ts", () => {
+  it("lists the latest batches one a line, with WebArena scores apart from OK", () => {
+    const registry = join(tmpPath(), "b.db");
+    const first = made(registry, "old", [plan("hotel_filter", 1)], 1);
+    first.line(0, true);
+    first.batch.end("finished");
+    const runs = [plan("hotel_filter", 1), plan("webarena_0", 1, "webarena"), plan("webarena_11", 1, "webarena")];
+    const mixed = made(registry, "mixed", [...runs, plan("qty_stepper", 1)], 3);
+    mixed.line(0, false);
+    mixed.line(1, null);
+    mixed.line(2, null);
+    write(join(mixed.out, "0", "eval_result.json"), { score: 1, status: "success", expected: "SECRET" });
+    mixed.batch.end("stopped");
+
+    const lines = batchReport([], registry);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(
+      /^#2 mixed {2}\d\d-\d\d \d\d:\d\d {2}claude\/haiku {2}4件 {2}OK 0 {2}NG 1 {2}未完了 1 {2}WebArena得点 1\/1 未採点1 {2}エラーで停止 {2}\//,
+    );
+    expect(lines[1]).toContain("1件  OK 1  NG 0  未完了 0  WebArena得点 -  終了");
+    expect(batchReport(["--last", "1"], registry)).toHaveLength(1);
+
+    const one = batchReport(["2"], registry);
+    expect(one.slice(1).map((line) => line.trim().replace(/ +/g, " "))).toEqual([
+      "hotel_filter #1 NG end_reason=run_end status=done",
+      "webarena_0 #1 得点OK end_reason=run_end status=done",
+      "webarena_11 #1 未採点 end_reason=run_end status=done",
+      "qty_stepper #1 未完了 実行せず",
+    ]);
+    expect(one.join("\n")).not.toContain("SECRET");
+  });
+
+  it("says when a batch's results are gone, and refuses an unknown ID", () => {
+    const registry = join(tmpPath(), "b.db");
+    const gone = made(registry, "gone", [plan("hotel_filter", 1)], 1);
+    gone.line(0, true);
+    gone.batch.end("finished");
+    rmSync(gone.out, { recursive: true });
+    expect(batchReport([], registry)[0]).toContain("OK 0  NG 0  未完了 1  WebArena得点 -  終了（結果ファイルなし）");
+    expect(() => batchReport(["9"], registry)).toThrow("No batch 9");
+    expect(() => batchReport(["--last", "0"], registry)).toThrow("usage:");
+  });
+});

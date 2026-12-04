@@ -1,0 +1,89 @@
+/**
+ * OK and NG of the latest batches, from the batch registry and each batch's results.jsonl. Reads only. Not shipped.
+ * `node research/batches.ts [--last N]` lists one line per batch; `node research/batches.ts ID` one line per run.
+ * OK counts tasks/ runs whose verify() was true, and nothing else; WebArena eval scores have their own column.
+ */
+
+import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+import { type BatchRecord, readBatches, registryFile } from "./batch/registry.ts";
+import { type Outcome, summarize } from "./batch/summary.ts";
+import { batchName, hostOf } from "./progress/dashboard.ts";
+import { clip } from "./progress/records.ts";
+
+const USAGE = "usage: node research/batches.ts [--last N] | node research/batches.ts ID";
+
+const when = (iso: string) => {
+  const at = new Date(iso);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+};
+
+const STATES: Record<string, string> = { finished: "終了", stopped: "エラーで停止", dead: "プロセス消失" };
+const stateOf = (batch: BatchRecord) =>
+  batch.endReason === null ? "実行中" : (STATES[batch.endReason] ?? batch.endReason);
+
+function batchLine(batch: BatchRecord): string {
+  const { total, done, ok, ng, webarena, missing } = summarize(batch);
+  const scored = webarena.ok + webarena.ng;
+  const score = scored + webarena.unscored === 0 ? "-" : `${webarena.ok}/${scored} 未採点${webarena.unscored}`;
+  return [
+    batchName(batch),
+    when(batch.startedAt),
+    hostOf(batch),
+    `${total}件`,
+    `OK ${ok}`,
+    `NG ${ng}`,
+    `未完了 ${total - done}`,
+    `WebArena得点 ${score}`,
+    stateOf(batch) + (missing ? "（結果ファイルなし）" : ""),
+    batch.out,
+  ].join("  ");
+}
+
+const RESULTS: Record<Outcome["result"], string> = {
+  ok: "OK",
+  ng: "NG",
+  scored_ok: "得点OK",
+  scored_ng: "得点NG",
+  unscored: "未採点",
+  none: "未完了",
+};
+
+const RUN_STATES: Record<string, string> = {
+  waiting: "順番待ち",
+  running: "実行中",
+  done: "行なし",
+  interrupted: "中断",
+  dropped: "実行せず",
+};
+
+function runLine({ run, result, row }: Outcome): string {
+  const how = row
+    ? `end_reason=${clip(row.end_reason, 20)} status=${clip(row.status ?? "-", 20)}`
+    : (RUN_STATES[run.state] ?? run.state);
+  return `  ${clip(run.task, 40).padEnd(30)} #${run.n}  ${RESULTS[result].padEnd(5)} ${how}`;
+}
+
+/** The lines to print; throws on a wrong argument or an unknown ID. */
+export function batchReport(argv: string[], registry = registryFile()): string[] {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    options: { last: { type: "string", default: "10" } },
+    allowPositionals: true,
+  });
+  const last = Number(values.last);
+  const [id, ...rest] = positionals;
+  if (rest.length > 0 || !Number.isInteger(last) || last < 1) throw new Error(USAGE);
+  const batches = readBatches(registry);
+  if (id === undefined) {
+    return batches.length > 0 ? batches.slice(0, last).map(batchLine) : [`No batch is recorded in ${registry}`];
+  }
+  const batch = batches.find((one) => String(one.id) === id.replace(/^#/, ""));
+  if (!batch) throw new Error(`No batch ${id} in ${registry}\n${USAGE}`);
+  return [batchLine(batch), ...summarize(batch).outcomes.map(runLine)];
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  for (const line of batchReport(process.argv.slice(2))) process.stdout.write(`${line}\n`);
+}

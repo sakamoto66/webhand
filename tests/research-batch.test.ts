@@ -175,7 +175,8 @@ describe("research/batch.ts", () => {
       claude_version: "9.9.9 (Claude Code)",
       batch_node_version: process.version,
     });
-    // p1 is the board; each used pane is closed after its replacement opens, and the last shells are closed.
+    // p1 is the dashboard, which stays. p2 and p3 are the batch's tab; each used pane is closed after its replacement
+    // opens, and the last shells are closed.
     expect(herdr.calls.filter((call) => call[1] === "close").map((call) => call[2])).toEqual(["p2", "p3", "p4", "p5"]);
     expect(herdr.output).toContain("VERIFIED 2/2 (100%)");
     expect(herdr.output.join("\n")).toContain("output_tokens=18");
@@ -236,7 +237,7 @@ describe("research/batch.ts", () => {
     const herdr = fake({}, status);
     await batch(args(out), herdr.deps);
     expect(readEvents(join(out, "results.jsonl"))[0]).toMatchObject({ verified: null, end_reason: reason, blocked });
-    expect(herdr.calls).toContainEqual(["pane", "close", "p2"]);
+    expect(herdr.calls).toContainEqual(["pane", "close", "p3"]);
   });
 
   it("records a pane that blocks while the report is awaited", async () => {
@@ -403,7 +404,7 @@ describe("research/batch.ts", () => {
       const herdr = one.deps.herdr;
       one.deps.registry = () => registry;
       one.deps.herdr = (args) => {
-        if (args[1] === "create") order.push(`tab${i}`);
+        if (args[1] === "create" && !args.includes("dashboard")) order.push(`tab${i}`);
         if (args[1] === "run" && args[3].includes("'claude'")) order.push(`${i}`);
         return herdr(args).replace(/"pane_id":"p\d+"/, () => `"pane_id":"q${++panes}"`);
       };
@@ -472,12 +473,37 @@ describe("research/batch.ts", () => {
     other.end("finished");
   });
 
+  it("opens no second dashboard while one is opening or runs", async () => {
+    const herdr = fake({ hotel_filter: true });
+    await batch(args(tmpPath()), herdr.deps);
+    await batch(args(tmpPath()), herdr.deps);
+    expect(herdr.board()).toHaveLength(1);
+    expect(herdr.board()[0]).toContain(`'WEBHAND_RESEARCH_BATCHES=${herdr.deps.registry()}'`);
+  });
+
+  it("goes on, and leaves the next batch to open it, when the dashboard cannot be opened", async () => {
+    const herdr = fake({ hotel_filter: true });
+    const real = herdr.deps.herdr;
+    const failing: Deps = {
+      ...herdr.deps,
+      herdr: (call) => {
+        if (call.includes("dashboard")) throw new Error("no room");
+        return real(call);
+      },
+    };
+    await batch(args(tmpPath()), failing);
+    expect(herdr.output).toContain("WARNING: could not open the dashboard: no room");
+    expect(herdr.output).toContain("VERIFIED 1/1 (100%)");
+    await batch(args(tmpPath()), herdr.deps);
+    expect(herdr.board()).toHaveLength(1);
+  });
+
   it("caps --parallel at three and says so", async () => {
     const herdr = fake({ hotel_filter: true });
     await batch(args(tmpPath(), "--repeat", "5", "--parallel", "5"), herdr.deps);
     expect(herdr.output[0]).toBe("NOTE: --parallel 5 is 3: a batch has no more than 3 runs under way");
-    // Three splits make the three run panes beside the board, and each of the five runs' panes is replaced.
-    expect(herdr.calls.filter((call) => call[1] === "split")).toHaveLength(3 + 5);
+    // Two splits make the three panes, and each of the five runs' panes is replaced.
+    expect(herdr.calls.filter((call) => call[1] === "split")).toHaveLength(2 + 5);
   });
 
   it("runs --parallel at a time, then the --serial ones one by one", async () => {
@@ -506,7 +532,6 @@ describe("research/batch.ts", () => {
       ["webarena_423", "done", true, null],
     ]);
     expect(herdr.board()).toHaveLength(1);
-    expect(herdr.board()[0]).toContain("'--tasks' 'webarena_0,webarena_11,webarena_423'");
     expect(herdr.scored.map((args) => args[0])).toEqual(["eval", "report"]);
     expect(events).toContain("RUNS 3/3");
   });
@@ -536,7 +561,6 @@ describe("research/batch.ts", () => {
     expect(byTask.hotel_filter).toMatchObject({ verified: true, status: null });
     expect(byTask.webarena_0).toMatchObject({ verified: null, status: "done", serial: false });
     expect(byTask.webarena_11).toMatchObject({ verified: null, status: "done", serial: true });
-    expect(herdr.board()[0]).toContain("'--tasks' 'hotel_filter,webarena_0,webarena_11'");
     expect(herdr.scored.map((args) => args[0])).toEqual(["eval", "report"]);
     expect(herdr.scored[0].at(-1)).toBe("0,11");
     expect(herdr.output).toContain("VERIFIED 1/1 (100%)");
@@ -646,13 +670,14 @@ describe("research/batch.ts", () => {
     expect(reply({ tool_name: "Bash" })).toBeNull();
   });
 
-  it("opens one tab, in the workspace it was started from", async () => {
+  it("opens the dashboard and one tab for the batch, in the workspace it was started from", async () => {
     vi.stubEnv("HERDR_WORKSPACE_ID", "w9");
     const herdr = fake({ hotel_filter: true });
     await batch(args(tmpPath()), herdr.deps);
     const created = herdr.calls.filter((call) => call[1] === "create");
     expect(created.map((call) => call.slice(0, 6))).toEqual([
-      ["tab", "create", "--workspace", "w9", "--label", "batch"],
+      ["tab", "create", "--workspace", "w9", "--label", "dashboard"],
+      ["tab", "create", "--workspace", "w9", "--label", expect.stringMatching(/^batch /)],
     ]);
     vi.unstubAllEnvs();
   });
@@ -1114,7 +1139,7 @@ describe("research/batch.ts", () => {
   it("guards a pane from before its host is launched until it has been sent the key", async () => {
     const { deps, log } = guarded({ hotel_filter: true });
     await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", tmpPath()], deps);
-    expect(log).toEqual(["guard ctrl+c", "add p2", "run p2", "key p2", "remove p2", "end"]);
+    expect(log).toEqual(["guard ctrl+c", "add p3", "run p3", "key p3", "remove p3", "end"]);
   });
 
   it("removes from the guard a pane whose host never launched", async () => {
@@ -1126,7 +1151,7 @@ describe("research/batch.ts", () => {
         return deps.herdr(call);
       },
     });
-    expect(log).toEqual(["guard ctrl+c", "add p2", "remove p2", "end"]);
+    expect(log).toEqual(["guard ctrl+c", "add p3", "remove p3", "end"]);
   });
 
   it("starts no guard for a host that stops with its pane", async () => {
@@ -1198,14 +1223,14 @@ ${then}`;
     await batch(threeRuns(out), deps);
     const rows = readEvents(join(out, "results.jsonl"));
     expect(rows.map((row) => row.end_reason)).toEqual(["herdr_error", "timeout", "timeout"]);
-    expect(herdr.output).toContain("WARNING: pane p2 is gone; the next run uses a new pane");
+    expect(herdr.output).toContain("WARNING: pane p3 is gone; the next run uses a new pane");
   });
 
   it("stops without a line for the queued runs when no new pane can be made", async () => {
     const out = tmpPath();
     const { herdr, deps } = closingByHand(() => true);
     await expect(batch(threeRuns(out), deps)).rejects.toThrow(
-      "Pane p2 is gone and no new pane could be made. Stopped.",
+      "Pane p3 is gone and no new pane could be made. Stopped.",
     );
     expect(readEvents(join(out, "results.jsonl")).map((row) => row.end_reason)).toEqual(["herdr_error"]);
     expect(herdr.commands()).toHaveLength(1);
