@@ -74,11 +74,26 @@ const processInfo = (exited: boolean) =>
     },
   });
 
+/** The session table of opencode v2.4.3, without its foreign key. */
+const SESSION_V2 = `CREATE TABLE session_v2 (
+  id text PRIMARY KEY, project_id text NOT NULL, workspace_id text, parent_id text, fork_session_id text,
+  fork_boundary text, slug text NOT NULL, directory text NOT NULL, path text, title text, version text NOT NULL,
+  share_url text, summary_additions integer, summary_deletions integer, summary_files integer, summary_diffs text,
+  metadata text, cost real DEFAULT 0 NOT NULL, tokens_input integer DEFAULT 0 NOT NULL,
+  tokens_output integer DEFAULT 0 NOT NULL, tokens_reasoning integer DEFAULT 0 NOT NULL,
+  tokens_cache_read integer DEFAULT 0 NOT NULL, tokens_cache_write integer DEFAULT 0 NOT NULL, revert text,
+  permission text, agent text, model text, time_created integer NOT NULL, time_updated integer NOT NULL,
+  time_compacting integer, time_archived integer, time_suspended integer, resume_attempts integer DEFAULT 0 NOT NULL,
+  time_idle integer, time_viewed integer, idle_outcome text, time_busy integer);`;
+
+const sqlite = (db: string, sql: string) => execFileSync("sqlite3", [db, sql]);
+
 /** A herdr whose panes finish at once when `verified` names the task, and otherwise stay in `status`. */
 function fake(verified: Record<string, boolean>, status = "idle") {
   const claudeDir = tmpPath();
   const agyDir = tmpPath();
-  const opencodeDb = tmpPath();
+  const opencodeDb = join(tmpPath(), "opencode.db");
+  sqlite(opencodeDb, SESSION_V2);
   const calls: string[][] = [];
   const output: string[] = [];
   const scored: string[][] = [];
@@ -975,6 +990,63 @@ describe("research/batch.ts", () => {
     const claude = fake({ hotel_filter: true });
     await batch(args(tmpPath()), claude.deps);
     expect(claude.calls.some((call) => ["process-info", "send-keys"].includes(call[1]))).toBe(false);
+  });
+
+  /** A session row as opencode leaves it; every row has the same directory and title. */
+  const sessionRow = (db: string, id: string, base: number) =>
+    sqlite(
+      db,
+      `INSERT INTO session_v2 (id, project_id, slug, directory, title, version, tokens_input, tokens_output,
+        tokens_reasoning, tokens_cache_read, tokens_cache_write, time_created, time_updated)
+       VALUES ('${id}', 'p', 's', '/repo', 't', '2.4.3', ${base}, ${base + 1}, ${base + 2}, ${base + 3}, ${base + 4}, 1, 1);`,
+    );
+
+  it("names each opencode session and reads that session's tokens from session_v2", async () => {
+    const out = tmpPath();
+    const herdr = fake({ hotel_filter: true });
+    // Another session in the same directory, such as the user's own.
+    sessionRow(herdr.deps.opencodeDb, "ses_someoneelse", 9000);
+    const started: { session: string; home: string; base: number }[] = [];
+    const deps: Deps = {
+      ...herdr.deps,
+      herdr(call) {
+        if (call[1] === "run" && call[3].includes("'opencode'")) {
+          const session = /'--session' '(ses_[0-9a-f]{26})'/.exec(call[3])?.[1] as string;
+          const home = /'WEBHAND_HOME=([^']+)'/.exec(call[3])?.[1] as string;
+          const base = 100 * (started.length + 1);
+          started.push({ session, home, base });
+          sessionRow(herdr.deps.opencodeDb, session, base);
+        }
+        return herdr.deps.herdr(call);
+      },
+    };
+    await batch(
+      ["--tasks", "hotel_filter", "--agent", "opencode", "--repeat", "3", "--parallel", "3", "--out", out],
+      deps,
+    );
+
+    expect(new Set(started.map((run) => run.session)).size).toBe(3);
+    const rows = readEvents(join(out, "results.jsonl"));
+    expect(rows).toHaveLength(3);
+    for (const { session, home, base } of started) {
+      const row = rows.find((one) => one.session_id === session);
+      expect(row?.log.startsWith(home)).toBe(true);
+      expect(row?.tokens).toEqual({
+        tokens_input: base,
+        tokens_output: base + 1,
+        tokens_reasoning: base + 2,
+        tokens_cache_read: base + 3,
+        tokens_cache_write: base + 4,
+      });
+    }
+  });
+
+  it("records no opencode tokens when the named session was never written", async () => {
+    const out = tmpPath();
+    const herdr = fake({ hotel_filter: true });
+    sessionRow(herdr.deps.opencodeDb, "ses_someoneelse", 9000);
+    await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", out], herdr.deps);
+    expect(readEvents(join(out, "results.jsonl"))[0].tokens).toBeNull();
   });
 
   it("starts pi with /skill: prompts, no model unless named, and its guard only for WebArena", async () => {

@@ -1,6 +1,7 @@
-/** OpenCode: no session id of its own, the caller's selected model, and tokens from its SQLite database. */
+/** OpenCode: a session id the batch names, the caller's selected model, and tokens from its SQLite database. */
 
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { runEnv } from "../shared.ts";
 import type { AgentAdapter, Deps, TokenCounts } from "../types.ts";
 
@@ -43,7 +44,7 @@ function tokens(db: string, session: string | null): TokenCounts | null {
         [
           "-json",
           db,
-          `SELECT tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write FROM session WHERE id='${session}';`,
+          `SELECT tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write FROM session_v2 WHERE id='${session}';`,
         ],
         { encoding: "utf8" },
       ),
@@ -61,18 +62,21 @@ export const opencodeAdapter: AgentAdapter = {
   tokenKeys: TOKENS,
   profile: () => "full",
   version: (deps: Deps) => deps.opencodeVersion(),
-  createSession: () => null,
+  // `opencode run --session` creates the session under a new id. Naming it here tells parallel runs apart: they share
+  // the working directory and may share the prompt, and herdr reports no agent_session without its integration.
+  createSession: () => `ses_${randomUUID().replaceAll("-", "").slice(0, 26)}`,
   // `opencode run` is a client, of the background service when one is running and else of a server of its own. Closing
   // the pane does not mark the session interrupted; Ctrl+C does. Where the key never arrives (a pane closed by hand, a
   // killed batch), the host goes on working in a running service, or is resumed when the service next starts.
   interruptKey: "ctrl+c",
   buildEnv: runEnv,
-  buildCommand: (job, env, _session, options, task) => [
+  buildCommand: (job, env, session, options, task) => [
     "env",
     ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
     ...["opencode", "run", task.prompt(job, options.out, (name) => `/${name}`), "--auto"],
     // A model is named only when the caller names one.
     ...(options.model ? ["--model", options.model] : []),
+    ...(session ? ["--session", session] : []),
   ],
   tokens: (deps, session) => tokens(deps.opencodeDb, session),
   autoAnswers: () => 0,
