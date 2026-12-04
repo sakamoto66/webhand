@@ -1,6 +1,6 @@
 /** research/progress.ts's dashboard and research/batches.ts, from a registry and run folders made by hand. */
 
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -33,10 +33,7 @@ function made(registry: string, name: string, runs: PlannedRun[], started: numbe
     runs,
   );
   const homes = runs.map((run, seq) => join(out, "homes", `${run.task}-${run.n}-${seq}`));
-  for (let seq = 0; seq < started; seq++) {
-    batch.tryStart(seq, () => {});
-    batch.home(seq, homes[seq]);
-  }
+  for (let seq = 0; seq < started; seq++) batch.start(seq, homes[seq]);
   const lines: unknown[] = [];
   const line = (seq: number, verified: boolean | null, end_reason = "run_end") => {
     lines.push({ task: runs[seq].task, n: runs[seq].n, home: homes[seq], verified, status: "done", end_reason });
@@ -169,6 +166,37 @@ describe("research/batches.ts", () => {
       "qty_stepper #1 未完了 実行せず",
     ]);
     expect(one.join("\n")).not.toContain("SECRET");
+  });
+
+  it("shows the starts of one --out as one entry, each run once", () => {
+    const registry = join(tmpPath(), "b.db");
+    const first = made(
+      registry,
+      "resumed",
+      [plan("hotel_filter", 1), plan("qty_stepper", 1), plan("cookie_wall", 1)],
+      2,
+    );
+    first.line(0, true);
+    first.batch.end("stopped");
+    const runs = [plan("qty_stepper", 1), plan("cookie_wall", 1)];
+    const again = register(
+      registry,
+      { out: first.out, cwd: "/repo", agent: "claude", model: "haiku", commit: "c", parallel: 3 },
+      runs,
+    );
+    again.start(0, join(first.out, "homes", "again"));
+    const kept = readFileSync(join(first.out, "results.jsonl"), "utf8");
+    const row = { task: "qty_stepper", n: 1, home: join(first.out, "homes", "again"), verified: false, status: "done" };
+    writeFileSync(join(first.out, "results.jsonl"), `${kept}${JSON.stringify({ ...row, end_reason: "timeout" })}\n`);
+    again.finish(0);
+    again.end("finished");
+
+    const lines = batchReport([], registry);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^#2 resumed .* 3件 {2}OK 1 {2}NG 1 {2}未完了 1 .* 終了 /);
+    // Either start's ID names the folder.
+    expect(batchReport(["1"], registry)).toEqual(batchReport(["2"], registry));
+    expect(batchReport(["2"], registry)).toHaveLength(4);
   });
 
   it("says when a batch's results are gone, and refuses an unknown ID", () => {

@@ -23,21 +23,33 @@ const STATES: Record<string, string> = { finished: "終了", stopped: "エラー
 const stateOf = (batch: BatchRecord) =>
   batch.endReason === null ? "実行中" : (STATES[batch.endReason] ?? batch.endReason);
 
-function batchLine(batch: BatchRecord): string {
-  const { total, done, ok, ng, webarena, missing } = summarize(batch);
+/** The starts of one --out folder, the latest first: a start on a folder again makes the runs still without a line. */
+type Folder = BatchRecord[];
+
+function folders(batches: BatchRecord[]): Folder[] {
+  const byOut = new Map<string, Folder>();
+  for (const batch of batches) byOut.set(batch.out, [...(byOut.get(batch.out) ?? []), batch]);
+  return [...byOut.values()];
+}
+
+/** One line for a folder: the ID, host and state of its latest start, the time of its first, and all its runs. */
+function folderLine(starts: Folder): string {
+  const [latest] = starts;
+  const { outcomes, total, done, ok, ng, webarena, missing } = summarize(...starts);
   const scored = webarena.ok + webarena.ng;
   const score = scored + webarena.unscored === 0 ? "-" : `${webarena.ok}/${scored} 未採点${webarena.unscored}`;
+  const hosts = [...new Set(outcomes.map((one) => one.host))];
   return [
-    batchName(batch),
-    when(batch.startedAt),
-    hostOf(batch),
+    batchName(latest),
+    when(starts[starts.length - 1].startedAt),
+    hosts.length > 1 ? clip(hosts.join(","), 60) : hostOf(latest),
     `${total}件`,
     `OK ${ok}`,
     `NG ${ng}`,
     `未完了 ${total - done}`,
     `WebArena得点 ${score}`,
-    stateOf(batch) + (missing ? "（結果ファイルなし）" : ""),
-    clip(batch.out, 1000),
+    stateOf(latest) + (missing ? "（結果ファイルなし）" : ""),
+    clip(latest.out, 1000),
   ].join("  ");
 }
 
@@ -75,13 +87,14 @@ export function batchReport(argv: string[], registry = registryFile()): string[]
   const last = Number(values.last);
   const [id, ...rest] = positionals;
   if (rest.length > 0 || !Number.isInteger(last) || last < 1) throw new Error(USAGE);
-  const batches = readBatches(registry);
+  const all = folders(readBatches(registry));
   if (id === undefined) {
-    return batches.length > 0 ? batches.slice(0, last).map(batchLine) : [`No batch is recorded in ${registry}`];
+    return all.length > 0 ? all.slice(0, last).map(folderLine) : [`No batch is recorded in ${registry}`];
   }
-  const batch = batches.find((one) => String(one.id) === id.replace(/^#/, ""));
-  if (!batch) throw new Error(`No batch ${id} in ${registry}\n${USAGE}`);
-  return [batchLine(batch), ...summarize(batch).outcomes.map(runLine)];
+  // The ID of any start of the folder names it.
+  const starts = all.find((one) => one.some((batch) => String(batch.id) === id.replace(/^#/, "")));
+  if (!starts) throw new Error(`No batch ${id} in ${registry}\n${USAGE}`);
+  return [folderLine(starts), ...summarize(...starts).outcomes.map(runLine)];
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

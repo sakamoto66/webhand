@@ -9,14 +9,7 @@ import { reapSession } from "../session-reaper.ts";
 import { releaseResearchWeb } from "../web.ts";
 import { AGENT_CHOICES, agentFor } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
-import {
-  checkOut,
-  claimDashboard,
-  MAX_RUNNING,
-  type Registration,
-  register,
-  releaseDashboard,
-} from "./registry.ts";
+import { checkOut, claimDashboard, MAX_RUNNING, type Registration, register, releaseDashboard } from "./registry.ts";
 import { agentVersion, cleanCommit, openDashboard, openPanes, runTask } from "./runner.ts";
 import { refreshSessions, saveKey, trySessions } from "./sessions.ts";
 import { jsonLines, list } from "./shared.ts";

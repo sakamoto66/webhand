@@ -18,6 +18,8 @@ type Result = "ok" | "ng" | "scored_ok" | "scored_ng" | "unscored" | "none";
 
 export interface Outcome {
   run: RunRecord;
+  /** The host and model that made it, or were to. */
+  host: string;
   result: Result;
   /** The run's line of results.jsonl. */
   row: Json;
@@ -46,13 +48,26 @@ function resultOf(out: string, run: RunRecord, row: Json): Result {
   return score.status === "success" || (score.status === null && score.score === 1) ? "scored_ok" : "scored_ng";
 }
 
-export function summarize(batch: BatchRecord): Summary {
-  const file = join(batch.out, "results.jsonl");
-  const lines = new Map<string, Json>(jsonLines(file).map((row) => [row.home, row]));
-  const outcomes = batch.runs.map((run) => {
+const outcomesOf = (batch: BatchRecord): Outcome[] => {
+  const lines = new Map<string, Json>(jsonLines(join(batch.out, "results.jsonl")).map((row) => [row.home, row]));
+  const host = `${batch.agent}/${batch.model ?? "-"}`;
+  return batch.runs.map((run) => {
     const row = (run.home && lines.get(run.home)) || null;
-    return { run, row, result: resultOf(batch.out, run, row) };
+    return { run, host, row, result: resultOf(batch.out, run, row) };
   });
+};
+
+/** The runs of one batch, or of the starts of one folder given latest first: each run once, as its latest start had it. */
+export function summarize(...starts: BatchRecord[]): Summary {
+  const runs = new Map<string, Outcome>();
+  for (const batch of [...starts].reverse()) {
+    for (const one of outcomesOf(batch)) {
+      const key = JSON.stringify([one.host, one.run.task, one.run.n]);
+      // A line counts over a later start that has made none: the run was not made again.
+      if (one.row || !runs.get(key)?.row) runs.set(key, one);
+    }
+  }
+  const outcomes = [...runs.values()];
   const count = (result: Result) => outcomes.filter((one) => one.result === result).length;
   return {
     outcomes,
@@ -61,6 +76,8 @@ export function summarize(batch: BatchRecord): Summary {
     ok: count("ok"),
     ng: count("ng"),
     webarena: { ok: count("scored_ok"), ng: count("scored_ng"), unscored: count("unscored") },
-    missing: batch.runs.some((run) => run.state === "done") && !existsSync(file),
+    missing: starts.some(
+      (batch) => batch.runs.some((run) => run.state === "done") && !existsSync(join(batch.out, "results.jsonl")),
+    ),
   };
 }
