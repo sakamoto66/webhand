@@ -5,6 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { writeFileAtomic } from "../../src/core/fs.ts";
+import { reapSession } from "../session-reaper.ts";
 import { releaseResearchWeb } from "../web.ts";
 import { AGENT_CHOICES, agentFor } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
@@ -169,16 +170,23 @@ async function runQueued(
 }
 
 /**
- * Releases the research web leases of the sessions a run left without finish (a timeout, a second session), so the
- * server can stop. Call it after the run's pane is closed. A released lease is taken out of its session, so a later
- * finish of that session does not release it again and stop a server other runs use.
+ * Cleans up the sessions a run left without finish (a timeout, a second session): stops their browsers and releases
+ * their research web leases, so the server can stop. Call it after the run's pane is closed. A released lease is taken
+ * out of its session, so a later finish of that session does not release it again and stop a server other runs use.
  */
-async function releaseLeftLeases(home: string, deps: Deps): Promise<void> {
+async function cleanLeftSessions(home: string, deps: Deps): Promise<void> {
   const state = join(home, "state");
   for (const name of list(state)) {
     if (!/^session(-[A-Za-z0-9_-]+)?\.json$/.test(name)) continue;
+    const file = join(state, name);
+    const warn = (what: string, error: unknown) =>
+      deps.out(`WARNING: could not ${what} of ${file}: ${error instanceof Error ? error.message : String(error)}`);
     try {
-      const file = join(state, name);
+      await reapSession(JSON.parse(readFileSync(file, "utf8")));
+    } catch (error) {
+      warn("stop the browser", error);
+    }
+    try {
       const saved = JSON.parse(readFileSync(file, "utf8"));
       const pid = saved.meta?.research_web?.pid;
       if (!Number.isInteger(pid)) continue;
@@ -186,8 +194,7 @@ async function releaseLeftLeases(home: string, deps: Deps): Promise<void> {
       delete saved.meta.research_web;
       writeFileAtomic(file, JSON.stringify(saved), { mode: 0o600 });
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      deps.out(`WARNING: could not release the research web server of ${join(state, name)}: ${reason}`);
+      warn("release the research web server", error);
     }
   }
 }
@@ -214,7 +221,7 @@ async function runPending(batch: Batch, all: Job[], queued: Queued[], later: Que
       try {
         const home = await runQueued(batch, next, panes.slots[slot], queue === later, firstOfKind);
         panes.renew(slot);
-        await releaseLeftLeases(home, deps);
+        await cleanLeftSessions(home, deps);
       } catch (caught) {
         failure = caught;
       }

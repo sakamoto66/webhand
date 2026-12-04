@@ -9,7 +9,7 @@ import { reply } from "../research/auto-answer.ts";
 import piDeny from "../research/batch/agents/pi-deny.ts";
 import { batch, type Deps, detectCallerAgent } from "../research/batch.ts";
 import { acquireResearchWeb, downResearchWeb } from "../research/web.ts";
-import { inDirectory, processAlive, processGone, readEvents, tmpPath } from "./helpers.ts";
+import { idleProcess, inDirectory, processAlive, processGone, readEvents, tmpPath } from "./helpers.ts";
 
 const write = (file: string, ...lines: unknown[]) => {
   mkdirSync(dirname(file), { recursive: true });
@@ -291,6 +291,43 @@ describe("research/batch.ts", () => {
       expect(herdr.output.filter((line) => line.startsWith("WARNING: could not release"))).toHaveLength(2);
     } finally {
       await downResearchWeb(root);
+    }
+  });
+
+  it("stops the browser of a session left without finish, and no other process", async () => {
+    const profile = tmpPath();
+    const mine = await idleProcess(`--user-data-dir=${profile}`);
+    // The pid of another session now belongs to a process that is not its browser.
+    const reused = await idleProcess(`--user-data-dir=${profile}-another`);
+    const herdr = fake({}, "idle");
+    const records: [string, string][] = [];
+    const deps: Deps = {
+      ...herdr.deps,
+      herdr(args) {
+        const result = herdr.deps.herdr(args);
+        if (args[1] !== "run" || !args[3].includes("'claude'")) return result;
+        const state = join(/'WEBHAND_HOME=([^']+)'/.exec(args[3])?.[1] as string, "state");
+        for (const [name, pid] of [
+          ["session.json", mine],
+          ["session-2.json", reused],
+        ] as const) {
+          const record = JSON.stringify({ pid, profile });
+          write(join(state, name), record);
+          records.push([join(state, name), record]);
+        }
+        return result;
+      },
+    };
+    try {
+      await batch(args(tmpPath()), deps);
+      await processGone(mine);
+      expect(processAlive(reused)).toBe(true);
+      expect(existsSync(profile)).toBe(false);
+      // The session records stay as the run left them.
+      expect(records.map(([file]) => readFileSync(file, "utf8"))).toEqual(records.map(([, record]) => record));
+      expect(herdr.output.filter((line) => line.startsWith("WARNING"))).toEqual([]);
+    } finally {
+      for (const pid of [mine, reused]) if (processAlive(pid)) process.kill(pid, "SIGKILL");
     }
   });
 

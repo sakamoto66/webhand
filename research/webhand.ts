@@ -14,6 +14,7 @@ import type { Browser } from "../src/browser/index.ts";
 import { type IO, main } from "../src/cli.ts";
 import { CliExit, type Hooks, OK } from "../src/commands/context.ts";
 import * as session from "../src/storage/session.ts";
+import { startWatched } from "./session-reaper.ts";
 import { listTasks, loadTask, TaskError } from "./tasks.ts";
 import { acquireResearchWeb, type ResearchWebLease, releaseResearchWeb } from "./web.ts";
 
@@ -127,7 +128,7 @@ function runTasks(args: string[], io: IO | undefined): number {
 async function runStart(argv: string[], io: IO | undefined): Promise<number> {
   const args = argv.slice(1);
   const [name, rest] = takeTask(args);
-  if (name === null) return main(argv, io);
+  if (name === null) return startWatched(argv, io);
   if (rest.some((arg) => /^--(goal|url)(=|$)/.test(arg))) {
     throw new CliExit("A task supplies its own goal and start URL. Drop --goal and --url");
   }
@@ -147,7 +148,7 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
       researchStartUrl(task.startUrl(process.cwd()), process.cwd(), lease?.base),
       ...rest,
     ];
-    const code = await main(argv2, io, {
+    const code = await startWatched(argv2, io, {
       task: name,
       beforeStart: async () => {
         opened = true;
@@ -187,7 +188,7 @@ export async function run(argv: string[], io?: IO): Promise<number> {
   if (command === "tasks") return runTasks(args, io);
   if (command === "start") return runStart(argv, io);
   if (command === "finish") return runFinish(argv, io);
-  return main(argv, io);
+  return startWatched(argv, io); // `query` also opens a browser; for the other commands this is main().
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

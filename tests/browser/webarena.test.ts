@@ -19,7 +19,8 @@ import { CliExit } from "../../src/commands/context.ts";
 import type { HarDocument } from "../../src/har/index.ts";
 import { stopHarRecorder } from "../../src/har/session.ts";
 import * as session from "../../src/storage/session.ts";
-import { tmpPath } from "../helpers.ts";
+import { file as sessionFile } from "../../src/storage/session-paths.ts";
+import { tmpPath, watchersOf } from "../helpers.ts";
 import { isolate, ScriptedJev } from "../jev.ts";
 
 let workDir: string;
@@ -830,6 +831,8 @@ describe("research/webarena CLI integration", () => {
       "unit: order",
     );
     expect(started.code).toBe(0);
+    // A run that never finishes is cleaned up by this watcher.
+    expect(watchersOf(sessionFile("session", ".json"))).toHaveLength(1);
     const logged = readFileSync(join(outDir, "44", "webhand.jsonl"), "utf8")
       .trim()
       .split("\n")

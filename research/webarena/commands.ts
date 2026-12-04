@@ -11,6 +11,7 @@ import { stamp } from "../../src/core/format.ts";
 import { logOnce } from "../../src/core/metrics.ts";
 import * as workspace from "../../src/core/workspace.ts";
 import * as session from "../../src/storage/session.ts";
+import { startWatched } from "../session-reaper.ts";
 import { preAuthenticate } from "./auth.ts";
 import { inspectSiteConfigs, loadConfig, resolveAutoLoginTargets } from "./config.ts";
 import { listTasksPublic, loadTaskPublic, resolveDatasetPath } from "./dataset.ts";
@@ -308,7 +309,7 @@ export function stripTaskSuppliedStartOptions(args: string[]): { args: string[];
 
 async function commandStart(args: string[], io: IO): Promise<number> {
   const { values, rest } = takeOptions(args, ["task-id", "out-dir", "dataset", "config"]);
-  if (values["task-id"] === null) return main(["start", ...args], io);
+  if (values["task-id"] === null) return startWatched(["start", ...args], io);
   const { args: forwarded, ignored } = stripTaskSuppliedStartOptions(rest);
   if (ignored.length) {
     io.err(`WARNING: ignored ${ignored.join(", ")} (WebArena task supplies its own goal, start URL, and HAR path)\n`);
@@ -349,7 +350,7 @@ async function commandStart(args: string[], io: IO): Promise<number> {
       : {}),
   };
 
-  const code = await main(
+  const code = await startWatched(
     ["start", "--goal", task.intent, "--url", task.start_urls[0], "--har", harPath, ...forwarded],
     io,
     hooks,

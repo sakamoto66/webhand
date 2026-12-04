@@ -1,0 +1,75 @@
+/** The browser of a research run is stopped by finish, or by the run's watcher when nothing finishes it. Real Chrome. */
+
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { OK } from "../../src/commands/context.ts";
+import * as session from "../../src/storage/session.ts";
+import { file as sessionFile } from "../../src/storage/session-paths.ts";
+import { processAlive, processGone, ROOT, research, tmpPath, watchersOf } from "../helpers.ts";
+import { isolate } from "../jev.ts";
+
+const IDLE_MS = 3_000;
+let cleanup: () => Promise<void>;
+
+beforeEach(() => {
+  ({ cleanup } = isolate());
+});
+
+afterEach(async () => {
+  await cleanup();
+});
+
+async function startWithHar() {
+  const har = join(tmpPath(), "network.har");
+  expect((await research("start", "--task", "hotel_filter", "--har", har)).code).toBe(OK);
+  const state = session.load();
+  if (!state) throw new Error("start did not save a session");
+  const watchers = watchersOf(sessionFile("session", ".json"));
+  expect(watchers).toHaveLength(1);
+  return { state, har, watcher: watchers[0] };
+}
+
+test("finish closes the browser and the watcher exits", async () => {
+  const { state, watcher } = await startWithHar();
+  expect((await research("finish", "--status", "abandoned")).code).toBe(OK);
+  await processGone(state.pid);
+  await processGone(watcher);
+});
+
+test("the watcher stops an abandoned run's browser, saves its HAR, keeps its record, and exits", async () => {
+  vi.stubEnv("WEBHAND_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
+  const { state, har, watcher } = await startWithHar();
+  await processGone(watcher);
+  expect(processAlive(state.pid)).toBe(false);
+  expect(processAlive(state.har.pid)).toBe(false);
+  expect(existsSync(state.profile)).toBe(false);
+  expect(existsSync(har)).toBe(true);
+  expect(session.load()?.pid).toBe(state.pid);
+});
+
+test("the watcher leaves a browser alone while a command holds the session", async () => {
+  vi.stubEnv("WEBHAND_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
+  const { state, watcher } = await startWithHar();
+  const lock = sessionFile("session", ".lock");
+  writeFileSync(lock, String(process.pid)); // A command that is still running.
+  try {
+    await delay(IDLE_MS * 2);
+    expect(processAlive(state.pid)).toBe(true);
+  } finally {
+    rmSync(lock);
+  }
+  await processGone(watcher);
+  expect(processAlive(state.pid)).toBe(false);
+});
+
+test("a query that ends without closing its browser is watched too", async () => {
+  vi.stubEnv("WEBHAND_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
+  const url = pathToFileURL(join(ROOT, "tasks", "fixtures", "hotel.html")).href;
+  await expect(research("query", "--goal", "Find a stay", "--url", url)).rejects.toThrow("ran out of moves");
+  const state = session.load();
+  if (!state) throw new Error("query did not leave a session");
+  await processGone(state.pid);
+});
