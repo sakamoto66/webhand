@@ -18,7 +18,7 @@ The run does not update runbooks by itself. If you replanned, the run ended `blo
 When the user asks to repeat a saved runbook across rows of a `.csv` or `.json` file:
 
 1. Initialize and validate every row upfront: `webhand batch init --runbook SERVICE/NAME --input PATH` (approved runbooks only; never pass files containing passwords or card numbers).
-2. Show the runbook, row count, parameter names, and chosen session posture, and get the user's agreement before starting the first row.
+2. Show the runbook, row count, parameter names, and chosen session posture, and get the user's agreement (using your question tool if available) before starting the first row.
 3. For each pending row, run the normal single-row loop: `webhand start --batch ID --session ...` -> `webhand run` -> verify the actual page -> `webhand finish --status ... --reason "..."`.
-4. Never retry a row that ended `UNCERTAIN` (`start --batch` refuses it). If a row stops on `blocked`, `error`, or `UNCERTAIN`, tell the user what happened and ask whether to continue with the remaining rows or stop.
+4. Never retry a row that ended `UNCERTAIN` (`start --batch` refuses it). If a row stops on `blocked`, `error`, or `UNCERTAIN`, tell the user what happened and ask (using your question tool if available) whether to continue with the remaining rows or stop.
 5. At the end, run `webhand batch status ID` and report the full per-row result table.
