@@ -9,7 +9,7 @@ import { reapSession } from "../session-reaper.ts";
 import { releaseResearchWeb } from "../web.ts";
 import { AGENT_CHOICES, agentFor } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
-import { MAX_RUNNING, register, type Ticket } from "./registry.ts";
+import { MAX_RUNNING, register } from "./registry.ts";
 import { agentVersion, cleanCommit, openPanes, runTask } from "./runner.ts";
 import { refreshSessions, saveKey, trySessions } from "./sessions.ts";
 import { jsonLines, list } from "./shared.ts";
@@ -215,14 +215,22 @@ async function cleanLeftSessions(home: string, deps: Deps): Promise<void> {
 
 const QUEUE_POLL_MS = 2_000;
 
-/** Asks until `take` gets a run or there is none left to ask for, saying once why it waits. */
-async function waitTurn(take: () => Ticket | null, told: () => void, deps: Deps): Promise<boolean> {
+/** Asks until a run gets a slot (true) or there is none left to ask for (null), saying why it waits. */
+async function waitTurn(ask: () => boolean | null, told: () => void, deps: Deps): Promise<boolean> {
   for (;;) {
-    const ticket = take();
-    if (!ticket) return false;
-    if (ticket.started) return true;
-    if (ticket.running > 0) told();
+    const started = ask();
+    if (started !== false) return started === true;
+    told();
     await deps.sleep(QUEUE_POLL_MS);
+  }
+}
+
+/** A queue write that a stop must not depend on: a failure is reported, and the next batch to look takes the slots. */
+function quietly(write: () => void, deps: Deps): void {
+  try {
+    write();
+  } catch (error) {
+    deps.out(`WARNING: could not update the run queue: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -239,7 +247,8 @@ async function runPending(batch: Batch, queued: Queued[], later: Queued[]): Prom
     { out, cwd: process.cwd(), agent: adapter.name, model: batch.model, commit: batch.commit, parallel },
     pending.map((one) => ({ task: one.job.task, n: one.key.n, kind: one.job.kind, serial: later.includes(one) })),
   );
-  const firstOfKind = new Set<string>();
+  /** The sources whose preparation for the batch has been made. */
+  const prepared = new Set<string>();
   const since = new Date(deps.now()).toISOString();
   const names = pending.map(({ job }) => job.task).join(",");
   const board = ["node", "research/progress.ts", "--tasks", names, "--since", since, "--dir", out];
@@ -248,27 +257,28 @@ async function runPending(batch: Batch, queued: Queued[], later: Queued[]): Prom
   let failure: unknown = null;
   let waiting = false;
   const told = () => {
-    if (!waiting) deps.out("WAIT: queued behind runs under way; the next run starts when a slot is free");
+    if (!waiting) deps.out("WAIT: queued behind other batches; the next run starts when a slot is free");
     waiting = true;
   };
   /** Takes the next run until the queue is empty, or until any slot has stopped the batch. */
   const work = async (queue: Queued[], slot: number) => {
     while (!failure && queue.length > 0) {
+      let held: number | null = null;
       try {
         let taken: Queued | null = null;
         // The run leaves the queue as it gets its slot, so another worker cannot ask for it again.
         const take = (others: number) => {
           taken = queue.shift() as Queued;
           const { kind } = taken.job;
-          const context = { parallel, serial: queue === later, firstOfKind: !firstOfKind.has(kind), others };
-          firstOfKind.add(kind);
-          sourceFor(kind).beforeRun?.(taken.job, context, deps);
+          const context = { parallel, serial: queue === later, firstOfKind: !prepared.has(kind), others };
+          if (sourceFor(kind).beforeRun?.(taken.job, context, deps) !== false) prepared.add(kind);
         };
         const ask = () =>
           failure || queue.length === 0 ? null : registration.tryStart(pending.indexOf(queue[0]), take);
         if (!(await waitTurn(ask, told, deps))) return;
         const next = taken as unknown as Queued;
         const seq = pending.indexOf(next);
+        held = seq;
         const home = newHome(out, next);
         registration.home(seq, home);
         if (!panes) {
@@ -281,10 +291,17 @@ async function runPending(batch: Batch, queued: Queued[], later: Queued[]): Prom
         await cleanLeftSessions(home, deps);
         // After the run's browsers are gone.
         registration.finish(seq);
+        held = null;
       } catch (caught) {
         failure = caught;
-        // At once, so that the places of the runs this batch will not make do not hold back other batches.
-        registration.giveUp();
+        // At once, so that neither this run's slot nor the places of the runs this batch will not make hold back other
+        // batches. Its pane goes first, with whatever still runs in it.
+        if (held !== null) {
+          const seq = held;
+          panes?.renew(slot);
+          quietly(() => registration.finish(seq), deps);
+        }
+        quietly(() => registration.giveUp(), deps);
       }
     }
   };
@@ -292,7 +309,7 @@ async function runPending(batch: Batch, queued: Queued[], later: Queued[]): Prom
     await Promise.all(Array.from({ length: count }, (_, slot) => work(queued, slot)));
     await work(later, 0);
   } finally {
-    registration.end(failure ? "stopped" : "finished");
+    quietly(() => registration.end(failure ? "stopped" : "finished"), deps);
   }
   batch.guard?.end();
   (panes as ReturnType<typeof openPanes> | null)?.closeSlots();

@@ -71,10 +71,11 @@ export interface TaskSource {
   guard?(job: Job, env: Record<string, string>, out: string): TaskGuard | null;
 
   /**
-   * Before each run, while no batch can start another one. `firstOfKind` is true for the batch's first run of this
-   * source; `others` counts the runs of this source that are under way in any batch.
+   * Before each run, while no batch can start another one. `firstOfKind` is true until the batch's preparation for
+   * this source has been made: false returned says that it could not be made yet. `others` counts the runs of this
+   * source that are under way in any batch.
    */
-  beforeRun?(job: Job, context: RunContext, deps: Deps): void;
+  beforeRun?(job: Job, context: RunContext, deps: Deps): boolean | undefined;
   /** After all runs: scores and summary lines, in report order. */
   afterAll?(jobs: Job[], rows: Json[], out: string, deps: Deps): string[];
   resultLine(row: Json): string;

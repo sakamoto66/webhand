@@ -45,18 +45,12 @@ export interface PlannedRun {
   serial: boolean;
 }
 
-export interface Ticket {
-  started: boolean;
-  /** The runs under way over all batches, before this one. */
-  running: number;
-}
-
 export interface Registration {
   /**
    * Takes a slot for the run when it is this batch's turn. `onStart` is called while no other batch can start a run,
-   * with the number of runs of the same kind that are under way.
+   * with the number of runs of the same kind that are under way. False when the run has to wait.
    */
-  tryStart(seq: number, onStart: (sameKind: number) => void): Ticket;
+  tryStart(seq: number, onStart: (sameKind: number) => void): boolean;
   home(seq: number, home: string): void;
   finish(seq: number): void;
   /** Drops the runs not started; those under way keep their slots. */
@@ -144,20 +138,19 @@ FROM batches b JOIN runs r ON r.batch = b.id WHERE b.ended_at IS NULL GROUP BY b
  * Whether batch `id` may start its next run. Batches are served in the order they were registered: a slot is left for
  * every run an earlier batch could start now. A serial run runs alone, and no later batch passes one that is next.
  */
-function turn(db: DatabaseSync, id: number, serial: boolean): { free: boolean; running: number } {
+function turn(db: DatabaseSync, id: number, serial: boolean): boolean {
   const open = db.prepare(OPEN).all() as unknown as Open[];
   const running = open.reduce((sum, one) => sum + one.running, 0);
   const alone = db.prepare("SELECT 1 FROM runs WHERE state = 'running' AND serial = 1").get();
   const mine = open.find((one) => one.id === id);
-  if (alone || !mine || mine.running >= mine.parallel) return { free: false, running };
+  if (alone || !mine || mine.running >= mine.parallel) return false;
   let kept = 0;
   for (const one of open) {
     if (one.id >= id) break;
-    if (one.waiting > 0 && one.together === 0) return { free: false, running };
+    if (one.waiting > 0 && one.together === 0) return false;
     kept += Math.max(0, Math.min(one.together, one.parallel - one.running));
   }
-  const free = serial ? running === 0 && kept === 0 : running + kept < MAX_RUNNING;
-  return { free, running };
+  return serial ? running === 0 && kept === 0 : running + kept < MAX_RUNNING;
 }
 
 /** Puts a batch and its runs, in the order they are to start, at the end of the queue. */
@@ -204,14 +197,13 @@ export function register(file: string, info: BatchInfo, runs: PlannedRun[]): Reg
         const next = db
           .prepare("SELECT kind, serial FROM runs WHERE batch = ? AND seq = ? AND state = 'waiting'")
           .get(id, seq);
-        const { free, running } = turn(db, id, next?.serial === 1);
-        if (!free || !next) return { started: false, running };
+        if (!next || !turn(db, id, next.serial === 1)) return false;
         const sameKind = db
           .prepare("SELECT COUNT(*) AS n FROM runs WHERE state = 'running' AND kind = ?")
           .get(next.kind as string);
         db.prepare("UPDATE runs SET state = 'running', started_at = ? WHERE batch = ? AND seq = ?").run(now(), id, seq);
         onStart(Number(sameKind?.n ?? 0));
-        return { started: true, running };
+        return true;
       }),
     home: (seq, home) => void run("UPDATE runs SET home = ? WHERE batch = ? AND seq = ?", home, id, seq),
     finish: (seq) =>

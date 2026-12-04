@@ -2,17 +2,18 @@
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MAX_RUNNING, type PlannedRun, type Registration, register, registryFile } from "../research/batch/registry.ts";
 import { tmpPath } from "./helpers.ts";
 
 const info = (out: string, parallel = 3) => ({ out, cwd: "/repo", agent: "claude", model: "m", commit: "c", parallel });
 const runs = (count: number, serial = false, kind = "research"): PlannedRun[] =>
   Array.from({ length: count }, (_, i) => ({ task: `t${i}`, n: 1, kind, serial }));
-const start = (batch: Registration, seq: number) => batch.tryStart(seq, () => {}).started;
+const start = (batch: Registration, seq: number) => batch.tryStart(seq, () => {});
 const rows = (file: string, sql: string) => {
   const db = new DatabaseSync(file);
   try {
@@ -35,7 +36,7 @@ describe("the batch registry", () => {
     expect(start(b, 0)).toBe(false);
     expect([0, 1, 2].map((seq) => start(a, seq))).toEqual([true, true, true]);
     expect(MAX_RUNNING).toBe(3);
-    expect(b.tryStart(0, () => {})).toEqual({ started: false, running: 3 });
+    expect(start(b, 0)).toBe(false);
     a.finish(0);
     // a still has two waiting: the freed slot is its.
     expect(start(b, 0)).toBe(false);
@@ -158,5 +159,9 @@ describe("the batch registry", () => {
 
   it("is outside WEBHAND_HOME, and not the person's own in tests", () => {
     expect(registryFile()).toBe(process.env.WEBHAND_RESEARCH_BATCHES);
+    // Only the path is asked for: nothing is written there.
+    vi.stubEnv("WEBHAND_RESEARCH_BATCHES", "");
+    vi.stubEnv("WEBHAND_HOME", tmpPath());
+    expect(registryFile()).toBe(join(homedir(), ".webhand", "research", "batches.db"));
   });
 });

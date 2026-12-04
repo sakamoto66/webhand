@@ -4,9 +4,11 @@ import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { reply } from "../research/auto-answer.ts";
 import piDeny from "../research/batch/agents/pi-deny.ts";
+import { webarenaSource } from "../research/batch/tasks/webarena.ts";
 import { batch, type Deps, detectCallerAgent } from "../research/batch.ts";
 import { batchSessions } from "../research/batch-sessions.ts";
 import { acquireResearchWeb, downResearchWeb } from "../research/web.ts";
@@ -405,6 +407,7 @@ describe("research/batch.ts", () => {
       one.deps.herdr = (args) => {
         const reply = herdr(args);
         // Pane ids that no two fakes share.
+        if (args[1] === "create") seen.order.push(`tab${i}`);
         const renamed = reply.replace(/"pane_id":"p\d+"/, () => `"pane_id":"q${++panes}"`);
         if (args[1] === "run" && args[3].includes("'claude'")) {
           alive.add(args[2]);
@@ -427,7 +430,8 @@ describe("research/batch.ts", () => {
       batch(args(tmpPath(), "--repeat", "2"), second.deps),
     ]);
     expect(seen.peak).toBe(3);
-    expect(seen.order).toEqual(["0", "0", "0", "0", "0", "1", "1"]);
+    // The second batch's tab comes only once it has a slot.
+    expect(seen.order).toEqual(["tab0", "0", "0", "0", "0", "0", "tab1", "1", "1"]);
     expect(second.output.filter((line) => line.startsWith("WAIT:"))).toHaveLength(1);
     expect(first.output.filter((line) => line.startsWith("WAIT:"))).toHaveLength(0);
     expect(second.output).toContain("VERIFIED 2/2 (100%)");
@@ -459,6 +463,52 @@ describe("research/batch.ts", () => {
     await batch(args(tmpPath(), "--repeat", "5", "--parallel", "5"), herdr.deps);
     expect(herdr.output[0]).toBe("NOTE: --parallel 5 is 3: no more than 3 runs are under way over all batches");
     expect(herdr.calls.filter((call) => call[1] === "split")).toHaveLength(3 + 5);
+  });
+
+  it("frees the slot of a run that stops its batch, while the batch's other runs go on", async () => {
+    const { fakes } = sharing(1);
+    const [only] = fakes;
+    const db = only.deps.registry();
+    const herdr = only.deps.herdr;
+    let hosts = 0;
+    const states: unknown[] = [];
+    only.deps.herdr = (args) => {
+      if (args[1] === "run" && args[3].includes("'claude'") && ++hosts === 2) {
+        // The second run's own failure is recorded in its line; the third stops the batch before its launch.
+        only.deps.git = (...command) => (command[0] === "rev-parse" ? "b".repeat(40) : "");
+      }
+      return herdr(args);
+    };
+    const sleep = only.deps.sleep;
+    only.deps.sleep = async (ms) => {
+      await new Promise(setImmediate); // Lets the other slots go as far as they can.
+      await sleep(ms);
+      // The other two runs are still under way: the batch has not ended.
+      const open = new DatabaseSync(db);
+      states.push(open.prepare("SELECT state FROM runs WHERE seq = 2").get()?.state);
+      open.close();
+    };
+    await expect(batch(args(tmpPath(), "--repeat", "3"), only.deps)).rejects.toThrow("HEAD moved");
+    expect(states).toContain("done");
+  });
+
+  it("says that the bookmark reset is still to be made when it had to be skipped", () => {
+    let resets = 0;
+    const { deps } = fake({});
+    deps.resetWebArenaBookmarks = () => {
+      resets++;
+      return { container: "c", deleted: 0 };
+    };
+    const job = { spec: "webarena/0", task: "webarena_0", kind: "webarena", data: { id: 0 } };
+    const prepare = (parallel: number, firstOfKind: boolean, others: number) =>
+      webarenaSource.beforeRun?.(job, { parallel, serial: false, firstOfKind, others }, deps);
+    // Skipped: the batch still counts the run to come as the one before which to reset.
+    expect(prepare(3, true, 1)).toBe(false);
+    expect(resets).toBe(0);
+    expect(prepare(3, true, 0)).toBe(true);
+    expect(prepare(3, false, 0)).toBeUndefined();
+    expect(prepare(1, false, 0)).toBe(true);
+    expect(resets).toBe(2);
   });
 
   it("warns, and resets nothing, while another batch has a WebArena run under way", async () => {
