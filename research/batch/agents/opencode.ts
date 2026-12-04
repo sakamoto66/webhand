@@ -62,16 +62,15 @@ export const opencodeAdapter: AgentAdapter = {
   profile: () => "full",
   version: (deps: Deps) => deps.opencodeVersion(),
   createSession: () => null,
-  // `opencode run` is a client: without this key, closing it leaves the session working in the server, and a session
-  // cut off that way is resumed when the background service next starts. Ctrl+C marks it interrupted.
+  // `opencode run` is a client, of the background service when one is running and else of a server of its own. Closing
+  // the pane does not mark the session interrupted; Ctrl+C does. Where the key never arrives (a pane closed by hand, a
+  // killed batch), the host goes on working in a running service, or is resumed when the service next starts.
   interruptKey: "ctrl+c",
   buildEnv: runEnv,
   buildCommand: (job, env, _session, options, task) => [
     "env",
     ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
-    // A private server dies with the pane even when the key never reaches the client (a pane closed by hand), so the
-    // work stops. On its own that does not mark the session interrupted: a later start of the service can resume it.
-    ...["opencode", "run", task.prompt(job, options.out, (name) => `/${name}`), "--auto", "--standalone"],
+    ...["opencode", "run", task.prompt(job, options.out, (name) => `/${name}`), "--auto"],
     // A model is named only when the caller names one.
     ...(options.model ? ["--model", options.model] : []),
   ],

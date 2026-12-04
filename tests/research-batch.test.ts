@@ -841,7 +841,7 @@ describe("research/batch.ts", () => {
       parentModel: () => "opencode/big-pickle",
     });
     expect(herdr.commands()[0]).toContain(
-      "'opencode' 'run' '/webhand-research hotel_filter (session: new)' '--auto' '--standalone' '--model' 'opencode/big-pickle'",
+      "'opencode' 'run' '/webhand-research hotel_filter (session: new)' '--auto' '--model' 'opencode/big-pickle'",
     );
     expect(readEvents(join(out, "results.jsonl"))[0]).toMatchObject({
       agent: "opencode",
