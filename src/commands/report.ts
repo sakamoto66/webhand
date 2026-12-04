@@ -116,7 +116,7 @@ export function report(state: session.State, result: agent.AgentResult): number 
     print(`WHY: ${diagnose(state, outcome, result.detail)}`);
     print(
       "NEXT: answer --note '...' [--value 'LABEL=VALUE'] [--url URL] continues this attempt; replan changes the plan; " +
-        "if it cannot be done, ask the person with AskUserQuestion; finish",
+        "if it cannot be done, ask the person (using your question tool if available); finish",
     );
     return OK;
   }
