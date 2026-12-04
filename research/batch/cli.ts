@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { writeFileAtomic } from "../../src/core/fs.ts";
 import { releaseResearchWeb } from "../web.ts";
 import { AGENT_CHOICES, agentFor } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
@@ -169,15 +170,21 @@ async function runQueued(
 
 /**
  * Releases the research web leases of the sessions a run left without finish (a timeout, a second session), so the
- * server can stop. Call it after the run's pane is closed: a host still running would release its lease again.
+ * server can stop. Call it after the run's pane is closed. A released lease is taken out of its session, so a later
+ * finish of that session does not release it again and stop a server other runs use.
  */
 async function releaseLeftLeases(home: string, deps: Deps): Promise<void> {
   const state = join(home, "state");
   for (const name of list(state)) {
     if (!/^session(-[A-Za-z0-9_-]+)?\.json$/.test(name)) continue;
     try {
-      const pid = JSON.parse(readFileSync(join(state, name), "utf8")).meta?.research_web?.pid;
-      if (Number.isInteger(pid)) await releaseResearchWeb(process.cwd(), pid);
+      const file = join(state, name);
+      const saved = JSON.parse(readFileSync(file, "utf8"));
+      const pid = saved.meta?.research_web?.pid;
+      if (!Number.isInteger(pid)) continue;
+      await releaseResearchWeb(process.cwd(), pid);
+      delete saved.meta.research_web;
+      writeFileAtomic(file, JSON.stringify(saved), { mode: 0o600 });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       deps.out(`WARNING: could not release the research web server of ${join(state, name)}: ${reason}`);

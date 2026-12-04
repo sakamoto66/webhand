@@ -427,11 +427,15 @@ async function serve(root: string, manual: boolean): Promise<void> {
   /** Under the lock, so no start can take a lease and no `up` can make the server manual while it decides. */
   const closeIfIdle = async () => {
     if (!existsSync(resolvedRoot)) return close();
-    await withStateLock(resolvedRoot, async () => {
+    const stop = await withStateLock(resolvedRoot, async () => {
       const current = readState(resolvedRoot);
       // A server the state no longer names is out of reach of release and down, so it may go however it was started.
-      if (idle() && !(current?.pid === process.pid && current.manual)) close();
+      if (!idle() || (current?.pid === process.pid && current.manual)) return false;
+      removeState(resolvedRoot, process.pid);
+      return true;
     });
+    // Outside the lock: close() can exit the process before the lock is removed.
+    if (stop) close();
   };
   const watch = () => {
     setTimeout(

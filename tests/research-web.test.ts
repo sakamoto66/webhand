@@ -99,6 +99,7 @@ describe("research web server", () => {
     }
     await processGone(lease.pid);
     expect(existsSync(join(root, "runs", "research-web", "server.json"))).toBe(false);
+    expect(existsSync(join(root, "runs", "research-web", "lock"))).toBe(false);
     await lease.release();
   });
 
