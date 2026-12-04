@@ -103,6 +103,18 @@ describe("research web server", () => {
     await lease.release();
   });
 
+  test("a step of the wall clock is not idle time", async () => {
+    const idleMs = 4_000;
+    vi.stubEnv("WEBHAND_RESEARCH_WEB_IDLE_MS", String(idleMs));
+    // In the server process only, the wall clock jumps a minute ahead every 100 ms.
+    const jumps = "let n=0;const now=Date.now;Date.now=()=>now()+n*60000;setInterval(()=>n++,100).unref()";
+    vi.stubEnv("NODE_OPTIONS", `--import=data:text/javascript,${encodeURIComponent(jumps)}`);
+    const lease = await acquireResearchWeb(fixtureRoot());
+    // Long enough for an idle check (every quarter of the limit), well short of the limit itself.
+    await delay(idleMs * 0.4);
+    expect(processAlive(lease.pid)).toBe(true);
+  });
+
   test("an idle manual server stays up, also when `up` came after the automatic start", async () => {
     vi.stubEnv("WEBHAND_RESEARCH_WEB_IDLE_MS", String(IDLE_MS));
     const manual = await upResearchWeb(fixtureRoot());
