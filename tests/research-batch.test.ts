@@ -485,11 +485,11 @@ describe("research/batch.ts", () => {
       await sleep(ms);
       // The other two runs are still under way: the batch has not ended.
       const open = new DatabaseSync(db);
-      states.push(open.prepare("SELECT state FROM runs WHERE seq = 2").get()?.state);
+      states.push(open.prepare("SELECT group_concat(state) AS s FROM runs").get()?.s);
       open.close();
     };
     await expect(batch(args(tmpPath(), "--repeat", "3"), only.deps)).rejects.toThrow("HEAD moved");
-    expect(states).toContain("done");
+    expect(states).toContain("running,running,interrupted");
   });
 
   it("says that the bookmark reset is still to be made when it had to be skipped", () => {

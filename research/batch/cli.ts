@@ -225,12 +225,12 @@ async function waitTurn(ask: () => boolean | null, told: () => void, deps: Deps)
   }
 }
 
-/** A queue write that a stop must not depend on: a failure is reported, and the next batch to look takes the slots. */
+/** A step of stopping that the rest must not depend on: a failure is reported and the stop goes on. */
 function quietly(write: () => void, deps: Deps): void {
   try {
     write();
   } catch (error) {
-    deps.out(`WARNING: could not update the run queue: ${error instanceof Error ? error.message : String(error)}`);
+    deps.out(`WARNING: while stopping: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -298,8 +298,8 @@ async function runPending(batch: Batch, queued: Queued[], later: Queued[]): Prom
         // batches. Its pane goes first, with whatever still runs in it.
         if (held !== null) {
           const seq = held;
-          panes?.renew(slot);
-          quietly(() => registration.finish(seq), deps);
+          quietly(() => panes?.renew(slot), deps);
+          quietly(() => registration.finish(seq, "interrupted"), deps);
         }
         quietly(() => registration.giveUp(), deps);
       }

@@ -52,7 +52,7 @@ export interface Registration {
    */
   tryStart(seq: number, onStart: (sameKind: number) => void): boolean;
   home(seq: number, home: string): void;
-  finish(seq: number): void;
+  finish(seq: number, state?: "done" | "interrupted"): void;
   /** Drops the runs not started; those under way keep their slots. */
   giveUp(): void;
   /** Gives up the runs not started. Safe to call again. */
@@ -206,8 +206,8 @@ export function register(file: string, info: BatchInfo, runs: PlannedRun[]): Reg
         return true;
       }),
     home: (seq, home) => void run("UPDATE runs SET home = ? WHERE batch = ? AND seq = ?", home, id, seq),
-    finish: (seq) =>
-      void run("UPDATE runs SET state = 'done', ended_at = ? WHERE batch = ? AND seq = ?", now(), id, seq),
+    finish: (seq, state = "done") =>
+      void run("UPDATE runs SET state = ?, ended_at = ? WHERE batch = ? AND seq = ?", state, now(), id, seq),
     giveUp: () => void run("UPDATE runs SET state = 'dropped' WHERE batch = ? AND state = 'waiting'", id),
     end: (reason) => {
       if (ended) return;
