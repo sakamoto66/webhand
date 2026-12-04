@@ -8,6 +8,7 @@ import type { AgentAdapter, Deps, Job, Json, Options, TaskSource } from "./types
 const TIMEOUT_MS = 20 * 60_000;
 const SETTLE_MS = 60_000; // After run_end, how long the host may take to write its report (its tokens count too).
 const POLL_MS = 5_000;
+const INTERRUPT_MS = 2_000; // For the interrupt to reach the host's server before the pane closes.
 
 /** The run_end lines of a run's logs; the task source knows where its host writes them. */
 function runEnds(job: Job, task: TaskSource, home: string, out: string): Json[] {
@@ -44,8 +45,24 @@ interface Watch {
   reason: string;
 }
 
-/** Waits for run_end or the time limit, then for the host to settle. */
-async function watchRun(watch: Watch, ends: () => Json, pane: string, started: number, deps: Deps): Promise<void> {
+/** Whether the pane's shell has its terminal back: the command run in it has exited. */
+function exited(pane: string, deps: Deps): boolean {
+  const info = JSON.parse(deps.herdr(["pane", "process-info", "--pane", pane])).result.process_info;
+  return info.foreground_process_group_id === info.shell_pid;
+}
+
+/**
+ * Waits for run_end or the time limit, then for the host to settle. `untilExit` is for a host whose command exits by
+ * itself when idle and whose agent_status does not say that it is working.
+ */
+async function watchRun(
+  watch: Watch,
+  ends: () => Json,
+  pane: string,
+  started: number,
+  untilExit: boolean,
+  deps: Deps,
+): Promise<void> {
   const pollPane = () => {
     const paneInfo = JSON.parse(deps.herdr(["pane", "get", pane])).result.pane;
     const value = paneInfo.agent_session?.value;
@@ -62,12 +79,23 @@ async function watchRun(watch: Watch, ends: () => Json, pane: string, started: n
   if (watch.end) {
     watch.reason = "run_end";
     const limit = deps.now() + SETTLE_MS;
-    while (state === "working" && deps.now() < limit) {
+    const busy = () => (untilExit ? !exited(pane, deps) : state === "working");
+    while (busy() && deps.now() < limit) {
       await deps.sleep(POLL_MS);
       state = pollPane();
       watch.blocked ||= state === "blocked";
     }
   } else if (state === "blocked") watch.reason = "needs_input";
+}
+
+/** Stops a host that would go on working after its pane closes; harmless when it has already exited. */
+async function interrupt(key: string, pane: string, deps: Deps) {
+  try {
+    deps.herdr(["pane", "send-keys", pane, key]);
+    await deps.sleep(INTERRUPT_MS);
+  } catch {
+    deps.out(`WARNING: could not interrupt pane ${pane}; its host may still be working`);
+  }
 }
 
 /** One run: starts the host session in the pane and waits for run_end or the time limit. The caller replaces the pane. */
@@ -84,6 +112,7 @@ export async function runTask(
   const started = deps.now();
   let launched = false;
   let error: string | undefined;
+  let interrupting = 0;
   let managedBrowser: Awaited<ReturnType<typeof startManagedBrowser>> | null = null;
   try {
     mkdirSync(home, { recursive: true });
@@ -95,11 +124,18 @@ export async function runTask(
     const before = runEnds(job, task, home, options.out).length;
     deps.herdr(["pane", "run", pane, command.map(quote).join(" ")]);
     launched = true;
-    await watchRun(watch, () => runEnds(job, task, home, options.out)[before] ?? null, pane, started, deps);
+    const ends = () => runEnds(job, task, home, options.out)[before] ?? null;
+    await watchRun(watch, ends, pane, started, Boolean(adapter.interruptKey), deps);
   } catch (caught) {
     if (!watch.end) watch.reason = launched ? "herdr_error" : "launch_failed";
     error = caught instanceof Error ? caught.message : String(caught);
   } finally {
+    // Before the browser goes: a host still working would act on it.
+    if (launched && adapter.interruptKey) {
+      const from = deps.now();
+      await interrupt(adapter.interruptKey, pane, deps);
+      interrupting = deps.now() - from;
+    }
     if (managedBrowser) await managedBrowser.stop();
   }
   const { session, end, blocked, reason } = watch;
@@ -107,7 +143,7 @@ export async function runTask(
     verified: end?.verified ?? null,
     status: end?.status ?? null,
     attempts: end?.attempts ?? null,
-    duration_ms: deps.now() - started,
+    duration_ms: deps.now() - started - interrupting,
     tokens: adapter.tokens(deps, session),
     end_reason: reason,
     blocked,

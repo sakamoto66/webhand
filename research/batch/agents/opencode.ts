@@ -62,6 +62,10 @@ export const opencodeAdapter: AgentAdapter = {
   profile: () => "full",
   version: (deps: Deps) => deps.opencodeVersion(),
   createSession: () => null,
+  // `opencode run` is a client, of the background service when one is running and else of a server of its own. Closing
+  // the pane does not mark the session interrupted; Ctrl+C does. Where the key never arrives (a pane closed by hand, a
+  // killed batch), the host goes on working in a running service, or is resumed when the service next starts.
+  interruptKey: "ctrl+c",
   buildEnv: runEnv,
   buildCommand: (job, env, _session, options, task) => [
     "env",

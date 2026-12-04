@@ -65,6 +65,15 @@ function leaveRun(command: string, verified: Record<string, boolean>, claudeDir:
   }
 }
 
+/** herdr's `pane process-info` reply: the shell's own group is in front once the command run in it has exited. */
+const processInfo = (exited: boolean) =>
+  JSON.stringify({
+    result: {
+      process_info: { foreground_process_group_id: exited ? 10 : 11, shell_pid: 10 },
+      type: "pane_process_info",
+    },
+  });
+
 /** A herdr whose panes finish at once when `verified` names the task, and otherwise stay in `status`. */
 function fake(verified: Record<string, boolean>, status = "idle") {
   const claudeDir = tmpPath();
@@ -81,6 +90,7 @@ function fake(verified: Record<string, boolean>, status = "idle") {
       if (args[1] === "create") return JSON.stringify({ result: { root_pane: { pane_id: `p${++panes}` } } });
       if (args[1] === "split") return JSON.stringify({ result: { pane: { pane_id: `p${++panes}` } } });
       if (args[1] === "get") return JSON.stringify({ result: { pane: { agent_status: status } } });
+      if (args[1] === "process-info") return processInfo(true);
       if (args[1] === "run") {
         const command = args[3];
         if (command.includes("research/progress.ts")) return "";
@@ -854,6 +864,117 @@ describe("research/batch.ts", () => {
     const herdr = fake({ hotel_filter: true });
     await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", tmpPath()], herdr.deps);
     expect(herdr.commands()[0]).not.toContain("'--model'");
+  });
+
+  /**
+   * One opencode run on the fake herdr, with every herdr call and managed-browser stop stamped with the fake time.
+   * `answer` overrides a herdr reply (or throws); `exitsAt` is when the host's command exits.
+   */
+  async function opencodeRun(
+    given: { verified?: boolean; exitsAt?: number; answer?: (call: string[]) => string | undefined } = {},
+  ) {
+    const out = tmpPath();
+    const verified: Record<string, boolean> = given.verified === false ? {} : { hotel_filter: true };
+    const herdr = fake(verified, "idle");
+    const events: { what: string; at: number }[] = [];
+    const note = (what: string) => events.push({ what, at: herdr.deps.now() });
+    const deps: Deps = {
+      ...herdr.deps,
+      herdr(call) {
+        const host = call[1] === "run" && call[3].includes("'opencode'");
+        note(host ? "launch" : call[1]);
+        const answer = given.answer?.(call);
+        if (answer !== undefined) return answer;
+        if (call[1] === "process-info") return processInfo(herdr.deps.now() >= (given.exitsAt ?? 0));
+        return herdr.deps.herdr(call);
+      },
+      startCloakBrowser: async () => ({
+        url: "http://127.0.0.1:1",
+        stop: async () => {
+          note("browser-stop");
+          await herdr.deps.sleep(7_000);
+        },
+      }),
+    };
+    await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", out], deps);
+    const at = (what: string) => events.find((event) => event.what === what)?.at as number;
+    const order = events.map((event) => event.what);
+    return { row: readEvents(join(out, "results.jsonl"))[0], at, order, output: herdr.output };
+  }
+
+  it("waits after run_end for an opencode host to exit, then interrupts it and gives the key time", async () => {
+    const run = await opencodeRun({ exitsAt: 40_000 });
+    expect(run.row).toMatchObject({ end_reason: "run_end", verified: true });
+    expect(run.at("send-keys")).toBe(40_000);
+    expect(run.at("close") - run.at("send-keys")).toBe(2_000);
+    // The wait for the host counts, as for the other hosts; the interrupt does not.
+    expect(run.row.duration_ms).toBe(40_000);
+  });
+
+  it("interrupts an opencode host that has not exited a minute after run_end", async () => {
+    const run = await opencodeRun({ exitsAt: Number.POSITIVE_INFINITY });
+    expect(run.at("send-keys")).toBe(65_000);
+    expect(run.row.end_reason).toBe("run_end");
+  });
+
+  it("interrupts a timed out opencode host without waiting for it to exit", async () => {
+    const run = await opencodeRun({ verified: false, exitsAt: Number.POSITIVE_INFINITY });
+    expect(run.row.end_reason).toBe("timeout");
+    expect(run.order).not.toContain("process-info");
+    expect(run.at("send-keys")).toBe(20 * 60_000);
+  });
+
+  it("interrupts an opencode host when herdr fails while it is watched", async () => {
+    const run = await opencodeRun({
+      verified: false,
+      answer: (call) => {
+        if (call[1] === "get") throw new Error("herdr gone");
+        return undefined;
+      },
+    });
+    expect(run.row).toMatchObject({ end_reason: "herdr_error", error: "herdr gone" });
+    expect(run.order.indexOf("close")).toBeGreaterThan(run.order.indexOf("send-keys"));
+    expect(run.order).toContain("send-keys");
+  });
+
+  it("sends no key to a pane whose opencode host never launched", async () => {
+    const run = await opencodeRun({
+      answer: (call) => {
+        if (call[1] === "run" && call[3].includes("'opencode'")) throw new Error("no tab");
+        return undefined;
+      },
+    });
+    expect(run.row.end_reason).toBe("launch_failed");
+    expect(run.order).not.toContain("send-keys");
+  });
+
+  it("warns when the key cannot be sent, and keeps the run's line", async () => {
+    const run = await opencodeRun({
+      answer: (call) => {
+        if (call[1] === "send-keys") throw new Error("no pane");
+        return undefined;
+      },
+    });
+    expect(run.output.join("\n")).toMatch(/WARNING: could not interrupt pane p\d/);
+    expect(run.row).toMatchObject({ end_reason: "run_end", verified: true });
+  });
+
+  it("interrupts before stopping the managed browser, whose stop still counts in duration_ms", async () => {
+    vi.stubEnv("WEBHAND_ENGINE", "docker:cloakbrowser");
+    try {
+      const run = await opencodeRun();
+      expect(run.order).toContain("browser-stop");
+      expect(run.order.indexOf("send-keys")).toBeLessThan(run.order.indexOf("browser-stop"));
+      expect(run.row.duration_ms).toBe(5_000 + 7_000);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("neither asks for the process nor sends a key to a host that stops with its pane", async () => {
+    const claude = fake({ hotel_filter: true });
+    await batch(args(tmpPath()), claude.deps);
+    expect(claude.calls.some((call) => ["process-info", "send-keys"].includes(call[1]))).toBe(false);
   });
 
   it("starts pi with /skill: prompts, no model unless named, and its guard only for WebArena", async () => {

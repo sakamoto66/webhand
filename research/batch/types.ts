@@ -124,6 +124,11 @@ export interface AgentAdapter {
   profile(full: boolean): "lean" | "full";
   version(deps: Deps): string;
   createSession(): string | null;
+  /**
+   * For a host whose session outlives its terminal and whose command exits when idle: after run_end the runner waits
+   * for that exit, and sends this key to the pane before it closes.
+   */
+  interruptKey?: string;
   buildEnv(job: Job, home: string, options: Options, task: TaskSource): Record<string, string>;
   buildCommand(
     job: Job,
