@@ -1,6 +1,8 @@
 /**
  * Shows research runs' progress while they run, from another terminal. Not shipped: run it from the research
- * repository as `node research/progress.ts [options]` (see USAGE).
+ * repository as `node research/progress.ts [options]` (see USAGE). With none of the options that name runs (--tasks,
+ * the counts, --since, --dir, --events, --log) it is the machine's dashboard of all batches (progress/dashboard.ts),
+ * which research/batch.ts opens in a tab of its own when none runs.
  *
  * It only reads what webhand already writes:
  *   WEBHAND_HOME/state/session[-ID].json  an open session: its task, attempt, start time, log path, browser pid
@@ -20,16 +22,23 @@
  */
 
 import { resolve } from "node:path";
+import { dashboardRuns, registryFile } from "./batch/registry.ts";
 import { collect, type Options, type Plan, parseTaskList } from "./progress/board.ts";
+import { manualRoots, newKept, screen } from "./progress/dashboard.ts";
 import { type Deps, events, type IO } from "./progress/events.ts";
-import { defaultRoots, findSessions } from "./progress/records.ts";
+import { clip, defaultRoots, findSessions } from "./progress/records.ts";
 import { render } from "./progress/render.ts";
 
-const USAGE = `usage: node research/progress.ts [--tasks LIST | --research N --webarena N | --total N] [--name NAME] [--since WHEN]
+const USAGE = `usage: node research/progress.ts [--once] [--stall MIN]      the dashboard of all batches
+       node research/progress.ts [--tasks LIST | --research N --webarena N | --total N] [--name NAME] [--since WHEN]
                                  [--stall MIN] [--dir DIR]... [--once] [--events | --log FILE]
 
-Shows the progress of /webhand-research and /webhand-webarena-research runs, from another terminal. The board
-(default) counts runs per skill against the plan, lists the open runs and whether they move, and redraws every second.
+Shows the progress of /webhand-research and /webhand-webarena-research runs, from another terminal.
+
+The dashboard (no option but --once and --stall) shows every batch of this machine that runs or waits, the runs made
+without a batch in the last hour, and the latest batches that ended.
+
+The board (with --tasks, a count, --since or --dir) counts runs per skill against the plan, lists the open runs and whether they move, and redraws every second.
 
   --tasks LIST    the planned runs: task names and webarena/ID, comma-separated (a name twice is two runs),
                   e.g. --tasks hotel_filter,qty_stepper,webarena/94,webarena/157
@@ -40,7 +49,7 @@ Shows the progress of /webhand-research and /webhand-webarena-research runs, fro
   --since WHEN    count runs started since WHEN: 30m, 2h, 14:05, or an ISO time. Default: when this started
                   (runs whose session is already open are counted too)
   --stall MIN     an open run with no new event for MIN minutes is shown as stalled (default 5)
-  --dir DIR       where to look: a WEBHAND_HOME or a webarena --out-dir (repeatable).
+  --dir DIR       board and events: where to look: a WEBHAND_HOME or a webarena --out-dir (repeatable).
                   Default: $WEBHAND_HOME, ~/.webhand, and this checkout
   --once          print once and exit
   --events        one line per event instead of the board
@@ -139,6 +148,35 @@ function readArgs(argv: string[], deps: Deps): Args | "help" | string {
   return args;
 }
 
+/** Whether the options name no runs of their own: then the dashboard of all batches is shown. */
+const isDashboard = (args: Args) =>
+  !args.dirs.length && !args.logArg && !args.eventsView && !args.tasks && !hasCounts(args) && args.since === null;
+
+async function dashboard({ once, stallMs }: Args, io: IO, deps: Deps): Promise<number> {
+  const registry = registryFile();
+  const kept = newKept(registry, manualRoots(), stallMs);
+  /** The last screen that could be read, and what is shown now. */
+  let read = "";
+  let shown = "";
+  while (true) {
+    let next: string;
+    try {
+      // So that a batch started now does not open another one.
+      if (!once && io.tty) dashboardRuns(registry);
+      read = screen(kept, deps.now());
+      next = read;
+    } catch (error) {
+      if (once) throw error;
+      next = `${read}読み取りに失敗しました: ${clip(error instanceof Error ? error.message : error, 200)}\n`;
+    }
+    if (io.tty && !once) io.out(`\x1b[H\x1b[2J${next}(Ctrl-C to quit)\n`);
+    else if (next !== shown) io.out(next);
+    shown = next;
+    if (once) return 0;
+    await deps.sleep(2000);
+  }
+}
+
 export async function progress(argv: string[], io: IO, deps: Deps = realDeps): Promise<number> {
   const args = readArgs(argv, deps);
   if (args === "help") {
@@ -149,6 +187,7 @@ export async function progress(argv: string[], io: IO, deps: Deps = realDeps): P
     io.out(`${args}\n${USAGE}`);
     return 2;
   }
+  if (isDashboard(args) && !args.name) return dashboard(args, io, deps);
   const { dirs, logArg, once, eventsView, tasks, counts, given, since, stallMs, name } = args;
   const roots = dirs.length ? dirs : defaultRoots();
   if (logArg || eventsView) return events(roots, logArg, once, io, deps);

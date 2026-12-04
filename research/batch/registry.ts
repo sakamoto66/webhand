@@ -5,7 +5,7 @@
  * the turn of a batch whose process is gone is taken back by the next batch that looks.
  */
 
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS batches (
 CREATE TABLE IF NOT EXISTS runs (
   batch INTEGER NOT NULL, seq INTEGER NOT NULL, task TEXT NOT NULL, n INTEGER NOT NULL, kind TEXT NOT NULL,
   serial INTEGER NOT NULL, state TEXT NOT NULL, home TEXT, started_at TEXT, ended_at TEXT, PRIMARY KEY (batch, seq));
+CREATE TABLE IF NOT EXISTS dashboard (
+  one INTEGER PRIMARY KEY CHECK (one = 1), pid INTEGER, pid_start TEXT, claimed_at INTEGER NOT NULL);
 `;
 
 export interface BatchInfo {
@@ -203,3 +205,122 @@ export function register(file: string, info: BatchInfo, runs: PlannedRun[]): Reg
     },
   };
 }
+
+type RunState = "waiting" | "running" | "done" | "interrupted" | "dropped";
+
+export interface RunRecord {
+  seq: number;
+  task: string;
+  n: number;
+  kind: string;
+  serial: boolean;
+  state: RunState;
+  home: string | null;
+  startedAt: string | null;
+}
+
+export interface BatchRecord extends BatchInfo {
+  id: number;
+  startedAt: string;
+  endedAt: string | null;
+  /** finished, stopped (on an error), dead (its process went away), or null while it has not ended. */
+  endReason: string | null;
+  runs: RunRecord[];
+}
+
+/** A batch whose process is gone but which no batch has closed yet reads as dead, without writing anything. */
+function batchRecord(row: Record<string, unknown>, runs: Record<string, unknown>[]): BatchRecord {
+  const dead = row.ended_at === null && !alive(row.pid as number, row.pid_start as string | null);
+  const left: Partial<Record<RunState, RunState>> = dead ? { running: "interrupted", waiting: "dropped" } : {};
+  return {
+    id: row.id as number,
+    out: row.out as string,
+    cwd: row.cwd as string,
+    agent: row.agent as string,
+    model: row.model as string | null,
+    commit: row.commit_hash as string,
+    parallel: row.parallel as number,
+    startedAt: row.started_at as string,
+    endedAt: row.ended_at as string | null,
+    endReason: dead ? "dead" : (row.end_reason as string | null),
+    runs: runs.map((run) => ({
+      seq: run.seq as number,
+      task: run.task as string,
+      n: run.n as number,
+      kind: run.kind as string,
+      serial: run.serial === 1,
+      state: left[run.state as RunState] ?? (run.state as RunState),
+      home: run.home as string | null,
+      startedAt: run.started_at as string | null,
+    })),
+  };
+}
+
+/** Every batch, the latest first; none when there is no database yet. Writes nothing. */
+export function readBatches(file: string): BatchRecord[] {
+  if (!existsSync(file)) return [];
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    db.exec(`PRAGMA busy_timeout = ${BUSY_MS}`);
+    const runs = db.prepare("SELECT * FROM runs WHERE batch = ? ORDER BY seq");
+    const rows = db.prepare("SELECT * FROM batches ORDER BY id DESC").all();
+    return rows.map((row) => batchRecord(row, runs.all(row.id as number)));
+  } finally {
+    db.close();
+  }
+}
+
+/** How long a batch's claim to open the dashboard holds before the dashboard itself has said that it runs. */
+const CLAIM_MS = 30_000;
+
+function withDatabase<T>(file: string, work: (db: DatabaseSync) => T): T {
+  const db = open(file);
+  try {
+    return transaction(db, () => {
+      db.exec(SCHEMA);
+      return work(db);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+/** Whether the recorded dashboard runs, or a batch's claim to open one still holds. */
+function held(db: DatabaseSync): "runs" | "claimed" | null {
+  const row = db.prepare("SELECT pid, pid_start, claimed_at FROM dashboard").get();
+  if (!row) return null;
+  if (row.pid !== null) return alive(row.pid as number, row.pid_start as string | null) ? "runs" : null;
+  return Date.now() - (row.claimed_at as number) < CLAIM_MS ? "claimed" : null;
+}
+
+/**
+ * A claim when no dashboard runs and no batch is opening one: the caller has to open it, or give the claim back. Null
+ * otherwise.
+ */
+export const claimDashboard = (file: string): number | null =>
+  withDatabase(file, (db) => {
+    if (held(db)) return null;
+    const claim = Date.now();
+    db.prepare("INSERT OR REPLACE INTO dashboard (one, pid, pid_start, claimed_at) VALUES (1, NULL, NULL, ?)").run(
+      claim,
+    );
+    return claim;
+  });
+
+/** Gives back this claim, not a later one or a running dashboard. */
+export const releaseDashboard = (file: string, claim: number): void =>
+  withDatabase(file, (db) => void db.prepare("DELETE FROM dashboard WHERE pid IS NULL AND claimed_at = ?").run(claim));
+
+/**
+ * The dashboard says that it runs, in this process, unless another one that runs is recorded. Said again at each
+ * screen, so that a dashboard left running is recorded after the recorded one has gone.
+ */
+export const dashboardRuns = (file: string): void =>
+  withDatabase(file, (db) => {
+    if (held(db) === "runs") return;
+    db.prepare("INSERT OR REPLACE INTO dashboard (one, pid, pid_start, claimed_at) VALUES (1, ?, ?, ?)").run(
+      process.pid,
+      processStart(process.pid),
+      Date.now(),
+    );
+  });

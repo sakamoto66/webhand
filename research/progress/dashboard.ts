@@ -1,0 +1,164 @@
+/**
+ * The machine's dashboard: every batch that runs or waits, from the batch registry and the run logs of its runs, then
+ * the runs made without a batch, and the latest batches that ended. One screen for all checkouts.
+ *
+ * As the board, it shows no page text, values, verify()'s evidence, or expected answers: of a log only the number of
+ * the last step and when it was written, of an eval only the score.
+ */
+
+import { execFileSync } from "node:child_process";
+import { basename, join, sep } from "node:path";
+import { type BatchRecord, MAX_RUNNING, type RunRecord, readBatches } from "../batch/registry.ts";
+import { list } from "../batch/shared.ts";
+import { type Summary, summarize, webarenaDir } from "../batch/summary.ts";
+import { collect, type Run } from "./board.ts";
+import { clip, defaultRoots, duration, findSessions, modified, readNew } from "./records.ts";
+
+/** How far back runs without a batch are looked for. */
+const MANUAL_MS = 60 * 60_000;
+const MANUAL_SHOWN = 5;
+const ENDED_SHOWN = 5;
+
+/** The checkout's default places and every other worktree of the repository, where a run without a batch may write. */
+export function manualRoots(cwd = process.cwd()): string[] {
+  let trees: string[] = [];
+  try {
+    trees = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd, encoding: "utf8", stdio: "pipe" })
+      .split("\n")
+      .flatMap((line) => (line.startsWith("worktree ") ? [line.slice("worktree ".length)] : []));
+  } catch {
+    // Not a git checkout: the default places alone.
+  }
+  return [...new Set([...defaultRoots(process.env, cwd), ...trees])];
+}
+
+type Logs = Parameters<typeof collect>[1];
+
+/** What one dashboard keeps between screens. */
+export interface Kept {
+  registry: string;
+  roots: string[];
+  stallMs: number;
+  logs: Logs;
+}
+
+export const newKept = (registry: string, roots: string[], stallMs: number): Kept => ({
+  registry,
+  roots,
+  stallMs,
+  logs: new Map(),
+});
+
+const time = (iso: string, now: number) => {
+  const at = new Date(iso);
+  const day = at.toDateString() === new Date(now).toDateString() ? "" : `${at.getMonth() + 1}/${at.getDate()} `;
+  return `${day}${at.toTimeString().slice(0, 5)}`;
+};
+
+export const batchName = (batch: BatchRecord) => `#${batch.id} ${clip(basename(batch.out), 30)}`;
+export const hostOf = (batch: BatchRecord) => clip(`${batch.agent}/${batch.model ?? "-"}`, 40);
+
+/** The run log of a running run, once it is there. */
+function logOf(batch: BatchRecord, run: RunRecord): string | null {
+  if (run.kind === "webarena") return join(webarenaDir(batch.out, run.task), "webhand.jsonl");
+  if (!run.home) return null;
+  const stamps = list(join(run.home, "runs")).sort().reverse();
+  const logs = stamps.map((stamp) => join(run.home as string, "runs", stamp, `${run.task}.jsonl`));
+  return logs.find((log) => modified(log) !== null) ?? null;
+}
+
+/** One running run: its last step, how long it has run, and whether its log has stopped moving. */
+function runningLine(batch: BatchRecord, run: RunRecord, kept: Kept, now: number): string {
+  const log = logOf(batch, run);
+  const started = run.startedAt ? Date.parse(run.startedAt) : now;
+  // A WebArena log is appended to by later runs of the folder: only one written since this run started is its own.
+  const written = log ? modified(log) : null;
+  let step = "-";
+  if (log && written !== null && written >= started) {
+    for (const event of readNew(log, 0).events) {
+      if (event.type === "run_start") step = "0";
+      else if (event.type === "step" && Number.isFinite(event.step)) step = String(event.step);
+    }
+  }
+  const quiet = now - Math.max(started, written ?? 0);
+  const still = quiet >= kept.stallMs ? `  ${duration(quiet)} 更新なし` : "";
+  const alone = run.serial ? " (serial)" : "";
+  return `  ▶ ${clip(run.task, 30).padEnd(24)} step ${step.padEnd(4)} ${duration(now - started)}${alone}${still}`;
+}
+
+const scores = ({ webarena }: Summary) => {
+  const scored = webarena.ok + webarena.ng;
+  if (scored + webarena.unscored === 0) return "";
+  const unscored = webarena.unscored > 0 ? `（未採点 ${webarena.unscored}）` : "";
+  return `  WebArena得点 ${webarena.ok}/${scored}${unscored}`;
+};
+
+function openLines(batch: BatchRecord, kept: Kept, now: number): string[] {
+  const summary = summarize(batch);
+  const waiting = batch.runs.filter((run) => run.state === "waiting").length;
+  return [
+    `batch ${batchName(batch)}  ${hostOf(batch)}  開始 ${time(batch.startedAt, now)}  完了 ${summary.done}/${summary.total}  OK ${summary.ok}  NG ${summary.ng}${scores(summary)}`,
+    ...batch.runs.filter((run) => run.state === "running").map((run) => runningLine(batch, run, kept, now)),
+    ...(waiting > 0 ? [`  … 待ち ${waiting}`] : []),
+  ];
+}
+
+const ENDS: Record<string, string> = { stopped: "  エラーで停止", dead: "  プロセス消失" };
+
+function endedLine(batch: BatchRecord): string {
+  const summary = summarize(batch);
+  const gone = summary.missing ? "  結果ファイルなし" : "";
+  const how = ENDS[batch.endReason ?? ""] ?? "";
+  return `  ${batchName(batch)}  ${summary.done}/${summary.total}  OK ${summary.ok}  NG ${summary.ng}${scores(summary)}${how}${gone}`;
+}
+
+const MANUAL_RESULT: Record<string, string> = {
+  ok: "OK",
+  ng: "NG",
+  score_ok: "得点OK",
+  score_ng: "得点NG",
+  unscored: "未採点",
+  no_verify: "verify() なし",
+};
+
+function manualLine(run: Run, now: number): string {
+  const state =
+    run.state === "running"
+      ? `実行中 ${duration(now - run.started)}`
+      : `${run.state === "done" ? "完了" : "中断"} ${MANUAL_RESULT[run.result ?? ""] ?? ""}`;
+  return `  - ${clip(run.label, 30).padEnd(24)} ${state}`;
+}
+
+/** The runs of the last hour whose log is in no batch's out folder. */
+function manualRuns(batches: BatchRecord[], kept: Kept, now: number): Run[] {
+  const outs = batches.map((batch) => `${batch.out}${sep}`);
+  const outside = (log: string) => !outs.some((out) => log.startsWith(out));
+  const open = new Set(
+    findSessions(kept.roots).flatMap((one) => (one.log && now - (modified(one.log) ?? 0) < MANUAL_MS ? [one.log] : [])),
+  );
+  const options = { roots: kept.roots, plan: null, origin: now - MANUAL_MS, originSource: "", stallMs: kept.stallMs };
+  const runs = collect(options, kept.logs, now, open).runs.filter((run) => outside(run.log));
+  return [
+    ...runs.filter((run) => run.state === "running"),
+    ...runs.filter((run) => run.state !== "running").reverse(),
+  ].slice(0, MANUAL_SHOWN);
+}
+
+/** One screen. */
+export function screen(kept: Kept, now: number): string {
+  const batches = readBatches(kept.registry);
+  const open = batches.filter((batch) => batch.endReason === null).reverse();
+  const count = (state: RunRecord["state"]) =>
+    open.reduce((sum, batch) => sum + batch.runs.filter((run) => run.state === state).length, 0);
+  const manual = manualRuns(batches, kept, now);
+  const ended = batches.filter((batch) => batch.endReason !== null).slice(0, ENDED_SHOWN);
+  const lines = [
+    `実行中 ${count("running")}/${MAX_RUNNING}　待ち ${count("waiting")}`,
+    ...(open.length > 0 ? open.flatMap((batch) => openLines(batch, kept, now)) : ["実行中の batch はありません"]),
+    "batch 外の実行",
+    ...(manual.length > 0 ? manual.map((run) => manualLine(run, now)) : ["  なし"]),
+    "終了した batch（直近）",
+    ...(ended.length > 0 ? ended.map(endedLine) : ["  なし"]),
+  ];
+  return `${lines.join("\n")}\n`;
+}

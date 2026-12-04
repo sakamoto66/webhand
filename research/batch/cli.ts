@@ -2,15 +2,15 @@
 
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { writeFileAtomic } from "../../src/core/fs.ts";
 import { reapSession } from "../session-reaper.ts";
 import { releaseResearchWeb } from "../web.ts";
 import { AGENT_CHOICES, agentFor } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
-import { checkOut, MAX_RUNNING, type Registration, register } from "./registry.ts";
-import { agentVersion, cleanCommit, openPanes, runTask } from "./runner.ts";
+import { checkOut, claimDashboard, MAX_RUNNING, type Registration, register, releaseDashboard } from "./registry.ts";
+import { agentVersion, cleanCommit, openDashboard, openPanes, runTask } from "./runner.ts";
 import { refreshSessions, saveKey, trySessions } from "./sessions.ts";
 import { jsonLines, list } from "./shared.ts";
 import { orphanLines } from "./started.ts";
@@ -225,6 +225,23 @@ async function waitTurn(registration: Registration, deps: Deps): Promise<void> {
   while (!registration.myTurn());
 }
 
+/** Opens the dashboard when none runs on this machine. The batch goes on without one. */
+function showDashboard(deps: Deps): void {
+  const registry = deps.registry();
+  try {
+    const claim = claimDashboard(registry);
+    if (claim === null) return;
+    try {
+      openDashboard(registry, deps);
+    } catch (error) {
+      releaseDashboard(registry, claim);
+      throw error;
+    }
+  } catch (error) {
+    deps.out(`WARNING: could not open the dashboard: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 /**
  * Takes this batch's place in the machine's queue and, when its turn comes, runs its runs; gives the turn up when they
  * are done or the batch stops.
@@ -240,6 +257,7 @@ async function runPending(batch: Batch, all: Job[], queued: Queued[], later: Que
   );
   let reason: "finished" | "stopped" = "stopped";
   try {
+    showDashboard(deps);
     await waitTurn(registration, deps);
     await runTurn(batch, all, queued, later, registration);
     reason = "finished";
@@ -268,10 +286,7 @@ async function runTurn(
     if (jobs.length > 0) source.beforeAll?.(jobs, deps);
   }
   const firstOfKind = new Set<string>();
-  const since = new Date(deps.now()).toISOString();
-  const names = pending.map(({ job }) => job.task).join(",");
-  const board = ["node", "research/progress.ts", "--tasks", names, "--since", since, "--dir", out];
-  const panes = openPanes(Math.min(parallel, pending.length), board, deps);
+  const panes = openPanes(Math.min(parallel, pending.length), `batch ${basename(out)}`, deps);
   batch.guard = adapter.interruptKey ? deps.guardPanes(adapter.interruptKey) : null;
   let failure: unknown = null;
   /** Takes the next run until the queue is empty, or until any slot has stopped the batch. */
