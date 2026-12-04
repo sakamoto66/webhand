@@ -1,7 +1,7 @@
 /**
  * Runs research tasks (tasks/ or WebArena-Verified), each in a new interactive host session (claude, agy, opencode
- * or pi), in a new herdr tab with --parallel panes and a research/progress.ts pane, and appends one line per run
- * to DIR/results.jsonl.
+ * or pi), in a new herdr tab with --parallel panes, and appends one line per run to DIR/results.jsonl. Opens the
+ * dashboard (research/progress.ts) in its own tab when none runs; research/batches.ts reads the results later.
  * Not shipped. Run from the repository root:
  * `node research/batch.ts [--tasks A,B,webarena/0] [--webarena 0,11] (give one or both) [--model MODEL] --out DIR
  * [--agent claude|agy|opencode|pi] [--repeat N] [--parallel N] [--serial A,B,webarena/0] [--full]`
