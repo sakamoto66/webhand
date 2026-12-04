@@ -105,15 +105,37 @@ describe("the dashboard", () => {
     expect(out).toContain("実行中 0/3　待ち 0");
   });
 
+  it("keeps the last screen and one line of the error while the record cannot be read", async () => {
+    const registry = join(tmpPath(), "b.db");
+    vi.stubEnv("WEBHAND_RESEARCH_BATCHES", registry);
+    vi.stubEnv("HOME", tmpPath());
+    const shown: string[] = [];
+    let ticks = 0;
+    const sleep = async () => {
+      if (++ticks === 4) throw new Error("enough");
+      writeFileSync(registry, "not a database ".repeat(100));
+    };
+    await expect(
+      progress([], { out: (text) => shown.push(text) }, { now: () => Date.parse("2026-12-04T10:00:00"), sleep }),
+    ).rejects.toThrow("enough");
+    expect(shown).toHaveLength(2);
+    expect(shown[1].split("読み取りに失敗しました")).toHaveLength(2);
+    expect(shown[1].startsWith(shown[0])).toBe(true);
+  });
+
   it("is claimed by one batch until it is given back, and by a dashboard while that runs", () => {
     const registry = join(tmpPath(), "b.db");
-    expect(claimDashboard(registry)).toBe(true);
-    expect(claimDashboard(registry)).toBe(false);
-    releaseDashboard(registry);
-    expect(claimDashboard(registry)).toBe(true);
+    const claim = claimDashboard(registry) as number;
+    expect(claim).not.toBeNull();
+    expect(claimDashboard(registry)).toBeNull();
+    releaseDashboard(registry, claim - 1); // Another batch's claim stays.
+    expect(claimDashboard(registry)).toBeNull();
+    releaseDashboard(registry, claim);
+    const next = claimDashboard(registry) as number;
+    expect(next).not.toBeNull();
     dashboardRuns(registry);
-    releaseDashboard(registry); // Gives back a claim only, not a running dashboard.
-    expect(claimDashboard(registry)).toBe(false);
+    releaseDashboard(registry, next); // Gives back a claim only, not a running dashboard.
+    expect(claimDashboard(registry)).toBeNull();
   });
 });
 

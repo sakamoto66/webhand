@@ -26,7 +26,7 @@ import { dashboardRuns, registryFile } from "./batch/registry.ts";
 import { collect, type Options, type Plan, parseTaskList } from "./progress/board.ts";
 import { manualRoots, newKept, screen } from "./progress/dashboard.ts";
 import { type Deps, events, type IO } from "./progress/events.ts";
-import { defaultRoots, findSessions } from "./progress/records.ts";
+import { clip, defaultRoots, findSessions } from "./progress/records.ts";
 import { render } from "./progress/render.ts";
 
 const USAGE = `usage: node research/progress.ts [--once] [--stall MIN]      the dashboard of all batches
@@ -155,16 +155,19 @@ const isDashboard = (args: Args) =>
 async function dashboard({ once, stallMs }: Args, io: IO, deps: Deps): Promise<number> {
   const registry = registryFile();
   const kept = newKept(registry, manualRoots(), stallMs);
-  // So that a batch started now does not open another one.
-  if (!once && io.tty) dashboardRuns(registry);
+  /** The last screen that could be read, and what is shown now. */
+  let read = "";
   let shown = "";
   while (true) {
     let next: string;
     try {
-      next = screen(kept, deps.now());
+      // So that a batch started now does not open another one.
+      if (!once && io.tty) dashboardRuns(registry);
+      read = screen(kept, deps.now());
+      next = read;
     } catch (error) {
       if (once) throw error;
-      next = `${shown}読み取りに失敗しました: ${error instanceof Error ? error.message : String(error)}\n`;
+      next = `${read}読み取りに失敗しました: ${clip(error instanceof Error ? error.message : error, 200)}\n`;
     }
     if (io.tty && !once) io.out(`\x1b[H\x1b[2J${next}(Ctrl-C to quit)\n`);
     else if (next !== shown) io.out(next);

@@ -285,28 +285,39 @@ function withDatabase<T>(file: string, work: (db: DatabaseSync) => T): T {
   }
 }
 
-/** True when no dashboard runs and no batch is opening one: the caller has to open it, or give the claim back. */
-export const claimDashboard = (file: string): boolean =>
+/** Whether the recorded dashboard runs, or a batch's claim to open one still holds. */
+function held(db: DatabaseSync): "runs" | "claimed" | null {
+  const row = db.prepare("SELECT pid, pid_start, claimed_at FROM dashboard").get();
+  if (!row) return null;
+  if (row.pid !== null) return alive(row.pid as number, row.pid_start as string | null) ? "runs" : null;
+  return Date.now() - (row.claimed_at as number) < CLAIM_MS ? "claimed" : null;
+}
+
+/**
+ * A claim when no dashboard runs and no batch is opening one: the caller has to open it, or give the claim back. Null
+ * otherwise.
+ */
+export const claimDashboard = (file: string): number | null =>
   withDatabase(file, (db) => {
-    const row = db.prepare("SELECT pid, pid_start, claimed_at FROM dashboard").get();
-    if (row) {
-      const pid = row.pid as number | null;
-      const held =
-        pid === null ? Date.now() - (row.claimed_at as number) < CLAIM_MS : alive(pid, row.pid_start as string);
-      if (held) return false;
-    }
+    if (held(db)) return null;
+    const claim = Date.now();
     db.prepare("INSERT OR REPLACE INTO dashboard (one, pid, pid_start, claimed_at) VALUES (1, NULL, NULL, ?)").run(
-      Date.now(),
+      claim,
     );
-    return true;
+    return claim;
   });
 
-export const releaseDashboard = (file: string): void =>
-  withDatabase(file, (db) => void db.prepare("DELETE FROM dashboard WHERE pid IS NULL").run());
+/** Gives back this claim, not a later one or a running dashboard. */
+export const releaseDashboard = (file: string, claim: number): void =>
+  withDatabase(file, (db) => void db.prepare("DELETE FROM dashboard WHERE pid IS NULL AND claimed_at = ?").run(claim));
 
-/** The dashboard says that it runs, in this process. */
+/**
+ * The dashboard says that it runs, in this process, unless another one that runs is recorded. Said again at each
+ * screen, so that a dashboard left running is recorded after the recorded one has gone.
+ */
 export const dashboardRuns = (file: string): void =>
   withDatabase(file, (db) => {
+    if (held(db) === "runs") return;
     db.prepare("INSERT OR REPLACE INTO dashboard (one, pid, pid_start, claimed_at) VALUES (1, ?, ?, ?)").run(
       process.pid,
       processStart(process.pid),

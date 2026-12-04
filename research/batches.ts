@@ -37,7 +37,7 @@ function batchLine(batch: BatchRecord): string {
     `未完了 ${total - done}`,
     `WebArena得点 ${score}`,
     stateOf(batch) + (missing ? "（結果ファイルなし）" : ""),
-    batch.out,
+    clip(batch.out, 1000),
   ].join("  ");
 }
 

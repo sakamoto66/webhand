@@ -236,11 +236,12 @@ async function waitTurn(registration: Registration, deps: Deps): Promise<void> {
 function showDashboard(deps: Deps): void {
   const registry = deps.registry();
   try {
-    if (!claimDashboard(registry)) return;
+    const claim = claimDashboard(registry);
+    if (claim === null) return;
     try {
       openDashboard(registry, deps);
     } catch (error) {
-      releaseDashboard(registry);
+      releaseDashboard(registry, claim);
       throw error;
     }
   } catch (error) {
