@@ -3,7 +3,8 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { jsonLines, quote } from "./shared.ts";
-import type { AgentAdapter, Deps, Job, Json, Options, TaskSource } from "./types.ts";
+import { recordStarted } from "./started.ts";
+import type { AgentAdapter, Deps, Job, Json, Options, PaneGuard, TaskSource } from "./types.ts";
 
 const TIMEOUT_MS = 20 * 60_000;
 const SETTLE_MS = 60_000; // After run_end, how long the host may take to write its report (its tokens count too).
@@ -89,11 +90,13 @@ async function watchRun(
 }
 
 /** Stops a host that would go on working after its pane closes; harmless when it has already exited. */
-async function interrupt(key: string, pane: string, deps: Deps) {
+async function interrupt(key: string, pane: string, guard: PaneGuard | null, deps: Deps) {
   try {
     deps.herdr(["pane", "send-keys", pane, key]);
+    guard?.remove(pane);
     await deps.sleep(INTERRUPT_MS);
   } catch {
+    guard?.remove(pane);
     deps.out(`WARNING: could not interrupt pane ${pane}; its host may still be working`);
   }
 }
@@ -107,6 +110,7 @@ export async function runTask(
   options: Options,
   adapter: AgentAdapter,
   deps: Deps,
+  guard: PaneGuard | null = null,
 ) {
   const watch: Watch = { session: adapter.createSession(), end: null, blocked: false, reason: "timeout" };
   const started = deps.now();
@@ -122,6 +126,13 @@ export async function runTask(
     const command = adapter.buildCommand(job, env, watch.session, options, task);
     // An earlier, interrupted run of a WebArena task leaves its log in the same folder.
     const before = runEnds(job, task, home, options.out).length;
+    // Before the launch, so that a batch ended at any moment after it has left the session's id.
+    if (adapter.marked && watch.session)
+      recordStarted(options.out, { session_id: watch.session, task: job.task, home });
+    // Before the launch, so that a batch that ends from here on has the pane listed. The guard sends its key once: one
+    // that arrives before the pane's shell has started the command (or, when the batch alone is killed and `pane run`
+    // lives on, before the command line itself) is lost, and the host then runs unguarded.
+    guard?.add(pane);
     deps.herdr(["pane", "run", pane, command.map(quote).join(" ")]);
     launched = true;
     const ends = () => runEnds(job, task, home, options.out)[before] ?? null;
@@ -131,9 +142,10 @@ export async function runTask(
     error = caught instanceof Error ? caught.message : String(caught);
   } finally {
     // Before the browser goes: a host still working would act on it.
-    if (launched && adapter.interruptKey) {
+    if (!launched) guard?.remove(pane);
+    else if (adapter.interruptKey) {
       const from = deps.now();
-      await interrupt(adapter.interruptKey, pane, deps);
+      await interrupt(adapter.interruptKey, pane, guard, deps);
       interrupting = deps.now() - from;
     }
     if (managedBrowser) await managedBrowser.stop();
@@ -179,6 +191,33 @@ export function openPanes(count: number, board: string[], deps: Deps) {
       deps.out(`WARNING: could not close pane ${pane}`);
     }
   };
+  /** Whether herdr says the pane does not exist; another error is left to the run, which records it. */
+  const gone = (pane: string) => {
+    try {
+      deps.herdr(["pane", "get", pane]);
+      return false;
+    } catch (caught) {
+      return String(caught).includes("pane_not_found");
+    }
+  };
+  /**
+   * Before a run: a slot whose pane is gone (closed by hand) gets a new one, split from another pane of the tab. Throws
+   * when none can be made, so that the runs still queued are not recorded as failed launches.
+   */
+  const ensure = (slot: number) => {
+    const used = slots[slot];
+    if (!gone(used)) return;
+    for (const from of [...slots.filter((pane) => pane !== used), root]) {
+      try {
+        slots[slot] = split(from, "down");
+        deps.out(`WARNING: pane ${used} is gone; the next run uses a new pane`);
+        return;
+      } catch {
+        // That pane is gone too, or cannot be split.
+      }
+    }
+    throw new Error(`Pane ${used} is gone and no new pane could be made. Stopped.`);
+  };
   /** Ends the session in a slot: a new shell takes its place before its pane closes, so the layout stays. */
   const renew = (slot: number) => {
     const used = slots[slot];
@@ -189,7 +228,7 @@ export function openPanes(count: number, board: string[], deps: Deps) {
     }
     close(used);
   };
-  return { slots, renew, closeSlots: () => slots.forEach(close) };
+  return { slots, ensure, renew, closeSlots: () => slots.forEach(close) };
 }
 
 export function agentVersion(adapter: AgentAdapter, deps: Deps): string | null {

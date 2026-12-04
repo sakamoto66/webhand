@@ -11,6 +11,7 @@
     "research/progress.ts",
     "research/auto-answer.ts",
     "research/batch/agents/pi-deny.ts",
+    "research/batch/agents/opencode-hangup.ts",
     "research/shared.ts",
     "research/batch-sessions.ts",
     "tasks/*.ts",

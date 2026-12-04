@@ -2,6 +2,7 @@
 
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { runEnv } from "../shared.ts";
 import type { AgentAdapter, Deps, TokenCounts } from "../types.ts";
 
@@ -12,6 +13,8 @@ const TOKENS = [
   "tokens_cache_read",
   "tokens_cache_write",
 ] as const;
+
+const HANGUP = join(import.meta.dirname, "opencode-hangup.ts");
 
 /** The caller's selected OpenCode model in `provider/model#variant` form, for the child sessions. */
 export function opencodeParentModel(env: Record<string, string | undefined> = process.env): string | null {
@@ -78,6 +81,23 @@ function restarts(db: string, session: string | null): number | null {
   return treeRow(db, session, count)?.restarts ?? null;
 }
 
+/**
+ * Whether the session or a subagent of it has the running mark (`time_suspended`). It is there while the session runs
+ * and stays when the host ends without an interrupt; a service that starts later resumes such a session. Read-only: no
+ * `opencode` command is run, since `opencode api` would start the service.
+ */
+function marked(db: string, session: string): boolean | null {
+  try {
+    const query = `WITH RECURSIVE tree(id) AS (SELECT id FROM session_v2 WHERE id='${session}'
+       UNION SELECT child.id FROM session_v2 child JOIN tree ON child.parent_id=tree.id)
+     SELECT count(*) AS marked FROM session_v2 WHERE id IN tree AND time_suspended IS NOT NULL;`;
+    const rows = JSON.parse(execFileSync("sqlite3", ["-readonly", "-json", db, query], { encoding: "utf8" }));
+    return rows[0].marked > 0;
+  } catch {
+    return null;
+  }
+}
+
 export const opencodeAdapter: AgentAdapter = {
   name: "opencode",
   defaultModel: null,
@@ -88,13 +108,16 @@ export const opencodeAdapter: AgentAdapter = {
   // the working directory and may share the prompt, and herdr reports no agent_session without its integration.
   createSession: () => `ses_${randomUUID().replaceAll("-", "").slice(0, 26)}`,
   // `opencode run` is a client, of the background service when one is running and else of a server of its own. Closing
-  // the pane does not mark the session interrupted; Ctrl+C does. Where the key never arrives (a pane closed by hand, a
-  // killed batch), the host goes on working in a running service, or is resumed when the service next starts.
+  // its terminal does not mark the session interrupted; Ctrl+C does, and two at once can end the client before it has
+  // interrupted. opencode-hangup.ts runs it so that a closed pane interrupts it too, and passes one SIGINT on; guard.ts
+  // sends the key when the batch itself ends and leaves the pane open.
+  launch: "hangup-wrapper",
   interruptKey: "ctrl+c",
   buildEnv: runEnv,
   buildCommand: (job, env, session, options, task) => [
     "env",
     ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
+    ...[process.execPath, HANGUP],
     ...["opencode", "run", task.prompt(job, options.out, (name) => `/${name}`), "--auto"],
     // A model is named only when the caller names one.
     ...(options.model ? ["--model", options.model] : []),
@@ -102,5 +125,7 @@ export const opencodeAdapter: AgentAdapter = {
   ],
   tokens: (deps, session) => tokens(deps.opencodeDb, session),
   restarts: (deps, session) => restarts(deps.opencodeDb, session),
+  marked: (deps, session) => marked(deps.opencodeDb, session),
+  interruptCommand: (session) => `opencode api post /api/session/${session}/interrupt`,
   autoAnswers: () => 0,
 };

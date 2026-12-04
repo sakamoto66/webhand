@@ -9,10 +9,12 @@ import { loadConfig } from "../webarena/config.ts";
 import { listTasksPublic, resolveDatasetPath } from "../webarena/dataset.ts";
 import { opencodeParentModel } from "./agents/opencode.ts";
 import { detectCallerAgent } from "./detect.ts";
+import { guardPanes } from "./guard.ts";
 import type { Deps } from "./types.ts";
 
 export const defaults: Deps = {
   herdr: (args) => execFileSync("herdr", args, { encoding: "utf8" }),
+  guardPanes,
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
   now: Date.now,
   defaultAgent: () => detectCallerAgent(),

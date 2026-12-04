@@ -80,6 +80,13 @@ export interface Options {
   out: string;
 }
 
+/** The panes whose host would go on if the batch ended now. `end` lets the guard go. */
+export interface PaneGuard {
+  add(pane: string): void;
+  remove(pane: string): void;
+  end(): void;
+}
+
 export interface ProcessInfo {
   comm: string;
   ppid: number;
@@ -87,6 +94,8 @@ export interface ProcessInfo {
 
 export interface Deps {
   herdr(args: string[]): string;
+  /** Starts a guard that sends `key` to the panes still added to it when the batch's process ends, however it ends. */
+  guardPanes(key: string): PaneGuard;
   sleep(ms: number): Promise<unknown>;
   now(): number;
   defaultAgent(): AgentName;
@@ -124,6 +133,8 @@ export interface AgentAdapter {
   profile(full: boolean): "lean" | "full";
   version(deps: Deps): string;
   createSession(): string | null;
+  /** How the host is started, written to its rows when it is not the host's command run in the pane as it is. */
+  launch?: string;
   /**
    * For a host whose session outlives its terminal and whose command exits when idle: after run_end the runner waits
    * for that exit, and sends this key to the pane before it closes.
@@ -143,5 +154,12 @@ export interface AgentAdapter {
    * Absent for a host that does not resume sessions.
    */
   restarts?(deps: Deps, session: string | null): number | null;
+  /**
+   * Whether the host still marks the session or its subagents as running; null when that cannot be read. Only reads
+   * files. Absent, with interruptCommand, for a host that does not resume sessions.
+   */
+  marked?(deps: Deps, session: string): boolean | null;
+  /** The command that stops the session by hand. */
+  interruptCommand?(session: string): string;
   autoAnswers(home: string): number;
 }
