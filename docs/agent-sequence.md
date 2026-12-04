@@ -146,7 +146,7 @@ sequenceDiagram
 `GOAL_REPORTED` は成功の証拠ではない。完了の判断はホストエージェントが表示内容を確認して行う。
 
 - `answer` は v2（既定）だけで使え、`ESCALATE`、`STUCK`、`BLOCKED`、`GOAL_REPORTED`、`JEV_FAILED`、`READ_ONLY` を受ける。
-- `replan` が次の試行を始めるのは、現在の試行で何かが実行された（`run`、`act`、`drilldown --more` のどれか。結果は問わない）ときだけ。まだ何も実行していなければ計画だけを直し、試行番号は変わらない（メモは `Plan revised before attempt N ran. Claude: <理由>`）。そのため、開始ページを見てから計画を直してもよい。
+- `replan` が次の試行を始めるのは、現在の試行で何かが実行された（`run`、`act`、`drilldown --more` のどれか。結果は問わない）ときだけ。まだ何も実行していなければ計画だけを直し、試行番号は変わらない（メモは `Plan revised before attempt N ran. Host agent: <理由>`）。そのため、開始ページを見てから計画を直してもよい。
 - `ATTEMPT_BUDGET` の後は `run` を再開できない。`act` は、その試行の操作数が上限未満なら実行できるが、結果は `ATTEMPT_BUDGET` のまま残る。
 - `READ_ONLY` は読み取り専用セッションが操作を拒否した結果で、何も実行されておらず、そのままの `run` は拒否される。v2 は読むだけの方法を `answer --note` で伝え、v1 は `replan` する。どちらも、読むだけの操作を `act` してから `run` するか、`finish` もできる。
 - 1 試行の予算は、既定で操作 30 回、Jev の判断 60 回。
@@ -212,7 +212,7 @@ sequenceDiagram
 
 パスは Jev に送らない。この質問の選択肢はラベルだけで、アップロード後の `action_history` でも `modelState()` が履歴の `text`（パス）をラベルに置き換える。
 
-対象や値の質問は、操作が決まる前にまとめて聞く。`operation` と各 `_target`、値、ファイルの質問の `instructions` には、`goal` と、あれば手順、過去の試行のメモ、`claude_instructions`（ホストの `answer` と、回復や自己検証のヒント）が添えられる。
+対象や値の質問は、操作が決まる前にまとめて聞く。`operation` と各 `_target`、値、ファイルの質問の `instructions` には、`goal` と、あれば手順、過去の試行のメモ、`host_agent_instructions`（ホストの `answer` と、回復や自己検証のヒント）が添えられる。
 
 #### rules（指示文の中心）
 
@@ -239,7 +239,7 @@ sequenceDiagram
 - 読み取りレイヤーがあるとき: `READ_RULES_WHOLE`。画面外の要素は必要な操作で直接選び、一覧の続きは `SCROLL_DOWN` で読み込むと指示する
 - `TAB_RULES`: タブが複数あるとき
 - `COMPARED_RULES`: 比較結果があるとき
-- `INSTRUCTION_RULES`: `claude_instructions` があるとき（手順と食い違う場合は最新の指示を優先）
+- `INSTRUCTION_RULES`: `host_agent_instructions` があるとき（手順と食い違う場合は最新の指示を優先）
 - `ESCALATE_RULES`: 依頼していない削除、支払い、送信、取り消せない操作や、想定外のページはホストに戻す
 
 対象の質問（`TARGET`）は上の rules に追加する。すでに目的の値が入っている欄や、効果がなかった要素は選ばず、該当がなければ `NOT_VISIBLE` を選ぶ。
@@ -296,9 +296,9 @@ noul を除き、`src/policies/base.ts` の `modelState()` が組み立てる内
 | `goal` | GOAL。比較で項目が見つかった後はその項目を操作する指示に、収集後は手順と値の文に置き換わる |
 | `steps` | 番号付きの手順。`[person]`、`(done when: …)` を含む |
 | `attempt` | 試行番号 |
-| `notes_from_earlier_attempts` | `Attempt N ended with X. Claude: <replan の理由>` |
+| `notes_from_earlier_attempts` | `Attempt N ended with X. Host agent: <replan の理由>` |
 | `compared` | 比較結果（基準、最良の項目など）。比較後のみ |
-| `claude_instructions` | `answer` の指示、戦術的回復や自己検証のヒント。ある場合のみ |
+| `host_agent_instructions` | `answer` の指示、戦術的回復や自己検証のヒント。ある場合のみ |
 
 ### page
 

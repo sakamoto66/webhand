@@ -449,7 +449,7 @@ test("Claude's answer is not an action: it does not count against the budget or 
     attempt: 1,
     kind: "answer",
     operation: "ANSWER",
-    action: "Claude answered",
+    action: "The host agent answered",
     page_changed: true,
   });
   const result = await run(new FakeBrowser(), [new Decision("DONE")], new Budget(3, 10), history);

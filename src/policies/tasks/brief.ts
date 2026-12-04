@@ -9,7 +9,7 @@ export function taskBrief(plan: Plan): Record<string, unknown> {
   const brief: Record<string, unknown> = { goal: jevGoal(plan) };
   if (plan.steps?.length) brief.plan = planText(plan);
   if (plan.notes?.length) brief.notes_from_earlier_attempts = plan.notes;
-  if (plan.instructions?.length) brief.claude_instructions = plan.instructions;
+  if (plan.instructions?.length) brief.host_agent_instructions = plan.instructions;
   return brief;
 }
 

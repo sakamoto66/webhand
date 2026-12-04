@@ -38,7 +38,7 @@ async function commandAnswer(args: Args): Promise<number> {
     attempt: plan.attempt,
     kind: "answer",
     operation: "ANSWER",
-    action: "Claude answered",
+    action: "The host agent answered",
     text: null,
     url: state.page.url,
     page_changed: true,
