@@ -1,6 +1,10 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { resetShoppingAdminBookmarks, stripTaskSuppliedStartOptions } from "../research/webarena/commands.ts";
+import { writeHtmlReport } from "../research/webarena/html.ts";
 import { WebArenaError } from "../research/webarena/sites.ts";
+import { tmpPath } from "./helpers.ts";
 
 describe("stripTaskSuppliedStartOptions", () => {
   test("preserves clean start arguments without ignored flags", () => {
@@ -89,5 +93,27 @@ describe("resetShoppingAdminBookmarks", () => {
         },
       }),
     ).toThrow(WebArenaError);
+  });
+});
+
+describe("writeHtmlReport", () => {
+  test("shows who chose each step as the log says, claude in logs of earlier versions", () => {
+    const dir = tmpPath();
+    mkdirSync(join(dir, "1"));
+    const step = { type: "step", attempt: 1, operation: "CLICK", action: "Search" };
+    const lines = [
+      { ...step, step: 1, decided_by: "claude" },
+      { ...step, step: 2, decided_by: "host" },
+    ];
+    writeFileSync(join(dir, "1", "webhand.jsonl"), lines.map((x) => `${JSON.stringify(x)}\n`).join(""));
+    writeHtmlReport(dir, {
+      environments: {},
+      agent_response_file_name: "agent_response.json",
+      trace_file_name: "network.har",
+      eval_result_file_name: "eval_result.json",
+    });
+    const html = readFileSync(join(dir, "1", "1.html"), "utf8");
+    expect(html).toContain("Chosen by: claude /");
+    expect(html).toContain("Chosen by: host /");
   });
 });

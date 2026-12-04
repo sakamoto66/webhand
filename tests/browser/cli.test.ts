@@ -287,6 +287,12 @@ test("replan before anything ran logs its host_plan in the same attempt, and non
   await begin();
   expect(events().filter((e) => e.type === "host_plan")).toEqual([]);
   expect((await cli("replan", "--reason", "Whole plan", "--requirement", "period: 2022")).code).toBe(OK);
+  // The host wrote both plans: the one from start and the one from replan.
+  expect(
+    events()
+      .filter((e) => e.type === "plan")
+      .map((e) => e.source),
+  ).toEqual(["host", "host"]);
   expect(
     events()
       .filter((e) => e.type !== "handoff")
@@ -404,7 +410,7 @@ test("Claude's override lets Jev continue the attempt", async () => {
   const state = session.load() as session.State;
   expect(state.outcome).toBeNull();
   expect(state.history.map((s: Record<string, unknown>) => [s.decided_by, s.action])).toEqual([
-    ["claude", "Free cancellation"],
+    ["host", "Free cancellation"],
   ]);
 });
 

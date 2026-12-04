@@ -132,6 +132,19 @@ describe("progress", () => {
     expect(out).not.toContain("PAGE BODY");
   });
 
+  it("shows who chose each step as the log says, claude in logs of earlier versions", async () => {
+    const step = { type: "step", attempt: 1, operation: "CLICK", action: "Search" };
+    const { root } = home([
+      START,
+      { ...step, step: 1, decided_by: "claude" },
+      { ...step, step: 2, decided_by: "host" },
+    ]);
+    const { io, text } = capture();
+    expect(await progress(["--dir", root, "--once", "--events"], io, clock())).toBe(0);
+    expect(text()).toContain('step 1 (attempt 1): CLICK "Search" [claude]');
+    expect(text()).toContain('step 2 (attempt 1): CLICK "Search" [host]');
+  });
+
   it("follows a log as it grows and stops at run_end, without the evidence", async () => {
     const { root, log } = home([START]);
     const deps = clock((tick) => {

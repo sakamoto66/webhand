@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -65,6 +66,23 @@ test("exploring notes a 5xx, a console error and an uncaught error, and refuses 
   expect(events.length).toBeGreaterThan(3);
   expect(JSON.stringify(events)).not.toContain("?");
   await cli("finish", "--status", "abandoned");
+});
+
+test("a session and log that call the host claude are still read, beside new host steps", async () => {
+  await begin("--explore", "--allow-domain", host, "--max-total-actions", "6");
+  await cli("act", "CLICK", "1");
+  expect((await cli("findings")).out).toContain('1. CLICK "Load cart"  (host, /)');
+  // As an earlier version left them.
+  const state = session.load() as session.State;
+  state.history[0].decided_by = "claude";
+  session.save(state);
+  writeFileSync(log, readFileSync(log, "utf8").replaceAll('"decided_by":"host"', '"decided_by":"claude"'));
+  await cli("act", "CLICK", "2");
+  const found = await cli("findings");
+  expect(found.out).toContain('1. CLICK "Load cart"  (claude, /)');
+  expect(found.out).toContain('2. CLICK "Show total"  (host, /)');
+  await cli("finish", "--status", "abandoned");
+  expect(readEvents(log).at(-1).decided_by).toEqual({ claude: 1, host: 1 });
 });
 
 test("a session that is not exploring has no findings", async () => {
