@@ -34,14 +34,13 @@ export function opencodeParentModel(env: Record<string, string | undefined> = pr
 }
 
 /**
- * OpenCode's usage from its SQLite database: the session's row plus those of the subagent sessions under it, which
- * their parent's row does not include. Null when none of them was written.
+ * One row about the session and the subagent sessions under it, from OpenCode's SQLite database: `select` is read
+ * over their ids in `tree`. Null when none of them was written or the database cannot be read.
  */
-function tokens(db: string, session: string | null): TokenCounts | null {
+function treeRow(db: string, session: string | null, select: string): Record<string, number> | null {
   if (!session) return null;
-  let row: Record<string, number> | null;
   try {
-    row = JSON.parse(
+    const rows = JSON.parse(
       execFileSync(
         "sqlite3",
         [
@@ -49,17 +48,34 @@ function tokens(db: string, session: string | null): TokenCounts | null {
           db,
           `WITH RECURSIVE tree(id) AS (SELECT id FROM session_v2 WHERE id='${session}'
              UNION SELECT child.id FROM session_v2 child JOIN tree ON child.parent_id=tree.id)
-           SELECT * FROM (SELECT count(*) AS sessions, ${TOKENS.map((key) => `sum(${key}) AS ${key}`).join(", ")}
-             FROM session_v2 WHERE id IN tree) WHERE sessions>0;`,
+           SELECT * FROM (SELECT (SELECT count(*) FROM tree) AS sessions, ${select}) WHERE sessions>0;`,
         ],
         { encoding: "utf8" },
       ),
-    )[0];
+    );
+    return rows[0] ?? null;
   } catch {
     return null;
   }
+}
+
+/** OpenCode's usage: the session's row plus those of its subagent sessions, which their parent's row does not include. */
+function tokens(db: string, session: string | null): TokenCounts | null {
+  const sums = TOKENS.map((key) => `(SELECT sum(${key}) FROM session_v2 WHERE id IN tree) AS ${key}`).join(", ");
+  const row = treeRow(db, session, sums);
   if (!row) return null;
   return Object.fromEntries(TOKENS.map((key) => [key, row[key] ?? 0]));
+}
+
+/**
+ * The "Continuing after restart" notices in the session and its subagents. OpenCode's background service, when it
+ * starts, resumes every session marked as running that it is not running itself, with one of these notices. A session
+ * that `opencode run` started on a server of its own, with no service running, is then run a second time.
+ */
+function restarts(db: string, session: string | null): number | null {
+  const count = `(SELECT count(*) FROM session_message WHERE session_id IN tree
+    AND json_extract(data, '$.metadata.notice')='restart') AS restarts`;
+  return treeRow(db, session, count)?.restarts ?? null;
 }
 
 export const opencodeAdapter: AgentAdapter = {
@@ -85,5 +101,6 @@ export const opencodeAdapter: AgentAdapter = {
     ...(session ? ["--session", session] : []),
   ],
   tokens: (deps, session) => tokens(deps.opencodeDb, session),
+  restarts: (deps, session) => restarts(deps.opencodeDb, session),
   autoAnswers: () => 0,
 };
