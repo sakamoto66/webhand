@@ -10,6 +10,7 @@ import { releaseResearchWeb } from "../web.ts";
 import { AGENT_CHOICES, agentFor } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
 import { agentVersion, cleanCommit, openPanes, runTask } from "./runner.ts";
+import { refreshSessions, saveSessions, trySessions } from "./sessions.ts";
 import { jsonLines, list } from "./shared.ts";
 import { parseJobs, resolveSerial, sourceFor, TASK_SOURCES } from "./tasks/index.ts";
 import type { AgentAdapter, Deps, Job, Json } from "./types.ts";
@@ -162,7 +163,10 @@ async function runQueued(
     batch_node_version: process.version,
   };
   const run = await runTask(job, source, home, pane, { model, full, out }, adapter, deps);
-  const row = { ...key, commit, ...versions, serial, ...run };
+  const read = source.sessions;
+  const sessions = read ? trySessions(() => read(job, home), home, deps.out) : null;
+  // The line is written even when the sessions cannot be read; without them the run is counted as unchecked.
+  const row = { ...key, commit, ...versions, serial, ...run, home, ...(sessions ? { sessions } : {}) };
   appendFileSync(results, `${JSON.stringify(row)}\n`);
   deps.out(`  ${job.task} #${key.n} ${source.resultLine(row)} end_reason=${row.end_reason} blocked=${row.blocked}`);
   rows.push(row);
@@ -233,6 +237,14 @@ async function runPending(batch: Batch, all: Job[], queued: Queued[], later: Que
   if (failure) throw failure;
 }
 
+/** Reads every counted run's home again: a host can start a session after its line was written. */
+function recordLateSessions(batch: Batch, all: Job[]): void {
+  const counted = new Set(all.filter((job) => sourceFor(job.kind).sessions).map((job) => job.task));
+  const rows = batch.rows.filter((row) => counted.has(row.task));
+  refreshSessions(batch.out, rows, batch.deps.out);
+  saveSessions(batch.results, rows);
+}
+
 /** Each source's summary, then the tokens of all the runs. */
 function report(batch: Batch, all: Job[]): void {
   const { adapter, rows, out, deps } = batch;
@@ -262,5 +274,6 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
   const { rows, queued, later } = planRuns(all, repeat, serial, existing, { agent, profile, model });
   const state: Batch = { adapter, model, full, parallel, out, results, commit, profile, rows, deps };
   await runPending(state, all, queued, later);
+  recordLateSessions(state, all);
   report(state, all);
 }

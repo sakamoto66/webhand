@@ -23,7 +23,7 @@
 
 ### 記録する項目
 
-`DIR/results.jsonl` の 1 行と、行の `log` が指す実行ログに分かれる。
+`DIR/results.jsonl` の 1 行と、行の `log` が指す実行ログに分かれる。`log` は結果を採ったセッションだけを指す。`tasks/` の行は全セッションを `sessions`、実行の場所を `home` に持ち、集計の `MULTI_SESSION n/N` と後からの読み直し（`research/batch-sessions.ts`）は [DEVELOPMENT.ja.md](../../DEVELOPMENT.ja.md) を参照。
 
 | 項目 | 場所と注意 |
 | --- | --- |
