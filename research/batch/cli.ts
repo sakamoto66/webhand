@@ -313,7 +313,7 @@ async function runTurn(
     deps.out("NOTE: running shopping_admin tasks sequentially to prevent Magento ui_bookmark cross-contamination");
   }
   const firstOfKind = new Set<string>();
-  const panes = openPanes(Math.min(parallel, pending.length), `batch ${basename(out)}`, deps);
+  const panes = openPanes(Math.max(1, Math.min(parallel, queued.length)), `batch ${basename(out)}`, deps);
   batch.guard = adapter.interruptKey ? deps.guardPanes(adapter.interruptKey) : null;
   let failure: unknown = null;
   /** Takes the next run until the queue is empty, or until any slot has stopped the batch. */

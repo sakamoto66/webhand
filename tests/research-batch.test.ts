@@ -760,6 +760,64 @@ describe("research/batch.ts", () => {
     expect(withoutReset.output.some((line) => line.startsWith("RESET_SITE"))).toBe(false);
   });
 
+  it("stops the batch when resetWebArenaSite throws during --reset-serial and skips remaining serial runs", async () => {
+    const out = tmpPath();
+    const herdr = fake({});
+    const resetCalls: string[] = [];
+    const sitesByTask: Record<number, string[]> = {
+      0: ["reddit"],
+      11: ["shopping_admin"],
+      423: ["gitlab"],
+    };
+    const deps: Deps = {
+      ...herdr.deps,
+      webarenaTaskSites: (id) => sitesByTask[id] ?? [],
+      resetWebArenaSite: (site) => {
+        resetCalls.push(site);
+        if (site === "shopping_admin") throw new Error("docker stop failed");
+      },
+    };
+    await expect(
+      batch(
+        [
+          "--webarena",
+          "0,11,423",
+          "--serial",
+          "11,423",
+          "--reset-serial",
+          "--parallel",
+          "2",
+          "--model",
+          "m",
+          "--out",
+          out,
+        ],
+        deps,
+      ),
+    ).rejects.toThrow("docker stop failed");
+    expect(resetCalls).toEqual(["shopping_admin"]);
+    expect(herdr.commands()).toHaveLength(1);
+    expect(readEvents(join(out, "results.jsonl")).map((row) => row.task)).toEqual(["webarena_0"]);
+  });
+
+  it("opens only one worker slot when queued is empty (all shopping_admin or --serial)", async () => {
+    const out = tmpPath();
+    const herdr = fake({});
+    const sitesByTask: Record<number, string[]> = {
+      11: ["shopping_admin"],
+      12: ["shopping_admin"],
+    };
+    await batch(["--webarena", "11,12", "--parallel", "3", "--model", "m", "--out", out], {
+      ...herdr.deps,
+      webarenaIds: () => [11, 12],
+      webarenaTaskSites: (id) => sitesByTask[id] ?? [],
+    });
+    const splits = herdr.calls.filter((call) => call[1] === "split");
+    expect(splits.filter((call) => call.includes("right"))).toEqual([]);
+    // 1 initial slot split (down) + 2 renew splits for the 2 sequential runs.
+    expect(splits).toHaveLength(3);
+  });
+
   it.each([
     [["--webarena", "7"], "Unknown WebArena task ID"],
     [["--tasks", "webarena/7"], "Unknown WebArena task ID"],
