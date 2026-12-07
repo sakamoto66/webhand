@@ -13,6 +13,17 @@ import { guardPanes } from "./guard.ts";
 import { registryFile } from "./registry.ts";
 import type { Deps } from "./types.ts";
 
+let webarenaSitesCache: Map<number, string[]> | null = null;
+
+function loadWebArenaTaskSites(id: number): string[] {
+  if (!webarenaSitesCache) {
+    const { config } = loadConfig(null);
+    const { tasks } = listTasksPublic(resolveDatasetPath(config, null), config);
+    webarenaSitesCache = new Map(tasks.map((task) => [task.task_id, task.sites]));
+  }
+  return webarenaSitesCache.get(id) ?? [];
+}
+
 export const defaults: Deps = {
   registry: registryFile,
   herdr: (args) => execFileSync("herdr", args, { encoding: "utf8" }),
@@ -33,8 +44,26 @@ export const defaults: Deps = {
     const { config } = loadConfig(null);
     return listTasksPublic(resolveDatasetPath(config, null), config).tasks.map((task) => task.task_id);
   },
+  webarenaTaskSites: (id) => loadWebArenaTaskSites(id),
   webarena: (args) => execFileSync("node", ["research/webarena.ts", ...args], { encoding: "utf8" }),
   resetWebArenaBookmarks: () => resetShoppingAdminBookmarks({ allowMissing: true }),
+  resetWebArenaSite: (site) => {
+    try {
+      execFileSync("node", ["research/webarena.ts", "reset-site", "--site", site], {
+        encoding: "utf8",
+        stdio: "pipe",
+      });
+    } catch (error) {
+      const stderr = (error as { stderr?: string | Buffer }).stderr;
+      const stderrText = typeof stderr === "string" ? stderr : Buffer.isBuffer(stderr) ? stderr.toString("utf8") : "";
+      const firstLine = stderrText
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find(Boolean);
+      const detail = firstLine || (error instanceof Error ? error.message : String(error));
+      throw new Error(`resetWebArenaSite(${site}) failed: ${detail}`);
+    }
+  },
   startCloakBrowser: (options) => startCloakBrowserContainer(options),
   git: (...args) => execFileSync("git", args, { encoding: "utf8", stdio: "pipe" }).trim(),
   out: (text) => process.stdout.write(`${text}\n`),

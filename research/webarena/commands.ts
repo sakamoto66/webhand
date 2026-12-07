@@ -13,12 +13,12 @@ import * as workspace from "../../src/core/workspace.ts";
 import * as session from "../../src/storage/session.ts";
 import { startWatched } from "../session-reaper.ts";
 import { preAuthenticate } from "./auth.ts";
-import { inspectSiteConfigs, loadConfig, resolveAutoLoginTargets } from "./config.ts";
+import { inspectSiteConfigs, loadConfig, resolveAutoLoginTargets, type WebArenaConfig } from "./config.ts";
 import { listTasksPublic, loadTaskPublic, resolveDatasetPath } from "./dataset.ts";
 import { writeHtmlReport } from "./html.ts";
 import { formatReportMarkdown, summarizeRunDir } from "./report.ts";
 import { validateAgentResponse } from "./response.ts";
-import { WebArenaError } from "./sites.ts";
+import { normalizeSiteKey, SITES_BY_ID, WebArenaError } from "./sites.ts";
 
 interface WebArenaSessionMeta {
   task_id: number;
@@ -350,6 +350,8 @@ async function commandStart(args: string[], io: IO): Promise<number> {
       : {}),
   };
 
+  maybeResetShoppingAdminBookmarks(task.sites, io);
+
   const code = await startWatched(
     ["start", "--goal", task.intent, "--url", task.start_urls[0], "--har", harPath, ...forwarded],
     io,
@@ -466,6 +468,7 @@ export function resetShoppingAdminBookmarks(options?: {
   container?: string | null;
   allowMissing?: boolean;
   exec?: ExecDocker;
+  onWarning?: (message: string) => void;
 }): { container: string; deleted: number } | null {
   const container =
     options?.container || process.env.WEBARENA_SHOPPING_ADMIN_CONTAINER || DEFAULT_SHOPPING_ADMIN_CONTAINER;
@@ -493,10 +496,150 @@ export function resetShoppingAdminBookmarks(options?: {
     const parsed = lastLine ? Number.parseInt(lastLine, 10) : 0;
     return { container, deleted: Number.isFinite(parsed) && parsed >= 0 ? parsed : 0 };
   } catch (error) {
-    if (options?.allowMissing) return null;
     const message = error instanceof Error ? error.message : String(error);
-    throw new WebArenaError(`Failed to reset Magento ui_bookmark in container ${container}: ${message}`);
+    const detail = `Failed to reset Magento ui_bookmark in container ${container}: ${message}`;
+    if (options?.allowMissing) {
+      options.onWarning?.(detail);
+      return null;
+    }
+    throw new WebArenaError(detail);
   }
+}
+
+/**
+ * Resets Magento Admin's `ui_bookmark` rows automatically before starting a `shopping_admin` task,
+ * emitting `WARNING:` on failure without aborting the run.
+ */
+export function maybeResetShoppingAdminBookmarks(
+  sites: string[],
+  io: IO,
+  resetFn: typeof resetShoppingAdminBookmarks = resetShoppingAdminBookmarks,
+): { container: string; deleted: number } | null {
+  if (!sites.some((s) => normalizeSiteKey(s) === "shopping_admin")) return null;
+  const result = resetFn({
+    allowMissing: true,
+    onWarning: (msg) => {
+      io.err(`WARNING: ${msg}\n`);
+    },
+  });
+  if (result && result.deleted > 0) {
+    io.out(`RESET_BOOKMARKS container=${result.container} deleted=${result.deleted}\n`);
+  }
+  return result;
+}
+
+const ENV_CTRL_PORT_BINDING = "8877/tcp";
+const HTTP_PORT_BINDING = "80/tcp";
+
+function extractHostPort(bindings: unknown): number | undefined {
+  if (!Array.isArray(bindings)) return undefined;
+  for (const entry of bindings) {
+    if (!entry || typeof entry !== "object") continue;
+    const raw = (entry as { HostPort?: unknown }).HostPort;
+    if (typeof raw !== "string" && typeof raw !== "number") continue;
+    const rawStr = String(raw).trim();
+    if (!/^\d+$/.test(rawStr)) continue;
+    const parsed = Number.parseInt(rawStr, 10);
+    if (Number.isSafeInteger(parsed) && parsed > 0) return parsed;
+  }
+  return undefined;
+}
+
+function parseContainerPorts(raw: string): { port?: number; envCtrlPort?: number } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {};
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+  const entries = parsed as Record<string, unknown>;
+  const envCtrlPort = extractHostPort(entries[ENV_CTRL_PORT_BINDING]);
+  let port = extractHostPort(entries[HTTP_PORT_BINDING]);
+  if (port === undefined) {
+    for (const [key, bindings] of Object.entries(entries)) {
+      if (key === ENV_CTRL_PORT_BINDING || !key.endsWith("/tcp")) continue;
+      const hostPort = extractHostPort(bindings);
+      if (hostPort !== undefined) {
+        port = hostPort;
+        break;
+      }
+    }
+  }
+  return {
+    ...(port !== undefined ? { port } : {}),
+    ...(envCtrlPort !== undefined ? { envCtrlPort } : {}),
+  };
+}
+
+function portFromConfig(config: WebArenaConfig | undefined, site: string): number | undefined {
+  const env = config?.environments[site];
+  if (!env?.urls.length) return undefined;
+  const idx = env.active_url_idx ?? 0;
+  const rawUrl = env.urls[idx] ?? env.urls[0];
+  if (!rawUrl) return undefined;
+  try {
+    const parsed = new URL(rawUrl);
+    if (!/^\d+$/.test(parsed.port)) return undefined;
+    const port = Number.parseInt(parsed.port, 10);
+    return Number.isSafeInteger(port) && port > 0 ? port : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Recreates the Docker container for a WebArena site via `uvx webarena-verified env stop` + `env start`,
+ * preserving existing host port bindings when the container currently exists.
+ */
+export function resetSiteContainer(
+  site: string,
+  options?: { exec?: ExecDocker; config?: WebArenaConfig },
+): { site: string; container: string; port?: number; envCtrlPort?: number } {
+  const normalizedSite = normalizeSiteKey(site);
+  if (!SITES_BY_ID.has(normalizedSite)) {
+    throw new WebArenaError(`Unknown WebArena site "${site}"`);
+  }
+  const container = `webarena_verified_${normalizedSite}`;
+  const exec = options?.exec ?? defaultExecDocker;
+
+  let ports: { port?: number; envCtrlPort?: number } = {};
+  try {
+    const inspectOut = exec("docker", ["inspect", "--format", "{{json .HostConfig.PortBindings}}", container]);
+    ports = parseContainerPorts(inspectOut);
+  } catch {
+    // Container may not exist yet; fall back to configured URL port if available.
+  }
+
+  if (ports.port === undefined) {
+    const fallbackPort = portFromConfig(options?.config, normalizedSite);
+    if (fallbackPort !== undefined) ports = { ...ports, port: fallbackPort };
+  }
+
+  try {
+    exec("uvx", ["webarena-verified", "env", "stop", "--site", normalizedSite]);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new WebArenaError(`Failed to stop WebArena site "${normalizedSite}": ${message}`);
+  }
+
+  const startArgs = ["webarena-verified", "env", "start", "--site", normalizedSite];
+  if (ports.port !== undefined) startArgs.push("--port", String(ports.port));
+  if (ports.envCtrlPort !== undefined) startArgs.push("--env-ctrl-port", String(ports.envCtrlPort));
+
+  try {
+    exec("uvx", startArgs);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new WebArenaError(`Failed to start WebArena site "${normalizedSite}": ${message}`);
+  }
+
+  return {
+    site: normalizedSite,
+    container,
+    ...(ports.port !== undefined ? { port: ports.port } : {}),
+    ...(ports.envCtrlPort !== undefined ? { envCtrlPort: ports.envCtrlPort } : {}),
+  };
 }
 
 async function commandResetBookmarks(args: string[], io: IO): Promise<number> {
@@ -504,6 +647,19 @@ async function commandResetBookmarks(args: string[], io: IO): Promise<number> {
   if (rest.length) throw new UsageError(`unrecognized arguments: ${rest.join(" ")}`);
   const result = resetShoppingAdminBookmarks({ container: values.container, allowMissing: false });
   if (result) io.out(`RESET_BOOKMARKS container=${result.container} deleted=${result.deleted}\n`);
+  return OK;
+}
+
+async function commandResetSite(args: string[], io: IO): Promise<number> {
+  const { values, rest } = takeOptions(args, ["site", "config"]);
+  if (rest.length) throw new UsageError(`unrecognized arguments: ${rest.join(" ")}`);
+  const site = values.site?.trim();
+  if (!site) throw new UsageError("--site is required");
+  const { config } = loadConfig(values.config);
+  const res = resetSiteContainer(site, { config });
+  const portPart = res.port !== undefined ? ` port=${res.port}` : "";
+  const ctrlPart = res.envCtrlPort !== undefined ? ` env_ctrl_port=${res.envCtrlPort}` : "";
+  io.out(`RESET_SITE site=${res.site} container=${res.container}${portPart}${ctrlPart}\n`);
   return OK;
 }
 
@@ -517,4 +673,5 @@ export const COMMANDS: Record<string, (args: string[], io: IO) => Promise<number
   finish: commandFinish,
   eval: commandEval,
   "reset-bookmarks": commandResetBookmarks,
+  "reset-site": commandResetSite,
 };
