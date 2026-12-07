@@ -63,10 +63,16 @@ export interface TaskSource {
   /** Null or absent when the run needs no extra guard. */
   guard?(job: Job, env: Record<string, string>, out: string): TaskGuard | null;
 
+  /** True when runs of this job must run one at a time even without --serial. */
+  mustRunExclusively?(job: Job, deps: Deps): boolean;
   /** Before the first pane starts, once per source. */
   beforeAll?(jobs: Job[], deps: Deps): void;
   /** Before each run; `firstOfKind` is true for the first run of this source. */
-  beforeRun?(job: Job, context: { parallel: number; serial: boolean; firstOfKind: boolean }, deps: Deps): void;
+  beforeRun?(
+    job: Job,
+    context: { parallel: number; serial: boolean; exclusive: boolean; firstOfKind: boolean; resetSerial: boolean },
+    deps: Deps,
+  ): void;
   /** After all runs: scores and summary lines, in report order. */
   afterAll?(jobs: Job[], rows: Json[], out: string, deps: Deps): string[];
   resultLine(row: Json): string;
@@ -114,10 +120,14 @@ export interface Deps {
   piSessionDir?: string | null;
   /** The IDs in the WebArena dataset. */
   webarenaIds(): number[];
+  /** The sites belonging to a WebArena task ID. */
+  webarenaTaskSites?: (id: number) => string[];
   /** Runs research/webarena.ts and returns its output. */
   webarena(args: string[]): string;
   /** Clears Magento Admin's persistent `ui_bookmark` grid state between WebArena arms/serial tasks. */
   resetWebArenaBookmarks?: () => { container: string; deleted: number } | null;
+  /** Recreates a WebArena site container before a --serial task when --reset-serial is set. */
+  resetWebArenaSite?: (site: string) => void;
   /** Starts a parent-managed disposable CloakBrowser container so license secrets stay out of child panes. */
   startCloakBrowser?: (options?: {
     fixtureDirs?: { hostPath: string; mountPath: string }[];

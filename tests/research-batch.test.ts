@@ -636,6 +636,130 @@ describe("research/batch.ts", () => {
     expect(taskResets).toHaveLength(0);
   });
 
+  it("serializes shopping_admin tasks even without --serial and resets bookmarks before each", async () => {
+    const out = tmpPath();
+    const herdr = fake({});
+    const events: string[] = [];
+    let bookmarkResets = 0;
+    const sitesByTask: Record<number, string[]> = {
+      0: ["reddit"],
+      11: ["shopping_admin"],
+      12: ["shopping_admin"],
+      423: ["shopping_admin"],
+    };
+    const deps: Deps = {
+      ...herdr.deps,
+      webarenaIds: () => [0, 11, 12, 423],
+      webarenaTaskSites: (id) => sitesByTask[id] ?? [],
+      resetWebArenaBookmarks: () => {
+        bookmarkResets += 1;
+        events.push("RESET_BOOKMARKS");
+        return { container: "webarena_verified_shopping_admin", deleted: 1 };
+      },
+      out: (text) => {
+        if (text.startsWith("NOTE:") || text.startsWith("RUN ") || text.startsWith("  webarena_")) {
+          events.push(text.trim());
+        }
+      },
+    };
+    await batch(
+      ["--webarena", "423,0,11,12", "--serial", "423", "--parallel", "2", "--model", "m", "--out", out],
+      deps,
+    );
+    expect(events).toContain(
+      "NOTE: running shopping_admin tasks sequentially to prevent Magento ui_bookmark cross-contamination",
+    );
+    const runOrder = events.filter((line) => line.startsWith("RUN ") || line.startsWith("webarena_"));
+    expect(runOrder).toEqual([
+      "RUN webarena_0 #1 (lean)",
+      "webarena_0 #1 status=done end_reason=run_end blocked=false",
+      "RUN webarena_11 #1 (lean)",
+      "webarena_11 #1 status=done end_reason=run_end blocked=false",
+      "RUN webarena_12 #1 (lean)",
+      "webarena_12 #1 status=done end_reason=run_end blocked=false",
+      "RUN webarena_423 #1 (lean)",
+      "webarena_423 #1 status=done end_reason=run_end blocked=false",
+    ]);
+    const rows = readEvents(join(out, "results.jsonl"));
+    expect(rows.map((row) => [row.task, row.serial])).toEqual([
+      ["webarena_0", false],
+      ["webarena_11", false],
+      ["webarena_12", false],
+      ["webarena_423", true],
+    ]);
+    // beforeAll + before each of the 3 shopping_admin tasks (11, 12, 423).
+    expect(bookmarkResets).toBe(4);
+  });
+
+  it("logs WARNING and continues when resetWebArenaBookmarks returns null", async () => {
+    const out = tmpPath();
+    const herdr = fake({});
+    const deps: Deps = {
+      ...herdr.deps,
+      resetWebArenaBookmarks: () => null,
+    };
+    await batch(["--webarena", "0,11", "--parallel", "1", "--model", "m", "--out", out], deps);
+    const rows = readEvents(join(out, "results.jsonl"));
+    expect(rows.map((row) => [row.task, row.status])).toEqual([
+      ["webarena_0", "done"],
+      ["webarena_11", "done"],
+    ]);
+    expect(herdr.output.some((line) => line.startsWith("WARNING: could not reset Magento ui_bookmark"))).toBe(true);
+  });
+
+  it("resets site containers before --serial runs only when --reset-serial is specified", async () => {
+    const sitesByTask: Record<number, string[]> = {
+      0: ["reddit"],
+      11: ["shopping_admin"],
+      423: ["shopping_admin", "gitlab"],
+    };
+
+    const withResetOut = tmpPath();
+    const withReset = fake({});
+    const resetCalls: string[] = [];
+    await batch(
+      [
+        "--webarena",
+        "423,0,11",
+        "--serial",
+        "423",
+        "--reset-serial",
+        "--parallel",
+        "2",
+        "--model",
+        "m",
+        "--out",
+        withResetOut,
+      ],
+      {
+        ...withReset.deps,
+        webarenaTaskSites: (id) => sitesByTask[id] ?? [],
+        resetWebArenaSite: (site) => {
+          resetCalls.push(site);
+        },
+      },
+    );
+    expect(resetCalls).toEqual(["shopping_admin", "gitlab"]);
+    expect(withReset.output).toContain("RESET_SITE site=shopping_admin");
+    expect(withReset.output).toContain("RESET_SITE site=gitlab");
+
+    const withoutResetOut = tmpPath();
+    const withoutReset = fake({});
+    const skippedCalls: string[] = [];
+    await batch(
+      ["--webarena", "423,0,11", "--serial", "423", "--parallel", "2", "--model", "m", "--out", withoutResetOut],
+      {
+        ...withoutReset.deps,
+        webarenaTaskSites: (id) => sitesByTask[id] ?? [],
+        resetWebArenaSite: (site) => {
+          skippedCalls.push(site);
+        },
+      },
+    );
+    expect(skippedCalls).toEqual([]);
+    expect(withoutReset.output.some((line) => line.startsWith("RESET_SITE"))).toBe(false);
+  });
+
   it.each([
     [["--webarena", "7"], "Unknown WebArena task ID"],
     [["--tasks", "webarena/7"], "Unknown WebArena task ID"],
