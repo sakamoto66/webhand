@@ -19,20 +19,21 @@ describe("settleScript", () => {
     expect(SETTLE_ACTIVE_CAP_MS).toBe(5000);
 
     const script = settleScript();
-    expect(script).toContain(`loading ? ${SETTLE_ACTIVE_CAP_MS} : ${SETTLE_CAP_MS}`);
+    expect(script).toContain(`seenLoading ? ${SETTLE_ACTIVE_CAP_MS} : ${SETTLE_CAP_MS}`);
   });
 
   test("applies custom capMs and activeCapMs, clamping activeCapMs >= capMs >= 0", () => {
-    expect(settleScript({ capMs: 800, activeCapMs: 3200 })).toContain("loading ? 3200 : 800");
-    expect(settleScript({ capMs: 1200, activeCapMs: 400 })).toContain("loading ? 1200 : 1200");
-    expect(settleScript({ capMs: -10, activeCapMs: -5 })).toContain("loading ? 0 : 0");
+    expect(settleScript({ capMs: 800, activeCapMs: 3200 })).toContain("seenLoading ? 3200 : 800");
+    expect(settleScript({ capMs: 1200, activeCapMs: 400 })).toContain("seenLoading ? 1200 : 1200");
+    expect(settleScript({ capMs: -10, activeCapMs: -5 })).toContain("seenLoading ? 0 : 0");
   });
 
-  test("checks visible ARIA busy and indeterminate progressbar indicators", () => {
+  test("checks visible ARIA busy and indeterminate progressbar indicators including ancestor visibility", () => {
     const script = settleScript();
     expect(script).toContain('[aria-busy="true"], [role="progressbar"]:not([aria-valuenow])');
     expect(script).toContain("getBoundingClientRect()");
-    expect(script).toContain("getComputedStyle(el)");
+    expect(script).toContain("getComputedStyle(cur)");
+    expect(script).toContain("cur.parentElement");
   });
 
   test("honors WEBHAND_SETTLE_QUIET_MS environment override", () => {

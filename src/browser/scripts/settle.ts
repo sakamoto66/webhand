@@ -20,8 +20,11 @@ export const settleScript = (options: SettleOptions = {}) => {
   const isShown = (el) => {
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return false;
-    const style = getComputedStyle(el);
-    return style.visibility !== 'hidden' && style.display !== 'none' && style.opacity !== '0';
+    for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+      const style = getComputedStyle(cur);
+      if (style.visibility === 'hidden' || style.display === 'none' || style.opacity === '0') return false;
+    }
+    return true;
   };
   const isLoading = () => {
     for (const el of document.querySelectorAll(LOADING_SELECTOR)) {
@@ -31,12 +34,14 @@ export const settleScript = (options: SettleOptions = {}) => {
   };
   const start = performance.now();
   let last = start;
+  let seenLoading = false;
   const observer = new MutationObserver(() => { last = performance.now(); });
   observer.observe(document, {subtree: true, childList: true, attributes: true, characterData: true});
   const check = () => {
     const now = performance.now();
     const loading = isLoading();
-    const cap = loading ? ${activeCapMs} : ${capMs};
+    if (loading) seenLoading = true;
+    const cap = seenLoading ? ${activeCapMs} : ${capMs};
     if (now - start >= cap ||
         (document.readyState === 'complete' && !loading && now - last >= ${quietMs})) {
       observer.disconnect();

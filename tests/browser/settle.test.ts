@@ -4,7 +4,7 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Browser } from "../../src/browser/index.ts";
-import { SETTLE_ACTIVE_CAP_MS, SETTLE_CAP_MS } from "../../src/browser/scripts/index.ts";
+import { SETTLE_ACTIVE_CAP_MS, SETTLE_CAP_MS, settleScript } from "../../src/browser/scripts/index.ts";
 import type { Page } from "../../src/core/types.ts";
 
 function hasAction(page: Page, label: string): boolean {
@@ -155,6 +155,7 @@ test("observe waits for visible aria-busy and indeterminate progressbar to clear
   const busyPage = await browser.observe();
   expect(hasAction(busyPage, "Busy cleared")).toBe(true);
   await browser.close();
+  browser = undefined;
 
   browser = await Browser.open(`${base}/progress`);
   const progressPage = await browser.observe();
@@ -167,6 +168,7 @@ test("observe does not wait unnecessarily on hidden aria-busy or determinate pro
       <div aria-busy="true" style="display:none;width:40px;height:40px">Hidden 1</div>
       <div aria-busy="true" style="visibility:hidden;width:40px;height:40px">Hidden 2</div>
       <div aria-busy="true" style="opacity:0;width:40px;height:40px">Hidden 3</div>
+      <div style="opacity:0"><div aria-busy="true" style="width:40px;height:40px">Ancestor hidden</div></div>
       <div aria-busy="true" style="width:0;height:0">Hidden 4</div>
       <div role="progressbar" aria-valuenow="50" style="width:100px;height:12px">50%</div>
       <button>Ready now</button>
@@ -216,6 +218,7 @@ test("normal page settles with low latency and DOM-only churn caps at SETTLE_CAP
   expect(hasAction(normalPage, "Plain")).toBe(true);
   expect(performance.now() - normalStart).toBeLessThan(1000);
   await browser.close();
+  browser = undefined;
 
   browser = await Browser.open(`${base}/churn`);
   const churnStart = performance.now();
@@ -223,4 +226,26 @@ test("normal page settles with low latency and DOM-only churn caps at SETTLE_CAP
   const churnElapsed = performance.now() - churnStart;
   expect(churnElapsed).toBeGreaterThanOrEqual(SETTLE_CAP_MS - 100);
   expect(churnElapsed).toBeLessThan(SETTLE_CAP_MS + 1500);
+});
+
+test("settleScript keeps activeCapMs after loading clears past capMs so delayed render still settles", async () => {
+  const base = await startServer({
+    "/": `<!doctype html><body>
+      <div id="spinner" aria-busy="true" style="width:40px;height:40px">Loading...</div>
+      <script>
+        setTimeout(() => {
+          document.getElementById('spinner').setAttribute('aria-busy', 'false');
+          setTimeout(() => {
+            const b = document.createElement('button');
+            b.textContent = 'Rendered after capMs';
+            document.body.append(b);
+          }, 50);
+        }, 250);
+      </script>
+    </body>`,
+  });
+  browser = await Browser.open(`${base}/`);
+  await browser.evaluate(settleScript({ capMs: 150, activeCapMs: 1500 }), { awaitPromise: true });
+  const text = await browser.evaluate("document.body.textContent");
+  expect(text).toContain("Rendered after capMs");
 });
