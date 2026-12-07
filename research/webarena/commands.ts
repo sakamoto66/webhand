@@ -529,6 +529,7 @@ export function maybeResetShoppingAdminBookmarks(
 }
 
 const ENV_CTRL_PORT_BINDING = "8877/tcp";
+const HTTP_PORT_BINDING = "80/tcp";
 
 function extractHostPort(bindings: unknown): number | undefined {
   if (!Array.isArray(bindings)) return undefined;
@@ -552,21 +553,39 @@ function parseContainerPorts(raw: string): { port?: number; envCtrlPort?: number
     return {};
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-  let port: number | undefined;
-  let envCtrlPort: number | undefined;
-  for (const [key, bindings] of Object.entries(parsed as Record<string, unknown>)) {
-    const hostPort = extractHostPort(bindings);
-    if (hostPort === undefined) continue;
-    if (key === ENV_CTRL_PORT_BINDING) {
-      if (envCtrlPort === undefined) envCtrlPort = hostPort;
-    } else if (key.endsWith("/tcp") && port === undefined) {
-      port = hostPort;
+  const entries = parsed as Record<string, unknown>;
+  const envCtrlPort = extractHostPort(entries[ENV_CTRL_PORT_BINDING]);
+  let port = extractHostPort(entries[HTTP_PORT_BINDING]);
+  if (port === undefined) {
+    for (const [key, bindings] of Object.entries(entries)) {
+      if (key === ENV_CTRL_PORT_BINDING || !key.endsWith("/tcp")) continue;
+      const hostPort = extractHostPort(bindings);
+      if (hostPort !== undefined) {
+        port = hostPort;
+        break;
+      }
     }
   }
   return {
     ...(port !== undefined ? { port } : {}),
     ...(envCtrlPort !== undefined ? { envCtrlPort } : {}),
   };
+}
+
+function portFromConfig(config: WebArenaConfig | undefined, site: string): number | undefined {
+  const env = config?.environments[site];
+  if (!env?.urls.length) return undefined;
+  const idx = env.active_url_idx ?? 0;
+  const rawUrl = env.urls[idx] ?? env.urls[0];
+  if (!rawUrl) return undefined;
+  try {
+    const parsed = new URL(rawUrl);
+    if (!/^\d+$/.test(parsed.port)) return undefined;
+    const port = Number.parseInt(parsed.port, 10);
+    return Number.isSafeInteger(port) && port > 0 ? port : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -589,7 +608,12 @@ export function resetSiteContainer(
     const inspectOut = exec("docker", ["inspect", "--format", "{{json .HostConfig.PortBindings}}", container]);
     ports = parseContainerPorts(inspectOut);
   } catch {
-    // Container may not exist yet; proceed without inherited port overrides.
+    // Container may not exist yet; fall back to configured URL port if available.
+  }
+
+  if (ports.port === undefined) {
+    const fallbackPort = portFromConfig(options?.config, normalizedSite);
+    if (fallbackPort !== undefined) ports = { ...ports, port: fallbackPort };
   }
 
   try {

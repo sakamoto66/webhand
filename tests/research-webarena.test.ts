@@ -261,6 +261,74 @@ describe("resetSiteContainer", () => {
     ]);
   });
 
+  test("prefers 80/tcp over earlier non-8877/tcp port bindings such as 22/tcp", () => {
+    const calls: Array<{ file: string; args: string[] }> = [];
+    const result = resetSiteContainer("shopping_admin", {
+      exec: (file, args) => {
+        calls.push({ file, args });
+        if (file === "docker" && args[0] === "inspect") {
+          return JSON.stringify({
+            "22/tcp": [{ HostIp: "0.0.0.0", HostPort: "2222" }],
+            "80/tcp": [{ HostIp: "0.0.0.0", HostPort: "7780" }],
+            "8877/tcp": [{ HostIp: "0.0.0.0", HostPort: "7781" }],
+          });
+        }
+        return "";
+      },
+    });
+    expect(result).toEqual({
+      site: "shopping_admin",
+      container: "webarena_verified_shopping_admin",
+      port: 7780,
+      envCtrlPort: 7781,
+    });
+    expect(calls[2]).toEqual({
+      file: "uvx",
+      args: [
+        "webarena-verified",
+        "env",
+        "start",
+        "--site",
+        "shopping_admin",
+        "--port",
+        "7780",
+        "--env-ctrl-port",
+        "7781",
+      ],
+    });
+  });
+
+  test("falls back to config active URL port when docker inspect fails", () => {
+    const calls: Array<{ file: string; args: string[] }> = [];
+    const result = resetSiteContainer("shopping_admin", {
+      config: {
+        environments: {
+          shopping_admin: {
+            urls: ["http://localhost:7780/admin", "http://localhost:7790/admin"],
+            active_url_idx: 1,
+          },
+        },
+        agent_response_file_name: "agent_response.json",
+        trace_file_name: "network.har",
+        eval_result_file_name: "eval_result.json",
+      },
+      exec: (file, args) => {
+        calls.push({ file, args });
+        if (file === "docker") throw new Error("No such object");
+        return "";
+      },
+    });
+    expect(result).toEqual({
+      site: "shopping_admin",
+      container: "webarena_verified_shopping_admin",
+      port: 7790,
+    });
+    expect(calls[2]).toEqual({
+      file: "uvx",
+      args: ["webarena-verified", "env", "start", "--site", "shopping_admin", "--port", "7790"],
+    });
+  });
+
   test("throws WebArenaError on unknown site without invoking exec", () => {
     let called = false;
     expect(() =>
