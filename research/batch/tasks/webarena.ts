@@ -16,8 +16,13 @@ const webarenaSpec = (id: number) => `webarena/${id}`;
 const idOf = (job: Job) => (job.data as WebArenaData).id;
 
 function resetBookmarks(deps: Deps): void {
-  const result = deps.resetWebArenaBookmarks?.();
-  if (result && result.deleted > 0) {
+  if (!deps.resetWebArenaBookmarks) return;
+  const result = deps.resetWebArenaBookmarks();
+  if (!result) {
+    deps.out("WARNING: could not reset Magento ui_bookmark (container missing or docker exec failed); continuing");
+    return;
+  }
+  if (result.deleted > 0) {
     deps.out(`RESET_BOOKMARKS container=${result.container} deleted=${result.deleted}`);
   }
 }
@@ -70,10 +75,24 @@ export const webarenaSource: TaskSource = {
   logs: (job, _home, out) => [join(out, String(idOf(job)), "webhand.jsonl")],
   guard: (_job, env, out) => guardOf(env, out),
 
-  beforeAll: (_jobs, deps) => resetBookmarks(deps),
-  beforeRun: (_job, { parallel, serial, firstOfKind }, deps) => {
-    // Concurrent runs cannot share the admin grid reset; serial and parallel=1 runs can.
-    if (!firstOfKind && (parallel === 1 || serial)) resetBookmarks(deps);
+  mustRunExclusively: (job, deps) => Boolean(deps.webarenaTaskSites?.(idOf(job)).includes("shopping_admin")),
+  beforeAll(jobs, deps) {
+    const hasShoppingAdmin = deps.webarenaTaskSites
+      ? jobs.some((job) => deps.webarenaTaskSites?.(idOf(job)).includes("shopping_admin"))
+      : true;
+    if (hasShoppingAdmin) resetBookmarks(deps);
+  },
+  beforeRun(job, { parallel, serial, exclusive, firstOfKind, resetSerial }, deps) {
+    if (serial && resetSerial && deps.resetWebArenaSite) {
+      for (const site of deps.webarenaTaskSites?.(idOf(job)) ?? []) {
+        deps.resetWebArenaSite(site);
+        deps.out(`RESET_SITE site=${site}`);
+      }
+    }
+    const sites = deps.webarenaTaskSites?.(idOf(job));
+    const hasShoppingAdmin = sites ? sites.includes("shopping_admin") : true;
+    // Concurrent runs cannot share the admin grid reset; serial, exclusive, and parallel=1 runs can.
+    if (hasShoppingAdmin && !firstOfKind && (parallel === 1 || serial || exclusive)) resetBookmarks(deps);
   },
   afterAll(jobs, rows, out, deps) {
     const lines = [

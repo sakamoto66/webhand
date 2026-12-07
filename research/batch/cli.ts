@@ -19,7 +19,7 @@ import type { AgentAdapter, Deps, Job, Json, PaneGuard } from "./types.ts";
 
 const USAGE =
   `usage: node research/batch.ts [--tasks A,B,webarena/0] [--webarena 0,11] (give one or both) [--model MODEL] --out DIR ` +
-  `[--agent ${AGENT_CHOICES.join("|")}] [--repeat N] [--parallel N] [--serial A,B,webarena/0] [--full]`;
+  `[--agent ${AGENT_CHOICES.join("|")}] [--repeat N] [--parallel N] [--serial A,B,webarena/0] [--reset-serial] [--full]`;
 
 const split = (text: string | undefined) => (text ?? "").split(",").filter(Boolean);
 
@@ -34,6 +34,7 @@ function readOptions(argv: string[], deps: Deps) {
       repeat: { type: "string", default: "1" },
       parallel: { type: "string", default: "3" },
       serial: { type: "string" },
+      "reset-serial": { type: "boolean", default: false },
       model: { type: "string" },
       out: { type: "string" },
       full: { type: "boolean", default: false },
@@ -59,7 +60,18 @@ function readOptions(argv: string[], deps: Deps) {
   if (asked > MAX_RUNNING) {
     deps.out(`NOTE: --parallel ${asked} is ${MAX_RUNNING}: a batch has no more than ${MAX_RUNNING} runs under way`);
   }
-  return { adapter, agent, model, full, repeat, parallel, specs, serial: values.serial, out: values.out };
+  return {
+    adapter,
+    agent,
+    model,
+    full,
+    repeat,
+    parallel,
+    specs,
+    serial: values.serial,
+    resetSerial: values["reset-serial"],
+    out: values.out,
+  };
 }
 
 /** The runs to make, refusing a repeat of a source that holds one run per output folder. */
@@ -112,10 +124,11 @@ function checkResults(out: string, results: string, agent: string, deps: Deps) {
 
 type Queued = { job: Job; key: Json };
 
-/** Splits the runs into those that already have a line, those to run in parallel, and those to run one at a time. */
-function planRuns(all: Job[], repeat: number, serial: Set<string>, existing: Json[], fixed: Json) {
+/** Splits the runs into done, parallel-safe, exclusive non-serial, and --serial runs. */
+function planRuns(all: Job[], repeat: number, serial: Set<string>, existing: Json[], fixed: Json, deps: Deps) {
   const rows: Json[] = [];
   const queued: Queued[] = [];
+  const exclusiveQueued: Queued[] = [];
   const later: Queued[] = [];
   for (let n = 1; n <= repeat; n++) {
     for (const job of all) {
@@ -124,10 +137,12 @@ function planRuns(all: Job[], repeat: number, serial: Set<string>, existing: Jso
         Object.entries(key).every(([k, v]) => (k === "agent" ? (one.agent ?? "claude") : one[k]) === v),
       );
       if (row) rows.push(row);
-      else (serial.has(job.spec) ? later : queued).push({ job, key });
+      else if (serial.has(job.spec)) later.push({ job, key });
+      else if (sourceFor(job.kind).mustRunExclusively?.(job, deps)) exclusiveQueued.push({ job, key });
+      else queued.push({ job, key });
     }
   }
-  return { rows, queued, later };
+  return { rows, queued, exclusiveQueued, later };
 }
 
 interface Batch {
@@ -135,6 +150,7 @@ interface Batch {
   model: string | null;
   full: boolean;
   parallel: number;
+  resetSerial: boolean;
   out: string;
   results: string;
   commit: string;
@@ -151,15 +167,16 @@ async function runQueued(
   { job, key }: Queued,
   pane: string,
   serial: boolean,
+  exclusive: boolean,
   firstOfKind: Set<string>,
   started: (home: string) => void,
 ): Promise<string> {
-  const { adapter, model, full, parallel, out, results, commit, profile, rows, deps, guard } = batch;
+  const { adapter, model, full, parallel, resetSerial, out, results, commit, profile, rows, deps, guard } = batch;
   const agent = adapter.name;
   const source = sourceFor(job.kind);
   const first = !firstOfKind.has(job.kind);
   firstOfKind.add(job.kind);
-  source.beforeRun?.(job, { parallel, serial, firstOfKind: first }, deps);
+  source.beforeRun?.(job, { parallel, serial, exclusive, firstOfKind: first, resetSerial }, deps);
   // A new home for every run, so a log left by an interrupted run is never taken for this one.
   const home = join(out, "homes", `${job.task}-${key.n}-${randomUUID().slice(0, 8)}`);
   if (cleanCommit(deps) !== commit) throw new Error(`HEAD moved from ${commit} during the batch. Stopped.`);
@@ -246,9 +263,15 @@ function showDashboard(deps: Deps): void {
  * Takes this batch's place in the machine's queue and, when its turn comes, runs its runs; gives the turn up when they
  * are done or the batch stops.
  */
-async function runPending(batch: Batch, all: Job[], queued: Queued[], later: Queued[]): Promise<void> {
+async function runPending(
+  batch: Batch,
+  all: Job[],
+  queued: Queued[],
+  exclusiveQueued: Queued[],
+  later: Queued[],
+): Promise<void> {
   const { adapter, parallel, out, deps } = batch;
-  const pending = [...queued, ...later];
+  const pending = [...queued, ...exclusiveQueued, ...later];
   if (pending.length === 0) return;
   const registration = register(
     deps.registry(),
@@ -259,7 +282,7 @@ async function runPending(batch: Batch, all: Job[], queued: Queued[], later: Que
   try {
     showDashboard(deps);
     await waitTurn(registration, deps);
-    await runTurn(batch, all, queued, later, registration);
+    await runTurn(batch, all, queued, exclusiveQueued, later, registration);
     reason = "finished";
   } finally {
     try {
@@ -271,33 +294,37 @@ async function runPending(batch: Batch, all: Job[], queued: Queued[], later: Que
   }
 }
 
-/** Runs the queued runs in a new herdr tab, in parallel, then those that have to run one at a time. */
+/** Runs the queued runs in a new herdr tab, in parallel, then exclusive non-serial runs, then --serial runs. */
 async function runTurn(
   batch: Batch,
   all: Job[],
   queued: Queued[],
+  exclusiveQueued: Queued[],
   later: Queued[],
   registration: Registration,
 ): Promise<void> {
   const { adapter, parallel, out, deps } = batch;
-  const pending = [...queued, ...later];
+  const pending = [...queued, ...exclusiveQueued, ...later];
   for (const source of TASK_SOURCES) {
     const jobs = all.filter((job) => job.kind === source.kind);
     if (jobs.length > 0) source.beforeAll?.(jobs, deps);
+  }
+  if (parallel > 1 && exclusiveQueued.length > 0) {
+    deps.out("NOTE: running shopping_admin tasks sequentially to prevent Magento ui_bookmark cross-contamination");
   }
   const firstOfKind = new Set<string>();
   const panes = openPanes(Math.min(parallel, pending.length), `batch ${basename(out)}`, deps);
   batch.guard = adapter.interruptKey ? deps.guardPanes(adapter.interruptKey) : null;
   let failure: unknown = null;
   /** Takes the next run until the queue is empty, or until any slot has stopped the batch. */
-  const work = async (queue: Queued[], slot: number) => {
+  const work = async (queue: Queued[], slot: number, exclusive: boolean) => {
     while (!failure && queue.length > 0) {
       const next = queue.shift() as Queued;
       const seq = pending.indexOf(next);
       try {
         panes.ensure(slot);
         const started = (home: string) => registration.start(seq, home);
-        const home = await runQueued(batch, next, panes.slots[slot], queue === later, firstOfKind, started);
+        const home = await runQueued(batch, next, panes.slots[slot], queue === later, exclusive, firstOfKind, started);
         panes.renew(slot);
         await cleanLeftSessions(home, deps);
         // After the run's browsers are gone.
@@ -307,8 +334,9 @@ async function runTurn(
       }
     }
   };
-  await Promise.all(panes.slots.map((_, slot) => work(queued, slot)));
-  await work(later, 0);
+  await Promise.all(panes.slots.map((_, slot) => work(queued, slot, false)));
+  await work(exclusiveQueued, 0, true);
+  await work(later, 0, true);
   batch.guard?.end();
   panes.closeSlots();
   if (failure) throw failure;
@@ -372,7 +400,7 @@ function report(batch: Batch, all: Job[]): void {
 
 export async function batch(argv: string[], deps: Deps = defaults): Promise<void> {
   const options = readOptions(argv, deps);
-  const { adapter, agent, model, full, repeat, parallel } = options;
+  const { adapter, agent, model, full, repeat, parallel, resetSerial } = options;
   const all = readJobs(options.specs, repeat, deps);
   const serial = serialSpecs(options.serial, all);
   const out = resolve(options.out);
@@ -384,9 +412,29 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
   checkOut(deps.registry(), out); // Also for a batch with nothing to run, which rewrites results.jsonl all the same.
   mkdirSync(out, { recursive: true });
   const profile = adapter.profile(full);
-  const { rows, queued, later } = planRuns(all, repeat, serial, existing, { agent, profile, model });
-  const state: Batch = { adapter, model, full, parallel, out, results, commit, profile, rows, deps, guard: null };
-  await runPending(state, all, queued, later);
+  const { rows, queued, exclusiveQueued, later } = planRuns(
+    all,
+    repeat,
+    serial,
+    existing,
+    { agent, profile, model },
+    deps,
+  );
+  const state: Batch = {
+    adapter,
+    model,
+    full,
+    parallel,
+    resetSerial,
+    out,
+    results,
+    commit,
+    profile,
+    rows,
+    deps,
+    guard: null,
+  };
+  await runPending(state, all, queued, exclusiveQueued, later);
   recordLateSessions(state, all);
   recordLateRestarts(state);
   report(state, all);
