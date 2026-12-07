@@ -1,9 +1,16 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { resetShoppingAdminBookmarks, stripTaskSuppliedStartOptions } from "../research/webarena/commands.ts";
+import {
+  COMMANDS,
+  maybeResetShoppingAdminBookmarks,
+  resetShoppingAdminBookmarks,
+  resetSiteContainer,
+  stripTaskSuppliedStartOptions,
+} from "../research/webarena/commands.ts";
 import { writeHtmlReport } from "../research/webarena/html.ts";
 import { WebArenaError } from "../research/webarena/sites.ts";
+import { UsageError } from "../src/args.ts";
 import { tmpPath } from "./helpers.ts";
 
 describe("stripTaskSuppliedStartOptions", () => {
@@ -73,14 +80,22 @@ describe("resetShoppingAdminBookmarks", () => {
     expect(result).toEqual({ container: "custom_admin", deleted: 2 });
   });
 
-  test("returns null when allowMissing is true and docker fails", () => {
+  test("returns null and notifies onWarning when allowMissing is true and docker fails", () => {
+    const warnings: string[] = [];
     const result = resetShoppingAdminBookmarks({
+      container: "missing_admin",
       allowMissing: true,
       exec: () => {
         throw new Error("No such container");
       },
+      onWarning: (msg) => {
+        warnings.push(msg);
+      },
     });
     expect(result).toBeNull();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("missing_admin");
+    expect(warnings[0]).toContain("No such container");
   });
 
   test("throws WebArenaError when allowMissing is false and docker fails", () => {
@@ -93,6 +108,206 @@ describe("resetShoppingAdminBookmarks", () => {
         },
       }),
     ).toThrow(WebArenaError);
+  });
+});
+
+function captureIO() {
+  const out: string[] = [];
+  const err: string[] = [];
+  return {
+    io: {
+      out: (text: string) => {
+        out.push(text);
+      },
+      err: (text: string) => {
+        err.push(text);
+      },
+    },
+    out,
+    err,
+  };
+}
+
+describe("maybeResetShoppingAdminBookmarks", () => {
+  test("resets bookmarks and writes RESET_BOOKMARKS when deleted > 0", () => {
+    const { io, out, err } = captureIO();
+    let calls = 0;
+    const result = maybeResetShoppingAdminBookmarks(["shopping_admin"], io, (opts) => {
+      calls++;
+      expect(opts?.allowMissing).toBe(true);
+      return { container: "webarena_verified_shopping_admin", deleted: 3 };
+    });
+    expect(calls).toBe(1);
+    expect(result).toEqual({ container: "webarena_verified_shopping_admin", deleted: 3 });
+    expect(out).toEqual(["RESET_BOOKMARKS container=webarena_verified_shopping_admin deleted=3\n"]);
+    expect(err).toEqual([]);
+  });
+
+  test("skips RESET_BOOKMARKS output when deleted is 0", () => {
+    const { io, out, err } = captureIO();
+    const result = maybeResetShoppingAdminBookmarks(["__SHOPPING_ADMIN__"], io, () => ({
+      container: "webarena_verified_shopping_admin",
+      deleted: 0,
+    }));
+    expect(result).toEqual({ container: "webarena_verified_shopping_admin", deleted: 0 });
+    expect(out).toEqual([]);
+    expect(err).toEqual([]);
+  });
+
+  test("emits WARNING without throwing when reset fails", () => {
+    const { io, out, err } = captureIO();
+    const result = maybeResetShoppingAdminBookmarks(["shopping_admin"], io, (opts) =>
+      resetShoppingAdminBookmarks({
+        ...opts,
+        container: "missing_admin",
+        exec: () => {
+          throw new Error("Container not running");
+        },
+      }),
+    );
+    expect(result).toBeNull();
+    expect(out).toEqual([]);
+    expect(err).toHaveLength(1);
+    expect(err[0]).toMatch(/^WARNING: .*missing_admin.*Container not running\n$/);
+  });
+
+  test("does not call resetFn for non-shopping_admin sites", () => {
+    const { io, out, err } = captureIO();
+    let calls = 0;
+    const result = maybeResetShoppingAdminBookmarks(["shopping", "reddit"], io, () => {
+      calls++;
+      return { container: "unexpected", deleted: 1 };
+    });
+    expect(calls).toBe(0);
+    expect(result).toBeNull();
+    expect(out).toEqual([]);
+    expect(err).toEqual([]);
+  });
+});
+
+describe("resetSiteContainer", () => {
+  test("inherits --port and --env-ctrl-port from docker inspect and runs stop then start", () => {
+    const calls: Array<{ file: string; args: string[] }> = [];
+    const result = resetSiteContainer("__SHOPPING_ADMIN__", {
+      exec: (file, args) => {
+        calls.push({ file, args });
+        if (file === "docker" && args[0] === "inspect") {
+          return JSON.stringify({
+            "80/tcp": [{ HostIp: "0.0.0.0", HostPort: "7780" }],
+            "8877/tcp": [{ HostIp: "0.0.0.0", HostPort: "7781" }],
+          });
+        }
+        return "";
+      },
+    });
+    expect(result).toEqual({
+      site: "shopping_admin",
+      container: "webarena_verified_shopping_admin",
+      port: 7780,
+      envCtrlPort: 7781,
+    });
+    expect(calls).toEqual([
+      {
+        file: "docker",
+        args: ["inspect", "--format", "{{json .HostConfig.PortBindings}}", "webarena_verified_shopping_admin"],
+      },
+      {
+        file: "uvx",
+        args: ["webarena-verified", "env", "stop", "--site", "shopping_admin"],
+      },
+      {
+        file: "uvx",
+        args: [
+          "webarena-verified",
+          "env",
+          "start",
+          "--site",
+          "shopping_admin",
+          "--port",
+          "7780",
+          "--env-ctrl-port",
+          "7781",
+        ],
+      },
+    ]);
+  });
+
+  test("continues without port options when docker inspect fails", () => {
+    const calls: Array<{ file: string; args: string[] }> = [];
+    const result = resetSiteContainer("reddit", {
+      exec: (file, args) => {
+        calls.push({ file, args });
+        if (file === "docker") throw new Error("No such object");
+        return "";
+      },
+    });
+    expect(result).toEqual({
+      site: "reddit",
+      container: "webarena_verified_reddit",
+    });
+    expect(calls).toEqual([
+      {
+        file: "docker",
+        args: ["inspect", "--format", "{{json .HostConfig.PortBindings}}", "webarena_verified_reddit"],
+      },
+      {
+        file: "uvx",
+        args: ["webarena-verified", "env", "stop", "--site", "reddit"],
+      },
+      {
+        file: "uvx",
+        args: ["webarena-verified", "env", "start", "--site", "reddit"],
+      },
+    ]);
+  });
+
+  test("throws WebArenaError on unknown site without invoking exec", () => {
+    let called = false;
+    expect(() =>
+      resetSiteContainer("unknown_site", {
+        exec: () => {
+          called = true;
+          return "";
+        },
+      }),
+    ).toThrow(WebArenaError);
+    expect(called).toBe(false);
+  });
+
+  test("throws WebArenaError when uvx env stop fails and does not invoke env start", () => {
+    const calls: Array<{ file: string; args: string[] }> = [];
+    expect(() =>
+      resetSiteContainer("shopping", {
+        exec: (file, args) => {
+          calls.push({ file, args });
+          if (file === "uvx" && args[2] === "stop") throw new Error("stop failed");
+          return "";
+        },
+      }),
+    ).toThrow(WebArenaError);
+    expect(calls.map((c) => `${c.file}:${c.args.slice(0, 3).join(" ")}`)).toEqual([
+      "docker:inspect --format {{json .HostConfig.PortBindings}}",
+      "uvx:webarena-verified env stop",
+    ]);
+  });
+
+  test("throws WebArenaError when uvx env start fails", () => {
+    expect(() =>
+      resetSiteContainer("shopping", {
+        exec: (file, args) => {
+          if (file === "uvx" && args[2] === "start") throw new Error("start failed");
+          return "{}";
+        },
+      }),
+    ).toThrow(WebArenaError);
+  });
+});
+
+describe("reset-site command validation", () => {
+  test("throws UsageError when --site is missing or extra positional args are given", async () => {
+    const { io } = captureIO();
+    await expect(COMMANDS["reset-site"]([], io)).rejects.toThrow(UsageError);
+    await expect(COMMANDS["reset-site"](["--site", "shopping", "extra"], io)).rejects.toThrow(UsageError);
   });
 });
 
