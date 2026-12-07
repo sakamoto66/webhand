@@ -48,7 +48,21 @@ export const defaults: Deps = {
   webarena: (args) => execFileSync("node", ["research/webarena.ts", ...args], { encoding: "utf8" }),
   resetWebArenaBookmarks: () => resetShoppingAdminBookmarks({ allowMissing: true }),
   resetWebArenaSite: (site) => {
-    execFileSync("node", ["research/webarena.ts", "reset-site", "--site", site], { encoding: "utf8" });
+    try {
+      execFileSync("node", ["research/webarena.ts", "reset-site", "--site", site], {
+        encoding: "utf8",
+        stdio: "pipe",
+      });
+    } catch (error) {
+      const stderr = (error as { stderr?: string | Buffer }).stderr;
+      const stderrText = typeof stderr === "string" ? stderr : Buffer.isBuffer(stderr) ? stderr.toString("utf8") : "";
+      const firstLine = stderrText
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find(Boolean);
+      const detail = firstLine || (error instanceof Error ? error.message : String(error));
+      throw new Error(`resetWebArenaSite(${site}) failed: ${detail}`);
+    }
   },
   startCloakBrowser: (options) => startCloakBrowserContainer(options),
   git: (...args) => execFileSync("git", args, { encoding: "utf8", stdio: "pipe" }).trim(),
