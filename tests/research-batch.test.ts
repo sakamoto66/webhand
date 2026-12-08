@@ -930,6 +930,29 @@ describe("research/batch.ts", () => {
     vi.unstubAllEnvs();
   });
 
+  it("warns about a pane left behind by failed cleanup and preserves the dashboard error", async () => {
+    vi.stubEnv("HERDR_PANE_ID", "requester");
+    const herdr = fake({ hotel_filter: true });
+    const real = herdr.deps.herdr;
+    const deps: Deps = {
+      ...herdr.deps,
+      herdr: (call) => {
+        if (call[1] === "run" && call[3].includes("research/progress.ts")) throw new Error("dashboard run failed");
+        if (call[1] === "close" && call[2] === "p2") throw new Error("pane is busy");
+        return real(call);
+      },
+    };
+    await batch(args(tmpPath()), deps);
+    expect(herdr.output).toContain("WARNING: could not close dashboard pane p2: pane is busy");
+    expect(herdr.output).toContain("WARNING: could not open the dashboard: dashboard run failed");
+    const closed = herdr.calls.filter((call) => call[1] === "close").map((call) => call[2]);
+    expect(closed).toContain("p1");
+    expect(closed).not.toContain("p2");
+    expect(closed).not.toContain("requester");
+    expect(herdr.output).toContain("VERIFIED 1/1 (100%)");
+    vi.unstubAllEnvs();
+  });
+
   it("writes the HTML report of a WebArena batch with screenshots", async () => {
     for (const [value, commands] of [
       ["", ["eval", "report"]],

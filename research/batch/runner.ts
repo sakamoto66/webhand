@@ -196,8 +196,16 @@ export function openDashboard(registry: string, deps: Deps): void {
       for (const pane of created.reverse()) {
         try {
           deps.herdr(["pane", "close", pane]);
-        } catch {
-          // Keep the original split/run error for the existing warning path.
+        } catch (cleanupError) {
+          try {
+            deps.out(
+              `WARNING: could not close dashboard pane ${pane}: ${
+                cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+              }`,
+            );
+          } catch {
+            // Keep the original split/run error even if the warning cannot be written.
+          }
         }
       }
       throw error;
