@@ -70,6 +70,12 @@ export const TAB_RULES = `page.tabs says how many tabs are open and which one th
 tab; the page shown stays the current tab until a TAB_n operation switches to tab n. Switch only when the next
 step is on another tab, for example the page a click just opened. Do not switch back and forth.`;
 
+/** Added to NEXT_ACTION when one or more observed scrollable regions are offered. */
+export const NESTED_SCROLL_RULES = `SCROLL_AREA_n_DOWN and SCROLL_AREA_n_UP scroll an observed scrollable region inside the page (not the whole document).
+When needed content or a disabled/missing control is inside or unlocked by a scrollable region, or after a recent
+kind="missing" or page_changed=false on this unchanged page, choose an offered SCROLL_AREA_n_DOWN or SCROLL_AREA_n_UP
+operation instead of repeating CLICK with NOT_VISIBLE. Do not scroll back and forth.`;
+
 /** Added to NEXT_ACTION when a comparison found the best item in this attempt. */
 export const COMPARED_RULES = `plan.compared names the item that best meets the host agent's criterion, found by scrolling
 through the whole list before this question; best is null when none fit. The page is scrolled to that item.
