@@ -478,6 +478,23 @@ test("three round trips of scrolling stop the run as STUCK, though every scroll 
   expect(policy.calls).toHaveLength(0); // Jev was not asked again.
 });
 
+test("three round trips of one nested scroll area stop the run as STUCK", async () => {
+  const history = [
+    "SCROLL_AREA_17_DOWN",
+    "SCROLL_AREA_17_UP",
+    "SCROLL_AREA_17_DOWN",
+    "SCROLL_AREA_17_UP",
+    "SCROLL_AREA_17_DOWN",
+    "SCROLL_AREA_17_UP",
+  ].map((op) => entry(op, "scroll_element", true));
+  const policy = new FakePolicy([]);
+  const result = await runAgent(new FakeBrowser(), policy, { ...PLAN }, recorder, new Budget(), { history });
+
+  expect(result.outcome).toBe("STUCK");
+  expect(result.detail).toContain("scrolled up and down");
+  expect(policy.calls).toHaveLength(0);
+});
+
 test("scrolling that is not a back and forth, or has another action between, is not a loop", async () => {
   const down = ["SCROLL_DOWN", "SCROLL_DOWN", "SCROLL_UP", "SCROLL_DOWN", "SCROLL_UP", "SCROLL_DOWN"].map((op) =>
     entry(op, "scroll", true),
@@ -490,6 +507,41 @@ test("scrolling that is not a back and forth, or has another action between, is 
     new Budget(),
     { history: down },
   );
+  expect(result.outcome).toBe("GOAL_REPORTED");
+});
+
+test("consecutive down actions on one nested scroll area are progress, not a loop", async () => {
+  const history = Array.from({ length: 6 }, () => entry("SCROLL_AREA_17_DOWN", "scroll_element", true));
+  const result = await runAgent(
+    new FakeBrowser(),
+    new FakePolicy([new Decision("DONE")]),
+    { ...PLAN },
+    recorder,
+    new Budget(),
+    { history },
+  );
+
+  expect(result.outcome).toBe("GOAL_REPORTED");
+});
+
+test("alternating actions on different nested scroll areas are not one loop", async () => {
+  const history = [
+    "SCROLL_AREA_17_DOWN",
+    "SCROLL_AREA_23_UP",
+    "SCROLL_AREA_17_UP",
+    "SCROLL_AREA_23_DOWN",
+    "SCROLL_AREA_17_DOWN",
+    "SCROLL_AREA_23_UP",
+  ].map((op) => entry(op, "scroll_element", true));
+  const result = await runAgent(
+    new FakeBrowser(),
+    new FakePolicy([new Decision("DONE")]),
+    { ...PLAN },
+    recorder,
+    new Budget(),
+    { history },
+  );
+
   expect(result.outcome).toBe("GOAL_REPORTED");
 });
 
