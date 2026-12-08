@@ -2,7 +2,7 @@
 
 import { join } from "node:path";
 import { listTasks } from "../../tasks.ts";
-import { multiSessionLines, readSessions } from "../sessions.ts";
+import { multiSessionLines, readSessions, runCleanLines, runCleanOf, taskVerifiedOf } from "../sessions.ts";
 import { list } from "../shared.ts";
 import type { Job, Json, TaskSource } from "../types.ts";
 
@@ -35,9 +35,10 @@ export const researchSource: TaskSource = {
 
   afterAll(jobs, rows) {
     const runs = runsOf(jobs, rows);
-    const passed = runs.filter((row) => row.verified === true).length;
+    const passed = runs.filter((row) => taskVerifiedOf(row) === true).length;
     const share = Math.round((100 * passed) / runs.length);
-    return [`VERIFIED ${passed}/${runs.length} (${share}%)`, ...multiSessionLines(runs)];
+    return [`VERIFIED ${passed}/${runs.length} (${share}%)`, ...runCleanLines(runs), ...multiSessionLines(runs)];
   },
-  resultLine: (row) => `verified=${row.verified}`,
+  resultLine: (row) =>
+    `verified=${row.verified} task_verified=${taskVerifiedOf(row)} run_clean=${runCleanOf(row)} status=${row.status}`,
 };

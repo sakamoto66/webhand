@@ -1,4 +1,4 @@
-# Arm B of the learning A/B (tasks/wizard_more). Copied into the run's WEBHAND_HOME/runbooks.
+# Service facts for tasks/wizard_more. Copied into the run's WEBHAND_HOME/runbooks.
 service = "fieldnote-alerts"
 description = "Fieldnote alerts, a local fixture: a two-step form that creates an alert"
 base_url = "tasks/fixtures/wizard_more.html"

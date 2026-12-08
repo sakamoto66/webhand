@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reply } from "../research/auto-answer.ts";
 import piDeny from "../research/batch/agents/pi-deny.ts";
 import { register } from "../research/batch/registry.ts";
+import { runCleanOf, taskVerifiedOf } from "../research/batch/sessions.ts";
 import { batch, type Deps, detectCallerAgent } from "../research/batch.ts";
 import { batchSessions } from "../research/batch-sessions.ts";
 import { acquireResearchWeb, downResearchWeb } from "../research/web.ts";
@@ -1719,6 +1720,34 @@ describe("research/batch.ts sessions of a run", () => {
     write(join(home, "runs", stamp, "hotel_filter.jsonl"), { type: "run_start" }, ...lines);
   const end = (verified: boolean, actions: number) => ({ type: "run_end", status: "done", verified, actions });
 
+  it("counts task verification and clean sessions independently", () => {
+    const recovered = {
+      verified: false,
+      sessions: [
+        { status: "abandoned", verified: false, actions: 0, run_end: true },
+        { status: "done", verified: true, actions: 6, run_end: true },
+      ],
+    };
+    const clean = {
+      verified: true,
+      sessions: [{ status: "done", verified: true, actions: 2, run_end: true }],
+    };
+    const verifiedButBlocked = {
+      verified: true,
+      sessions: [{ status: "blocked", verified: true, actions: 3, run_end: true }],
+    };
+    const unchecked = { verified: true };
+
+    expect(taskVerifiedOf(recovered)).toBe(true);
+    expect(runCleanOf(recovered)).toBe(false);
+    expect(taskVerifiedOf(clean)).toBe(true);
+    expect(runCleanOf(clean)).toBe(true);
+    expect(taskVerifiedOf(verifiedButBlocked)).toBe(true);
+    expect(runCleanOf(verifiedButBlocked)).toBe(false);
+    expect(taskVerifiedOf(unchecked)).toBe(true);
+    expect(runCleanOf(unchecked)).toBeNull();
+  });
+
   /** A batch whose runs leave one finished session, then what `more` adds at the given herdr command. */
   async function run(out: string, at: "run" | "close", more: (home: string) => void) {
     const herdr = fake({});
@@ -1765,8 +1794,14 @@ describe("research/batch.ts sessions of a run", () => {
         run_end: true,
       },
     ]);
-    expect(output).toContain("VERIFIED 0/1 (0%)");
+    expect(output).toContain("VERIFIED 1/1 (100%)");
+    expect(output).toContain("RUN_CLEAN 0/1 (all sessions ended done and verified)");
+    expect(output).toContain("RUN_CLEAN_UNCHECKED 0/1");
+    expect(output).toContain("RUN_NOT_CLEAN 1: hotel_filter #1");
     expect(output.join("\n")).toContain("MULTI_SESSION 1/1");
+    expect(output.join("\n")).toContain(
+      "task_verified=true run_clean=false: done verified=false actions=1 | done verified=true actions=2",
+    );
   });
 
   it("records a session without run_end that starts after the line was written", async () => {

@@ -10,8 +10,8 @@
 
 | 前提 | 現状 |
 | --- | --- |
-| 成功は `verify()` のみ（`DONE`・`status` は申告） | 満たす。集計は `verified === true` だけを数える |
-| 1 タスク 1 新規セッション | 満たす。並列数は `--parallel`（既定 3、上限 3）、`--serial` のタスクは最後に 1 件ずつ。batch はマシンで起動順に1つずつ実行する（限界は DEVELOPMENT.ja.md）。並列数は行にないので、比較する回ではそろえる |
+| 成功は `verify()` のみ（`DONE`・`status` は申告） | 満たす。`VERIFIED` は記録されたタスクセッションのいずれかで `verify()` が成功した run を数える。`RUN_CLEAN` はすべてのセッションが `done` かつ `verify()` 成功の場合だけ数える |
+| 1 タスク 1 新規セッション | **複数セッションを記録する**。タスク達成とセッション全体の健全性を分け、追加セッションの成功で最初の結果行を上書きしない。並列数は `--parallel`（既定 3、上限 3）、`--serial` のタスクは最後に 1 件ずつ。batch はマシンで起動順に1つずつ実行する（限界は DEVELOPMENT.ja.md）。並列数は行にないので、比較する回ではそろえる |
 | `session: new`（使い捨てプロファイル） | 起動文で指定。実際の値（ログの `run_start.session`）は batch が照合しない |
 | 質問・権限確認の扱い | AskUserQuestion には固定文を自動回答する（`research/auto-answer.ts`、行の `auto_answers`）。権限確認と文章での質問には回答しない。ただし権限モード auto では判定器がツール呼び出しを許可・拒否し、研究スキルの `allowed-tools` は一部を事前許可する |
 | 失敗も記録し、自動再試行しない | 時間切れ・起動失敗も 1 行になる。ただし batch 自体が中断された実行は行が残らず、再実行でやり直される（セッション内の再計画は webhand の試行上限に従う） |
@@ -23,7 +23,7 @@
 
 ### 記録する項目
 
-`DIR/results.jsonl` の 1 行と、行の `log` が指す実行ログに分かれる。`log` は結果を採ったセッションだけを指す。`tasks/` の行は全セッションを `sessions`、実行の場所を `home` に持ち、集計の `MULTI_SESSION n/N` と後からの読み直し（`research/batch-sessions.ts`）は [DEVELOPMENT.ja.md](../../DEVELOPMENT.ja.md) を参照。
+`DIR/results.jsonl` の 1 行と、行の `log` が指す実行ログに分かれる。`log` とトップレベルの結果フィールドは、結果行を書いたセッションをそのまま保持する。`tasks/` の行は全セッションを `sessions`、実行の場所を `home` に持つ。論理タスクの`VERIFIED`はトップレベルまたはいずれかの記録セッションで`verify()`が成功したかを示す。`RUN_CLEAN`は全セッションで`run_end`・`status=done`・`verified=true`を要求し、未達のタスクは`RUN_NOT_CLEAN`、セッション記録が読めないrunは`RUN_CLEAN_UNCHECKED`に分ける。生ログとトップレベルの結果は変更せず、`MULTI_SESSION n/N`と後からの読み直し（`research/batch-sessions.ts`）は[DEVELOPMENT.ja.md](../../DEVELOPMENT.ja.md)を参照。
 
 | 項目 | 場所と注意 |
 | --- | --- |
