@@ -298,6 +298,44 @@ const REGIONS = `<title>Regions</title><nav aria-label="Top"><a href="#x">Home</
 <main><form aria-label="Card number"><label>City <input name="city"></label><button>Go</button></form>
 <form aria-label="routingNoEntry"><button>Ok</button></form></main>`;
 
+const SCROLL = `<title>Scroll fixture</title><style>
+#outer { width:240px; height:150px; overflow:auto }
+#inner { width:180px; height:90px; overflow:auto }
+.wide { width:330px; height:220px }
+</style>
+<div id="outer"><div style="height:40px">SCROLL_REGION_FIXTURE_TEXT ${SECRET}</div>
+<div id="inner"><div class="wide">Nested fixture text</div><button>Observe</button><div class="wide"></div></div>
+<div style="height:300px"></div></div>`;
+
+test("actions include bounded numeric scroll ranges for nested scrollers only", async () => {
+  writeFileSync(join(dir, "form.html"), SCROLL);
+  await play([
+    async (page) => {
+      await page.locator("#outer").evaluate((element) => {
+        element.scrollTop = 20;
+      });
+      await page.locator("#inner").evaluate((element) => {
+        element.scrollTop = 210;
+      });
+      await page.getByRole("button", { name: "Observe" }).click();
+    },
+  ]);
+  const step = actions().steps.find((event) => event.label === "Observe");
+  const metadata = step.scroll as Record<string, number>[];
+  expect(metadata).toHaveLength(3);
+  expect(metadata[0]).toMatchObject({ id: 0 });
+  expect(metadata[1]).toMatchObject({ id: 1, y: 20 });
+  expect(metadata[2]).toMatchObject({ id: 2, y: 210, viewport_width: 165, viewport_height: 75, content_width: 330 });
+  expect(metadata[2].content_height).toBeGreaterThan(metadata[2].viewport_height);
+  const fields = ["id", "x", "y", "viewport_width", "viewport_height", "content_width", "content_height"];
+  for (const region of metadata) {
+    expect(Object.keys(region).every((key) => fields.includes(key))).toBe(true);
+    expect(Object.values(region).every((value) => typeof value === "number")).toBe(true);
+  }
+  expect(JSON.stringify(metadata)).not.toContain("SCROLL_REGION_FIXTURE_TEXT");
+  expect(JSON.stringify(metadata)).not.toContain(SECRET);
+});
+
 test("actions and pages carry regions without secret names", async () => {
   writeFileSync(join(dir, "form.html"), REGIONS);
   await play([
@@ -320,6 +358,40 @@ test("actions and pages carry regions without secret names", async () => {
 test("a forged outline keeps only typed fields", () => {
   expect(demo.outline("x")).toEqual([]);
   expect(demo.outline([{ key: "nav", actions: "9", extra: 1 }, 3])).toEqual([{ key: "nav" }]);
+});
+
+test("forged scroll metadata is bounded and keeps only valid numeric fields", () => {
+  expect(demo.scrollMetadata("x")).toEqual([]);
+  expect(
+    demo.scrollMetadata([
+      { id: 0, x: 1, y: 2, viewport_width: 3, viewport_height: 4, content_width: 5, content_height: 6, text: SECRET },
+      { id: 1, x: "7", y: 2, viewport_width: 3, viewport_height: 4, content_width: 5, content_height: 6 },
+      {
+        id: 2,
+        x: 1,
+        y: Number.POSITIVE_INFINITY,
+        viewport_width: 3,
+        viewport_height: 4,
+        content_width: 5,
+        content_height: 6,
+      },
+      { id: -1, x: 1, y: 2, viewport_width: 3, viewport_height: 4, content_width: 5, content_height: 6 },
+      { id: 4, x: 1, y: 2, viewport_width: -3, viewport_height: 4, content_width: 5, content_height: 6 },
+    ]),
+  ).toEqual([{ id: 0, x: 1, y: 2, viewport_width: 3, viewport_height: 4, content_width: 5, content_height: 6 }]);
+  expect(
+    demo.scrollMetadata(
+      Array.from({ length: 60 }, (_, id) => ({
+        id,
+        x: 0,
+        y: 0,
+        viewport_width: 1,
+        viewport_height: 1,
+        content_width: 1,
+        content_height: 1,
+      })),
+    ),
+  ).toHaveLength(50);
 });
 
 test("record and memory are shown in main help while removed legacy aliases learn and knowledge fail to parse", () => {

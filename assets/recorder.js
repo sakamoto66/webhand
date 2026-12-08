@@ -68,9 +68,38 @@
     window.__browserLabRecord?.({kind: 'page', url: safeUrl(), title: state.title, text: state.text.slice(0, 2000), regions});
   };
   const action = event => {
-    send({kind: 'action', ...event});
+    send({kind: 'action', ...event, scroll: scrollState()});
     clearTimeout(timer);
     timer = setTimeout(sendPage, 400);
+  };
+  const MAX_SCROLL_REGIONS = 50;
+  const scrollState = () => {
+    const root = document.scrollingElement || document.documentElement;
+    const regions = [{
+      id: 0, x: window.scrollX, y: window.scrollY,
+      viewport_width: document.documentElement.clientWidth, viewport_height: document.documentElement.clientHeight,
+      content_width: root.scrollWidth, content_height: root.scrollHeight,
+    }];
+    const visit = parent => {
+      if (regions.length >= MAX_SCROLL_REGIONS) return;
+      for (const element of parent.children || []) {
+        if (regions.length >= MAX_SCROLL_REGIONS) return;
+        const style = getComputedStyle(element);
+        const scrollableX = /^(auto|scroll|overlay)$/.test(style.overflowX) && element.scrollWidth > element.clientWidth;
+        const scrollableY = /^(auto|scroll|overlay)$/.test(style.overflowY) && element.scrollHeight > element.clientHeight;
+        if (scrollableX || scrollableY) {
+          regions.push({
+            id: regions.length, x: element.scrollLeft, y: element.scrollTop,
+            viewport_width: element.clientWidth, viewport_height: element.clientHeight,
+            content_width: element.scrollWidth, content_height: element.scrollHeight,
+          });
+        }
+        if (element.shadowRoot) visit(element.shadowRoot);
+        visit(element);
+      }
+    };
+    visit(document);
+    return regions;
   };
   const textField = e => e.matches?.('input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=image]),textarea,select');
 
