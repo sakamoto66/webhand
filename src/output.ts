@@ -214,7 +214,9 @@ function scanned(scan: { rounds: number; stopped: string; pages?: number }): str
       ? "reached the bottom"
       : scan.stopped === "pages"
         ? `stopped after loading more ${MAX_PAGES} times`
-        : `stopped at ${MAX_SCROLLS} scrolls`;
+        : scan.stopped === "text_limit"
+          ? "stopped at the text output limit"
+          : `stopped at ${MAX_SCROLLS} scrolls`;
   const more = scan.pages === undefined ? "" : `, loaded more ${scan.pages} times`;
   return `${scan.rounds} scrolls${more}, ${stopped}`;
 }
