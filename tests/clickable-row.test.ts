@@ -204,7 +204,7 @@ describe("clickable table rows", () => {
     expect(isClickable(tbody)).toBe(false);
     expect(isClickable(tfoot)).toBe(false);
 
-    const rowgroup = el("div", { role: "rowgroup" }, []);
+    const rowgroup = el("div", { role: "rowgroup", onclick: "rg()" }, ["Group"], { cursor: "pointer" });
     const grid = el("div", { role: "grid", onclick: "g()" }, [rowgroup], {
       cursor: "pointer",
     });
@@ -334,5 +334,61 @@ describe("clickable table rows", () => {
     expect(targetRole(ariaHeaderRow)).toBeNull();
     expect(targetRole(ariaDataRow)).toBe("clickable");
     expect(targetRole(ariaDataCell)).toBeNull();
+  });
+
+  test("handles nested tables without leaking outer tbody into inner thead or vice versa", () => {
+    const { el } = createTree();
+    const innerHeaderRow = el("tr", {}, [el("th", {}, ["Inner Col"], { cursor: "pointer" })], { cursor: "pointer" });
+    const innerDataCell = el("td", {}, ["Inner Value"], { cursor: "pointer" });
+    const innerDataRow = el("tr", {}, [innerDataCell], { cursor: "pointer" });
+    const innerTable = el(
+      "table",
+      {},
+      [
+        el("thead", {}, [innerHeaderRow], { cursor: "pointer" }),
+        el("tbody", {}, [innerDataRow], { cursor: "pointer" }),
+      ],
+      { cursor: "pointer" },
+    );
+    const outerCell = el("td", {}, [innerTable]);
+    const outerRow = el("tr", {}, [outerCell]);
+    const outerTable = el("table", {}, [el("tbody", {}, [outerRow])]);
+    el("body", {}, [outerTable], { cursor: "auto" });
+
+    expect(targetRole(innerHeaderRow)).toBeNull();
+    expect(targetRole(innerDataRow)).toBe("clickable");
+    expect(targetRole(innerDataCell)).toBeNull();
+    expect(targetRole(outerRow)).toBeNull();
+  });
+
+  test("exposes mixed <th scope='row'> + <td> data rows as clickable", () => {
+    const { el } = createTree();
+    const mixedRow = el("tr", { "data-href": "/items/row-th" }, [
+      el("th", { scope: "row" }, ["Row Heading"]),
+      el("td", {}, ["Row Value"]),
+    ]);
+    el("tbody", {}, [mixedRow]);
+
+    expect(targetRole(mixedRow)).toBe("clickable");
+  });
+
+  test("does not double-expose ARIA grid rows containing role=gridcell", () => {
+    const { el } = createTree();
+    const gridCell = el("div", { role: "gridcell" }, ["Cell 1"], { cursor: "pointer" });
+    const gridRow = el("div", { role: "row", "data-href": "/grid/1" }, [gridCell], { cursor: "pointer" });
+    const rowgroup = el("div", { role: "rowgroup" }, [gridRow], { cursor: "pointer" });
+    const grid = el("div", { role: "grid" }, [rowgroup], { cursor: "pointer" });
+    el("body", {}, [grid], { cursor: "auto" });
+
+    expect(targetRole(gridRow)).toBeNull();
+    expect(targetRole(gridCell)).toBe("gridcell");
+  });
+
+  test("preserves backward compatibility for thead rows with explicit onclick", () => {
+    const { el } = createTree();
+    const theadOnclickRow = el("tr", { onclick: "sortBy()" }, [el("th", {}, ["Sortable Header"])]);
+    el("table", {}, [el("thead", {}, [theadOnclickRow])]);
+
+    expect(targetRole(theadOnclickRow)).toBe("clickable");
   });
 });

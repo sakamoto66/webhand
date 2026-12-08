@@ -55,7 +55,8 @@
   const TABLE_SELECTOR = 'table,[role="table"],[role="grid"]';
   const ROW_SELECTOR = 'tr,[role="row"]';
   const CELL_SELECTOR = 'td,th,[role="cell"],[role="gridcell"],[role="columnheader"],[role="rowheader"]';
-  const DATA_CELL_SELECTOR = 'td,[role="cell"],[role="gridcell"]';
+  // `[role="gridcell"]` is already in C.INTERACTIVE_SELECTOR and exposed directly as an interactive element.
+  const DATA_CELL_SELECTOR = 'td,[role="cell"]';
   const TABLE_CONTAINER_TAGS = new Set(["TABLE", "THEAD", "TBODY", "TFOOT"]);
   const TABLE_CONTAINER_ROLES = new Set(["table", "grid", "rowgroup"]);
   const ROW_URL_ATTRS = ["data-href", "data-url", "data-link"];
