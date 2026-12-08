@@ -1,9 +1,16 @@
 /** Real headless Chrome on a local fixture. No model calls. */
 
+import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { samePage } from "../../src/agent/guards.ts";
+import { runAgent } from "../../src/agent/index.ts";
+import { Budget } from "../../src/agent/outcomes.ts";
 import { Browser } from "../../src/browser/index.ts";
-import { type Action, type Page, StalePage } from "../../src/core/types.ts";
+import { Recorder } from "../../src/core/metrics.ts";
+import { type Action, type HistoryEntry, type Page, StalePage } from "../../src/core/types.ts";
 import { actionSpace, resolve } from "../../src/policies/base.ts";
+import { ScriptedPolicy } from "../../src/policies/scripted.ts";
+import { tmpPath } from "../helpers.ts";
 import { find, fixture } from "./support.ts";
 
 let browser: Browser;
@@ -35,6 +42,14 @@ const pageUrl = fixture(
       document.body.append(host);
       window.__scrollers = { first, second, shadow: root.querySelector("#shadow") };
     </script>
+  </body>`,
+);
+const emptyProgressUrl = fixture(
+  "nested-scroll-empty-progress.html",
+  `<!doctype html><meta charset="utf-8"><body style="margin:0">
+    <div id="area" style="width:160px;height:100px;overflow-y:auto">
+      <div style="height:2000px"></div>
+    </div>
   </body>`,
 );
 
@@ -121,4 +136,42 @@ test("refuses a stale target without scrolling it", async () => {
     changed: ["scroll_target"],
   });
   expect(await browser.evaluate("window.__scrollers.first.scrollTop")).toBe(0);
+});
+
+test("same-direction nested scrolls change progress with empty page text, while a stale action does not", async () => {
+  await browser.close();
+  browser = await Browser.open(emptyProgressUrl);
+  const page = await browser.observe();
+  expect(page.text).toBe("");
+  const action = nested(page).find((candidate) => candidate.delta === 560);
+  if (!action) throw new Error("nested scroll action was not observed");
+  const operation = action.id.toUpperCase();
+  const history: HistoryEntry[] = [];
+  const recorder = new Recorder(join(tmpPath(), "nested-scroll-progress.jsonl"));
+  let result: Awaited<ReturnType<typeof runAgent>>;
+  try {
+    result = await runAgent(
+      browser,
+      new ScriptedPolicy([{ operation }, { operation }]),
+      { goal: "Scroll the panel down twice", steps: [], values: [] },
+      recorder,
+      new Budget(),
+      { page, history },
+    );
+  } finally {
+    recorder.close();
+  }
+
+  expect(result.outcome).toBe("GOAL_REPORTED");
+  expect(result.page.text).toBe("");
+  expect(history.filter((entry) => entry.kind === "scroll_element").map((entry) => entry.page_changed)).toEqual([
+    true,
+    true,
+  ]);
+  expect(result.page.marker.at(-1)).toEqual([[action.node, 1120]]);
+
+  await expect(browser.act(action, result.page)).rejects.toBeInstanceOf(StalePage);
+  const afterStale = await browser.observe();
+  expect(samePage(result.page, afterStale)).toBe(true);
+  expect(await browser.evaluate("document.querySelector('#area').scrollTop")).toBe(1120);
 });

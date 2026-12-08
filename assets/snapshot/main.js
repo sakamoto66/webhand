@@ -14,6 +14,10 @@
   const { beyond } = actMod;
 
   const actions = actMod.collectActions();
+  const scrollActions = scrolls.collect();
+  const nestedScrollPositions = [
+    ...new Map(scrollActions.map((action) => [action.scroll_id, action.target_state.scrollTop])),
+  ].map(([node, top]) => [node, top]);
   // What the freshness marker compares: the actions as an observation of the viewport alone describes them. The check
   // before a choice observes that way, so context borrowed from beyond the viewport must not enter the marker.
   const marked = actions.map(({ rect, ...action }) => action);
@@ -42,7 +46,14 @@
   }
 
   // Compare meaning and identity. Geometry is always resolved and hit-tested just before input.
-  const marker = [...fresh.viewportKey(), document.title, text, marked, formFields];
+  const marker = [
+    ...fresh.viewportKey(),
+    document.title,
+    text,
+    marked,
+    formFields,
+    ...(nestedScrollPositions.length ? [nestedScrollPositions] : []),
+  ];
 
   let chosen = actions;
   if (viewing) {
@@ -81,7 +92,7 @@
     action.region = actionRegions.get(action).key;
   }
 
-  chosen = [...chosen, ...beyondKept, ...scrolls.collect()];
+  chosen = [...chosen, ...beyondKept, ...scrollActions];
   chosen.forEach((action, index) => {
     if (!action.id) action.id = `e${index + 1}`;
   });
