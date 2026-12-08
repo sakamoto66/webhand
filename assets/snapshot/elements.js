@@ -55,6 +55,11 @@
   const TABLE_SELECTOR = 'table,[role="table"],[role="grid"]';
   const ROW_SELECTOR = 'tr,[role="row"]';
   const CELL_SELECTOR = 'td,th,[role="cell"],[role="gridcell"],[role="columnheader"],[role="rowheader"]';
+  const DATA_CELL_SELECTOR = 'td,[role="cell"],[role="gridcell"]';
+  const TABLE_CONTAINER_TAGS = new Set(["TABLE", "THEAD", "TBODY", "TFOOT"]);
+  const TABLE_CONTAINER_ROLES = new Set(["table", "grid", "rowgroup"]);
+  const ROW_URL_ATTRS = ["data-href", "data-url", "data-link"];
+  const HTTP_URL_RE = /^https?:\/\//i;
   const NON_CONTENT_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]);
   const SKIP_HEADER_TAGS = new Set(["INPUT", "SELECT", "TEXTAREA", ...NON_CONTENT_TAGS]);
 
@@ -179,12 +184,58 @@
   };
 
   const cursorOf = (node) => (node instanceof Element ? getComputedStyle(node).cursor : null);
+
+  const isTableContainer = (node) =>
+    node instanceof Element &&
+    (TABLE_CONTAINER_TAGS.has(node.tagName) || TABLE_CONTAINER_ROLES.has(node.getAttribute("role")));
+
+  const isDataRow = (element) => {
+    if (!element.matches(ROW_SELECTOR)) return false;
+    const section = element.closest("thead,tbody,tfoot");
+    const table = element.closest(TABLE_SELECTOR);
+    if (section && (!table || section.closest(TABLE_SELECTOR) === table) && section.tagName !== "TBODY") {
+      return false;
+    }
+    return rowCells(element).some((cell) => cell.matches(DATA_CELL_SELECTOR));
+  };
+
+  const outsideTableContainer = (element) => {
+    let current = flatParent(element);
+    while (current && isTableContainer(current)) current = flatParent(current);
+    return current;
+  };
+
+  const hasRowUrlAttr = (row) =>
+    ROW_URL_ATTRS.some((attr) => Boolean((row.getAttribute(attr) || "").trim())) ||
+    HTTP_URL_RE.test((row.getAttribute("title") || "").trim());
+
+  const hasRowSignal = (row) => {
+    if (hasRowUrlAttr(row)) return true;
+    if (cursorOf(outsideTableContainer(row)) === "pointer") return false;
+    if (cursorOf(row) === "pointer") return true;
+    const cells = rowCells(row).filter((cell) => cell.matches(DATA_CELL_SELECTOR) && isVisible(cell));
+    return cells.length > 0 && cells.every((cell) => cursorOf(cell) === "pointer");
+  };
+
   const isClickable = (element) => {
-    if (C.NOT_CLICKABLE_TAGS.includes(element.tagName) || element.matches(C.INTERACTIVE_SELECTOR)) return false;
+    if (
+      C.NOT_CLICKABLE_TAGS.includes(element.tagName) ||
+      isTableContainer(element) ||
+      element.matches(C.INTERACTIVE_SELECTOR)
+    ) {
+      return false;
+    }
+    if (element.matches(DATA_CELL_SELECTOR)) {
+      const row = element.closest(ROW_SELECTOR);
+      if (row && row !== element && isClickable(row)) return false;
+    }
+    const isRow = element.matches(ROW_SELECTOR);
     const signal =
       element.hasAttribute("onclick") ||
       (element.hasAttribute("tabindex") && element.tabIndex >= 0) ||
-      (cursorOf(element) === "pointer" && cursorOf(flatParent(element)) !== "pointer");
+      (isRow
+        ? isDataRow(element) && hasRowSignal(element)
+        : cursorOf(element) === "pointer" && cursorOf(flatParent(element)) !== "pointer");
     if (!signal) return false;
     const parent = flatParent(element);
     if (parent instanceof Element && closestDeep(parent, C.INTERACTIVE_SELECTOR)) return false;
