@@ -182,11 +182,29 @@ export function openDashboard(registry: string, deps: Deps): void {
   const requestingPane = process.env.HERDR_PANE_ID;
   const split = (from: string, direction: string) =>
     paneId(deps.herdr(["pane", "split", from, "--direction", direction, ...inCheckout()]), "pane");
-  const pane = requestingPane
-    ? split(split(requestingPane, "down"), "right")
-    : paneId(deps.herdr(newTab("dashboard")), "root_pane");
   const command = ["env", `WEBHAND_RESEARCH_BATCHES=${registry}`, "node", "research/progress.ts"];
-  deps.herdr(["pane", "run", pane, command.map(quote).join(" ")]);
+  const run = (pane: string) => deps.herdr(["pane", "run", pane, command.map(quote).join(" ")]);
+  if (requestingPane) {
+    const created: string[] = [];
+    try {
+      const lower = split(requestingPane, "down");
+      created.push(lower);
+      const bottomRight = split(lower, "right");
+      created.push(bottomRight);
+      run(bottomRight);
+    } catch (error) {
+      for (const pane of created.reverse()) {
+        try {
+          deps.herdr(["pane", "close", pane]);
+        } catch {
+          // Keep the original split/run error for the existing warning path.
+        }
+      }
+      throw error;
+    }
+    return;
+  }
+  run(paneId(deps.herdr(newTab("dashboard")), "root_pane"));
 }
 
 /**

@@ -883,6 +883,53 @@ describe("research/batch.ts", () => {
     vi.unstubAllEnvs();
   });
 
+  it("closes only the created lower pane if the dashboard's second split fails", async () => {
+    vi.stubEnv("HERDR_PANE_ID", "requester");
+    const herdr = fake({ hotel_filter: true });
+    const real = herdr.deps.herdr;
+    const deps: Deps = {
+      ...herdr.deps,
+      herdr: (call) => {
+        if (call[1] === "split" && call[4] === "right") throw new Error("second split failed");
+        return real(call);
+      },
+    };
+    await batch(args(tmpPath()), deps);
+    expect(herdr.output).toContain("WARNING: could not open the dashboard: second split failed");
+    const closed = herdr.calls.filter((call) => call[1] === "close").map((call) => call[2]);
+    expect(closed[0]).toBe("p1");
+    expect(closed).not.toContain("requester");
+    expect(herdr.calls.filter((call) => call[1] === "create").some((call) => call.includes("dashboard"))).toBe(false);
+    expect(herdr.output).toContain("VERIFIED 1/1 (100%)");
+    vi.unstubAllEnvs();
+  });
+
+  it("closes the created dashboard panes in reverse order if its run fails", async () => {
+    vi.stubEnv("HERDR_PANE_ID", "requester");
+    const herdr = fake({ hotel_filter: true });
+    let dashboardPane: string | undefined;
+    const real = herdr.deps.herdr;
+    const deps: Deps = {
+      ...herdr.deps,
+      herdr: (call) => {
+        if (call[1] === "run" && call[3].includes("research/progress.ts")) {
+          dashboardPane = call[2];
+          throw new Error("dashboard run failed");
+        }
+        return real(call);
+      },
+    };
+    await batch(args(tmpPath()), deps);
+    expect(dashboardPane).toBe("p2");
+    expect(herdr.output).toContain("WARNING: could not open the dashboard: dashboard run failed");
+    const closed = herdr.calls.filter((call) => call[1] === "close").map((call) => call[2]);
+    expect(closed.slice(0, 2)).toEqual(["p2", "p1"]);
+    expect(closed).not.toContain("requester");
+    expect(herdr.calls.filter((call) => call[1] === "create").some((call) => call.includes("dashboard"))).toBe(false);
+    expect(herdr.output).toContain("VERIFIED 1/1 (100%)");
+    vi.unstubAllEnvs();
+  });
+
   it("writes the HTML report of a WebArena batch with screenshots", async () => {
     for (const [value, commands] of [
       ["", ["eval", "report"]],
