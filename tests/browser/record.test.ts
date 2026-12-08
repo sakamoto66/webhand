@@ -306,6 +306,11 @@ const SCROLL = `<title>Scroll fixture</title><style>
 <div id="outer"><div style="height:40px">SCROLL_REGION_FIXTURE_TEXT ${SECRET}</div>
 <div id="inner"><div class="wide">Nested fixture text</div><button>Observe</button><div class="wide"></div></div>
 <div style="height:300px"></div></div>`;
+const SHADOW_SCROLL = `<title>Shadow scroll fixture</title><div id="host"></div><script>
+const root = document.getElementById('host').attachShadow({mode:'open'});
+root.innerHTML = '<style>#scroller{width:180px;height:100px;overflow:auto}.content{height:250px}</style>'+
+  '<div id="scroller"><div class="content"></div><button>Observe shadow</button><div class="content"></div></div>';
+</script>`;
 
 test("actions include bounded numeric scroll ranges for nested scrollers only", async () => {
   writeFileSync(join(dir, "form.html"), SCROLL);
@@ -334,6 +339,29 @@ test("actions include bounded numeric scroll ranges for nested scrollers only", 
   }
   expect(JSON.stringify(metadata)).not.toContain("SCROLL_REGION_FIXTURE_TEXT");
   expect(JSON.stringify(metadata)).not.toContain(SECRET);
+});
+
+test("actions record numeric scroll metadata for scrollers inside open shadow roots", async () => {
+  writeFileSync(join(dir, "form.html"), SHADOW_SCROLL);
+  await play([
+    async (page) => {
+      await page
+        .locator("#host")
+        .locator("#scroller")
+        .evaluate((element) => {
+          element.scrollTop = 210;
+        });
+      await page.getByRole("button", { name: "Observe shadow" }).click();
+    },
+  ]);
+  const step = actions().steps.find((event) => event.label === "Observe shadow");
+  const metadata = step.scroll as Record<string, number>[];
+  expect(metadata).toHaveLength(2);
+  expect(metadata[0]).toMatchObject({ id: 0 });
+  expect(metadata[1]).toMatchObject({ id: 1, y: 210 });
+  expect(metadata[1].viewport_height).toBeGreaterThan(0);
+  expect(metadata[1].content_height).toBeGreaterThan(metadata[1].viewport_height);
+  expect(Object.values(metadata[1]).every((value) => typeof value === "number")).toBe(true);
 });
 
 test("actions and pages carry regions without secret names", async () => {
@@ -377,6 +405,24 @@ test("forged scroll metadata is bounded and keeps only valid numeric fields", ()
       },
       { id: -1, x: 1, y: 2, viewport_width: 3, viewport_height: 4, content_width: 5, content_height: 6 },
       { id: 4, x: 1, y: 2, viewport_width: -3, viewport_height: 4, content_width: 5, content_height: 6 },
+      {
+        id: 5,
+        x: 10_000_001,
+        y: 2,
+        viewport_width: 3,
+        viewport_height: 4,
+        content_width: 5,
+        content_height: 6,
+      },
+      {
+        id: 6,
+        x: 1,
+        y: 2,
+        viewport_width: 3,
+        viewport_height: 4,
+        content_width: 10_000_001,
+        content_height: 6,
+      },
     ]),
   ).toEqual([{ id: 0, x: 1, y: 2, viewport_width: 3, viewport_height: 4, content_width: 5, content_height: 6 }]);
   expect(
