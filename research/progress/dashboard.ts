@@ -81,7 +81,7 @@ function runningLine(batch: BatchRecord, run: RunRecord, kept: Kept, now: number
     }
   }
   const quiet = now - Math.max(started, written ?? 0);
-  const still = quiet >= kept.stallMs ? `  ${duration(quiet)} 更新なし` : "";
+  const still = quiet >= kept.stallMs ? `  ${duration(quiet)} no update` : "";
   const alone = run.serial ? " (serial)" : "";
   return `  ▶ ${clip(run.task, 30).padEnd(24)} step ${step.padEnd(4)} ${duration(now - started)}${alone}${still}`;
 }
@@ -89,25 +89,25 @@ function runningLine(batch: BatchRecord, run: RunRecord, kept: Kept, now: number
 const scores = ({ webarena }: Summary) => {
   const scored = webarena.ok + webarena.ng;
   if (scored + webarena.unscored === 0) return "";
-  const unscored = webarena.unscored > 0 ? `（未採点 ${webarena.unscored}）` : "";
-  return `  WebArena得点 ${webarena.ok}/${scored}${unscored}`;
+  const unscored = webarena.unscored > 0 ? ` (unscored ${webarena.unscored})` : "";
+  return `  WebArena score ${webarena.ok}/${scored}${unscored}`;
 };
 
 function openLines(batch: BatchRecord, kept: Kept, now: number): string[] {
   const summary = summarize(batch);
   const waiting = batch.runs.filter((run) => run.state === "waiting").length;
   return [
-    `batch ${batchName(batch)}  ${hostOf(batch)}  開始 ${time(batch.startedAt, now)}  完了 ${summary.done}/${summary.total}  OK ${summary.ok}  NG ${summary.ng}${scores(summary)}`,
+    `batch ${batchName(batch)}  ${hostOf(batch)}  started ${time(batch.startedAt, now)}  done ${summary.done}/${summary.total}  OK ${summary.ok}  NG ${summary.ng}${scores(summary)}`,
     ...batch.runs.filter((run) => run.state === "running").map((run) => runningLine(batch, run, kept, now)),
-    ...(waiting > 0 ? [`  … 待ち ${waiting}`] : []),
+    ...(waiting > 0 ? [`  … waiting ${waiting}`] : []),
   ];
 }
 
-const ENDS: Record<string, string> = { stopped: "  エラーで停止", dead: "  プロセス消失" };
+const ENDS: Record<string, string> = { stopped: "  stopped with error", dead: "  process disappeared" };
 
 function endedLine(batch: BatchRecord): string {
   const summary = summarize(batch);
-  const gone = summary.missing ? "  結果ファイルなし" : "";
+  const gone = summary.missing ? "  results file missing" : "";
   const how = ENDS[batch.endReason ?? ""] ?? "";
   return `  ${batchName(batch)}  ${summary.done}/${summary.total}  OK ${summary.ok}  NG ${summary.ng}${scores(summary)}${how}${gone}`;
 }
@@ -115,17 +115,17 @@ function endedLine(batch: BatchRecord): string {
 const MANUAL_RESULT: Record<string, string> = {
   ok: "OK",
   ng: "NG",
-  score_ok: "得点OK",
-  score_ng: "得点NG",
-  unscored: "未採点",
-  no_verify: "verify() なし",
+  score_ok: "Score OK",
+  score_ng: "Score NG",
+  unscored: "unscored",
+  no_verify: "no verify()",
 };
 
 function manualLine(run: Run, now: number): string {
   const state =
     run.state === "running"
-      ? `実行中 ${duration(now - run.started)}`
-      : `${run.state === "done" ? "完了" : "中断"} ${MANUAL_RESULT[run.result ?? ""] ?? ""}`;
+      ? `running ${duration(now - run.started)}`
+      : `${run.state === "done" ? "done" : "interrupted"} ${MANUAL_RESULT[run.result ?? ""] ?? ""}`;
   return `  - ${clip(run.label, 30).padEnd(24)} ${state}`;
 }
 
@@ -153,12 +153,12 @@ export function screen(kept: Kept, now: number): string {
   const manual = manualRuns(batches, kept, now);
   const ended = batches.filter((batch) => batch.endReason !== null).slice(0, ENDED_SHOWN);
   const lines = [
-    `実行中 ${count("running")}/${MAX_RUNNING}　待ち ${count("waiting")}`,
-    ...(open.length > 0 ? open.flatMap((batch) => openLines(batch, kept, now)) : ["実行中の batch はありません"]),
-    "batch 外の実行",
-    ...(manual.length > 0 ? manual.map((run) => manualLine(run, now)) : ["  なし"]),
-    "終了した batch（直近）",
-    ...(ended.length > 0 ? ended.map(endedLine) : ["  なし"]),
+    `Running ${count("running")}/${MAX_RUNNING}　waiting ${count("waiting")}`,
+    ...(open.length > 0 ? open.flatMap((batch) => openLines(batch, kept, now)) : ["No batches running"]),
+    "Runs outside batches",
+    ...(manual.length > 0 ? manual.map((run) => manualLine(run, now)) : ["  None"]),
+    "Ended batches (latest)",
+    ...(ended.length > 0 ? ended.map(endedLine) : ["  None"]),
   ];
   return `${lines.join("\n")}\n`;
 }
