@@ -18,6 +18,7 @@ import { DownloadTracker } from "./downloads.ts";
 import { ExploreWatcher } from "./explore-watcher.ts";
 import { FrameRegistry, frameOf } from "./frames.ts";
 import { staleParts } from "./freshness.ts";
+import { PendingTracker } from "./pending.ts";
 import { guardDocuments } from "./request-guard.ts";
 import {
   COMPAT,
@@ -25,6 +26,8 @@ import {
   LIST_END,
   PAGE_CHECK,
   ROWS,
+  SETTLE_ACTIVE_CAP_MS,
+  SETTLE_CAP_MS,
   STATUS,
   settleScript,
   TAKE_WINDOWS,
@@ -84,6 +87,7 @@ export class Browser {
   private readonly explorer = new ExploreWatcher();
   private readonly tabs = new TabManager();
   private readonly sending = new SentTracker();
+  private readonly pending = new PendingTracker();
   private readonly frameRegistry = new FrameRegistry();
   browser!: PlaywrightBrowser;
   context!: BrowserContext;
@@ -134,6 +138,7 @@ export class Browser {
     if (options.viewport) await this.setViewport(options.viewport.width, options.viewport.height);
     this.downloads.allow(this.context);
     this.sending.watch(this.context);
+    this.pending.watch(this.context);
     if (url) await this.page.goto(url, { waitUntil: "load" });
     await this.tabs.rememberTab(this.context, this.page, this.attached, this.keepsTab);
   }
@@ -157,6 +162,7 @@ export class Browser {
     this.cdp = await this.context.newCDPSession(this.page);
     this.downloads.allow(this.context);
     this.sending.watch(this.context);
+    this.pending.watch(this.context);
     if (url) await this.page.goto(url, { waitUntil: "load" });
   }
 
@@ -230,6 +236,30 @@ export class Browser {
     return this.frameRegistry.evaluateFor(this.page, node, expression, (expr) => this.evaluate(expr));
   }
 
+  private async settle(): Promise<void> {
+    const start = performance.now();
+    const activeDeadline = start + SETTLE_ACTIVE_CAP_MS;
+    while (true) {
+      if (this.pending.count(this.page) > 0) {
+        const idle = await this.pending.waitUntilIdle(this.page, activeDeadline);
+        if (!idle) {
+          this.pending.ignoreCurrent(this.page);
+          return;
+        }
+      }
+      const remainingActive = Math.max(0, activeDeadline - performance.now());
+      const remainingCap = Math.min(SETTLE_CAP_MS, remainingActive);
+      await this.evaluate(settleScript({ capMs: remainingCap, activeCapMs: remainingActive }), {
+        awaitPromise: true,
+      });
+      if (this.pending.count(this.page) === 0) return;
+      if (performance.now() >= activeDeadline) {
+        this.pending.ignoreCurrent(this.page);
+        return;
+      }
+    }
+  }
+
   async observe(): Promise<Page> {
     const left = await this.tabs.leaveClosedTab(this.context, this.page, this.attached, this.keepsTab);
     if (left) {
@@ -239,10 +269,10 @@ export class Browser {
     for (let i = 0; i < 10; i++) {
       let state: Page | null;
       try {
-        await this.evaluate(settleScript(), { awaitPromise: true });
+        await this.settle();
         // An engine whose windows are tracked opens no tabs. After a wait for one, this page is settled again.
         if (!this.tracksWindows && (await this.tabs.awaitNewTabs(this.context))) {
-          await this.evaluate(settleScript(), { awaitPromise: true });
+          await this.settle();
         }
         if (this.compat) await this.evaluate(COMPAT);
         if (this.tracksWindows) await this.evaluate(TRACK_WINDOWS);
