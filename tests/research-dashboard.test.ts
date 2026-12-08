@@ -95,12 +95,7 @@ describe("the dashboard", () => {
 
   it("renders WebArena score and unscored counts in English", () => {
     const registry = join(tmpPath(), "b.db");
-    const batch = made(
-      registry,
-      "arena",
-      [plan("webarena_94", 1, "webarena"), plan("webarena_95", 1, "webarena")],
-      2,
-    );
+    const batch = made(registry, "arena", [plan("webarena_94", 1, "webarena"), plan("webarena_95", 1, "webarena")], 2);
     batch.line(0, null);
     batch.line(1, null);
     write(join(batch.out, "94", "eval_result.json"), { score: 1, status: "success" });
