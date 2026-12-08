@@ -479,3 +479,47 @@ test("unlabeled inputs and selects inside table filter rows inherit column heade
   ).toHaveLength(2);
   expect(await instance.fresh(page)).toBe(true);
 });
+
+test("accessible names exclude script, style, noscript, and template content", async () => {
+  const url = fixture(
+    "non_content_labels.html",
+    `<!doctype html><body>
+      <ul role="tablist">
+        <li>
+          <a id="tab_history" href="#history" role="tab">
+            <span>Comments History</span>
+            <script>var tabMarker = "LEAK_TAB_SCRIPT";</script>
+            <style>.tab-marker { content: "LEAK_TAB_STYLE"; }</style>
+          </a>
+        </li>
+      </ul>
+      <button type="button" id="save_btn">
+        <span>Save Changes</span>
+        <script>console.log("LEAK_BTN_SCRIPT");</script>
+        <style>.btn-marker { color: red; /* LEAK_BTN_STYLE */ }</style>
+        <noscript>LEAK_BTN_NOSCRIPT</noscript>
+        <template><span>LEAK_BTN_TEMPLATE</span></template>
+      </button>
+      <script id="ref_script">var refMarker = "LEAK_REF_SCRIPT";</script>
+      <span id="ref_label">Labeled Action</span>
+      <button type="button" id="ref_btn" aria-labelledby="ref_script ref_label"></button>
+    </body>`,
+  );
+  await browser.close();
+  const page = await (await open(url)).observe();
+  const labels = page.actions.map((a: { label: string }) => a.label);
+  expect(labels).toContain("Comments History");
+  expect(labels).toContain("Save Changes");
+  expect(labels).toContain("Labeled Action");
+  for (const leak of [
+    "LEAK_TAB_SCRIPT",
+    "LEAK_TAB_STYLE",
+    "LEAK_BTN_SCRIPT",
+    "LEAK_BTN_STYLE",
+    "LEAK_BTN_NOSCRIPT",
+    "LEAK_BTN_TEMPLATE",
+    "LEAK_REF_SCRIPT",
+  ]) {
+    expect(labels.some((label: string) => label.includes(leak))).toBe(false);
+  }
+});
