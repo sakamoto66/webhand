@@ -41,6 +41,42 @@ test("extract needs a session and a known kind", async () => {
   );
 });
 
+test("extract text --scroll scans visible screens without changing the action history", async () => {
+  await research("start", "--task", "long_doc_answer");
+  const { code, out } = await cli("extract", "text", "--scroll", "--max-scrolls", "1");
+  expect(code).toBe(8);
+  expect(out).toContain("RESULT: PARTIAL");
+  expect(out).toContain("Stopped at the 1-scroll limit");
+  const event = readEvents(log).find((e) => e.type === "extract");
+  expect(event).toMatchObject({ kind: "text", result: "PARTIAL", scrolls: 1, stopped: "limit", restored: true });
+  expect(event).not.toHaveProperty("text");
+  expect(event).not.toHaveProperty("records");
+  await research("finish", "--status", "abandoned");
+});
+
+test("extract text --scroll --contains finds a target at the end of a long document", async () => {
+  await research("start", "--task", "long_doc_answer");
+  const { code, out } = await cli("extract", "text", "--scroll", "--contains", "Final Audit Verification");
+  expect(code).toBe(0);
+  expect(out).toContain("RESULT: COMPLETE");
+  expect(out).toContain("AUD-7492-QM");
+  expect(out).toContain("screen 27");
+  const event = readEvents(log).find((e) => e.type === "extract");
+  expect(event).toMatchObject({ kind: "text", result: "COMPLETE", stopped: "bottom", restored: true });
+  expect(event).not.toHaveProperty("text");
+  await research("finish", "--status", "abandoned");
+});
+
+test("--scroll is limited to whole-document text and rejects invalid limits", async () => {
+  await research("start", "--task", "plan_lowest");
+  expect(await cliExit("extract", "table", "--scroll")).toContain("--scroll is only available with `extract text`");
+  expect(await cliExit("extract", "text", "--scroll", "--max-scrolls", "101")).toContain(
+    "--max-scrolls must be between 1 and 100",
+  );
+  expect(await cliExit("extract", "text", "--contains", "text")).toContain("--contains needs --scroll");
+  await research("finish", "--status", "abandoned");
+});
+
 test("--read-only says what it refuses, and does not mix with a person's steps, files or a stray --allow-control", async () => {
   const started = await research("start", "--task", "plan_lowest", "--read-only");
   expect(started.out).toMatch(/READ-ONLY: actions that submit a non-GET form, attach a file, or press a button/);

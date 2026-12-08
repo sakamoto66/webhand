@@ -68,6 +68,7 @@ How the safe batch workflow runs:
 
 - Runs in a `--read-only` session: non-GET form submits, file uploads, and buttons outside forms are refused unless you explicitly approve `--allow-control "Name"`.
 - `webhand extract` reads the DOM directly (tables, lists, links, fields, text) — never paraphrased by an LLM — and reports `COMPLETE`, `PARTIAL`, `INCONCLUSIVE`, or `COUNT_MISMATCH`.
+- For text rendered only as the main document scrolls, `webhand extract text --scroll` reads visible screens with bounded scrolling; use `--contains "literal phrase"` to return matching screens and their neighbors while scanning to the bottom. It never clicks or types and returns `PARTIAL` if it reaches its limit.
 - Export deliverables directly with `--format table|json|csv|markdown` and `--out PATH` (writes safely inside the current directory only; refuses `..`, `.env*`, and webhand state).
 
 ---

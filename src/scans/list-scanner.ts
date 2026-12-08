@@ -14,7 +14,7 @@ const GROW_POLL_MS = 250;
 /** Each scroll leaves this much of the last screen in view, so an item is never cut in half unseen. */
 const OVERLAP_PX = 120;
 
-export type ScanStop = "limit" | "bottom" | "pages";
+export type ScanStop = "limit" | "bottom" | "pages" | "text_limit";
 
 /** Presses Claude's control for more items; returns the page with more, or null when there is none. */
 export type LoadMore = (page: Page) => Promise<Page | null>;
@@ -44,7 +44,7 @@ async function grown(browser: Actor, page: Page): Promise<Page | null> {
 export async function scanList(
   browser: Actor & { listEnd?(): Promise<number | null> },
   maxScrolls: number,
-  onScreen: (page: Page, round: number) => Promise<void>,
+  onScreen: (page: Page, round: number) => Promise<boolean | undefined>,
   loadMore: LoadMore | null = null,
 ): Promise<{
   rounds: number;
@@ -65,7 +65,8 @@ export async function scanList(
   let rounds = 0;
   let asked = "";
   while (true) {
-    await onScreen(page, rounds);
+    if ((await onScreen(page, rounds)) === false)
+      return { rounds, stopped: "text_limit", page, startY, startUrl, pages };
     const end = (stopped: ScanStop) => ({ rounds, stopped, page, startY, startUrl, pages });
     if (rounds >= maxScrolls) return end("limit");
     const here = `${page.url}|${page.scroll.height}`;

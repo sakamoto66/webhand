@@ -204,7 +204,7 @@ Docker CDP エンジンの詳しい仕様、接続モード、環境変数、制
 | `webhand check --expect KIND:ARGS ...` | エージェント | 期待を今のページと決定的に照合する（読み取り専用、モデルなし）。`text:`・`no-text:`・`field:`・`checked:`・`count:`・`url:`・`title:`。`--read` はその呼び出しのみ全文を読む |
 | `webhand check --saved service/name:ID [--param K=V] [--read] [--production] [--allow-draft]` | エージェント | `.webhand/services/<service>/checks/<name>.toml` に固定した期待で照合し、ログに `check_run` を残す |
 | `webhand check-last service/name` | エージェント | 保存確認ごとの最新判定と digest を実行ログから表示する |
-| `webhand extract KIND [--within R] [--columns A,B] [--table N] [--rows raw\|data] [--expect-count N] [--format table\|json\|csv\|markdown] [--out PATH]` | エージェント | 決定的な読み取り専用 DOM 抽出（`table`, `list`, `link`, `fields`, `text`）。`--out` はカレントディレクトリ配下へ安全に保存する |
+| `webhand extract KIND [--within R] [--columns A,B] [--table N] [--rows raw\|data] [--expect-count N] [--scroll --max-scrolls N --contains TEXT] [--format table\|json\|csv\|markdown] [--out PATH]` | エージェント | 決定的な読み取り専用 DOM 抽出（`table`, `list`, `link`, `fields`, `text`）。`extract text --scroll` はメイン文書をスクロールして可視テキストを読み、回数・文字数上限で停止する |
 | `webhand findings` | エージェント | `--explore` セッションで記録した異常候補を再現手順つきで表示する |
 | `webhand finish --status STATUS [--reason R]` | エージェント | 独立検証（設定時）、バッチ行の結果反映、HAR 書き出し、`run_end` 記録、ブラウザ終了 |
 | `webhand record --name NAME --url URL [--scope project\|user] [--session profile:NAME]` | 人 | Chrome で人の実演操作を記録する |
