@@ -2,6 +2,7 @@
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import {
   claimDashboard,
@@ -81,6 +82,50 @@ describe("the dashboard", () => {
     hab.batch.end("stopped");
     ten.batch.end("stopped");
     expect(screenOf(registry)).toContain("  #2 hab-B  2/3  OK 1  NG 1  stopped with error\n");
+  });
+
+  it("marks a stale running step with the English no-update label", () => {
+    const registry = join(tmpPath(), "b.db");
+    const batch = made(registry, "stale", [plan("hotel_filter", 1)], 1);
+    write(join(batch.homes[0], "runs", "now", "hotel_filter.jsonl"), START("hotel_filter"));
+
+    const shown = screen(newKept(registry, [], 300_000), Date.now() + 600_000);
+    expect(shown).toMatch(/▶ hotel_filter\s+step 0\s+\d+m\d{2}s\s+\d+m\d{2}s no update/);
+  });
+
+  it("renders WebArena score and unscored counts in English", () => {
+    const registry = join(tmpPath(), "b.db");
+    const batch = made(
+      registry,
+      "arena",
+      [plan("webarena_94", 1, "webarena"), plan("webarena_95", 1, "webarena")],
+      2,
+    );
+    batch.line(0, null);
+    batch.line(1, null);
+    write(join(batch.out, "94", "eval_result.json"), { score: 1, status: "success" });
+
+    expect(screenOf(registry)).toContain("WebArena score 1/1 (unscored 1)");
+  });
+
+  it("shows the English process-disappeared label when a batch process is gone", () => {
+    const registry = join(tmpPath(), "b.db");
+    made(registry, "dead", [plan("hotel_filter", 1)], 1);
+    const db = new DatabaseSync(registry);
+    db.prepare("UPDATE batches SET pid = 2147483647, pid_start = NULL").run();
+    db.close();
+
+    expect(screenOf(registry)).toContain("  #1 dead  0/1  OK 0  NG 0  process disappeared\n");
+  });
+
+  it("shows the English results-file-missing label", () => {
+    const registry = join(tmpPath(), "b.db");
+    const batch = made(registry, "missing", [plan("hotel_filter", 1)], 1);
+    batch.line(0, true);
+    batch.batch.end("finished");
+    rmSync(batch.out, { recursive: true });
+
+    expect(screenOf(registry)).toContain("  #1 missing  0/1  OK 0  NG 0  results file missing\n");
   });
 
   it("renders manual-run result labels in English without changing task names", () => {
