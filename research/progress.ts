@@ -167,7 +167,7 @@ async function dashboard({ once, stallMs }: Args, io: IO, deps: Deps): Promise<n
       next = read;
     } catch (error) {
       if (once) throw error;
-      next = `${read}読み取りに失敗しました: ${clip(error instanceof Error ? error.message : error, 200)}\n`;
+      next = `${read}Could not read dashboard: ${clip(error instanceof Error ? error.message : error, 200)}\n`;
     }
     if (io.tty && !once) io.out(`\x1b[H\x1b[2J${next}(Ctrl-C to quit)\n`);
     else if (next !== shown) io.out(next);

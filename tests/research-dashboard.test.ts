@@ -2,6 +2,7 @@
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import {
   claimDashboard,
@@ -46,15 +47,15 @@ function made(registry: string, name: string, runs: PlannedRun[], started: numbe
 const screenOf = (registry: string, roots: string[] = []) => screen(newKept(registry, roots, 300_000), Date.now());
 
 describe("the dashboard", () => {
-  it("says that nothing runs when there is no record yet, and writes none", () => {
+  it("shows English dashboard labels when there is no record yet, and writes none", () => {
     const registry = join(tmpPath(), "none.db");
     expect(screenOf(registry)).toBe(
-      "実行中 0/3　待ち 0\n実行中の batch はありません\nbatch 外の実行\n  なし\n終了した batch（直近）\n  なし\n",
+      "Running 0/3　waiting 0\nNo batches running\nRuns outside batches\n  None\nEnded batches (latest)\n  None\n",
     );
     expect(batchReport([], registry)).toEqual([`No batch is recorded in ${registry}`]);
   });
 
-  it("shows each batch's own runs apart, with OK, NG and what waits", () => {
+  it("shows English fixed labels while preserving each batch's data, OK, NG and waiting runs", () => {
     const registry = join(tmpPath(), "b.db");
     const done = made(registry, "hab-A", [plan("hotel_filter", 1), plan("qty_stepper", 1)], 2);
     done.line(0, true);
@@ -71,16 +72,74 @@ describe("the dashboard", () => {
     const ten = made(registry, "ng10", [plan("terms_scroll", 1), plan("terms_scroll", 2)], 0);
 
     const shown = screenOf(registry);
-    expect(shown).toContain("実行中 1/3　待ち 2");
+    expect(shown).toContain("Running 1/3　waiting 2");
     expect(shown).toMatch(
-      /batch #2 hab-B {2}claude\/haiku {2}開始 \d\d:\d\d {2}完了 2\/3 {2}OK 1 {2}NG 1\n {2}▶ plan_lowest +step 6 /,
+      /batch #2 hab-B {2}claude\/haiku {2}started \d\d:\d\d {2}done 2\/3 {2}OK 1 {2}NG 1\n {2}▶ plan_lowest +step 6 /,
     );
-    expect(shown).toMatch(/batch #3 ng10 .*完了 0\/2 {2}OK 0 {2}NG 0\n {2}… 待ち 2\n/);
+    expect(shown).toMatch(/batch #3 ng10 .*done 0\/2 {2}OK 0 {2}NG 0\n {2}… waiting 2\n/);
     expect(shown).toContain("  #1 hab-A  2/2  OK 1  NG 1\n");
     expect(shown).not.toContain("SECRET");
     hab.batch.end("stopped");
     ten.batch.end("stopped");
-    expect(screenOf(registry)).toContain("  #2 hab-B  2/3  OK 1  NG 1  エラーで停止\n");
+    expect(screenOf(registry)).toContain("  #2 hab-B  2/3  OK 1  NG 1  stopped with error\n");
+  });
+
+  it("marks a stale running step with the English no-update label", () => {
+    const registry = join(tmpPath(), "b.db");
+    const batch = made(registry, "stale", [plan("hotel_filter", 1)], 1);
+    write(join(batch.homes[0], "runs", "now", "hotel_filter.jsonl"), START("hotel_filter"));
+
+    const shown = screen(newKept(registry, [], 300_000), Date.now() + 600_000);
+    expect(shown).toMatch(/▶ hotel_filter\s+step 0\s+\d+m\d{2}s\s+\d+m\d{2}s no update/);
+  });
+
+  it("renders WebArena score and unscored counts in English", () => {
+    const registry = join(tmpPath(), "b.db");
+    const batch = made(registry, "arena", [plan("webarena_94", 1, "webarena"), plan("webarena_95", 1, "webarena")], 2);
+    batch.line(0, null);
+    batch.line(1, null);
+    write(join(batch.out, "94", "eval_result.json"), { score: 1, status: "success" });
+
+    expect(screenOf(registry)).toContain("WebArena score 1/1 (unscored 1)");
+  });
+
+  it("shows the English process-disappeared label when a batch process is gone", () => {
+    const registry = join(tmpPath(), "b.db");
+    made(registry, "dead", [plan("hotel_filter", 1)], 1);
+    const db = new DatabaseSync(registry);
+    db.prepare("UPDATE batches SET pid = 2147483647, pid_start = NULL").run();
+    db.close();
+
+    expect(screenOf(registry)).toContain("  #1 dead  0/1  OK 0  NG 0  process disappeared\n");
+  });
+
+  it("shows the English results-file-missing label", () => {
+    const registry = join(tmpPath(), "b.db");
+    const batch = made(registry, "missing", [plan("hotel_filter", 1)], 1);
+    batch.line(0, true);
+    batch.batch.end("finished");
+    rmSync(batch.out, { recursive: true });
+
+    expect(screenOf(registry)).toContain("  #1 missing  0/1  OK 0  NG 0  results file missing\n");
+  });
+
+  it("renders manual-run result labels in English without changing task names", () => {
+    const root = tmpPath();
+    const manual = (task: string, result?: { score: number; status: string }) => {
+      const log = join(root, "runs", "now", task, `${task}.jsonl`);
+      write(log, START(task), { type: "run_end", status: "done" });
+      if (result) write(join(dirname(log), "eval_result.json"), result);
+    };
+    manual("hotel_filter");
+    manual("webarena_94", { score: 1, status: "success" });
+    manual("webarena_95", { score: 0, status: "failed" });
+    manual("webarena_96");
+
+    const shown = screenOf(join(tmpPath(), "none.db"), [root]);
+    expect(shown).toMatch(/hotel_filter\s+done no verify\(\)/);
+    expect(shown).toMatch(/webarena_94\s+done Score OK/);
+    expect(shown).toMatch(/webarena_95\s+done Score NG/);
+    expect(shown).toMatch(/webarena_96\s+done unscored/);
   });
 
   it("lists runs made without a batch, and none of a batch's runs among them", () => {
@@ -90,7 +149,7 @@ describe("the dashboard", () => {
     write(join(hab.homes[0], "runs", "now", "hotel_filter.jsonl"), START("hotel_filter"));
     write(join(root, "runs", "now", "qty_stepper.jsonl"), START("qty_stepper"), { type: "run_end", verified: true });
     const shown = screenOf(registry, [root, hab.out]);
-    expect(shown).toContain("batch 外の実行\n  - qty_stepper              完了 OK\n終了した batch");
+    expect(shown).toContain("Runs outside batches\n  - qty_stepper              done OK\nEnded batches");
     hab.batch.end("finished");
   });
 
@@ -99,7 +158,7 @@ describe("the dashboard", () => {
     let out = "";
     const code = await progress(["--once"], { out: (text) => (out += text) }, { now: Date.now, sleep: async () => {} });
     expect(code).toBe(0);
-    expect(out).toContain("実行中 0/3　待ち 0");
+    expect(out).toContain("Running 0/3　waiting 0");
   });
 
   it("keeps the last screen and one line of the error while the record cannot be read", async () => {
@@ -116,7 +175,8 @@ describe("the dashboard", () => {
       progress([], { out: (text) => shown.push(text) }, { now: () => Date.parse("2026-12-04T10:00:00"), sleep }),
     ).rejects.toThrow("enough");
     expect(shown).toHaveLength(2);
-    expect(shown[1].split("読み取りに失敗しました")).toHaveLength(2);
+    expect(shown[1].split("Could not read dashboard")).toHaveLength(2);
+    expect(shown[1]).toContain("not a database");
     expect(shown[1].startsWith(shown[0])).toBe(true);
   });
 

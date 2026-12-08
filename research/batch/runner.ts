@@ -177,11 +177,42 @@ const newTab = (label: string) => {
 };
 const inCheckout = () => ["--cwd", process.cwd(), "--no-focus"];
 
-/** Opens the machine's dashboard (research/progress.ts) in a tab of its own, which stays when the batch ends. */
+/** Opens the machine's dashboard (research/progress.ts), which stays when the batch ends. */
 export function openDashboard(registry: string, deps: Deps): void {
-  const pane = paneId(deps.herdr(newTab("dashboard")), "root_pane");
+  const requestingPane = process.env.HERDR_PANE_ID;
+  const split = (from: string, direction: string) =>
+    paneId(deps.herdr(["pane", "split", from, "--direction", direction, ...inCheckout()]), "pane");
   const command = ["env", `WEBHAND_RESEARCH_BATCHES=${registry}`, "node", "research/progress.ts"];
-  deps.herdr(["pane", "run", pane, command.map(quote).join(" ")]);
+  const run = (pane: string) => deps.herdr(["pane", "run", pane, command.map(quote).join(" ")]);
+  if (requestingPane) {
+    const created: string[] = [];
+    try {
+      const lower = split(requestingPane, "down");
+      created.push(lower);
+      const bottomRight = split(lower, "right");
+      created.push(bottomRight);
+      run(bottomRight);
+    } catch (error) {
+      for (const pane of created.reverse()) {
+        try {
+          deps.herdr(["pane", "close", pane]);
+        } catch (cleanupError) {
+          try {
+            deps.out(
+              `WARNING: could not close dashboard pane ${pane}: ${
+                cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+              }`,
+            );
+          } catch {
+            // Keep the original split/run error even if the warning cannot be written.
+          }
+        }
+      }
+      throw error;
+    }
+    return;
+  }
+  run(paneId(deps.herdr(newTab("dashboard")), "root_pane"));
 }
 
 /**
