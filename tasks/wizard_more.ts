@@ -2,8 +2,7 @@
  * Finish a two-step form whose Next button is enabled by a box under a collapsed section.
  *
  * Next stays disabled until a name is typed and Send me a confirmation first (under More options) is ticked.
- * The goal does not say so. For the learning A/B: a fact of the service (open More options and tick it) against
- * none. No network.
+ * The GOAL explicitly tells the agent to select this option. No network.
  */
 
 import { join } from "node:path";
@@ -13,7 +12,7 @@ import type { Verdict } from "../src/core/types.ts";
 import type { ScriptStep } from "../src/policies/scripted.ts";
 
 export const GOAL =
-  "On the Fieldnote alerts page, create an alert named Weekly report. Stop when Alert created is shown.";
+  "On the Fieldnote alerts page, open More options, select Send me a confirmation first, and create an alert named Weekly report. Stop when Alert created is shown.";
 
 export const SCRIPT: ScriptStep[] = [
   { operation: "TYPE_TEXT", label: "Alert name", text: "Weekly report" },
