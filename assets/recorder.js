@@ -79,6 +79,8 @@
       id: 0, x: window.scrollX, y: window.scrollY,
       viewport_width: document.documentElement.clientWidth, viewport_height: document.documentElement.clientHeight,
       content_width: root.scrollWidth, content_height: root.scrollHeight,
+      rect_left: 0, rect_top: 0,
+      rect_width: document.documentElement.clientWidth, rect_height: document.documentElement.clientHeight,
     }];
     const visit = parent => {
       if (regions.length >= MAX_SCROLL_REGIONS) return;
@@ -88,10 +90,12 @@
         const scrollableX = /^(auto|scroll|overlay)$/.test(style.overflowX) && element.scrollWidth > element.clientWidth;
         const scrollableY = /^(auto|scroll|overlay)$/.test(style.overflowY) && element.scrollHeight > element.clientHeight;
         if (scrollableX || scrollableY) {
+          const rect = element.getBoundingClientRect();
           regions.push({
             id: regions.length, x: element.scrollLeft, y: element.scrollTop,
             viewport_width: element.clientWidth, viewport_height: element.clientHeight,
             content_width: element.scrollWidth, content_height: element.scrollHeight,
+            rect_left: rect.left, rect_top: rect.top, rect_width: rect.width, rect_height: rect.height,
           });
         }
         if (element.shadowRoot) visit(element.shadowRoot);

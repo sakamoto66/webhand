@@ -328,11 +328,47 @@ test("actions include bounded numeric scroll ranges for nested scrollers only", 
   const step = actions().steps.find((event) => event.label === "Observe");
   const metadata = step.scroll as Record<string, number>[];
   expect(metadata).toHaveLength(3);
-  expect(metadata[0]).toMatchObject({ id: 0 });
-  expect(metadata[1]).toMatchObject({ id: 1, y: 20 });
-  expect(metadata[2]).toMatchObject({ id: 2, y: 210, viewport_width: 165, viewport_height: 75, content_width: 330 });
+  expect(metadata[0]).toMatchObject({
+    id: 0,
+    rect_left: 0,
+    rect_top: 0,
+    rect_width: metadata[0].viewport_width,
+    rect_height: metadata[0].viewport_height,
+  });
+  expect(metadata[1]).toMatchObject({
+    id: 1,
+    x: 0,
+    y: 20,
+    rect_left: 8,
+    rect_top: 8,
+    rect_width: 240,
+    rect_height: 150,
+  });
+  expect(metadata[2]).toMatchObject({
+    id: 2,
+    y: 210,
+    viewport_width: 165,
+    viewport_height: 75,
+    content_width: 330,
+    rect_left: 8,
+    rect_top: 28,
+    rect_width: 180,
+    rect_height: 90,
+  });
   expect(metadata[2].content_height).toBeGreaterThan(metadata[2].viewport_height);
-  const fields = ["id", "x", "y", "viewport_width", "viewport_height", "content_width", "content_height"];
+  const fields = [
+    "id",
+    "x",
+    "y",
+    "viewport_width",
+    "viewport_height",
+    "content_width",
+    "content_height",
+    "rect_left",
+    "rect_top",
+    "rect_width",
+    "rect_height",
+  ];
   for (const region of metadata) {
     expect(Object.keys(region).every((key) => fields.includes(key))).toBe(true);
     expect(Object.values(region).every((value) => typeof value === "number")).toBe(true);
@@ -358,7 +394,7 @@ test("actions record numeric scroll metadata for scrollers inside open shadow ro
   const metadata = step.scroll as Record<string, number>[];
   expect(metadata).toHaveLength(2);
   expect(metadata[0]).toMatchObject({ id: 0 });
-  expect(metadata[1]).toMatchObject({ id: 1, y: 210 });
+  expect(metadata[1]).toMatchObject({ id: 1, y: 210, rect_left: 8, rect_top: 8, rect_width: 180, rect_height: 100 });
   expect(metadata[1].viewport_height).toBeGreaterThan(0);
   expect(metadata[1].content_height).toBeGreaterThan(metadata[1].viewport_height);
   expect(Object.values(metadata[1]).every((value) => typeof value === "number")).toBe(true);
@@ -390,51 +426,42 @@ test("a forged outline keeps only typed fields", () => {
 
 test("forged scroll metadata is bounded and keeps only valid numeric fields", () => {
   expect(demo.scrollMetadata("x")).toEqual([]);
+  const valid = {
+    x: 1,
+    y: 2,
+    viewport_width: 3,
+    viewport_height: 4,
+    content_width: 5,
+    content_height: 6,
+    rect_left: 7,
+    rect_top: 8,
+    rect_width: 9,
+    rect_height: 10,
+  };
   expect(
     demo.scrollMetadata([
-      { id: 0, x: 1, y: 2, viewport_width: 3, viewport_height: 4, content_width: 5, content_height: 6, text: SECRET },
-      { id: 1, x: "7", y: 2, viewport_width: 3, viewport_height: 4, content_width: 5, content_height: 6 },
+      { id: 0, ...valid, text: SECRET, selector: SECRET, label: SECRET, screenshot: SECRET },
+      { id: 1, ...valid, x: "7" },
       {
         id: 2,
-        x: 1,
+        ...valid,
         y: Number.POSITIVE_INFINITY,
-        viewport_width: 3,
-        viewport_height: 4,
-        content_width: 5,
-        content_height: 6,
       },
-      { id: -1, x: 1, y: 2, viewport_width: 3, viewport_height: 4, content_width: 5, content_height: 6 },
-      { id: 4, x: 1, y: 2, viewport_width: -3, viewport_height: 4, content_width: 5, content_height: 6 },
-      {
-        id: 5,
-        x: 10_000_001,
-        y: 2,
-        viewport_width: 3,
-        viewport_height: 4,
-        content_width: 5,
-        content_height: 6,
-      },
-      {
-        id: 6,
-        x: 1,
-        y: 2,
-        viewport_width: 3,
-        viewport_height: 4,
-        content_width: 10_000_001,
-        content_height: 6,
-      },
+      { id: -1, ...valid },
+      { id: 4, ...valid, viewport_width: -3 },
+      { id: 5, ...valid, x: 10_000_001 },
+      { id: 6, ...valid, content_width: 10_000_001 },
+      { id: 7, ...valid, rect_left: "7" },
+      { id: 8, ...valid, rect_top: Number.NEGATIVE_INFINITY },
+      { id: 9, ...valid, rect_width: -1 },
+      { id: 10, ...valid, rect_height: 10_000_001 },
     ]),
-  ).toEqual([{ id: 0, x: 1, y: 2, viewport_width: 3, viewport_height: 4, content_width: 5, content_height: 6 }]);
+  ).toEqual([{ id: 0, ...valid }]);
   expect(
     demo.scrollMetadata(
       Array.from({ length: 60 }, (_, id) => ({
         id,
-        x: 0,
-        y: 0,
-        viewport_width: 1,
-        viewport_height: 1,
-        content_width: 1,
-        content_height: 1,
+        ...valid,
       })),
     ),
   ).toHaveLength(50);

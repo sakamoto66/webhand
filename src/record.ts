@@ -21,7 +21,19 @@ export const REGION_FIELDS: Record<string, "str" | "int"> = {
   actions: "int",
   offscreen_actions: "int",
 };
-const SCROLL_FIELDS = ["id", "x", "y", "viewport_width", "viewport_height", "content_width", "content_height"] as const;
+const SCROLL_FIELDS = [
+  "id",
+  "x",
+  "y",
+  "viewport_width",
+  "viewport_height",
+  "content_width",
+  "content_height",
+  "rect_left",
+  "rect_top",
+  "rect_width",
+  "rect_height",
+] as const;
 
 function clip(value: unknown): unknown {
   return typeof value === "string" ? [...value].slice(0, 2000).join("") : value;
@@ -60,7 +72,7 @@ export function scrollMetadata(regions: unknown): Record<string, number>[] {
         valid = false;
         break;
       }
-      if (key.startsWith("viewport_") || key.startsWith("content_")) {
+      if (key.startsWith("viewport_") || key.startsWith("content_") || key === "rect_width" || key === "rect_height") {
         if (value < 0) {
           valid = false;
           break;
