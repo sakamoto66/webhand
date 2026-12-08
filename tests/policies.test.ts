@@ -935,6 +935,10 @@ test("buildQuestions explains observed nested scroll controls and preserves docu
   // biome-ignore lint/suspicious/noExplicitAny: inspecting question structure.
   const [questions] = buildQuestions(PLAN, targets, controls, new Map()) as [any, unknown];
   expect(questions.operation.instructions.rules).toContain(NESTED_SCROLL_RULES);
+  expect(NESTED_SCROLL_RULES).toContain("evidence links the");
+  expect(NESTED_SCROLL_RULES).toContain("that specific scrollable region");
+  expect(NESTED_SCROLL_RULES).toContain('kind="missing" or page_changed=false alone');
+  expect(NESTED_SCROLL_RULES).toContain("Use SCROLL_DOWN for\ndocument scrolling");
   expect(questions.operation.criteria.SCROLL_AREA_2_DOWN).toContain(
     "Scroll area 2 down 560 CSS px (x=24, y=140, w=512, h=120)",
   );

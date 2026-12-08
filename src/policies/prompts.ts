@@ -72,9 +72,11 @@ step is on another tab, for example the page a click just opened. Do not switch 
 
 /** Added to NEXT_ACTION when one or more observed scrollable regions are offered. */
 export const NESTED_SCROLL_RULES = `SCROLL_AREA_n_DOWN and SCROLL_AREA_n_UP scroll an observed scrollable region inside the page (not the whole document).
-When needed content or a disabled/missing control is inside or unlocked by a scrollable region, or after a recent
-kind="missing" or page_changed=false on this unchanged page, choose an offered SCROLL_AREA_n_DOWN or SCROLL_AREA_n_UP
-operation instead of repeating CLICK with NOT_VISIBLE. Do not scroll back and forth.`;
+Use an offered nested-scroll operation only when observed page, region, or disabled-control evidence links the
+needed content or control to that specific scrollable region. A recent kind="missing" or page_changed=false alone
+does not show that any offered region is relevant. When evidence links the target to a region, choose its offered
+SCROLL_AREA_n_DOWN or SCROLL_AREA_n_UP operation instead of repeating CLICK with NOT_VISIBLE. Use SCROLL_DOWN for
+document scrolling, not an offered nested-scroll operation. Do not scroll back and forth.`;
 
 /** Added to NEXT_ACTION when a comparison found the best item in this attempt. */
 export const COMPARED_RULES = `plan.compared names the item that best meets the host agent's criterion, found by scrolling
