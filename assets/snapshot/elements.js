@@ -55,7 +55,8 @@
   const TABLE_SELECTOR = 'table,[role="table"],[role="grid"]';
   const ROW_SELECTOR = 'tr,[role="row"]';
   const CELL_SELECTOR = 'td,th,[role="cell"],[role="gridcell"],[role="columnheader"],[role="rowheader"]';
-  const SKIP_HEADER_TAGS = new Set(["INPUT", "SELECT", "TEXTAREA", "SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]);
+  const NON_CONTENT_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]);
+  const SKIP_HEADER_TAGS = new Set(["INPUT", "SELECT", "TEXTAREA", ...NON_CONTENT_TAGS]);
 
   const visibleText = (root) => {
     const collect = (node) => {
@@ -105,7 +106,7 @@
 
   // A simplified accessible name computation. `seen` stops reference cycles.
   const accessibleName = (element, seen = new Set()) => {
-    if (!element || seen.has(element)) return "";
+    if (!element || seen.has(element) || NON_CONTENT_TAGS.has(element.tagName)) return "";
     seen.add(element);
     const nameOf = (node) => accessibleName(node, seen);
 
@@ -131,10 +132,16 @@
       const content = flatChildren(element)
         .map((child) => {
           if (child.nodeType === Node.TEXT_NODE) return child.textContent;
-          if (child.nodeType === Node.ELEMENT_NODE && child.getAttribute("aria-hidden") !== "true")
+          if (
+            child.nodeType === Node.ELEMENT_NODE &&
+            !NON_CONTENT_TAGS.has(child.tagName) &&
+            child.getAttribute("aria-hidden") !== "true"
+          ) {
             return nameOf(child);
+          }
           return "";
         })
+        .filter(Boolean)
         .join(" ")
         .trim();
       if (content) return content;
