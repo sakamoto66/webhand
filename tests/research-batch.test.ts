@@ -4,7 +4,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reply } from "../research/auto-answer.ts";
 import piDeny from "../research/batch/agents/pi-deny.ts";
 import { register } from "../research/batch/registry.ts";
@@ -158,6 +158,8 @@ function fake(verified: Record<string, boolean>, status = "idle") {
 const args = (out: string, ...more: string[]) => ["--tasks", "hotel_filter", "--model", "m", "--out", out, ...more];
 
 describe("research/batch.ts", () => {
+  beforeEach(() => vi.stubEnv("HERDR_PANE_ID", ""));
+
   it("records one line per run, counts each message once, and closes only its own pane", async () => {
     const out = tmpPath();
     const herdr = fake({ hotel_filter: true });
@@ -854,6 +856,7 @@ describe("research/batch.ts", () => {
 
   it("opens the dashboard and one tab for the batch, in the workspace it was started from", async () => {
     vi.stubEnv("HERDR_WORKSPACE_ID", "w9");
+    vi.stubEnv("HERDR_PANE_ID", "");
     const herdr = fake({ hotel_filter: true });
     await batch(args(tmpPath()), herdr.deps);
     const created = herdr.calls.filter((call) => call[1] === "create");
@@ -861,6 +864,22 @@ describe("research/batch.ts", () => {
       ["tab", "create", "--workspace", "w9", "--label", "dashboard"],
       ["tab", "create", "--workspace", "w9", "--label", expect.stringMatching(/^batch /)],
     ]);
+    vi.unstubAllEnvs();
+  });
+
+  it("splits the dashboard down then right from the requesting pane without creating a dashboard tab", async () => {
+    vi.stubEnv("HERDR_PANE_ID", "requester");
+    const herdr = fake({ hotel_filter: true });
+    await batch(args(tmpPath()), herdr.deps);
+    const splits = herdr.calls.filter((call) => call[1] === "split");
+    expect(splits.slice(0, 2)).toEqual([
+      ["pane", "split", "requester", "--direction", "down", "--cwd", process.cwd(), "--no-focus"],
+      ["pane", "split", "p1", "--direction", "right", "--cwd", process.cwd(), "--no-focus"],
+    ]);
+    const tabs = herdr.calls.filter((call) => call[1] === "create");
+    expect(tabs.some((call) => call.includes("dashboard"))).toBe(false);
+    expect(tabs.some((call) => call.some((value) => value.startsWith("batch ")))).toBe(true);
+    expect(herdr.calls.find((call) => call[1] === "run" && call[3].includes("research/progress.ts"))?.[2]).toBe("p2");
     vi.unstubAllEnvs();
   });
 
