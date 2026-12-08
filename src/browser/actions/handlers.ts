@@ -4,6 +4,7 @@ import { sleep } from "../../core/format.ts";
 import { type Action, MutationUncertain, type Page, PolicyError, StalePage } from "../../core/types.ts";
 import { frameOf } from "../frames.ts";
 import { IS_FOCUSED, REVEAL, SELECT_OPTION } from "../scripts/index.ts";
+import { scrollElementExpression } from "../scroll-element.ts";
 import type { ActionContext } from "./context.ts";
 import { frameClick, frameFill, frameHover } from "./in-frame.ts";
 import { type ClickPoint, resolveClickTarget } from "./target.ts";
@@ -83,6 +84,19 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
       });
     },
   },
+  scroll_element: {
+    mutates: true,
+    async run(ctx, action) {
+      let result: unknown;
+      try {
+        result = await ctx.evaluateFor(action.node, scrollElementExpression(action));
+      } catch {
+        throw new MutationUncertain("Nested scroll was interrupted");
+      }
+      if (result === "stale") throw new StalePage("Nested scroll target changed since observation", ["scroll_target"]);
+      if (result !== true) throw new MutationUncertain("Nested scroll was not confirmed");
+    },
+  },
   select: {
     mutates: true,
     needsTarget: true,
@@ -158,6 +172,7 @@ export async function dispatchAction(
     await handler.run(ctx, action, page, text, point);
   } catch (error) {
     if (error instanceof MutationUncertain) throw error;
+    if (kind === "scroll_element" && error instanceof StalePage) throw error;
     throw new MutationUncertain(`${kind} was interrupted`);
   }
   await handler.afterRun?.(ctx);

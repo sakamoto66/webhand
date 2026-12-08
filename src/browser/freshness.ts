@@ -6,6 +6,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Action, Page } from "../core/types.ts";
 import { frameOf } from "./frames.ts";
+import { scrollStateExpression } from "./scroll-element.ts";
 import { MARKER } from "./snapshot.ts";
 
 // The parts of the freshness keys in snapshot (viewportKey, pageKey, guard, marker), by position.
@@ -42,6 +43,12 @@ export interface FreshnessEvaluator {
 }
 
 async function differingParts(ctx: FreshnessEvaluator, page: Page, action: Action | null): Promise<string[]> {
+  if (action?.kind === "scroll_element") {
+    if (!Number.isInteger(action.node)) return ["scroll_target_unknown"];
+    const current = await ctx.evaluateFor(action.node, scrollStateExpression(action.node));
+    if (current === null) return ["scroll_target"];
+    return isDeepStrictEqual(current, action.target_state) ? [] : ["scroll_target"];
+  }
   // Typing is checked against its field too, not against the whole viewport's text.
   const targeted = ["click", "hover", "select", "reveal", "upload", "fill"];
   if (action !== null && targeted.includes(action.kind)) {

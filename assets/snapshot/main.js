@@ -5,6 +5,7 @@
   const el = mods.elements(C, dom);
   const fresh = mods.freshness(C, nodes, dom, el);
   const reg = mods.regions(view, C, dom, el);
+  const scrolls = mods.scrolls(C, nodes, dom, el, reg);
   const readMod = mods.readLayer(view, C, dom, el, reg);
   const actMod = mods.actions(C, nodes, dom, el, reg);
 
@@ -80,9 +81,9 @@
     action.region = actionRegions.get(action).key;
   }
 
-  chosen = [...chosen, ...beyondKept];
+  chosen = [...chosen, ...beyondKept, ...scrolls.collect()];
   chosen.forEach((action, index) => {
-    action.id = `e${index + 1}`;
+    if (!action.id) action.id = `e${index + 1}`;
   });
   if (scrollY + innerHeight < height - 2) {
     chosen.push({ id: "scroll_down", kind: "scroll", label: "Scroll down", delta: C.SCROLL_STEP });

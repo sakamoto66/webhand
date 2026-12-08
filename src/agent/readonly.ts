@@ -12,7 +12,7 @@ export interface ReadOnly {
   allow: string[];
 }
 
-const PASSIVE_KINDS = new Set(["tab", "scroll", "wait", "reveal", "hover"]);
+const PASSIVE_KINDS = new Set(["tab", "scroll", "scroll_element", "wait", "reveal", "hover"]);
 
 /**
  * The session's read-only rule, or null. A button is allowed only by --allow-control: the --more control gets

@@ -60,7 +60,7 @@ function actionLooping(history: HistoryEntry[], attempt = 1): boolean {
 }
 
 /** Kinds where two consecutive identical no-ops cannot be a stateful counter (unlike local clicks such as Add guest). */
-const NOOP_REPEAT_KINDS = new Set(["hover", "scroll"]);
+const NOOP_REPEAT_KINDS = new Set(["hover", "scroll", "scroll_element"]);
 
 /** v2: the exact same hover/scroll action ran twice in a row on the same URL without changing the page. */
 function repeatedNoEffect(history: HistoryEntry[], attempt = 1): boolean {

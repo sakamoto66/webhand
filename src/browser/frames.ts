@@ -207,7 +207,7 @@ export class FrameRegistry {
       markers[String(no)] = inner.marker;
       Object.assign(state.guards, inner.guards);
       for (const action of inner.actions) {
-        if (["scroll", "wait", "tab"].includes(action.kind)) continue;
+        if (["scroll", "scroll_element", "wait", "tab"].includes(action.kind)) continue;
         added.push({ ...action, frame: no, region: `frame_${no}` });
       }
       const text = String(inner.text ?? "")
