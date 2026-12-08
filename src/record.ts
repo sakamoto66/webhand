@@ -12,6 +12,8 @@ const RECORDER = asset("recorder.js").replaceAll("__SNAPSHOT__", () => READ_STAT
 const FIELDS = ["change", "operation", "role", "label", "value", "checked", "reason", "url", "title", "text", "region"];
 const KINDS = new Set(["action", "page", "unsupported", "tab"]);
 const MAX_REGIONS = 60;
+const MAX_SCROLL_REGIONS = 50;
+const MAX_SCROLL_VALUE = 10_000_000;
 export const REGION_FIELDS: Record<string, "str" | "int"> = {
   key: "str",
   position: "str",
@@ -19,6 +21,19 @@ export const REGION_FIELDS: Record<string, "str" | "int"> = {
   actions: "int",
   offscreen_actions: "int",
 };
+const SCROLL_FIELDS = [
+  "id",
+  "x",
+  "y",
+  "viewport_width",
+  "viewport_height",
+  "content_width",
+  "content_height",
+  "rect_left",
+  "rect_top",
+  "rect_width",
+  "rect_height",
+] as const;
 
 function clip(value: unknown): unknown {
   return typeof value === "string" ? [...value].slice(0, 2000).join("") : value;
@@ -37,6 +52,35 @@ export function outline(regions: unknown): Record<string, unknown>[] {
       if (kind === "int" && Number.isInteger(value)) fields[key] = value;
     }
     kept.push(fields);
+  }
+  return kept;
+}
+
+/** Bounded numeric scroll state from the page. Binding data is untrusted. */
+export function scrollMetadata(regions: unknown): Record<string, number>[] {
+  if (!Array.isArray(regions)) return [];
+  const kept: Record<string, number>[] = [];
+  for (const region of regions.slice(0, MAX_SCROLL_REGIONS)) {
+    if (region === null || typeof region !== "object" || Array.isArray(region)) continue;
+    const data = region as Record<string, unknown>;
+    if (!Number.isInteger(data.id) || (data.id as number) < 0 || (data.id as number) >= MAX_SCROLL_REGIONS) continue;
+    const fields: Record<string, number> = { id: data.id as number };
+    let valid = true;
+    for (const key of SCROLL_FIELDS.slice(1)) {
+      const value = data[key];
+      if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > MAX_SCROLL_VALUE) {
+        valid = false;
+        break;
+      }
+      if (key.startsWith("viewport_") || key.startsWith("content_") || key === "rect_width" || key === "rect_height") {
+        if (value < 0) {
+          valid = false;
+          break;
+        }
+      }
+      fields[key] = value;
+    }
+    if (valid) kept.push(fields);
   }
   return kept;
 }
@@ -65,6 +109,7 @@ export async function record(
     const fields: Record<string, unknown> = {};
     for (const key of FIELDS) if (key in data) fields[key] = clip(data[key]);
     if (data.kind === "page") fields.regions = outline(data.regions);
+    if (data.kind === "action") fields.scroll = scrollMetadata(data.scroll);
     write(data.kind, fields);
   };
 

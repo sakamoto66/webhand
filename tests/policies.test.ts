@@ -24,6 +24,7 @@ import {
   COMPARED_RULES,
   ESCALATE_RULES,
   INSTRUCTION_RULES,
+  NESTED_SCROLL_RULES,
   NEXT_ACTION_WHOLE,
   OFFSCREEN_TABLES_RULES,
   TARGET,
@@ -901,4 +902,118 @@ test("modelState omits null text and current-page url in action_history while pr
     { attempt: 1, action: "Go", kind: "click", page_changed: true },
     { attempt: 1, action: "City", kind: "fill", text: "Lisbon", url: "http://local/other", page_changed: false },
   ]);
+});
+
+test("buildQuestions explains observed nested scroll controls and preserves document scroll", () => {
+  const page: Page = {
+    url: "http://local/terms",
+    title: "Checkout",
+    text: "Terms of sale",
+    actions: [
+      { id: "e1", kind: "click", node: 1, role: "button", label: "Help" },
+      {
+        id: "scroll_area_2_down",
+        kind: "scroll_element",
+        node: 2,
+        scroll_id: 2,
+        delta: 560,
+        label: "Scroll area 2 down 560 CSS px (x=24, y=140, w=512, h=120)",
+      },
+      {
+        id: "scroll_area_2_up",
+        kind: "scroll_element",
+        node: 2,
+        scroll_id: 2,
+        delta: -560,
+        label: "Scroll area 2 up 560 CSS px (x=24, y=140, w=512, h=120)",
+      },
+      { id: "scroll_down", kind: "scroll", label: "Scroll down", delta: 560 },
+    ],
+  };
+
+  const [, targets, controls] = actionSpace(page.actions);
+  // biome-ignore lint/suspicious/noExplicitAny: inspecting question structure.
+  const [questions] = buildQuestions(PLAN, targets, controls, new Map()) as [any, unknown];
+  expect(questions.operation.instructions.rules).toContain(NESTED_SCROLL_RULES);
+  expect(NESTED_SCROLL_RULES).toContain("evidence links the");
+  expect(NESTED_SCROLL_RULES).toContain("that specific scrollable region");
+  expect(NESTED_SCROLL_RULES).toContain('kind="missing" or page_changed=false alone');
+  expect(NESTED_SCROLL_RULES).toContain("Use SCROLL_DOWN for\ndocument scrolling");
+  expect(questions.operation.criteria.SCROLL_AREA_2_DOWN).toContain(
+    "Scroll area 2 down 560 CSS px (x=24, y=140, w=512, h=120)",
+  );
+  expect(questions.operation.criteria.SCROLL_AREA_2_DOWN).toContain("scrollable region down");
+  expect(questions.operation.criteria.SCROLL_AREA_2_UP).toContain(
+    "Scroll area 2 up 560 CSS px (x=24, y=140, w=512, h=120)",
+  );
+  expect(questions.operation.criteria.SCROLL_AREA_2_UP).toContain("scrollable region up");
+  expect(questions.operation.criteria.SCROLL_DOWN).toBe("Scroll down");
+
+  const [, plainTargets, plainControls] = actionSpace(PAGE.actions);
+  // biome-ignore lint/suspicious/noExplicitAny: inspecting question structure.
+  const [plainQuestions] = buildQuestions(PLAN, plainTargets, plainControls, new Map()) as [any, unknown];
+  expect(plainQuestions.operation.instructions.rules).not.toContain(NESTED_SCROLL_RULES);
+});
+
+test("JevPolicy selects observed nested scroll controls and rejects unobserved scroll areas", async () => {
+  const scrollDown = {
+    id: "scroll_area_2_down",
+    kind: "scroll_element",
+    node: 2,
+    scroll_id: 2,
+    delta: 560,
+    label: "Scroll area 2 down 560 CSS px (x=24, y=140, w=512, h=120)",
+  };
+  const page: Page = {
+    url: "http://local/terms",
+    title: "Checkout",
+    text: "Terms of sale",
+    actions: [{ id: "e1", kind: "click", node: 1, role: "button", label: "Help" }, scrollDown],
+  };
+
+  const { policy, sent } = jevPolicy((request) => {
+    // biome-ignore lint/suspicious/noExplicitAny: inspect request criteria keys.
+    const ops = Object.keys((request as any).questions.operation.criteria);
+    return {
+      status: 200,
+      body: {
+        model: "jev-1",
+        usage: { input_tokens: 40, output_tokens: 5 },
+        answers: {
+          operation: {
+            choice: "SCROLL_AREA_2_DOWN",
+            confidence: 0.92,
+            probabilities: Object.fromEntries(ops.map((op) => [op, op === "SCROLL_AREA_2_DOWN" ? 1 : 0])),
+          },
+        },
+      },
+    };
+  });
+
+  const decision = await policy.choose(page, PLAN, []);
+  expect(decision.operation).toBe("SCROLL_AREA_2_DOWN");
+  expect(decision.action).toBe(scrollDown);
+  // biome-ignore lint/suspicious/noExplicitAny: inspect sent request body.
+  const sentOp = (sent[0].body as any).questions.operation;
+  expect(sentOp.instructions.rules).toContain(NESTED_SCROLL_RULES);
+  expect(sentOp.criteria.SCROLL_AREA_2_DOWN).toContain("scrollable region down");
+
+  for (const invalidOp of ["SCROLL_AREA_2_UP", "SCROLL_AREA_99_DOWN"]) {
+    expect(() => resolve(page, invalidOp, null)).toThrow(PolicyError);
+    const invalidPolicy = jevPolicy(() => ({
+      status: 200,
+      body: {
+        model: "jev-1",
+        usage: { input_tokens: 40, output_tokens: 5 },
+        answers: {
+          operation: {
+            choice: invalidOp,
+            confidence: 0.9,
+            probabilities: { [invalidOp]: 1 },
+          },
+        },
+      },
+    }));
+    await expect(invalidPolicy.policy.choose(page, PLAN, [])).rejects.toThrow(PolicyError);
+  }
 });

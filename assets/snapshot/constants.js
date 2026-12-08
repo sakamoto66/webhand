@@ -49,6 +49,7 @@
     // Elements beyond the viewport offered as they are, the nearest first.
     MAX_BEYOND: 200,
     SCROLL_STEP: 560,
+    MAX_SCROLL_AREAS: 50,
     MAX_REGIONS: 40,
     REGION_NAME_LIMIT: 40,
     FORMAT_HINT_LIMIT: 60,

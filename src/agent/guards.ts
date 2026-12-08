@@ -35,10 +35,25 @@ function sinceAnswer(history: HistoryEntry[], attempt: number): HistoryEntry[] {
 /** v2: back and forth scrolling (three round trips) with nothing else done between. Each scroll changes the page, so stuck() never sees it. */
 export function looping(history: HistoryEntry[], attempt = 1): boolean {
   const recent = sinceAnswer(history, attempt).slice(-6);
-  const scrolls = recent.map((h) => h.operation);
+  const scrolls = recent.map((entry) => {
+    if (entry.kind === "scroll") {
+      if (entry.operation === "SCROLL_DOWN") return { target: "document", direction: "DOWN" };
+      if (entry.operation === "SCROLL_UP") return { target: "document", direction: "UP" };
+    }
+    if (entry.kind === "scroll_element") {
+      const match = /^SCROLL_AREA_(\d+)_(UP|DOWN)$/.exec(String(entry.operation));
+      if (match) return { target: match[1], direction: match[2] };
+    }
+    return null;
+  });
   return (
     recent.length === 6 &&
-    scrolls.every((op, i) => (op === "SCROLL_DOWN" || op === "SCROLL_UP") && (i === 0 || op !== scrolls[i - 1]))
+    scrolls.every(
+      (scroll, i) =>
+        scroll !== null &&
+        scroll.target === scrolls[0]?.target &&
+        (i === 0 || scroll.direction !== scrolls[i - 1]?.direction),
+    )
   );
 }
 
@@ -60,7 +75,7 @@ function actionLooping(history: HistoryEntry[], attempt = 1): boolean {
 }
 
 /** Kinds where two consecutive identical no-ops cannot be a stateful counter (unlike local clicks such as Add guest). */
-const NOOP_REPEAT_KINDS = new Set(["hover", "scroll"]);
+const NOOP_REPEAT_KINDS = new Set(["hover", "scroll", "scroll_element"]);
 
 /** v2: the exact same hover/scroll action ran twice in a row on the same URL without changing the page. */
 function repeatedNoEffect(history: HistoryEntry[], attempt = 1): boolean {

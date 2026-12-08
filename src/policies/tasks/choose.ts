@@ -10,6 +10,7 @@ import {
   ESCALATE_RULES,
   FILE,
   INSTRUCTION_RULES,
+  NESTED_SCROLL_RULES,
   NEXT_ACTION_VISIBLE_FIRST,
   NEXT_ACTION_WHOLE,
   NOT_VISIBLE,
@@ -72,10 +73,16 @@ function planRules(plan: Plan): string[] {
   return [...(plan.compared ? [COMPARED_RULES] : []), ...(plan.instructions?.length ? [INSTRUCTION_RULES] : [])];
 }
 
+function controlHelp(action: Action): string {
+  if (action.kind !== "scroll_element") return action.label;
+  const direction = typeof action.delta === "number" && action.delta < 0 ? "up" : "down";
+  return `${action.label}. Scroll inside this scrollable region ${direction} to reveal hidden content or enable controls that require reading it.`;
+}
+
 function operationHelp(targets: Targets, controls: Controls): Record<string, string> {
   const operations: Record<string, string> = {};
   for (const key of targets.keys()) operations[key] = OPERATION_HELP[key];
-  for (const [key, value] of controls) operations[key] = value.label;
+  for (const [key, value] of controls) operations[key] = controlHelp(value);
   Object.assign(operations, TERMINAL_HELP);
   operations[ESCALATE] = ESCALATE_HELP;
   return operations;
@@ -125,11 +132,13 @@ export function chooseQuestions(
   }: ChooseOptions = {},
 ): [Record<string, unknown>, Record<string, string>] {
   const brief = taskBrief(plan);
+  const hasNestedScroll = [...controls.values()].some((action) => action.kind === "scroll_element");
   const rules = [
     visibleFirst ? NEXT_ACTION_VISIBLE_FIRST : NEXT_ACTION_WHOLE,
     ...(reading ? [READ_RULES_WHOLE] : []),
     ...(offscreenTables ? [OFFSCREEN_TABLES_RULES] : []),
     ...(tabbed ? [TAB_RULES] : []),
+    ...(hasNestedScroll ? [NESTED_SCROLL_RULES] : []),
     ...planRules(plan),
     ESCALATE_RULES,
   ].join("\n");

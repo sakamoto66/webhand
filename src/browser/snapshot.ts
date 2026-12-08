@@ -17,6 +17,7 @@ const SNAPSHOT_MODULES: [string, string][] = [
   ["elements", "snapshot/elements.js"],
   ["freshness", "snapshot/freshness.js"],
   ["regions", "snapshot/regions.js"],
+  ["scrolls", "snapshot/scrolls.js"],
   ["readLayer", "snapshot/read-layer.js"],
   ["actions", "snapshot/actions.js"],
 ];
