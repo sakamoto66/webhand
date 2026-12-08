@@ -213,14 +213,14 @@ describe("research/batches.ts", () => {
     const lines = batchReport([], registry);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatch(
-      /^#2 mixed {2}\d\d-\d\d \d\d:\d\d {2}claude\/haiku {2}4件 {2}OK 0 {2}NG 1 {2}未完了 1 {2}WebArena得点 1\/1 未採点1 {2}エラーで停止 {2}\//,
+      /^#2 mixed {2}\d\d-\d\d \d\d:\d\d {2}claude\/haiku {2}4件 {2}OK 0 {2}NG 1 {2}RUN_CLEAN 0\/0 {2}CLEAN_UNCHECKED 1 {2}未完了 1 {2}WebArena得点 1\/1 未採点1 {2}エラーで停止 {2}\//,
     );
-    expect(lines[1]).toContain("1件  OK 1  NG 0  未完了 0  WebArena得点 -  終了");
+    expect(lines[1]).toContain("1件  OK 1  NG 0  RUN_CLEAN 0/0  CLEAN_UNCHECKED 1  未完了 0  WebArena得点 -  終了");
     expect(batchReport(["--last", "1"], registry)).toHaveLength(1);
 
     const one = batchReport(["2"], registry);
     expect(one.slice(1).map((line) => line.trim().replace(/ +/g, " "))).toEqual([
-      "hotel_filter #1 NG end_reason=run_end status=done",
+      "hotel_filter #1 NG end_reason=run_end status=done run_clean=unchecked",
       "webarena_0 #1 得点OK end_reason=run_end status=done",
       "webarena_11 #1 未採点 end_reason=run_end status=done",
       "qty_stepper #1 未完了 実行せず",
@@ -253,7 +253,9 @@ describe("research/batches.ts", () => {
 
     const lines = batchReport([], registry);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/^#2 resumed .* 3件 {2}OK 1 {2}NG 1 {2}未完了 1 .* 終了 /);
+    expect(lines[0]).toMatch(
+      /^#2 resumed .* 3件 {2}OK 1 {2}NG 1 {2}RUN_CLEAN 0\/0 {2}CLEAN_UNCHECKED 2 {2}未完了 1 .* 終了 /,
+    );
     expect(batchReport(["2"], registry).join("\n")).not.toContain("claude/haiku end");
     // Either start's ID names the folder.
     expect(batchReport(["1"], registry)).toEqual(batchReport(["2"], registry));
@@ -282,13 +284,39 @@ describe("research/batches.ts", () => {
     expect(runs.filter((line) => line.endsWith("claude/haiku"))).toHaveLength(1);
   });
 
+  it("reports task verification separately from sessions that were not clean", () => {
+    const registry = join(tmpPath(), "b.db");
+    const batch = made(registry, "recovered", [plan("menu_invoice_moved", 1)], 1);
+    batch.line(0, false);
+    write(join(batch.out, "results.jsonl"), {
+      task: "menu_invoice_moved",
+      n: 1,
+      home: batch.homes[0],
+      verified: false,
+      status: "abandoned",
+      end_reason: "run_end",
+      sessions: [
+        { log: "preflight.jsonl", status: "abandoned", verified: false, actions: 0, run_end: true },
+        { log: "task.jsonl", status: "done", verified: true, actions: 6, run_end: true },
+      ],
+    });
+    batch.batch.end("finished");
+
+    const [folder] = batchReport([], registry);
+    const [, run] = batchReport(["1"], registry);
+    expect(folder).toContain("OK 1  NG 0  RUN_CLEAN 0/1  CLEAN_UNCHECKED 0");
+    expect(run).toContain("OK    end_reason=run_end status=abandoned run_clean=false");
+  });
+
   it("says when a batch's results are gone, and refuses an unknown ID", () => {
     const registry = join(tmpPath(), "b.db");
     const gone = made(registry, "gone", [plan("hotel_filter", 1)], 1);
     gone.line(0, true);
     gone.batch.end("finished");
     rmSync(gone.out, { recursive: true });
-    expect(batchReport([], registry)[0]).toContain("OK 0  NG 0  未完了 1  WebArena得点 -  終了（結果ファイルなし）");
+    expect(batchReport([], registry)[0]).toContain(
+      "OK 0  NG 0  RUN_CLEAN 0/0  CLEAN_UNCHECKED 0  未完了 1  WebArena得点 -  終了（結果ファイルなし）",
+    );
     expect(() => batchReport(["9"], registry)).toThrow("No batch 9");
     expect(() => batchReport(["--last", "0"], registry)).toThrow("usage:");
   });

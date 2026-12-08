@@ -1,12 +1,13 @@
 /**
  * How a recorded batch's runs came out, from its results.jsonl: a run has the line written from its home. OK and NG are
- * for tasks/ runs, by verify() alone; a WebArena run is counted by its eval score, apart.
+ * for tasks/ runs, from a successful verifier in the row or any recorded task session; WebArena uses its eval score.
  */
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { scoreOf } from "../progress/board.ts";
 import type { BatchRecord, RunRecord } from "./registry.ts";
+import { runCleanOf, taskVerifiedOf } from "./sessions.ts";
 import { jsonLines } from "./shared.ts";
 import type { Json } from "./types.ts";
 
@@ -21,6 +22,8 @@ export interface Outcome {
   /** The host and model that made it, or were to. */
   host: string;
   result: Result;
+  /** Whether every recorded task session ended done and verified; null when session logs were not read. */
+  clean: boolean | null;
   /** The run's line of results.jsonl. */
   row: Json;
 }
@@ -32,6 +35,9 @@ export interface Summary {
   done: number;
   ok: number;
   ng: number;
+  clean: number;
+  cleanChecked: number;
+  cleanUnchecked: number;
   webarena: { ok: number; ng: number; unscored: number };
   /** Set when runs are done but results.jsonl is not there any more. */
   missing: boolean;
@@ -42,10 +48,15 @@ export const webarenaDir = (out: string, task: string): string => join(out, task
 
 function resultOf(out: string, run: RunRecord, row: Json): Result {
   if (!row) return "none";
-  if (run.kind !== "webarena") return row.verified === true ? "ok" : "ng";
+  if (run.kind !== "webarena") return taskVerifiedOf(row) === true ? "ok" : "ng";
   const score = scoreOf(webarenaDir(out, run.task));
   if (!score || (score.score === null && score.status === null)) return "unscored";
   return score.status === "success" || (score.status === null && score.score === 1) ? "scored_ok" : "scored_ng";
+}
+
+function cleanOf(run: RunRecord, row: Json): boolean | null {
+  if (!row || run.kind === "webarena") return null;
+  return runCleanOf(row);
 }
 
 const outcomesOf = (batch: BatchRecord): Outcome[] => {
@@ -53,7 +64,7 @@ const outcomesOf = (batch: BatchRecord): Outcome[] => {
   const host = `${batch.agent}/${batch.model ?? "-"}`;
   return batch.runs.map((run) => {
     const row = (run.home && lines.get(run.home)) || null;
-    return { run, host, row, result: resultOf(batch.out, run, row) };
+    return { run, host, row, result: resultOf(batch.out, run, row), clean: cleanOf(run, row) };
   });
 };
 
@@ -73,12 +84,16 @@ export function summarize(...starts: BatchRecord[]): Summary {
     return true;
   });
   const count = (result: Result) => outcomes.filter((one) => one.result === result).length;
+  const cleanChecked = outcomes.filter((one) => one.clean !== null);
   return {
     outcomes,
     total: outcomes.length,
     done: outcomes.length - count("none"),
     ok: count("ok"),
     ng: count("ng"),
+    clean: cleanChecked.filter((one) => one.clean === true).length,
+    cleanChecked: cleanChecked.length,
+    cleanUnchecked: outcomes.filter((one) => one.row && one.run.kind !== "webarena" && one.clean === null).length,
     webarena: { ok: count("scored_ok"), ng: count("scored_ng"), unscored: count("unscored") },
     missing: starts.some(
       (batch) => batch.runs.some((run) => run.state === "done") && !existsSync(join(batch.out, "results.jsonl")),

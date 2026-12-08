@@ -1,6 +1,6 @@
 /**
  * Every task session of a run, recorded beside the one that gave the row its result: a host can start another after
- * finish, even after its line was written and its pane closed. Nothing here decides verified, status, attempts or log.
+ * finish, even after its line was written and its pane closed. Derived metrics below do not change the result row.
  * Research tasks only: a WebArena task appends to one log in the batch's out folder, not in the run's home.
  */
 
@@ -29,6 +29,34 @@ export function readSessions(home: string, task: string): Session[] {
       run_end: Boolean(end),
     };
   });
+}
+
+/** A task is verified when its primary result or any recorded task session passes verify(). */
+export function taskVerifiedOf(row: Json): boolean | null {
+  const sessions = Array.isArray(row.sessions) ? (row.sessions as Session[]) : [];
+  if (row.verified === true || sessions.some((one) => one.run_end && one.verified === true)) return true;
+  if (row.verified === false || sessions.some((one) => one.verified === false)) return false;
+  return null;
+}
+
+/** Clean only when every recorded session ended done and passed verify(); null means sessions were not read. */
+export function runCleanOf(row: Json): boolean | null {
+  if (!Array.isArray(row.sessions) || row.sessions.length === 0) return null;
+  return row.sessions.every((one: Session) => one.run_end && one.status === "done" && one.verified === true);
+}
+
+export function runCleanLines(rows: Json[]): string[] {
+  const checked = rows.filter((row) => runCleanOf(row) !== null);
+  const clean = checked.filter((row) => runCleanOf(row) === true).length;
+  const unchecked = rows.length - checked.length;
+  const unclean = rows.filter((row) => runCleanOf(row) === false);
+  return [
+    `RUN_CLEAN ${clean}/${checked.length} (all sessions ended done and verified)`,
+    `RUN_CLEAN_UNCHECKED ${unchecked}/${rows.length}`,
+    ...(unclean.length
+      ? [`RUN_NOT_CLEAN ${unclean.length}: ${unclean.map((row) => `${row.task} #${row.n}`).join(", ")}`]
+      : []),
+  ];
 }
 
 const homeName = (log: string) => basename(dirname(dirname(dirname(log))));
@@ -127,7 +155,8 @@ export function multiSessionLines(rows: Json[]): string[] {
     `MULTI_SESSION ${multi.length}/${read.length} (runs with 2+ task sessions / runs with a session log read)`,
     ...multi.map(
       (row) =>
-        `  ${row.task} #${row.n} ${row.model} verified=${row.verified}: ${row.sessions.map(describe).join(" | ")}`,
+        `  ${row.task} #${row.n} ${row.model} task_verified=${taskVerifiedOf(row)} run_clean=${runCleanOf(row)}: ` +
+        row.sessions.map(describe).join(" | "),
     ),
     ...(unchecked > 0 ? [`SESSIONS_UNCHECKED ${unchecked} run(s): no session log read`] : []),
   ];

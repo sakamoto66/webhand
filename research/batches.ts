@@ -1,7 +1,8 @@
 /**
- * OK and NG of the latest batches, from the batch registry and each batch's results.jsonl. Reads only. Not shipped.
+ * Task verification and session health of the latest batches, from the batch registry and results.jsonl. Reads only.
  * `node research/batches.ts [--last N]` lists one line per batch; `node research/batches.ts ID` one line per run.
- * OK counts tasks/ runs whose verify() was true, and nothing else; WebArena eval scores have their own column.
+ * OK counts tasks/ runs with at least one successful verify(); RUN_CLEAN requires every recorded session to finish
+ * done and verified. WebArena eval scores have their own column.
  */
 
 import { pathToFileURL } from "node:url";
@@ -35,7 +36,9 @@ function folders(batches: BatchRecord[]): Folder[] {
 /** One line for a folder: the ID, host and state of its latest start, the time of its first, and all its runs. */
 function folderLine(starts: Folder): string {
   const [latest] = starts;
-  const { outcomes, total, done, ok, ng, webarena, missing } = summarize(...starts);
+  const { outcomes, total, done, ok, ng, clean, cleanChecked, cleanUnchecked, webarena, missing } = summarize(
+    ...starts,
+  );
   const scored = webarena.ok + webarena.ng;
   const score = scored + webarena.unscored === 0 ? "-" : `${webarena.ok}/${scored} 未採点${webarena.unscored}`;
   const hosts = [...new Set(outcomes.map((one) => one.host))];
@@ -46,6 +49,8 @@ function folderLine(starts: Folder): string {
     `${total}件`,
     `OK ${ok}`,
     `NG ${ng}`,
+    `RUN_CLEAN ${clean}/${cleanChecked}`,
+    `CLEAN_UNCHECKED ${cleanUnchecked}`,
     `未完了 ${total - done}`,
     `WebArena得点 ${score}`,
     stateOf(latest) + (missing ? "（結果ファイルなし）" : ""),
@@ -70,12 +75,13 @@ const RUN_STATES: Record<string, string> = {
   dropped: "実行せず",
 };
 
-function runLine({ run, result, row }: Outcome, host: string | null): string {
+function runLine({ run, result, row, clean }: Outcome, host: string | null): string {
   const how = row
     ? `end_reason=${clip(row.end_reason, 20)} status=${clip(row.status ?? "-", 20)}`
     : (RUN_STATES[run.state] ?? run.state);
   const by = host ? `  ${host}` : "";
-  return `  ${clip(run.task, 40).padEnd(30)} #${run.n}  ${RESULTS[result].padEnd(5)} ${how}${by}`;
+  const health = row && run.kind !== "webarena" ? ` run_clean=${clean ?? "unchecked"}` : "";
+  return `  ${clip(run.task, 40).padEnd(30)} #${run.n}  ${RESULTS[result].padEnd(5)} ${how}${health}${by}`;
 }
 
 /** The lines to print; throws on a wrong argument or an unknown ID. */
