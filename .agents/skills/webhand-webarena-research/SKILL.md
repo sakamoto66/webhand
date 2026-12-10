@@ -2,7 +2,7 @@
 name: webhand-webarena-research
 description: Run a ServiceNow/webarena-verified benchmark task through webhand, recording network.har and agent_response.json for deterministic offline evaluation. Research repository only; not part of the plugin. Use when asked to run a WebArena-Verified benchmark task, such as /webhand-webarena-research 108.
 argument-hint: "[TASK_ID... | --sites SITE] [--out-dir DIR]"
-allowed-tools: Read(skills/webhand/SKILL.md), Read(skills/webhand/references/*), Read(.agents/skills/webhand-webarena-research/references/*), Bash(node research/webarena.ts:*), Bash(node research/batch.ts:*), AskUserQuestion
+allowed-tools: Read(skills/webhand/SKILL.md), Read(skills/webhand/references/*), Read(skills/webhand-extract/SKILL.md), Read(.agents/skills/webhand-webarena-research/references/*), Bash(node research/webarena.ts:*), Bash(node research/batch.ts:*), AskUserQuestion
 ---
 
 # webhand WebArena-Verified research run
@@ -10,6 +10,7 @@ allowed-tools: Read(skills/webhand/SKILL.md), Read(skills/webhand/references/*),
 **When the request names more than one task, asks for task discovery (`list`/`doctor`), batch `eval`/`report`, or an HTML report / `notes.json`**, read `.agents/skills/webhand-webarena-research/references/batch-ops.md` and follow it instead of running multiple tasks in this session. **One task** runs here: read `skills/webhand/SKILL.md` and follow it exactly, with these differences only:
 
 - Run every command from the repository root as `node research/webarena.ts` in place of `webhand` (same arguments). Do not use `npx`.
+- Read no project file other than `skills/webhand/SKILL.md`, `skills/webhand/references/`, `skills/webhand-extract/SKILL.md` and this skill's `references/`.
 - **Never open or read** the WebArena dataset JSON (`state/webarena/*.json`), `eval_result.json`, or `state/webarena/config.json`: reading expected answers invalidates the benchmark, and the config file may hold test-environment auto-login credentials.
 - **Fast startup (single task)**: skip `catalog` and `doctor`. In Turn 1, read `skills/webhand/SKILL.md` and run `node research/webarena.ts info --task-id ID` in parallel, then start and run in one command: `node research/webarena.ts start --task-id ID [--out-dir DIR] --step "..." [--value "..."] --stage "OWNER: WHAT; done when CONDITION" [--requirement "..."] --run`. Always pass `--run` on `start` so the first attempt runs immediately. Always pass the whole plan as `--stage` (section 1 of `skills/webhand/SKILL.md`), up to the final answer; fast startup does not skip it. Include every search term, filter value, name, ID, or date from the intent as `--value "LABEL=VALUE"` on `start` (Jev cannot type values mentioned only in `--step`, and omitting them causes an extra `NEEDS_VALUE` round trip). The task supplies the GOAL, start URL, and HAR output path (`network.har`), so never pass `--goal`, `--url`, or `--har`.
 - When `START_URLS:` lists more than one URL (a multi-site task), the first URL is already open; visit the others during the run when needed (`answer --url` or `replan --url`).
