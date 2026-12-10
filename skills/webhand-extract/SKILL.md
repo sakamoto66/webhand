@@ -7,7 +7,7 @@ allowed-tools: Bash(webhand:*), Bash(npx -y webhand@0.11:*), Read(../webhand/SKI
 
 # webhand-extract
 
-Jev only brings the page to the data; `webhand extract` reads it. This skill reuses the `webhand` commands of the `/webhand` skill (`catalog`, `start`, `run`, `answer`, `replan`, `act`, `observe`, `finish`) and its rules for sessions, `--read`, `--compare`, `--collect` and `--more`. Run `webhand --version`, and if that fails use `npx -y webhand@0.11` in its place. One command at a time per session. Do not take screenshots or write scripts (except to compute from `extract` output, section 4).
+Jev only brings the page to the data; `webhand extract` reads it. This skill reuses the `webhand` commands of the `/webhand` skill (`../webhand/SKILL.md`: `catalog`, `start`, `run`, `answer`, `replan`, `act`, `observe`, `finish`) and its rules for sessions, `--read`, `--compare`, `--collect` and `--more`. Run `webhand --version`, and if that fails use `npx -y webhand@0.11` in its place. One command at a time per session. Do not take screenshots or write scripts (except to compute from `extract` output, section 4).
 
 | Role | Owns |
 | --- | --- |

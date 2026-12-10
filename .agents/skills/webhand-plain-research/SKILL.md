@@ -7,6 +7,6 @@ allowed-tools: Read(skills/webhand/SKILL.md), Read(skills/webhand/references/*),
 
 # webhand plain research run
 
-Read `skills/webhand/SKILL.md` and follow it exactly, with this difference only: run every command from the repository root as `node research/webhand.ts` in place of `webhand` (same arguments). Do not use `npx`. Read no project file other than `skills/webhand/SKILL.md`, its `references/` and `skills/webhand-extract/SKILL.md`.
+Read `skills/webhand/SKILL.md` and follow it exactly, with this difference only: run every command from the repository root as `node research/webhand.ts` in place of `webhand` (same arguments). Do not use `npx`. Read no project file other than `skills/webhand/SKILL.md`, `skills/webhand/references/` and `skills/webhand-extract/SKILL.md`.
 
 Do not open or list `tasks/` or any fixture folder: the pages are reached only through the browser.
