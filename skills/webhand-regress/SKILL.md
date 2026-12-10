@@ -7,7 +7,7 @@ allowed-tools: Bash(webhand:*), Bash(npx -y webhand@0.11:*), Read(../webhand-ver
 
 # webhand-regress
 
-You repeat checks a person approved. Jev only operates; `webhand check --saved` compares the page with the **saved** expectations, which you cannot change; you give the overall verdict. This skill reuses the commands and rules of `/webhand-verify` (`../webhand-verify/SKILL.md`, which reuses `/webhand`: `../webhand/SKILL.md` and its `references/`; verdicts `PASS` / `FAIL` / `INCONCLUSIVE`, a GOAL that is the operation only, number fields, emptying a field with `act TYPE_TEXT INDEX --text ""`, one new session per check, `UNCERTAIN` is never retried). Run `webhand --version`, and if that fails use `npx -y webhand@0.11` in its place. One command at a time per session.
+You repeat checks a person approved. Jev only operates; `webhand check --saved` compares the page with the **saved** expectations, which you cannot change; you give the overall verdict. This skill reuses the commands and rules of `/webhand-verify` (`../webhand-verify/SKILL.md`: verdicts `PASS` / `FAIL` / `INCONCLUSIVE`, a GOAL that is the operation only, number fields, emptying a field with `act TYPE_TEXT INDEX --text ""`, one new session per check, `UNCERTAIN` is never retried). `/webhand-verify` in turn reuses `/webhand` (`../webhand/SKILL.md` and its `references/`). Run `webhand --version`, and if that fails use `npx -y webhand@0.11` in its place. One command at a time per session.
 
 ## Rules
 
