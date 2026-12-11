@@ -1804,6 +1804,32 @@ describe("research/batch.ts sessions of a run", () => {
     );
   });
 
+  it("waits past an abandoned session while the host works on, until the host stops", async () => {
+    const out = tmpPath();
+    const herdr = fake({});
+    let home = "";
+    let polls = 0;
+    const deps: Deps = {
+      ...herdr.deps,
+      herdr(call) {
+        const result = herdr.deps.herdr(call);
+        if (call[1] === "run" && call[3].includes("'claude'")) {
+          home = homeIn(call[3]);
+          session(home, "1", { type: "run_end", status: "abandoned", verified: false, actions: 0 });
+        }
+        if (call[1] !== "get" || !home) return result;
+        // Longer than the minute a run is given to settle after its run_end.
+        if (++polls < 20) return JSON.stringify({ result: { pane: { agent_status: "working" } } });
+        if (polls === 20) session(home, "2", step, end(true, 1));
+        return JSON.stringify({ result: { pane: { agent_status: "idle" } } });
+      },
+    };
+    await batch(args(out), deps);
+    const row = readEvents(join(out, "results.jsonl"))[0];
+    expect(row).toMatchObject({ status: "abandoned", end_reason: "run_end" });
+    expect(row.sessions[1]).toMatchObject({ status: "done", verified: true, run_end: true });
+  });
+
   it("records a session without run_end that starts after the line was written", async () => {
     const { row, output } = await run(tmpPath(), "close", (home) => session(home, "2", step));
     expect(row.verified).toBe(false);
