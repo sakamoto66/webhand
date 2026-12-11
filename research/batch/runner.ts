@@ -71,7 +71,10 @@ async function watchRun(
     return paneInfo.agent_status as string;
   };
   let state = "";
-  while (!watch.end && deps.now() - started < TIMEOUT_MS) {
+  const busy = () => (untilExit ? !exited(pane, deps) : state === "working");
+  // An abandoned session is the host starting over in a new one, so the run is not over while the host still works.
+  const over = () => Boolean(watch.end) && (watch.end.status !== "abandoned" || !busy());
+  while (!over() && deps.now() - started < TIMEOUT_MS) {
     await deps.sleep(POLL_MS);
     watch.end = ends();
     state = pollPane();
@@ -80,7 +83,6 @@ async function watchRun(
   if (watch.end) {
     watch.reason = "run_end";
     const limit = deps.now() + SETTLE_MS;
-    const busy = () => (untilExit ? !exited(pane, deps) : state === "working");
     while (busy() && deps.now() < limit) {
       await deps.sleep(POLL_MS);
       state = pollPane();
