@@ -7,7 +7,7 @@ allowed-tools: Read(skills/webhand/SKILL.md), Read(skills/webhand/references/*),
 
 # webhand WebArena-Verified research run
 
-**When the request names more than one task, asks for task discovery (`list`/`doctor`), batch `eval`/`report`, or an HTML report / `notes.json`**, read `.agents/skills/webhand-webarena-research/references/batch-ops.md` and follow it instead of running multiple tasks in this session. **One task** runs here: read `skills/webhand/SKILL.md` and follow it exactly, with these differences only:
+**Unless this session is a batch session** (see below), do not run tasks in this session, even one task named once: this session may hold memory or context that would leak into the run. For any task run (one task runs as a batch of one, `--tasks webarena/ID`), task discovery (`list`/`doctor`), batch `eval`/`report`, or an HTML report / `notes.json`, read `.agents/skills/webhand-webarena-research/references/batch-ops.md` and follow it. **In a batch session** (the request is this skill with `ID (session: new)`, which `batch.ts` sends to each session it starts), the one task runs here: read `skills/webhand/SKILL.md` and follow it exactly, with these differences only:
 
 - Run every command from the repository root as `node research/webarena.ts` in place of `webhand` (same arguments). Do not use `npx`.
 - Read no project file other than `skills/webhand/SKILL.md`, `skills/webhand/references/`, `skills/webhand-extract/SKILL.md` and this skill's `references/`.
