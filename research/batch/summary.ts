@@ -5,7 +5,7 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { scoreOf } from "../progress/board.ts";
+import { scoreFailed } from "../progress/board.ts";
 import type { BatchRecord, RunRecord } from "./registry.ts";
 import { runCleanOf, taskVerifiedOf } from "./sessions.ts";
 import { jsonLines } from "./shared.ts";
@@ -49,9 +49,9 @@ export const webarenaDir = (out: string, task: string): string => join(out, task
 function resultOf(out: string, run: RunRecord, row: Json): Result {
   if (!row) return "none";
   if (run.kind !== "webarena") return taskVerifiedOf(row) === true ? "ok" : "ng";
-  const score = scoreOf(webarenaDir(out, run.task));
-  if (!score || (score.score === null && score.status === null)) return "unscored";
-  return score.status === "success" || (score.status === null && score.score === 1) ? "scored_ok" : "scored_ng";
+  const failed = scoreFailed(webarenaDir(out, run.task));
+  if (failed === null) return "unscored";
+  return failed ? "scored_ng" : "scored_ok";
 }
 
 function cleanOf(run: RunRecord, row: Json): boolean | null {

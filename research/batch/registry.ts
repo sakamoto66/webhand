@@ -223,7 +223,7 @@ export interface BatchRecord extends BatchInfo {
   id: number;
   startedAt: string;
   endedAt: string | null;
-  /** finished, stopped (on an error), dead (its process went away), or null while it has not ended. */
+  /** finished, stopped (on an error or --max-ng), dead (its process went away), or null while it has not ended. */
   endReason: string | null;
   runs: RunRecord[];
 }
