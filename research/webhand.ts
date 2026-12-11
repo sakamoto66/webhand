@@ -124,6 +124,14 @@ function runTasks(args: string[], io: IO | undefined): number {
   return OK;
 }
 
+/**
+ * `start --run` prints no plan, so a task's GOAL, which the host did not write, would never be shown: it is printed
+ * here before the run's output. Without --run, start prints it with the plan.
+ */
+export function taskGoalLine(args: string[], goal: string): string | null {
+  return args.includes("--run") ? `GOAL: ${goal}\n` : null;
+}
+
 /** `start`: with --task, the task supplies the goal and start URL, over a research web server when one is wanted. */
 async function runStart(argv: string[], io: IO | undefined): Promise<number> {
   const args = argv.slice(1);
@@ -152,6 +160,8 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
       task: name,
       beforeStart: async () => {
         opened = true;
+        const goal = taskGoalLine(rest, task.GOAL);
+        if (goal) output(io, goal);
       },
     });
     if (lease && opened) remembered = rememberLease(name, rest, lease, io);
