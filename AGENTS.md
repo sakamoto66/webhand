@@ -38,3 +38,4 @@
 - テストからの Jev 誤呼出は構造的に遮断する（`vitest.config.ts` が `TYPESAFE_API_KEY` と `CLOUDFLARE_API_TOKEN` を空文字に固定し、`JevPolicy` は `VITEST` 下で `fetch` スタブなしの生成を拒否し、`tests/setup.ts` がモジュール読み込み時および各テスト前後で `deps.policy` を例外送出関数に差し替える）。
 
 - CLI の出力と Jev への state・質問は `tests/golden/` の基準出力と文字単位で一致させる。変えるときは実験の変数として扱い、`npm run test:golden:update` で golden を更新して理由を残す。
+- レビューでは、変更にスキル（`skills/`・`.claude/skills/`）の修正が含まれ、かつ Claude Code で作業している場合、`/claude-api prompt-audit` を変更したスキルに対して実行する。提案された修正は報告し、適用はユーザーの確認後に行う。
