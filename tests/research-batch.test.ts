@@ -589,6 +589,67 @@ describe("research/batch.ts", () => {
     expect(settings.hooks.PreToolUse[0].matcher).toBe("AskUserQuestion");
   });
 
+  it("scores WebArena runs every --eval-every runs, then all at the end", async () => {
+    const out = tmpPath();
+    const herdr = fake({});
+    await batch(
+      ["--webarena", "0,11,423", "--parallel", "1", "--eval-every", "2", "--model", "m", "--out", out],
+      herdr.deps,
+    );
+    expect(herdr.scored.map((args) => [args[0], args.at(-1)])).toEqual([
+      ["eval", "0,11"],
+      ["eval", "0,11,423"],
+      ["report", out],
+    ]);
+    expect(herdr.output).toContain("EVAL 2 run(s): ok=0 ng=0 unscored=2");
+  });
+
+  it("scores WebArena runs only at the end with --eval-every 0", async () => {
+    const herdr = fake({});
+    await batch(["--webarena", "0,11", "--eval-every", "0", "--model", "m", "--out", tmpPath()], herdr.deps);
+    expect(herdr.scored.map((args) => args[0])).toEqual(["eval", "report"]);
+  });
+
+  it("starts no more runs once --max-ng WebArena runs are scored NG", async () => {
+    const out = tmpPath();
+    const herdr = fake({});
+    const deps: Deps = {
+      ...herdr.deps,
+      webarena(args) {
+        if (args[0] === "eval") {
+          for (const id of (args.at(-1) as string).split(",")) {
+            write(join(out, id, "eval_result.json"), { score: 0, status: "failure" });
+          }
+        }
+        return herdr.deps.webarena(args);
+      },
+    };
+    await batch(
+      ["--webarena", "0,11,423", "--parallel", "1", "--eval-every", "1", "--max-ng", "2", "--model", "m", "--out", out],
+      deps,
+    );
+    expect(readEvents(join(out, "results.jsonl")).map((row) => row.task)).toEqual(["webarena_0", "webarena_11"]);
+    expect(herdr.output).toContain("STOP: 2 NG run(s) reached --max-ng 2; no more runs start");
+    expect(herdr.output.at(-1)).toMatch(/^STOPPED: 2 NG run\(s\) reached --max-ng 2; 2 run\(s\) made/);
+  });
+
+  it("stops tasks/ runs on --max-ng without waiting for an eval, and never without it", async () => {
+    const stopped = tmpPath();
+    await batch(args(stopped, "--repeat", "3", "--parallel", "1", "--max-ng", "1"), fake({ hotel_filter: false }).deps);
+    expect(readEvents(join(stopped, "results.jsonl"))).toHaveLength(1);
+    const all = tmpPath();
+    await batch(args(all, "--repeat", "3", "--parallel", "1"), fake({ hotel_filter: false }).deps);
+    expect(readEvents(join(all, "results.jsonl"))).toHaveLength(3);
+  });
+
+  it.each([
+    ["--eval-every", "1.5"],
+    ["--eval-every", "x"],
+    ["--max-ng", "0"],
+  ])("refuses %s %s", async (flag, value) => {
+    await expect(batch(args(tmpPath(), flag, value), fake({}).deps)).rejects.toThrow(/usage/);
+  });
+
   it("does not take an earlier run's end for a WebArena task run again", async () => {
     const out = tmpPath();
     write(join(out, "0", "webhand.jsonl"), { type: "run_end", status: "error", attempts: 3 });

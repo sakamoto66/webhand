@@ -117,7 +117,7 @@ export function parseTaskList(text: string): string[] {
 }
 
 /** Only the top-level score and status. The file also holds the expected answers; nothing else is kept or shown. */
-export function scoreOf(taskDir: string): { score: number | null; status: string | null } | null {
+function scoreOf(taskDir: string): { score: number | null; status: string | null } | null {
   try {
     const parsed = JSON.parse(readFileSync(join(taskDir, "eval_result.json"), "utf8")) as Record<string, unknown>;
     return {
@@ -127,6 +127,13 @@ export function scoreOf(taskDir: string): { score: number | null; status: string
   } catch {
     return null;
   }
+}
+
+/** Whether a WebArena run's score is NG: true NG, false OK, null when it is not scored yet. */
+export function scoreFailed(taskDir: string): boolean | null {
+  const score = scoreOf(taskDir);
+  if (!score || (score.score === null && score.status === null)) return null;
+  return !(score.status === "success" || (score.status === null && score.score === 1));
 }
 
 function lastOutcome(end: Event): string | null {

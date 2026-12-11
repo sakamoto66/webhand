@@ -75,6 +75,10 @@ export interface TaskSource {
   ): void;
   /** After all runs: scores and summary lines, in report order. */
   afterAll?(jobs: Job[], rows: Json[], out: string, deps: Deps): string[];
+  /** Scores these finished runs now, during the batch (--eval-every); absent when a run is scored as it ends. */
+  evalSome?(jobs: Job[], out: string, deps: Deps): void;
+  /** Whether a run's line counts as NG for --max-ng: true NG, false OK, null not scored yet. */
+  failed?(row: Json, out: string): boolean | null;
   resultLine(row: Json): string;
   /** A legacy selector that means this source's spec, when selected. */
   serialAlias?(name: string, selected: ReadonlySet<string>): string | null;

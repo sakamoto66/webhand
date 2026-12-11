@@ -39,6 +39,7 @@ export const researchSource: TaskSource = {
     const share = Math.round((100 * passed) / runs.length);
     return [`VERIFIED ${passed}/${runs.length} (${share}%)`, ...runCleanLines(runs), ...multiSessionLines(runs)];
   },
+  failed: (row) => taskVerifiedOf(row) !== true,
   resultLine: (row) =>
     `verified=${row.verified} task_verified=${taskVerifiedOf(row)} run_clean=${runCleanOf(row)} status=${row.status}`,
 };

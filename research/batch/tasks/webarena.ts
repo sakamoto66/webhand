@@ -2,6 +2,8 @@
 
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { scoreFailed } from "../../progress/board.ts";
+import { webarenaDir } from "../summary.ts";
 import type { Deps, Job, Json, TaskGuard, TaskSource } from "../types.ts";
 
 const WEBARENA_ID = /^\d+$/;
@@ -104,6 +106,10 @@ export const webarenaSource: TaskSource = {
     const ended = runs.filter((row) => row.end_reason === "run_end").length;
     return [...lines, `RUNS ${ended}/${runs.length} reached run_end`];
   },
+  evalSome(jobs, out, deps) {
+    deps.webarena(["eval", "--output-dir", out, "--task-ids", jobs.map(idOf).join(",")]);
+  },
+  failed: (row, out) => scoreFailed(webarenaDir(out, row.task)),
   resultLine: (row) => `status=${row.status}`,
   serialAlias: (name, selected) => {
     if (!WEBARENA_ID.test(name)) return null;

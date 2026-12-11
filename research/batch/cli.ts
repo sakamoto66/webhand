@@ -19,7 +19,8 @@ import type { AgentAdapter, Deps, Job, Json, PaneGuard } from "./types.ts";
 
 const USAGE =
   `usage: node research/batch.ts [--tasks A,B,webarena/0] [--webarena 0,11] (give one or both) [--model MODEL] --out DIR ` +
-  `[--agent ${AGENT_CHOICES.join("|")}] [--repeat N] [--parallel N] [--serial A,B,webarena/0] [--reset-serial] [--full]`;
+  `[--agent ${AGENT_CHOICES.join("|")}] [--repeat N] [--parallel N] [--serial A,B,webarena/0] [--reset-serial] [--full] ` +
+  "[--eval-every N] [--max-ng N]";
 
 const split = (text: string | undefined) => (text ?? "").split(",").filter(Boolean);
 
@@ -38,6 +39,8 @@ function readOptions(argv: string[], deps: Deps) {
       model: { type: "string" },
       out: { type: "string" },
       full: { type: "boolean", default: false },
+      "eval-every": { type: "string", default: "10" },
+      "max-ng": { type: "string" },
     },
   });
   const { full } = values;
@@ -49,10 +52,13 @@ function readOptions(argv: string[], deps: Deps) {
   const repeat = Number(values.repeat);
   const asked = Number(values.parallel);
   const positive = (n: number) => Number.isInteger(n) && n >= 1;
+  const evalEvery = Number(values["eval-every"]);
+  const maxNg = values["max-ng"] === undefined ? null : Number(values["max-ng"]);
   const given = [values.tasks, values.webarena].filter(Boolean).length;
   // An agent with a default model needs one; opencode omits it unless the caller names one.
   const needsModel = adapter.defaultModel !== null;
-  if (given === 0 || !values.out || !positive(repeat) || !positive(asked) || (needsModel && !model))
+  const counts = positive(repeat) && positive(asked) && (evalEvery === 0 || positive(evalEvery));
+  if (given === 0 || !values.out || !counts || (maxNg !== null && !positive(maxNg)) || (needsModel && !model))
     throw new Error(USAGE);
   const specs = [...split(values.tasks), ...split(values.webarena).map((id) => `webarena/${id}`)];
   if (specs.length === 0) throw new Error(USAGE);
@@ -70,6 +76,8 @@ function readOptions(argv: string[], deps: Deps) {
     specs,
     serial: values.serial,
     resetSerial: values["reset-serial"],
+    evalEvery,
+    maxNg,
     out: values.out,
   };
 }
@@ -159,6 +167,15 @@ interface Batch {
   deps: Deps;
   /** For a host with an interrupt key, while there are panes: interrupts them when the batch's process ends. */
   guard: PaneGuard | null;
+  /** Score the finished runs every this many runs (--eval-every); 0 scores them only at the end. */
+  evalEvery: number;
+  /** Start no more runs once this many runs of this batch are NG (--max-ng); null never stops. */
+  maxNg: number | null;
+  /** The runs this batch has made, and those of them not scored yet by evalEvery. */
+  made: { job: Job; row: Json }[];
+  unscored: Job[];
+  /** Set when --max-ng is reached: why no more runs start. */
+  stop: string | null;
 }
 
 /** One queued run in a pane: records its line in results.jsonl. */
@@ -199,7 +216,49 @@ async function runQueued(
   deps.out(`  ${job.task} #${key.n} ${source.resultLine(row)} end_reason=${row.end_reason} blocked=${row.blocked}`);
   if (row.restarts > 0) deps.out(restartWarning(row));
   rows.push(row);
+  batch.made.push({ job, row });
+  batch.unscored.push(job);
+  if (batch.evalEvery > 0 && batch.unscored.length >= batch.evalEvery) evalNow(batch);
+  checkNg(batch);
   return home;
+}
+
+/** Scores the runs made since the last time, so a weak batch shows early; a failed eval does not stop the batch. */
+function evalNow(batch: Batch): void {
+  const { out, deps } = batch;
+  const jobs = batch.unscored.splice(0);
+  for (const source of TASK_SOURCES) {
+    const some = jobs.filter((job) => job.kind === source.kind);
+    if (some.length === 0 || !source.evalSome) continue;
+    try {
+      source.evalSome(some, out, deps);
+    } catch (error) {
+      deps.out(
+        `WARNING: could not score ${source.label} runs: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  const { ok, ng, unscored } = tally(batch);
+  deps.out(`EVAL ${batch.made.length} run(s): ok=${ok} ng=${ng} unscored=${unscored}`);
+}
+
+/** OK, NG and not-yet-scored runs among those this batch has made. */
+function tally(batch: Batch) {
+  const results = batch.made.map(({ job, row }) => sourceFor(job.kind).failed?.(row, batch.out) ?? null);
+  return {
+    ok: results.filter((one) => one === false).length,
+    ng: results.filter((one) => one === true).length,
+    unscored: results.filter((one) => one === null).length,
+  };
+}
+
+/** Stops starting runs once --max-ng runs of this batch are NG; runs under way finish. */
+function checkNg(batch: Batch): void {
+  if (batch.maxNg === null || batch.stop) return;
+  const { ng } = tally(batch);
+  if (ng < batch.maxNg) return;
+  batch.stop = `${ng} NG run(s) reached --max-ng ${batch.maxNg}`;
+  batch.deps.out(`STOP: ${batch.stop}; no more runs start`);
 }
 
 /**
@@ -283,7 +342,7 @@ async function runPending(
     showDashboard(deps);
     await waitTurn(registration, deps);
     await runTurn(batch, all, queued, exclusiveQueued, later, registration);
-    reason = "finished";
+    if (!batch.stop) reason = "finished";
   } finally {
     try {
       registration.end(reason);
@@ -318,7 +377,7 @@ async function runTurn(
   let failure: unknown = null;
   /** Takes the next run until the queue is empty, or until any slot has stopped the batch. */
   const work = async (queue: Queued[], slot: number, exclusive: boolean) => {
-    while (!failure && queue.length > 0) {
+    while (!failure && !batch.stop && queue.length > 0) {
       const next = queue.shift() as Queued;
       const seq = pending.indexOf(next);
       try {
@@ -400,7 +459,7 @@ function report(batch: Batch, all: Job[]): void {
 
 export async function batch(argv: string[], deps: Deps = defaults): Promise<void> {
   const options = readOptions(argv, deps);
-  const { adapter, agent, model, full, repeat, parallel, resetSerial } = options;
+  const { adapter, agent, model, full, repeat, parallel, resetSerial, evalEvery, maxNg } = options;
   const all = readJobs(options.specs, repeat, deps);
   const serial = serialSpecs(options.serial, all);
   const out = resolve(options.out);
@@ -433,9 +492,19 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
     rows,
     deps,
     guard: null,
+    evalEvery,
+    maxNg,
+    made: [],
+    unscored: [],
+    stop: null,
   };
   await runPending(state, all, queued, exclusiveQueued, later);
   recordLateSessions(state, all);
   recordLateRestarts(state);
   report(state, all);
+  if (state.stop) {
+    deps.out(
+      `STOPPED: ${state.stop}; ${state.made.length} run(s) made, the rest not started (the same --out runs them)`,
+    );
+  }
 }
