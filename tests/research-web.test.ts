@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { acquireResearchWeb, downResearchWeb, startResearchServer, upResearchWeb } from "../research/web.ts";
-import { researchStartUrl, run } from "../research/webhand.ts";
+import { researchStartUrl, run, taskGoalLine } from "../research/webhand.ts";
 import { inDirectory, processAlive, processGone, tmpPath } from "./helpers.ts";
 
 const roots: string[] = [];
@@ -147,6 +147,11 @@ describe("research web server", () => {
     );
     expect(researchStartUrl("https://example.test/", root, "http://127.0.0.1:4321")).toBe("https://example.test/");
     expect(researchStartUrl(file, root, "")).toBe(file);
+  });
+
+  test("start --task --run shows the task's GOAL, which start prints only without --run", () => {
+    expect(taskGoalLine(["--session", "new", "--run"], "Open the fixture")).toBe("GOAL: Open the fixture\n");
+    expect(taskGoalLine(["--session", "new"], "Open the fixture")).toBeNull();
   });
 
   test("a task start that fails before opening Chrome releases its automatic server", async () => {
