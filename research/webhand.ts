@@ -5,6 +5,9 @@
  * `start --task NAME` takes the GOAL and start URL from tasks/NAME.ts and labels the run with it.
  * `finish` then runs the task's verify() on the final page. `tasks` lists available task names
  * without reading task sources. Every other command is passed through.
+ *
+ * WEBHAND_TASK names the task of a `start` without `--task`, and that start's `--goal` and `--url` are dropped: a
+ * batch runs its host as an ordinary user of `webhand`.
  */
 
 import { resolve, sep } from "node:path";
@@ -132,10 +135,26 @@ export function taskGoalLine(args: string[], goal: string): string | null {
   return args.includes("--run") ? `GOAL: ${goal}\n` : null;
 }
 
+/**
+ * Drops `--goal` and `--url` with their values. A batch names the task in WEBHAND_TASK, and its host, which does not
+ * know of the task, passes them as any user of webhand would.
+ */
+export function withoutGoalAndUrl(args: string[]): string[] {
+  const rest: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--goal" || args[i] === "--url") i++;
+    else if (!/^--(goal|url)=/.test(args[i])) rest.push(args[i]);
+  }
+  return rest;
+}
+
 /** `start`: with --task, the task supplies the goal and start URL, over a research web server when one is wanted. */
 async function runStart(argv: string[], io: IO | undefined): Promise<number> {
   const args = argv.slice(1);
-  const [name, rest] = takeTask(args);
+  const [given, others] = takeTask(args);
+  const fromEnv = given === null ? process.env.WEBHAND_TASK || null : null;
+  const name = given ?? fromEnv;
+  const rest = fromEnv === null ? others : withoutGoalAndUrl(others);
   if (name === null) return startWatched(argv, io);
   if (rest.some((arg) => /^--(goal|url)(=|$)/.test(arg))) {
     throw new CliExit("A task supplies its own goal and start URL. Drop --goal and --url");

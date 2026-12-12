@@ -52,8 +52,12 @@ export interface TaskSource {
   list(deps: Deps): string[];
   parse(name: string, known: ReadonlySet<string>, deps: Deps): Job;
 
-  /** The prompt that opens the run. `skill` adds the host's command prefix. */
-  prompt(job: Job, out: string, skill: (name: string) => string): string;
+  /** Reads what prompt needs, before the commit is checked: nothing may wait between that check and the host's start. */
+  load?(job: Job): Promise<void>;
+  /** The prompt that opens the run. `skill` adds the host's command prefix; `env` is what the run adds. */
+  prompt(job: Job, out: string, skill: (name: string) => string, env: Record<string, string>): string;
+  /** Present when the run's host is to be an ordinary user of the skills, not a reader of a research skill. */
+  workspace?(job: Job): Workspace;
   env(job: Job, options: Options): Record<string, string>;
   /** The run logs to watch: one per started run. */
   logs(job: Job, home: string, out: string): string[];
@@ -121,7 +125,13 @@ export interface Deps {
    * A working directory for one run (see makeRunDir in acpx.ts), with these settings written to `.claude/settings.json`
    * and these files beside them.
    */
-  runDir(settings: Record<string, unknown> | null, files?: RunFile[]): { dir: string; remove(): void };
+  runDir(
+    settings: Record<string, unknown> | null,
+    files?: RunFile[],
+    workspace?: Workspace,
+  ): { dir: string; remove(): void };
+  /** The web server the research pages are read from, when the batch names a run's start URL before it starts. */
+  researchWeb(): Promise<{ base: string; release(): Promise<unknown> }>;
   /** The version of the pinned acpx; throws when it cannot be run. Also fetches it once before the runs start. */
   acpxVersion(): string;
   /** Runs `command` once (`npx -y PACKAGE@VERSION`) so that its package is fetched before parallel runs need it. */
@@ -154,6 +164,16 @@ export interface Deps {
   }) => Promise<{ url: string; fixtureBaseUrl?: string; stop(): Promise<void> }>;
   git(...args: string[]): string;
   out(text: string): void;
+}
+
+/** What a run's working directory offers its host in place of the repository's research skills. */
+export interface Workspace {
+  /** The skills of skills/ that the host lists, and no others. */
+  skills: string[];
+  /** The script that the `webhand` command on the run's PATH runs, by its path in the directory. */
+  command: string;
+  /** Permission rules the host is denied, for a host that reads them from its settings. */
+  deny: string[];
 }
 
 /** A file a run's working directory gets, by its path in it. */

@@ -11,7 +11,7 @@ import { ACPX_VERSION, totalUsage } from "./acpx.ts";
 import { AGENT_CHOICES, agentFor, DEFAULT_AGENT } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
 import { checkOut, MAX_RUNNING, type Registration, register } from "./registry.ts";
-import { cleanCommit, runTask } from "./runner.ts";
+import { cleanCommit, leaseWeb, runTask } from "./runner.ts";
 import { refreshSessions, saveKey, trySessions } from "./sessions.ts";
 import { jsonLines, list } from "./shared.ts";
 import { parseJobs, resolveSerial, sourceFor, TASK_SOURCES } from "./tasks/index.ts";
@@ -226,7 +226,14 @@ async function runQueued(
   source.beforeRun?.(job, { parallel, serial, exclusive, firstOfKind: first, resetSerial }, deps);
   // A new home for every run, so a log left by an interrupted run is never taken for this one.
   const home = join(out, "homes", `${job.task}-${key.n}-${randomUUID().slice(0, 8)}`);
-  if (cleanCommit(deps) !== commit) throw new Error(`HEAD moved from ${commit} during the batch. Stopped.`);
+  await source.load?.(job);
+  const web = await leaseWeb(job, source, deps);
+  try {
+    if (cleanCommit(deps) !== commit) throw new Error(`HEAD moved from ${commit} during the batch. Stopped.`);
+  } catch (error) {
+    await web?.release();
+    throw error;
+  }
   deps.out(`RUN ${job.task} #${key.n} (${profile})`);
   started(home);
   const guarded = Boolean(source.guard?.(job, source.env(job, { model, full, out }), out));
@@ -240,6 +247,7 @@ async function runQueued(
     options,
     adapter,
     deps,
+    web,
   );
   const read = source.sessions;
   const sessions = read ? trySessions(() => read(job, home), home, deps.out) : null;

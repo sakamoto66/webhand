@@ -1,12 +1,15 @@
 /** Bare task names: the files in tasks/, verified independently by their verify(). */
 
 import { join } from "node:path";
-import { listTasks } from "../../tasks.ts";
+import { listTasks, loadTask, type Task } from "../../tasks.ts";
+import { researchStartUrl } from "../../webhand.ts";
 import { multiSessionLines, readSessions, runCleanLines, runCleanOf, taskVerifiedOf } from "../sessions.ts";
 import { list } from "../shared.ts";
 import type { Job, Json, TaskSource } from "../types.ts";
 
 const TASK_NAME = /^[\p{L}\p{N}_-]+$/u;
+
+const loaded = new Map<string, Task>();
 
 function runsOf(jobs: Job[], rows: Json[]): Json[] {
   const tasks = new Set(jobs.map((job) => job.task));
@@ -27,8 +30,26 @@ export const researchSource: TaskSource = {
     return { spec: name, task: name, kind: "research", data: {} };
   },
 
-  prompt: (job, _out, skill) => `${skill("webhand-research")} ${job.task} (session: new)`,
-  env: () => ({}),
+  // What a user of the webhand skill would ask: no task name, no research instructions.
+  async load(job) {
+    loaded.set(job.task, await loadTask(job.task));
+  },
+  prompt(job, _out, skill, env) {
+    const task = loaded.get(job.task);
+    if (!task) throw new Error(`Task not loaded: ${job.task}`);
+    const url = researchStartUrl(task.startUrl(process.cwd()), process.cwd(), env.WEBHAND_RESEARCH_BASE_URL);
+    return (
+      `${skill("webhand")} ${task.GOAL} Start page: ${url} ` +
+      "Use a new temporary session. I cannot answer questions or sign in while you work."
+    );
+  },
+  env: (job) => ({ WEBHAND_TASK: job.task }),
+  workspace: () => ({
+    skills: ["webhand", "webhand-extract"],
+    command: "research/webhand.ts",
+    // verify() must stay independent: the host is not to read the tasks or the pages' sources.
+    deny: ["Read(./tasks/**)", "Read(./research/**)", "Bash(*tasks/*.ts*)"],
+  }),
   logs: (job, home) => list(join(home, "runs")).map((stamp) => join(home, "runs", stamp, `${job.task}.jsonl`)),
   sessions: (job, home) => readSessions(home, job.task),
   fixtures: () => ["tasks/fixtures", "research/sites"],

@@ -70,7 +70,8 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 
 - バージョンは `research/batch/acpx.ts` の定数 `ACPX_VERSION` で、`npx -y acpx@0.24.0` として実行します。何かを書く前に `npx -y acpx@0.24.0 --version` を実行して `ACPX 0.24.0` を出し、不一致や起動失敗なら停止します。
 - 起動コマンドは `acpx --approve-all --format json --timeout <秒> --cwd <dir> <agent> exec "<起動文>"` です（`exec` は保存セッションを作らない1ターンの実行）。
-- 起動文は `/webhand-research NAME (session: new)` か `/webhand-webarena-research ID (session: new) …` です（`pi` ではスキルは `/skill:NAME`）。`WEBHAND_HOME` は DIR 下の実行専用です。
+- `tasks/` の実行の起動文は、普通の `/webhand` の依頼です（タスクの GOAL、開始 URL、「Use a new temporary session.」「I cannot answer questions or sign in while you work.」）。実行用ディレクトリのスキルは `webhand` と `webhand-extract` だけで、PATH の `webhand` は `WEBHAND_TASK` のタスクで `research/webhand.ts` を呼びます。`tasks/` と `research/` の読み取りは拒否します（`claude` のみ）。
+- WebArena の実行の起動文は `/webhand-webarena-research ID (session: new) …` です。`pi` ではスキルは `/skill:NAME` です。どの実行も `WEBHAND_HOME` は DIR 下の実行専用です。
 
 起動指定:
 

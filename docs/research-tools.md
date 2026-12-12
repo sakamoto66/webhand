@@ -47,7 +47,8 @@ This page is for people who *run* research experiments: batches, the dashboard, 
 ### How a run is started (acpx)
 
 - Each run starts the host agent through **acpx** (an Agent Client Protocol client; its version is the constant `ACPX_VERSION` in `research/batch/acpx.ts`, run as `npx -y acpx@0.24.0`; before anything is written the batch runs `npx -y acpx@0.24.0 --version`, prints `ACPX 0.24.0`, and stops on a mismatch or a failed start) with `acpx --approve-all --format json --timeout <seconds> --cwd <dir> <agent> exec "<start text>"` (`exec` is a one-turn run that saves no session).
-- The start text is `/webhand-research NAME (session: new)` or `/webhand-webarena-research ID (session: new) …` (for `pi` the skill is called `/skill:NAME`), with its own `WEBHAND_HOME` under DIR.
+- The start text of a `tasks/` run is a plain `/webhand` request: the task's GOAL, its start URL, "Use a new temporary session." and "I cannot answer questions or sign in while you work." The run's directory lists only the `webhand` and `webhand-extract` skills, its PATH holds a `webhand` command that runs `research/webhand.ts` with the task named in `WEBHAND_TASK`, and reading `tasks/` and `research/` is denied (`claude` only).
+- The start text of a WebArena run is `/webhand-webarena-research ID (session: new) …`. For `pi` a skill is called `/skill:NAME`. Every run has its own `WEBHAND_HOME` under DIR.
 - Start specs:
 
   | Host | Start spec |
