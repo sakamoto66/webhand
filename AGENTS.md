@@ -10,6 +10,7 @@
 - 変える変数は実験ごとに1つ。
 - 失敗実行もログから除外しない。
 - 計画側は作業中のコーディングエージェント（Claude Code・Antigravity・Codex など）がスキル経由で担う。`ANTHROPIC_API_KEY`・`OPENAI_API_KEY`・`GEMINI_API_KEY`、各社 SDK、`claude -p`・`codex exec`・`agy -p` などの直接呼び出しを使わない。
+- 例外は研究検証に限る。`research/batch.ts` がホストエージェントを `acpx`（`npx acpx@X.Y.Z` で exact 固定）経由で起動することだけを許可する。認証はサブスクのログインのみで、API キーは使わない（起動時に子の環境から `ANTHROPIC_API_KEY`・`OPENAI_API_KEY`・`GEMINI_API_KEY` と同種の `*_API_KEY` を外す）。配布する CLI・スキルと、研究以外では許可しない。保存する acpx のログからはアカウントのメールアドレスと組織名を除いてからコミット対象外の場所に置く。テストから acpx を実起動しない（deps をスタブ化する）。
 - 検証に失敗した方式に合わせてタスクや検証を緩めない。
 
 ## 実行の規則
