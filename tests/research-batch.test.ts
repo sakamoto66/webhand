@@ -9,10 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ACPX_VERSION,
   acpxArgs,
-  CLAUDE_ADAPTER,
-  CODEX_ADAPTER,
   childEnv,
-  claudeSettings,
   EXIT,
   endsWithQuestion,
   LIMIT_S,
@@ -24,6 +21,8 @@ import {
 } from "../research/batch/acpx.ts";
 import { redactedWriter, runAcpx, stopGroup } from "../research/batch/acpx-run.ts";
 import { defaults } from "../research/batch/deps.ts";
+import { CLAUDE_ADAPTER, claudeSettings } from "../research/batch/hosts/claude.ts";
+import { CODEX_ADAPTER } from "../research/batch/hosts/codex.ts";
 import { register } from "../research/batch/registry.ts";
 import { runCleanOf, taskVerifiedOf } from "../research/batch/sessions.ts";
 import type { Json } from "../research/batch/types.ts";

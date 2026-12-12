@@ -8,8 +8,8 @@ import { writeFileAtomic } from "../../src/core/fs.ts";
 import { reapSession } from "../session-reaper.ts";
 import { releaseResearchWeb } from "../web.ts";
 import { ACPX_VERSION, totalUsage } from "./acpx.ts";
-import { AGENT_CHOICES, agentFor } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
+import { AGENT_CHOICES, agentFor, DEFAULT_AGENT } from "./hosts/index.ts";
 import { checkOut, MAX_RUNNING, type Registration, register } from "./registry.ts";
 import { cleanCommit, runTask } from "./runner.ts";
 import { refreshSessions, saveKey, trySessions } from "./sessions.ts";
@@ -48,14 +48,14 @@ function readOptions(argv: string[], deps: Deps) {
   if (!adapter) throw new Error(USAGE);
   const agent = adapter.name;
   // Snapshot when verification starts, so the children use the model the parent has selected right now.
-  const model = values.model ?? (agent === "opencode" ? deps.parentModel() : adapter.defaultModel);
+  const model = values.model ?? (adapter.callerModel ? adapter.callerModel(deps) : adapter.defaultModel);
   const repeat = Number(values.repeat);
   const asked = Number(values.parallel);
   const positive = (n: number) => Number.isInteger(n) && n >= 1;
   const evalEvery = Number(values["eval-every"]);
   const maxNg = values["max-ng"] === undefined ? null : Number(values["max-ng"]);
   const given = [values.tasks, values.webarena].filter(Boolean).length;
-  // An agent with a default model needs one; opencode omits it unless the caller names one.
+  // An agent with a default model needs one; one with none (a caller's own, or no --model at all) omits it.
   const needsModel = adapter.defaultModel !== null;
   const counts = positive(repeat) && positive(asked) && (evalEvery === 0 || positive(evalEvery));
   if (given === 0 || !values.out || !counts || (maxNg !== null && !positive(maxNg)) || (needsModel && !model))
@@ -123,9 +123,11 @@ function checkResults(out: string, results: string, agent: string, deps: Deps) {
   const existing = jsonLines(results);
   const other = existing.find((row) => row.commit !== commit);
   if (other) throw new Error(`${results} has a run of commit ${other.commit}, not HEAD ${commit}. Use a new --out.`);
-  const otherAgent = existing.find((row) => (row.agent ?? "claude") !== agent);
+  const otherAgent = existing.find((row) => (row.agent ?? DEFAULT_AGENT) !== agent);
   if (otherAgent) {
-    throw new Error(`${results} has a run of agent ${otherAgent.agent ?? "claude"}, not ${agent}. Use a new --out.`);
+    throw new Error(
+      `${results} has a run of agent ${otherAgent.agent ?? DEFAULT_AGENT}, not ${agent}. Use a new --out.`,
+    );
   }
   return { commit, existing };
 }
@@ -142,7 +144,7 @@ function planRuns(all: Job[], repeat: number, serial: Set<string>, existing: Jso
     for (const job of all) {
       const key = { agent: fixed.agent, task: job.task, n, profile: fixed.profile, model: fixed.model };
       const row = existing.find((one) =>
-        Object.entries(key).every(([k, v]) => (k === "agent" ? (one.agent ?? "claude") : one[k]) === v),
+        Object.entries(key).every(([k, v]) => (k === "agent" ? (one.agent ?? DEFAULT_AGENT) : one[k]) === v),
       );
       if (row) rows.push(row);
       else if (serial.has(job.spec)) later.push({ job, key });

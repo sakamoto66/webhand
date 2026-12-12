@@ -163,7 +163,7 @@ export interface RunFile {
   executable?: boolean;
 }
 
-/** What differs between the hosts acpx can start: one table row each, in agents/index.ts. */
+/** What differs between the hosts acpx can start: one adapter each, in hosts/<tool>.ts. */
 export interface AgentAdapter {
   name: AgentName;
   /** The default model; null names none, and the command passes no --model. */
@@ -175,6 +175,27 @@ export interface AgentAdapter {
   launch(deps: Deps): { args: string[]; adapter: string; pinned: boolean; host: string | null };
   /** The slash command that starts a skill in this host. */
   skill(name: string): string;
+  /**
+   * The model for a run when --model is not given and the host has the caller's own to follow (OpenCode's selected
+   * model); null passes none. Absent for a host whose model is `defaultModel`.
+   */
+  callerModel?(deps: Deps): string | null;
+  /**
+   * The settings a host reads from its working directory, written to `.claude/settings.json` (Claude's), with the
+   * run's environment. Absent for a host that has none; its guard is then in `guardFiles`.
+   */
+  settings?(env: Record<string, string>, guard: TaskGuard | null | undefined, full: boolean): Record<string, unknown>;
+  /** Names of environment variables a run's child keeps for this host, such as the folder of its own config. */
+  keepEnv?: string[];
+  /** How a batch started from this host is recognized; absent for a host that cannot be told. */
+  detect?: {
+    /** True when the caller's environment has this host's session markers. */
+    env(env: Record<string, string | undefined>): boolean;
+    /** What the name of one of the caller's ancestor processes looks like. */
+    process: RegExp;
+    /** Markers looked at last, when neither the environment nor an ancestor named a host. */
+    lateEnv?(env: Record<string, string | undefined>): boolean;
+  };
   /**
    * The files that make a guarded run's host deny what the guard names, for a host that takes them from its working
    * directory. Absent for a host whose guard is not given this way (Claude's is its settings) or that has none.

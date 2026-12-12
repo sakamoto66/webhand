@@ -87,6 +87,8 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 - `--agent "COMMAND"` の文字列は空白で分割されて起動コマンドになるので、引数は足せる。ただし `agy acp` は `--settings` を受けない（実機: 使い方を表示して終了）。環境変数は acpx から子（アダプタ、その先のホスト）に引き継がれる。
 - 各ホストの設定は、acpx の外の、ホスト自身の cwd 配下の設定読み込みで渡すのが実際に効いた経路になる。
 
+**ホストごとのコードの置き場所。** ホスト固有の処理（起動引数、設定ファイルの生成、guard、isolation の文面、既定モデル、版の取得、`confirmed`、呼び出し元の判定、子に通す環境変数）は、`research/batch/hosts/<tool>.ts`（`claude`・`codex`・`agy`・`opencode`・`pi`）に1ツール1ファイルで置く。共通の型は `types.ts` の `AgentAdapter` で、登録は `hosts/index.ts` の1か所（`--agent` の選択肢、呼び出し元の判定順、既定のエージェント）。`acpx.ts`・`runner.ts`・`cli.ts`・`detect.ts` はホストの名前を知らず、アダプタに尋ねる。ホストが自分で実行する guard のスクリプトは `guards/`（`agy.ts`・`codex.ts`・`pi.ts`、共通の判定は `rules.ts`）に残す。新しいホストは `hosts/<tool>.ts` を足して `hosts/index.ts` に登録する。
+
 | エージェント | 渡し方 | 結果 | 出典・確認 |
 | --- | --- | --- | --- |
 | claude | cwd の `.claude/settings.json` の `permissions.deny` | **効く（実機で確認）** | core の実機（`--approve-all` 付き） |

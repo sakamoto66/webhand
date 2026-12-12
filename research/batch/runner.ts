@@ -2,17 +2,7 @@
 
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import {
-  acpxArgs,
-  childEnv,
-  claudeSettings,
-  EXIT,
-  endsWithQuestion,
-  KILL_GRACE_MS,
-  LIMIT_S,
-  readAcpxLog,
-  runEnv,
-} from "./acpx.ts";
+import { acpxArgs, childEnv, EXIT, endsWithQuestion, KILL_GRACE_MS, LIMIT_S, readAcpxLog, runEnv } from "./acpx.ts";
 import { jsonLines } from "./shared.ts";
 import type { AcpxExit, AgentAdapter, Deps, Job, Json, Options, TaskSource } from "./types.ts";
 
@@ -78,7 +68,7 @@ export async function runTask(
     if (needsManagedBrowser(deps)) managedBrowser = await startManagedBrowser(job, task, run, deps);
     const launch = adapter.launch(deps);
     const guard = task.guard?.(job, run, options.out);
-    const settings = adapter.name === "claude" ? claudeSettings(run, guard, options.full) : null;
+    const settings = adapter.settings?.(run, guard, options.full) ?? null;
     dir = deps.runDir(settings, guard ? (adapter.guardFiles?.(guard) ?? []) : []);
     const guardEnv = {
       ...(guard ? (adapter.guardEnv?.(dir.dir) ?? {}) : {}),

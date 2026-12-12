@@ -4,19 +4,14 @@
  */
 
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { hostEnvNames } from "./hosts/index.ts";
 import { jsonLines } from "./shared.ts";
-import type { Job, Json, Options, RunFile, TaskGuard, TaskSource, UsageCounts } from "./types.ts";
+import type { Job, Json, Options, RunFile, TaskSource, UsageCounts } from "./types.ts";
 
 /** The acpx every run uses. The only place the version is written; each row records it. */
 export const ACPX_VERSION = "0.24.0";
-/** acpx 0.24.0's own Claude adapter is `^0.95.0` and npx resolves the range at run time; the batch names it exactly. */
-export const CLAUDE_ADAPTER = "@agentclientprotocol/claude-agent-acp@0.95.0";
-
-/** Codex's adapter, named exactly: acpx 0.24.0's own is `^1.1.5`, which npx resolves at run time (1.13.1 on 2026-12-12). */
-export const CODEX_ADAPTER = "@agentclientprotocol/codex-acp@1.13.1";
-
 /** The time acpx waits for the host, in seconds; a batch kills a run that goes this long and a little more. */
 export const LIMIT_S = 20 * 60;
 export const KILL_GRACE_MS = 2 * 60_000;
@@ -25,13 +20,14 @@ export const KILL_GRACE_MS = 2 * 60_000;
 export const EXIT = { ok: 0, timeout: 3, denied: 5, interrupted: 130 } as const;
 
 /**
- * What a run's child gets of the batch's environment: the system's own, the config folders of the hosts, the proxy and
+ * What a run's child gets of the batch's environment: the system's own, the config folders of the hosts (each host's `keepEnv`), the proxy and
  * certificate settings, the Jev key that webhand itself reads, and every `*_API_KEY`. How a host signs in (a login or a
  * key) is its tool's business: the batch neither controls nor checks it, so a key reaches the host when the tool is set
  * up to use one. Nothing else: no license key, no token, and none of the caller's session markers.
  */
-const KEPT =
-  /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|TERM|COLORTERM|TMPDIR|TZ|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|LC_.*|XDG_.*|NVM_.*|WSL.*|[A-Z][A-Z0-9_]*_API_KEY|CLAUDE_CONFIG_DIR|ANTIGRAVITY_APP_DATA_DIR|PI_CODING_AGENT_DIR|[Hh][Tt][Tt][Pp][Ss]?_[Pp][Rr][Oo][Xx][Yy]|[Nn][Oo]_[Pp][Rr][Oo][Xx][Yy]|SSL_CERT_.*|NODE_EXTRA_CA_CERTS)$/;
+const KEPT = new RegExp(
+  `^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|TERM|COLORTERM|TMPDIR|TZ|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|LC_.*|XDG_.*|NVM_.*|WSL.*|[A-Z][A-Z0-9_]*_API_KEY|${hostEnvNames().join("|")}|[Hh][Tt][Tt][Pp][Ss]?_[Pp][Rr][Oo][Xx][Yy]|[Nn][Oo]_[Pp][Rr][Oo][Xx][Yy]|SSL_CERT_.*|NODE_EXTRA_CA_CERTS)$`,
+);
 
 /** The environment of a run: the part of the batch's own that is kept, plus the run's. */
 export function childEnv(base: NodeJS.ProcessEnv, run: Record<string, string>): Record<string, string> {
@@ -149,32 +145,6 @@ const NOT_COPIED = new Set([
   "docs",
   "node_modules",
 ]);
-
-/** The settings that a Claude Code run reads from its working directory (settingSources: project, local). */
-export function claudeSettings(
-  env: Record<string, string>,
-  guard: TaskGuard | null | undefined,
-  full: boolean,
-): Record<string, unknown> {
-  // `//path` is an absolute path in a permission rule.
-  const deny = guard
-    ? [
-        ...guard.files.map((file) => `Read(/${file})`),
-        ...guard.folders.map((folder) => `Read(/${folder}/**)`),
-        ...guard.commands.map((pattern) => `Bash(*${pattern.glob}*)`),
-      ]
-    : [];
-  return {
-    // The environment goes into the settings too: a project's settings would otherwise override the process's.
-    env,
-    // Without the user source, ~/.claude/CLAUDE.md can still be found as a project file when a folder is under home.
-    claudeMdExcludes: [join(homedir(), ".claude", "**")],
-    // Off, so that no "Teach auto mode about your environment?" dialog opens once the work is done.
-    skillOverrides: { "auto-mode-setup": "off" },
-    ...(guard ? { permissions: { deny } } : {}),
-    ...(full ? {} : { disableBundledSkills: true }),
-  };
-}
 
 /** The working directories made and not yet removed, so that a stopped batch can remove them. */
 const liveDirs = new Set<string>();
