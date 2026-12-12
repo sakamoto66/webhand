@@ -5,7 +5,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { blocked, type DenyRules, REASON } from "./rules.ts";
+import { blocked, type DenyRules, REASON } from "../rules.ts";
 
 interface ToolCallEvent {
   toolName: string;

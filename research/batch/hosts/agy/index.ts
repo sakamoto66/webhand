@@ -1,16 +1,16 @@
 /** Antigravity: its own ACP server (`agy acp`), with the guard given as a PreToolUse hook in the working directory. */
 
 import { join } from "node:path";
-import { denyRules } from "../guards/rules.ts";
-import type { AgentAdapter, RunFile, TaskGuard } from "../types.ts";
-import { guardScript, plainIsolation, quote, RULES, slash } from "./shared.ts";
+import type { AgentAdapter, RunFile, TaskGuard } from "../../types.ts";
+import { denyRules } from "../rules.ts";
+import { guardScript, plainIsolation, quote, RULES, slash } from "../shared.ts";
 
 /**
  * Antigravity reads `<working directory>/.agents/hooks.json`; its PreToolUse hook runs from that folder and may deny a
  * call. `agy acp` takes no `--settings`, so its `permissions.deny` cannot be given here.
  */
 function guardFiles(guard: TaskGuard): RunFile[] {
-  const command = `${quote(process.execPath)} ${quote(guardScript("agy.ts"))} ${quote(join("..", RULES))}`;
+  const command = `${quote(process.execPath)} ${quote(guardScript("agy"))} ${quote(join("..", RULES))}`;
   return [
     { path: RULES, text: JSON.stringify(denyRules(guard)) },
     {

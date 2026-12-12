@@ -163,7 +163,7 @@ export interface RunFile {
   executable?: boolean;
 }
 
-/** What differs between the hosts acpx can start: one adapter each, in hosts/<tool>.ts. */
+/** What differs between the hosts acpx can start: one adapter each, in hosts/<tool>/index.ts. */
 export interface AgentAdapter {
   name: AgentName;
   /** The default model; null names none, and the command passes no --model. */

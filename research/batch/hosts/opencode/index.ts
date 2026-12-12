@@ -1,9 +1,9 @@
 /** OpenCode: its own ACP server (`opencode acp`), with the guard given as permission rules in its config file. */
 
 import { execFileSync } from "node:child_process";
-import { denyRules } from "../guards/rules.ts";
-import type { AgentAdapter, RunFile, TaskGuard } from "../types.ts";
-import { plainIsolation, slash } from "./shared.ts";
+import type { AgentAdapter, RunFile, TaskGuard } from "../../types.ts";
+import { denyRules } from "../rules.ts";
+import { plainIsolation, slash } from "../shared.ts";
 
 /**
  * OpenCode reads `<working directory>/opencode.json`. A path inside the working directory is matched relative to it

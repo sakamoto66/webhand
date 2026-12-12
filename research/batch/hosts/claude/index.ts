@@ -2,8 +2,8 @@
 
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { AgentAdapter, TaskGuard } from "../types.ts";
-import { ALWAYS, NEVER, slash } from "./shared.ts";
+import type { AgentAdapter, TaskGuard } from "../../types.ts";
+import { ALWAYS, NEVER, slash } from "../shared.ts";
 
 /** acpx 0.24.0's own Claude adapter is `^0.95.0` and npx resolves the range at run time; the batch names it exactly. */
 export const CLAUDE_ADAPTER = "@agentclientprotocol/claude-agent-acp@0.95.0";

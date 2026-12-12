@@ -1,11 +1,11 @@
 /**
- * Antigravity's PreToolUse hook for a guarded run: `node agy.ts RULES.json`, with the tool call on stdin. agy runs it
+ * Antigravity's PreToolUse hook for a guarded run: `node guard.ts RULES.json`, with the tool call on stdin. agy runs it
  * from the run's `.agents/hooks.json`, with that folder as its working directory. A hook that fails is let through by
  * agy, so any failure here denies the call instead.
  */
 
 import { readFileSync } from "node:fs";
-import { blocked, type DenyRules, REASON } from "./rules.ts";
+import { blocked, type DenyRules, REASON } from "../rules.ts";
 
 function decide(): Record<string, string> {
   try {

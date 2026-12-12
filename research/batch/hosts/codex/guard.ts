@@ -1,11 +1,11 @@
 /**
- * Codex's PreToolUse hook for a guarded run: `node codex.ts RULES.json`, with the tool call on stdin
+ * Codex's PreToolUse hook for a guarded run: `node guard.ts RULES.json`, with the tool call on stdin
  * (`{ tool_name, tool_input, cwd, ... }`). Exit 2 with a reason on stderr blocks the call; exit 0 lets codex go on. A
  * hook that fails is let through by codex, so any failure here blocks the call instead.
  */
 
 import { readFileSync } from "node:fs";
-import { blocked, type DenyRules, REASON } from "./rules.ts";
+import { blocked, type DenyRules, REASON } from "../rules.ts";
 
 try {
   const rules = JSON.parse(readFileSync(process.argv[2], "utf8")) as DenyRules;

@@ -1,14 +1,14 @@
 /**
- * The hosts a batch can start, registered in one place: one file each in this folder (hosts/<tool>.ts), which holds
+ * The hosts a batch can start, registered in one place: one file each in this folder (hosts/<tool>/index.ts), which holds
  * everything its host differs in. Nothing outside this folder names a host; it asks the adapter.
  */
 
 import type { AgentAdapter, AgentName } from "../types.ts";
-import { agy } from "./agy.ts";
-import { claude } from "./claude.ts";
-import { codex } from "./codex.ts";
-import { opencode } from "./opencode.ts";
-import { pi } from "./pi.ts";
+import { agy } from "./agy/index.ts";
+import { claude } from "./claude/index.ts";
+import { codex } from "./codex/index.ts";
+import { opencode } from "./opencode/index.ts";
+import { pi } from "./pi/index.ts";
 
 const ADAPTERS: Record<AgentName, AgentAdapter> = { claude, codex, pi, agy, opencode };
 

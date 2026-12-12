@@ -5,9 +5,9 @@
 
 import { spawn } from "node:child_process";
 import { join } from "node:path";
-import { denyRules } from "../guards/rules.ts";
-import type { AgentAdapter, RunFile, TaskGuard } from "../types.ts";
-import { guardScript, plainIsolation, quote, RULES, slash } from "./shared.ts";
+import type { AgentAdapter, RunFile, TaskGuard } from "../../types.ts";
+import { denyRules } from "../rules.ts";
+import { guardScript, plainIsolation, quote, RULES, slash } from "../shared.ts";
 
 /** Codex's adapter, named exactly: acpx 0.24.0's own is `^1.1.5`, which npx resolves at run time (1.13.1 on 2026-12-12). */
 export const CODEX_ADAPTER = "@agentclientprotocol/codex-acp@1.13.1";
@@ -18,7 +18,7 @@ const HASH_TIMEOUT_MS = 20_000;
 
 /** The command of codex's PreToolUse hook for a run whose guard files are in `dir`. */
 const hookCommand = (dir: string) =>
-  `${quote(process.execPath)} ${quote(guardScript("codex.ts"))} ${quote(join(dir, RULES))}`;
+  `${quote(process.execPath)} ${quote(guardScript("codex"))} ${quote(join(dir, RULES))}`;
 
 /** The rules a codex run's hook reads. */
 const guardFiles = (guard: TaskGuard): RunFile[] => [{ path: RULES, text: JSON.stringify(denyRules(guard)) }];

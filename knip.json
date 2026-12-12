@@ -12,9 +12,9 @@
     "research/shared.ts",
     "research/batch-sessions.ts",
     "research/batches.ts",
-    "research/batch/guards/agy.ts",
-    "research/batch/guards/codex.ts",
-    "research/batch/guards/pi.ts",
+    "research/batch/hosts/agy/guard.ts",
+    "research/batch/hosts/codex/guard.ts",
+    "research/batch/hosts/pi/guard.ts",
     "tasks/*.ts",
     "scripts/*.ts",
     "tests/**/*.test.ts"

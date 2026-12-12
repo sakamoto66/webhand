@@ -1,10 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import piGuard from "../research/batch/guards/pi.ts";
-import { blocked, type DenyRules, denyRules, REASON } from "../research/batch/guards/rules.ts";
+import piGuard from "../research/batch/hosts/pi/guard.ts";
+import { blocked, type DenyRules, denyRules, REASON } from "../research/batch/hosts/rules.ts";
+import { guardScript } from "../research/batch/hosts/shared.ts";
 import type { TaskGuard } from "../research/batch/types.ts";
 import { tmpPath } from "./helpers.ts";
 
@@ -69,7 +70,7 @@ describe("the guard's rules", () => {
 
 /** Runs the agy hook the way agy does: from the folder of hooks.json, the tool call on stdin. */
 function hook(rulesFile: string, input: unknown, cwd: string) {
-  const script = join(import.meta.dirname, "..", "research", "batch", "guards", "agy.ts");
+  const script = join(import.meta.dirname, "..", "research", "batch", "hosts", "agy", "guard.ts");
   const run = spawnSync(process.execPath, [script, rulesFile], { cwd, input: JSON.stringify(input), encoding: "utf8" });
   return JSON.parse(run.stdout);
 }
@@ -95,7 +96,7 @@ describe("the agy hook", () => {
     expect(hook(join(dir, "missing.json"), call("read_file", { Path: "/x" }), dir).decision).toBe("deny");
     const run = spawnSync(
       process.execPath,
-      [join(import.meta.dirname, "..", "research", "batch", "guards", "agy.ts"), file],
+      [join(import.meta.dirname, "..", "research", "batch", "hosts", "agy", "guard.ts"), file],
       {
         input: "not json",
         encoding: "utf8",
@@ -108,7 +109,7 @@ describe("the agy hook", () => {
     expect(() =>
       execFileSync(process.execPath, [
         "--check",
-        join(import.meta.dirname, "..", "research", "batch", "guards", "agy.ts"),
+        join(import.meta.dirname, "..", "research", "batch", "hosts", "agy", "guard.ts"),
       ]),
     ).not.toThrow();
   });
@@ -118,7 +119,7 @@ describe("the codex hook", () => {
   const dir = tmpPath();
   const file = join(dir, "rules.json");
   writeFileSync(file, JSON.stringify(rules satisfies DenyRules));
-  const script = join(import.meta.dirname, "..", "research", "batch", "guards", "codex.ts");
+  const script = join(import.meta.dirname, "..", "research", "batch", "hosts", "codex", "guard.ts");
   const run = (rulesFile: string, input: string) =>
     spawnSync(process.execPath, [script, rulesFile], { cwd: dir, input, encoding: "utf8" });
   const call = (command: string) => JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd: dir });
@@ -176,6 +177,15 @@ describe("the pi extension", () => {
       const result = load(env)({ toolName: "read", input: { path: "/x" } });
       expect(result?.block).toBe(true);
       expect(result?.reason).toContain("could not read its rules");
+    }
+  });
+});
+
+describe("the guard scripts a host runs itself", () => {
+  it("are where hosts/shared.ts says: one guard.ts in the folder of each host that has a hook", () => {
+    for (const tool of ["agy", "codex", "pi"]) {
+      expect(guardScript(tool)).toBe(join(import.meta.dirname, "..", "research", "batch", "hosts", tool, "guard.ts"));
+      expect(existsSync(guardScript(tool))).toBe(true);
     }
   });
 });

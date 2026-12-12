@@ -1,9 +1,9 @@
 /** Pi: started through acpx's own pi-acp, with the guard given as an extension that its command loads. */
 
 import { join } from "node:path";
-import { denyRules } from "../guards/rules.ts";
-import type { AgentAdapter, RunFile, TaskGuard } from "../types.ts";
-import { guardScript, plainIsolation, quote, RULES } from "./shared.ts";
+import type { AgentAdapter, RunFile, TaskGuard } from "../../types.ts";
+import { denyRules } from "../rules.ts";
+import { guardScript, plainIsolation, quote, RULES } from "../shared.ts";
 
 const PI_COMMAND = ".webhand-guard/pi";
 
@@ -15,7 +15,7 @@ function guardFiles(guard: TaskGuard): RunFile[] {
   const script = [
     "#!/bin/sh",
     'here=$(dirname "$0")',
-    `WEBHAND_GUARD="$here/rules.json" exec pi -e ${quote(guardScript("pi.ts"))} "$@"`,
+    `WEBHAND_GUARD="$here/rules.json" exec pi -e ${quote(guardScript("pi"))} "$@"`,
     "",
   ].join("\n");
   return [
