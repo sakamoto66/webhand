@@ -14,7 +14,7 @@ Documentation map for **webhand** — organized by audience so you can jump stra
 | [README](../README.md) | [README.ja.md](../README.ja.md) | 5-minute overview, live demo GIF, 6 skills at a glance, quick start, safety |
 | [Usage guide](usage.md) | [利用ガイド](usage.ja.md) | Task-oriented practical workflows: skills, CSV/JSON batch runs, sessions & logins, teaching runbooks, troubleshooting |
 | [Browser engines](engines.md) | [ブラウザエンジン](engines.ja.md) | All `--engine` choices, comparison matrix, Docker / Cloudflare / local daemon setup, and limits |
-| [Reference](reference.md) | [リファレンス](reference.ja.md) | Complete specification: all 18 CLI commands, exit codes (`0–9`), environment variables, TOML schemas (`allowed_domains`, runbooks, checks), engines, logs |
+| [Reference](reference.md) | [リファレンス](reference.ja.md) | Complete specification: all 21 CLI commands, exit codes (`0–9`), environment variables, TOML schemas (`allowed_domains`, runbooks, checks), engines, logs |
 | [Starter runbooks](../examples/services/README.md) | [スターター手順書](../examples/services/README.md) | Copy-and-adapt `service.toml`, `draft` runbooks, and a sample CSV for batch runs |
 
 ---
@@ -24,6 +24,7 @@ Documentation map for **webhand** — organized by audience so you can jump stra
 | English | 日本語 | What it covers |
 | --- | --- | --- |
 | [DEVELOPMENT.md](../DEVELOPMENT.md) | [DEVELOPMENT.ja.md](../DEVELOPMENT.ja.md) | Contributor setup, modular codebase layout, tests, golden output, release workflow |
+| [Research tools](research-tools.md) | [研究ツール](research-tools.ja.md) | Running research experiments: batches (`npm run batch`), dashboard, OK/NG of batches, research task server |
 | [AGENTS.md](../AGENTS.md) | — | Non-negotiable execution, safety, and experiment rules for coding agents working in this repo |
 
 ---

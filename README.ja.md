@@ -187,9 +187,9 @@ flowchart LR
 | [利用ガイド](docs/usage.ja.md) | 6 つのスキル・バッチ実行・ログイン選択・つまずき対処の実践ガイド |
 | [ブラウザエンジン](docs/engines.ja.md) | `--engine` の選択肢・機能比較表・Docker / Cloudflare / 常駐エンジンの設定と制約 |
 | [スターター手順書](examples/services/README.md) | コピーして使える `service.toml`（`allowed_domains` 付き）・手順書テンプレート・バッチ用サンプル CSV |
-| [リファレンス](docs/reference.ja.md) | 全 18 CLI コマンド・終了コード・環境変数・TOML 仕様・エンジン・ログの完全リファレンス |
+| [リファレンス](docs/reference.ja.md) | 全 21 CLI コマンド・終了コード・環境変数・TOML 仕様・エンジン・ログの完全リファレンス |
 | [ドキュメント一覧](docs/README.md) | 設計記録（`docs/design/`）・研究記録（`docs/research/`）を含む全体の案内図 |
-| [DEVELOPMENT.ja.md](DEVELOPMENT.ja.md) | 開発に参加する人向け。モジュール構成、規則、テスト、研究、リリース手順 |
+| [DEVELOPMENT.ja.md](DEVELOPMENT.ja.md) | 開発に参加する人向け。モジュール構成、規則、テスト、リリース手順。研究の実行は [docs/research-tools.ja.md](docs/research-tools.ja.md) |
 
 ---
 
