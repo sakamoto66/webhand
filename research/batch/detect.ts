@@ -1,7 +1,7 @@
 /** Infers the host agent a batch was started from. */
 
 import { execFileSync } from "node:child_process";
-import { DEFAULT_AGENT, detectable } from "./hosts/index.ts";
+import { DEFAULT_AGENT, detectable } from "./agents/index.ts";
 import type { AgentName, ProcessInfo } from "./types.ts";
 
 const MAX_ANCESTOR_DEPTH = 10;

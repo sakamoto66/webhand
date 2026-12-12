@@ -6,7 +6,7 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { hostEnvNames } from "./hosts/index.ts";
+import { hostEnvNames } from "./agents/index.ts";
 import { jsonLines } from "./shared.ts";
 import type { Job, Json, Options, RunFile, TaskSource, UsageCounts } from "./types.ts";
 

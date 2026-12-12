@@ -21,8 +21,8 @@ import {
 } from "../research/batch/acpx.ts";
 import { redactedWriter, runAcpx, stopGroup } from "../research/batch/acpx-run.ts";
 import { defaults } from "../research/batch/deps.ts";
-import { CLAUDE_ADAPTER, claudeSettings } from "../research/batch/hosts/claude/index.ts";
-import { CODEX_ADAPTER } from "../research/batch/hosts/codex/index.ts";
+import { CLAUDE_ADAPTER, claudeSettings } from "../research/batch/agents/claude/index.ts";
+import { CODEX_ADAPTER } from "../research/batch/agents/codex/index.ts";
 import { register } from "../research/batch/registry.ts";
 import { runCleanOf, taskVerifiedOf } from "../research/batch/sessions.ts";
 import type { Json } from "../research/batch/types.ts";
@@ -722,7 +722,7 @@ describe("research/batch.ts", () => {
         const hooks = JSON.parse(call.files[".agents/hooks.json"]);
         const [{ command }] = hooks["webhand-guard"].PreToolUse[0].hooks;
         expect(hooks["webhand-guard"].PreToolUse[0].matcher).toBe("*");
-        expect(command).toContain("hosts/agy/guard.ts");
+        expect(command).toContain("agents/agy/guard.ts");
         // The hook runs from the folder of hooks.json, `.agents`.
         expect(command).toContain("'../.webhand-guard/rules.json'");
         expect(JSON.parse(call.files[".webhand-guard/rules.json"]).patterns).toContain("eval_result\\.json");
@@ -750,7 +750,7 @@ describe("research/batch.ts", () => {
         const { hooks } = JSON.parse(call.env.CODEX_CONFIG);
         expect(hooks.PreToolUse[0].matcher).toBe(".*");
         const [{ command }] = hooks.PreToolUse[0].hooks;
-        expect(command).toContain("hosts/codex/guard.ts");
+        expect(command).toContain("agents/codex/guard.ts");
         expect(command).toMatch(/\/webhand-run-[^/]+\/\.webhand-guard\/rules\.json'$/);
         expect(hooks.state["/<session-flags>/config.toml:pre_tool_use:0:0"]).toEqual({
           trusted_hash: "sha256:test",
@@ -776,7 +776,7 @@ describe("research/batch.ts", () => {
       it("makes pi start through a script of the run that loads the guard extension", async () => {
         const { call, row } = await guarded("pi");
         expect(call.env.PI_ACP_PI_COMMAND).toMatch(/\/webhand-run-[^/]+\/\.webhand-guard\/pi$/);
-        expect(call.files[".webhand-guard/pi"]).toMatch(/exec pi -e '.*hosts\/pi\/guard\.ts' "\$@"/);
+        expect(call.files[".webhand-guard/pi"]).toMatch(/exec pi -e '.*agents\/pi\/guard\.ts' "\$@"/);
         expect(call.files[".webhand-guard/pi"]).toContain('WEBHAND_GUARD="$here/rules.json"');
         expect(row.isolation.applied.guard).toContain("PI_ACP_PI_COMMAND");
       });

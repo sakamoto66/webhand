@@ -9,7 +9,7 @@ import { reapSession } from "../session-reaper.ts";
 import { releaseResearchWeb } from "../web.ts";
 import { ACPX_VERSION, totalUsage } from "./acpx.ts";
 import { defaults } from "./deps.ts";
-import { AGENT_CHOICES, agentFor, DEFAULT_AGENT } from "./hosts/index.ts";
+import { AGENT_CHOICES, agentFor, DEFAULT_AGENT } from "./agents/index.ts";
 import { checkOut, MAX_RUNNING, type Registration, register } from "./registry.ts";
 import { cleanCommit, runTask } from "./runner.ts";
 import { refreshSessions, saveKey, trySessions } from "./sessions.ts";

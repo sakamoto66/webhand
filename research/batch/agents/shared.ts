@@ -9,7 +9,7 @@ export const RULES = ".webhand-guard/rules.json";
 /** A path in a shell command or a command line as one word. */
 export const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
-/** The script of the guard that a host runs itself (hosts/<tool>/guard.ts), as an absolute path. */
+/** The script of the guard that a host runs itself (agents/<tool>/guard.ts), as an absolute path. */
 export const guardScript = (tool: string) => resolve(import.meta.dirname, tool, "guard.ts");
 
 /** The slash command that starts a skill, for the hosts that write it `/NAME`. */

@@ -1,5 +1,5 @@
 /**
- * The hosts a batch can start, registered in one place: one file each in this folder (hosts/<tool>/index.ts), which holds
+ * The hosts a batch can start, registered in one place: one file each in this folder (agents/<tool>/index.ts), which holds
  * everything its host differs in. Nothing outside this folder names a host; it asks the adapter.
  */
 

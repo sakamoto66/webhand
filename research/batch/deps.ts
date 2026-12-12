@@ -9,8 +9,8 @@ import { listTasksPublic, resolveDatasetPath } from "../webarena/dataset.ts";
 import { ACPX_VERSION, childEnv, makeRunDir } from "./acpx.ts";
 import { runAcpx } from "./acpx-run.ts";
 import { detectCallerAgent } from "./detect.ts";
-import { codexHookHash } from "./hosts/codex/index.ts";
-import { opencodeParentModel } from "./hosts/opencode/index.ts";
+import { codexHookHash } from "./agents/codex/index.ts";
+import { opencodeParentModel } from "./agents/opencode/index.ts";
 import { registryFile } from "./registry.ts";
 import type { Deps } from "./types.ts";
 
