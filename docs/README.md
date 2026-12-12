@@ -24,6 +24,7 @@ Documentation map for **webhand** — organized by audience so you can jump stra
 | English | 日本語 | What it covers |
 | --- | --- | --- |
 | [DEVELOPMENT.md](../DEVELOPMENT.md) | [DEVELOPMENT.ja.md](../DEVELOPMENT.ja.md) | Contributor setup, modular codebase layout, tests, golden output, release workflow |
+| [Research tools](research-tools.md) | [研究ツール](research-tools.ja.md) | Running research experiments: batches (`npm run batch`), dashboard, OK/NG of batches, research task server |
 | [AGENTS.md](../AGENTS.md) | — | Non-negotiable execution, safety, and experiment rules for coding agents working in this repo |
 
 ---
