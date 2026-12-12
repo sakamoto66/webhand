@@ -27,6 +27,13 @@ describe("the guard's rules", () => {
     expect(blocked(rules, { path: "/out/0/webhand.jsonl" }, "/w")).toBe(true);
   });
 
+  it("also stop a command that names a guarded home path with ~ or $HOME", () => {
+    const home = denyRules({ ...guard, files: [], commandFolders: [join(homedir(), ".webhand", "runs")] });
+    expect(blocked(home, { command: "ls ~/.webhand/runs" }, "/w")).toBe(true);
+    expect(blocked(home, { command: "ls $HOME/.webhand/runs/x" }, "/w")).toBe(true);
+    expect(blocked(home, { command: "ls ~/.webhand/memory" }, "/w")).toBe(false);
+  });
+
   it("stop a path that is a guarded file or under a guarded folder, however it is written", () => {
     for (const path of ["/data/answers.json", "/runs", "/runs/a/b.jsonl", "../runs/x", "/w/../data/answers.json"]) {
       expect(blocked(rules, { path }, "/w"), path).toBe(true);

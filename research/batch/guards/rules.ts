@@ -17,6 +17,14 @@ export interface DenyRules {
   patterns: string[];
 }
 
+/** A path as a shell may be given it: as it is, with `~` for the home folder, and with `$HOME`. */
+function shellForms(path: string): string[] {
+  const home = homedir();
+  return path.startsWith(`${home}/`)
+    ? [path, `~${path.slice(home.length)}`, `$HOME${path.slice(home.length)}`]
+    : [path];
+}
+
 /**
  * Bash gets no `out`, because a run starts webhand with `--out-dir` and that command would otherwise be blocked; the
  * path tools still cannot read it.
@@ -24,7 +32,7 @@ export interface DenyRules {
 export function denyRules(guard: TaskGuard): DenyRules {
   return {
     paths: [...guard.files, ...guard.folders],
-    commands: [...guard.files, ...guard.commandFolders],
+    commands: [...guard.files, ...guard.commandFolders].flatMap(shellForms),
     patterns: guard.commands.map((pattern) => pattern.regex),
   };
 }
