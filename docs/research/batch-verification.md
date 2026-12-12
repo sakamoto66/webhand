@@ -13,11 +13,11 @@
 | `session: new`（使い捨てプロファイル） | 起動文で指定。実際の値（ログの `run_start.session`）は batch が照合しない。acpx は `exec`（保存セッションを作らない1ターン）で起動する |
 | 質問・権限確認の扱い | 権限は `--approve-all` で全許可。質問に答える仕組みはない（固定文を送る追加ターンも実装しない）。`run_end` がなく、`end_turn` で止まり、最後の発言が `?` か `？` で終わる実行は `needs_input`（コードの判定。実機で質問を起こしていない）とし、成功に数えない。判定は `run_end` の有無で足り、最終判断は `verify()` |
 | 失敗も記録し、自動再試行しない | 時間切れ（acpx の終了コード 3、または上限の 2 分後に batch が kill）・起動失敗も 1 行になる。ただし batch 自体が中断された実行は行が残らず、再実行でやり直される（セッション内の再計画は webhand の試行上限に従う） |
-| 変える変数は 1 つ。条件が違う回は比較しない | **commit と agent 混在だけ強制**。DIR に HEAD と違う commit の行や異種 `agent` の行があれば停止し、開始時と各実行の直前に未コミット変更・未追跡ファイル（git の無視対象を除く）があるか、実行の間に HEAD が動いても停止する。再実行で飛ばす判定は `agent`・`task`・`n`・`profile`・`model` で、版や環境変数が違っても同じ DIR の行を流用するので、条件を変えたら新しい `--out` を使う |
+| 変える変数は 1 つ。条件が違う回は比較しない | **commit と agent 混在だけ強制**。DIR に HEAD と違う commit の行や異種 `agent` の行があれば停止し、開始時と各実行の直前に未コミット変更・未追跡ファイル（git の無視対象を除く）があるか、実行の間に HEAD が動いても停止する。再実行で飛ばす判定は `agent`・`task`・`n`・`profile`・`model` で（acpx では `profile` の lean は「同梱スキル無効」だけで、旧と同じ意味ではない）、版や環境変数が違っても同じ DIR の行を流用するので、条件を変えたら新しい `--out` を使う |
 | 直接呼び出し（`claude -p`・`codex exec`・`agy -p` など）と各社 API キー・SDK を使わない | **研究検証に限り acpx 経由を許可**（AGENTS.md）。サブスクのログインのみ。子の環境は許可リスト方式（モデルの API キー・ライセンスキー・トークン・呼び出し元のセッション印は渡さない。`TYPESAFE_API_KEY`・各ホストの設定フォルダ・プロキシ・システム変数は渡す。この環境のシェルには `OPENAI_API_KEY`・`GEMINI_API_KEY` がある）。配布する CLI とスキルは対象外 |
 | ユーザー環境の差を持ち込まない | **エージェントごとに一部**。acpx のオプションと環境変数で可能な範囲だけ分け、残りは行の `isolation` に記録する（§2） |
 | 項目を記録する | **一部**。下の表 |
-| タスクのソースを読ませない | **ガード付きタスク（WebArena など）は claude で機械的に拒否**（実行 cwd の `.claude/settings.json` の `permissions.deny`。`--approve-all` 付きでも `Read` と `Bash(cat 期待値ファイル)` が拒否されることを実機で確認）。claude 以外ではガードを強制できず、開始時に `WARNING: <agent> cannot enforce the guard` を出す。`tasks/` のソースは、実行 cwd がチェックアウトのコピー（`tests`・`docs`・`.git` などを含めない）であることと、研究スキルの指示で避けるが、読んだかの検査はない |
+| タスクのソースを読ませない | **ガード付きタスク（WebArena など）は claude で機械的に拒否**（実行 cwd の `.claude/settings.json` の `permissions.deny`。`--approve-all` 付きでも `Read` と `Bash(cat 期待値ファイル)` が拒否されることを実機で確認）。claude 以外ではガードを強制できず、開始時に `WARNING: <agent> cannot enforce the guard` を出す。`tasks/` のタスクには guard がない。実行 cwd はチェックアウトのコピー（`tests`・`docs`・`.git` などは含めないが、`tasks/` と `research/` は含む）なので、`verify()` を含むソースが cwd に残る。研究スキルの指示で読まないようにしているだけで、読んだかの検査もない |
 
 ### 記録する項目
 
@@ -49,7 +49,7 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 | 版の固定 | `ACPX_VERSION`（0.24.0）を `npx -y acpx@0.24.0` で実行し、開始時に `--version` で照合。claude のアダプタは `--agent "npx -y @agentclientprotocol/claude-agent-acp@0.95.0"` で固定（`^0.95.0` の解決先は 0.95.0 のみ） | claude で実機確認 |
 | エージェントの起動 | `claude`（上記）、`codex`=`codex`、`pi`=`pi`（アダプタは acpx 内蔵の範囲指定）、`agy`=`--agent "agy acp"`、`opencode`=`--agent "<which の絶対パス> acp"`。`acpx antigravity`・`acpx opencode` は動かない | claude は batch 経由で実機確認。agy・opencode は probe で起動のみ、batch 経由は**未実行**。codex・pi は**未確認** |
 | 研究スキルの起動 | 起動文 `/webhand-research NAME (session: new)`（`pi` は `/skill:NAME`）。実行 cwd は実行ごとのチェックアウトのコピー（`AGENTS.md`・`CLAUDE.md`・`tests`・`docs`・`state`・`runs`・`.git` を含めず、`node_modules` はリンク）。シンボリックリンクだと `node research/webhand.ts` が動かないのでコピー | claude で実機確認（tasks/ 3 件、WebArena 1 件） |
-| ユーザー設定・ユーザー指示 | acpx が設定源を project・local に固定。`~/.claude/**` は `claudeMdExcludes`。スキルは cwd の `.claude/skills` のみ。自動メモリは切る | claude で `applied` |
+| ユーザー設定・ユーザー指示 | acpx が設定源を project・local に固定。`~/.claude/**` は `claudeMdExcludes`。スキルは cwd の `.claude/skills` のみ。自動メモリは切る | claude で `applied`（コードの指定。個別の実機確認は**未実施**） |
 | 環境変数 | 許可リスト方式で子に渡す。モデル API キー等は渡さない（子の環境にモデル API キー 0 個、`TYPESAFE_API_KEY` 1 個を実機確認） | claude で実機確認 |
 | guard | 実行 cwd の `.claude/settings.json` の `permissions.deny`（ガード付きタスクのみ） | claude で実機確認（`--approve-all` 付きでも `Read`・`Bash(cat …)` を拒否、フック不要）。claude 以外では**不可**（警告） |
 | 渡せないもの | `--setting-sources`、`--strict-mcp-config`、`--permission-mode`、`--tools`、`--session-id`、agy・opencode・pi の各設定 | `isolation.not_applied`（`tools`・`permission_mode`・`ask_user_question`・`mcp`）に記録。`--full` は claude の同梱スキルを残すだけの意味に縮小 |
@@ -57,7 +57,7 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 | 時間切れ | acpx `--timeout 1200`（終了コード 3）。batch は 2 分後に kill | 短い `--timeout` で終了コード 3 を確認。ツール実行中の挙動と kill の実機は**未確認**（kill はユニットのみ） |
 | トークン | 終端 `result.usage` をそのまま `usage` に記録 | claude は batch 経由で確認。agy・opencode は probe。codex・pi は未確認 |
 | 並列 | 子プロセスで `acpx exec` を同時に起動（最大 3） | claude の 3 並列を batch 経由で実機確認（衝突なし） |
-| ログ | `--format json` を `DIR/acpx/TASK-N.ndjson` に保存。`_auth/status_update` 行を落とし、他のメールは `[email]` に置換。stderr も同様 | 保存ログにメール・組織名がないことを確認 |
+| ログ | `--format json` を `DIR/acpx/TASK-N.ndjson` に保存。`_auth/status_update` 行を落とし、他のメールは `[email]` に置換。stderr も同様 | `_auth/status_update` 以外の行に組織名が出ないことは**未確認**（メールは正規表現で置換）。保存ログにメールがないことは確認 |
 | 進捗 | run ごとにダッシュボードの表を端末に出す。ダッシュボードは自動で開かない（別端末で `node research/progress.ts`） | コード |
 
 `--out` はリポジトリ外か git の無視対象でなければ拒否する。未追跡の文書なども未コミット扱いで拒否するので、専用の worktree から実行する。無視対象のファイルと、実行中に変えて戻したファイルは検出しない。
@@ -82,7 +82,7 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 
 - codex・pi の実機（この機械は未ログイン。コードと表だけ）。
 - agy・opencode は probe では `--agent` で起動できたが、**本実装（batch）経由のタスク実行は未実行**（行は `agent_confirmed=false`）。agy・opencode・pi でのスラッシュコマンドと、質問時の挙動の batch 経由の確認も未実施。
-- `--timeout`（20 分）がツール実行中にどう働くか。batch の kill（上限 + 2 分）の実機は未確認（ユニットのみ）。
+- `--timeout`（20 分）がツール実行中にどう働くか。batch の kill（上限 + 2 分、SIGTERM のあと残っていれば SIGKILL）、SIGINT・SIGTERM での後始末（実行の停止、作業ディレクトリの削除、終了コード 130・143）、アダプタの事前取得（並列で同時に取得しないため。失敗しても無視する）は、実プロセスでは未確認（ユニットのみ）。
 - `needs_input` の判定（最後の発言が質問で終わる）は、実機で質問を起こしていない（ユニットのみ）。
 - `HOME` / `CLAUDE_CONFIG_DIR` を分けた場合の認証の持ち越し（使っていない。分けない）。
 - agy・opencode・pi・codex の並列。`--mcp-config` と `--strict-mcp-config`、`--allowed-tools` と `--tools` の同等性（使っていない）。
