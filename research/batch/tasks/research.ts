@@ -47,6 +47,7 @@ export const researchSource: TaskSource = {
   workspace: () => ({
     skills: ["webhand", "webhand-extract"],
     command: "research/webhand.ts",
+    web: true,
     // verify() must stay independent: the host is not to read the tasks or the pages' sources.
     deny: ["Read(./tasks/**)", "Read(./research/**)", "Bash(*tasks/*.ts*)"],
   }),

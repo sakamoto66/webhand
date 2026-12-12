@@ -6,7 +6,7 @@ import { manualRoots, newKept, screen } from "../progress/dashboard.ts";
 import { acquireResearchWeb } from "../web.ts";
 import { resetShoppingAdminBookmarks } from "../webarena/commands.ts";
 import { loadConfig } from "../webarena/config.ts";
-import { listTasksPublic, resolveDatasetPath } from "../webarena/dataset.ts";
+import { listTasksPublic, loadTaskPublic, resolveDatasetPath } from "../webarena/dataset.ts";
 import { ACPX_VERSION, childEnv, makeRunDir } from "./acpx.ts";
 import { runAcpx } from "./acpx-run.ts";
 import { codexHookHash } from "./agents/codex/index.ts";
@@ -69,6 +69,18 @@ export const defaults: Deps = {
   webarenaIds: () => {
     const { config } = loadConfig(null);
     return listTasksPublic(resolveDatasetPath(config, null), config).tasks.map((task) => task.task_id);
+  },
+  webarenaTask: (id) => {
+    const { config, path } = loadConfig(null);
+    const dataset = resolveDatasetPath(config, null);
+    const task = loadTaskPublic(dataset, id, config);
+    return {
+      intent: task.intent,
+      startUrls: task.start_urls,
+      dataset,
+      config: path,
+      responseFile: config.agent_response_file_name,
+    };
   },
   webarenaTaskSites: (id) => loadWebArenaTaskSites(id),
   webarena: (args) => execFileSync("node", ["research/webarena.ts", ...args], { encoding: "utf8" }),

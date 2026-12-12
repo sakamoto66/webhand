@@ -56,7 +56,7 @@ function whyStopped(code: number | null, killed: boolean, ended: boolean, asked:
 
 /** The web server of a run whose prompt names a start URL; null when the run needs none of its own. */
 export async function leaseWeb(job: Job, task: TaskSource, deps: Deps) {
-  if (!task.workspace?.(job) || needsManagedBrowser(deps)) return null;
+  if (!task.workspace?.(job)?.web || needsManagedBrowser(deps)) return null;
   if (process.env.WEBHAND_RESEARCH_BASE_URL || process.env.WEBHAND_RESEARCH_WEB === "0") return null;
   return deps.researchWeb();
 }
@@ -119,7 +119,9 @@ export async function runTask(
   const said = readAcpxLog(acpxLog);
   const asked = said.stopReason === "end_turn" && endsWithQuestion(said.lastText);
   const reason = whyStopped(exit.code, exit.killed, Boolean(end), asked, error);
+  const answered = task.afterRun?.(job, options.out, said.lastText) ?? {};
   return {
+    ...answered,
     verified: end?.verified ?? null,
     status: end?.status ?? null,
     attempts: end?.attempts ?? null,
