@@ -176,9 +176,9 @@ npm run verify:tasks     # 全タスクのモデルなしスモーク実行（`r
 | `WEBHAND_SCREENSHOTS` | `1` にすると開始時・各操作後・`replan --restart` 後に `<log>-screenshots/` へ PNG を保存（既定オフ。stdout や Jev 入力は不変）。`tests/setup.ts` は各テストで `""` に固定（テストが自分で有効にする。シェルの設定を引き継がない） |
 | `WEBHAND_SETTLE_QUIET_MS` | 観測ごとの静定待ち時間（ms）。`vitest.config.ts` は `40` でフィクスチャの静定待ちを短縮（製品の既定は `150`）。静定挙動そのものを検証するテストは自分で `150` に固定する |
 | `WEBHAND_STARTUP_MS` | ブラウザ起動タイムアウト（ms）。`vitest.config.ts` は `45000`、製品の既定は `15000` |
-| `WEBHAND_RESEARCH_WEB` | `vitest.config.ts` は `0` に固定する。既存のブラウザテストは `file:` のフィクスチャを使い続け、研究用サーバのテストだけが明示的に有効にする |
-| `WEBHAND_RESEARCH_BATCHES` | batch の順番待ちの SQLite ファイルの場所。`tests/setup.ts` は各テストで専用の一時ファイルに固定する |
 | `WEBHAND_ENGINE` | `tests/setup.ts` は各テストで `chrome` に固定する（出力がマシンにあるブラウザに依存しないようにするため） |
+| `WEBHAND_RESEARCH_WEB` | `vitest.config.ts` は `0` に固定する。既存のブラウザテストは `file:` のフィクスチャを使い続け、研究用サーバのテストだけが明示的に有効にする |
+| `WEBHAND_RESEARCH_BATCHES` | `tests/setup.ts` は各テストで専用の一時 `batches.db` に固定する（batch の順番待ちのデータベースは[研究ツール](docs/research-tools.ja.md#順番待ち)を参照） |
 
 研究用の `WEBHAND_RESEARCH_WEB_IDLE_MS`・`WEBHAND_RESEARCH_SESSION_IDLE_MS` は [研究ツール](docs/research-tools.ja.md#タスクページの配信)を参照してください。
 

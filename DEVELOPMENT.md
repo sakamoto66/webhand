@@ -180,6 +180,8 @@ For all user-facing environment variables (`TYPESAFE_API_KEY`, `TYPESAFE_MODEL`,
 | `WEBHAND_RESEARCH_WEB` | `vitest.config.ts` sets `0`, so existing browser suites keep using `file:` fixtures (the research-web suite opts in explicitly) |
 | `WEBHAND_RESEARCH_BATCHES` | `tests/setup.ts` points it at a temporary `batches.db` for each test (for the batch queue's database, see [Research tools](docs/research-tools.md#the-queue)) |
 
+For the research-only `WEBHAND_RESEARCH_WEB_IDLE_MS` and `WEBHAND_RESEARCH_SESSION_IDLE_MS`, see [Research tools](docs/research-tools.md#serving-task-pages).
+
 ## Commits and pull requests
 
 - Branch from `main`. CI must pass.
