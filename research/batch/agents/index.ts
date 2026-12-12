@@ -74,6 +74,7 @@ const ADAPTERS: Record<AgentName, AgentAdapter> = {
     isolation: claudeIsolation,
   },
   // acpx names these two; their adapters are the ranges acpx 0.24.0 carries. Not run on the research machine (no login).
+  // `confirmed` is true only for a host a batch has run a task through: agy and opencode started under acpx in a probe.
   codex: simple("codex", {
     defaultModel: null,
     confirmed: false,
@@ -94,7 +95,7 @@ const ADAPTERS: Record<AgentName, AgentAdapter> = {
   // The host's own ACP server, by command: acpx's names for these two do not start on the research machine.
   agy: simple("agy", {
     defaultModel: "gemini-4-hydrogen-low",
-    confirmed: true,
+    confirmed: false,
     launch: (deps) => ({
       args: ["--agent", "agy acp"],
       adapter: "agy acp",
@@ -105,7 +106,7 @@ const ADAPTERS: Record<AgentName, AgentAdapter> = {
   }),
   opencode: simple("opencode", {
     defaultModel: null,
-    confirmed: true,
+    confirmed: false,
     launch: (deps) => {
       const bin = deps.which("opencode");
       if (!bin) throw new Error("opencode is not on PATH");

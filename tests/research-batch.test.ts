@@ -675,7 +675,7 @@ describe("research/batch.ts", () => {
         agent: "agy",
         adapter_pinned: false,
         agent_version: "agy 1.2.3",
-        agent_confirmed: true,
+        agent_confirmed: false,
       });
       expect(row.isolation.not_applied.guard).toBe("the task has no guard");
     });
@@ -1381,6 +1381,8 @@ describe("research/batch/acpx.ts", () => {
     expect(redactLine(auth)).toBeNull();
     expect(redactLine(other)).toBe('{"text":"write to [email] or [email]"}');
     expect(redactLine('{"id":1}')).toBe('{"id":1}');
+    // A package and its version are not an address.
+    expect(redactLine(`run ${CLAUDE_ADAPTER} and x@1.2.3-beta`)).toBe(`run ${CLAUDE_ADAPTER} and x@1.2.3-beta`);
   });
 
   it("reads the session, the stop reason, the usage and the last message of a log", () => {

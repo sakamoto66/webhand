@@ -154,7 +154,7 @@ export interface AgentAdapter {
   name: AgentName;
   /** The default model; null names none, and the command passes no --model. */
   defaultModel: string | null;
-  /** True when this host was run on the research machine; the rest are written but unconfirmed. */
+  /** True when a batch has run a task through this host on the research machine; the rest are written but unconfirmed. */
   confirmed: boolean;
   profile(full: boolean): "lean" | "full";
   /** What goes before `exec` to name the host: its acpx name, or `--agent COMMAND`; and the adapter that serves it. */

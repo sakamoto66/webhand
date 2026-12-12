@@ -57,7 +57,8 @@ export function runEnv(job: Job, home: string, options: Options, task: TaskSourc
   return { ...env, ...task.env(job, options) };
 }
 
-const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/g;
+// A domain ends in letters, so `package@0.95.0` is not taken for an address.
+const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}\b/g;
 
 /**
  * A line of acpx's JSON output as it may be stored: the host's account line, which names the account's email and
