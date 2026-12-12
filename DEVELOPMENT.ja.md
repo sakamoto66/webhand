@@ -159,8 +159,13 @@ npm run verify:tasks     # 全タスクのモデルなしスモーク実行（`r
 ```
 
 - husky の pre-commit フックでは `npm run check` と `npm run test:unit` が走り、GitHub Actions（`check.yml`）と `release.yml` では `unit` と `browser` の両プロジェクト（`npm test` / `npm run test:coverage`）が必ず走ります。`--no-verify` で回避しないでください。
-- 例外は `check.yml` の `test` ジョブの2つです。ルートの `*.md` と `docs/` だけを変える PR は `unit` のみを実行し、`main` への push はマージ後のツリーが PR の先頭と同じならテストを省きます。`check` と `test` は必須チェックで Pending のままになるため、ワークフローを `paths` / `paths-ignore` で絞らないでください。
 - カバレッジの合格ラインは `unit` と `browser` の合算で lines・statements・functions・branches とも 70%（`vitest.config.ts`）で、下回ると CI が失敗します。
+
+CI がテストを省くとき（`check.yml` の `test` ジョブ）：
+
+- ルートの `*.md` と `docs/` だけを変える PR は `unit` のみを実行します。
+- `main` への push は、マージ後のツリーが PR の先頭と同じならテストを省きます。
+- ワークフローを `paths` / `paths-ignore` で絞らないでください。`check` と `test` は必須チェックで、絞ると Pending のままになります。
 
 ## テスト
 
@@ -218,11 +223,13 @@ node scripts/release.ts X.Y.Z
 
 **続けて、`npm` environment の承認をすぐ行ってください。** マージから公開までの間、`main` のスキルは npm にまだない版を指定するため、`npx` が失敗することがあります。
 
-途中で止まると、何が残っていて次に何をするかを表示します。同じコマンドをもう一度実行すると、すでにある branch・pull request・マージ・タグから続けます。削除や force push はしません。公開そのものが失敗したときは失敗した job を再実行し、コードが原因ならタグは動かさず、直して次の patch 版をリリースします。
-
-`npm version` は `package.json`、`package-lock.json`、3つの `plugin.json`、スキルが実行する版をまとめて更新します（`scripts/sync-version.ts`）。手で実行するときはフラグを外さないでください。外すと npm は `package.json` と lock だけを commit します。`node scripts/sync-version.ts --check` で版がずれたファイルを確認でき、ずれがあれば `tests/version.test.ts` が失敗します。他のページは `webhand@latest` と書きます。
+`npm version` は `package.json`、`package-lock.json`、3つの `plugin.json`、スキルが実行する版をまとめて更新します（`scripts/sync-version.ts`）。`npm version` を手で実行するときはフラグを外さないでください。外すと npm は `package.json` と lock だけを commit します。`node scripts/sync-version.ts --check` で版がずれたファイルを確認でき、ずれがあれば `tests/version.test.ts` が失敗します。他のページは `webhand@latest` と書きます。
 
 `release.yml` はタグと全マニフェストの一致・`main` ブランチであることを確認し、テスト実行後に npm trusted publishing で公開します（ローカルから `npm publish` しないでください）。`prepublishOnly` が `npm run check && npm run build && npm run check:package` を実行し、配布物が `dist/`・`assets/`・ライセンス・README だけであることを保証します。
+
+### リリースが止まった・失敗したとき
+
+何が残っていて次に何をするかを表示します。同じコマンドをもう一度実行すると、すでにある branch・pull request・マージ・タグから続けます。削除や force push はしません。公開そのものが失敗したときは失敗した job を再実行し、コードが原因ならタグは動かさず、直して次の patch 版をリリースします。
 
 ## サードパーティのコード
 

@@ -160,8 +160,13 @@ npm run verify:tasks                     # the same for every task (`research/sm
 ```
 
 - The husky pre-commit hook runs `npm run check` and `npm run test:unit`; GitHub Actions (`check.yml`) and `release.yml` run both `unit` and `browser` projects (`npm test` / `npm run test:coverage`). Never bypass them with `--no-verify`.
-- Two exceptions in the `test` job of `check.yml`: a pull request that changes only the root `*.md` and `docs/` runs `unit` only, and a push to `main` skips the tests when the merged tree equals the pull request's head. Do not filter the workflow with `paths` / `paths-ignore`: `check` and `test` are required checks and would stay pending.
 - Coverage thresholds are 70% combined across `unit` and `browser` for lines, statements, functions, and branches (`vitest.config.ts`). Below that, CI fails.
+
+When CI skips tests (the `test` job of `check.yml`):
+
+- A pull request that changes only the root `*.md` and `docs/` runs `unit` only.
+- A push to `main` skips the tests when the merged tree equals the pull request's head.
+- Do not filter the workflow with `paths` / `paths-ignore`: `check` and `test` are required checks and would stay pending.
 
 ## Tests
 
@@ -218,11 +223,13 @@ Run it in a clean checkout with the dependencies installed (the release commit r
 
 **Then approve the `npm` environment right away.** From the merge until the publish, the skills on `main` ask for a version that npm does not have yet, so their `npx` can fail.
 
-If it stops, it says what is left and what to do next. Run the same command again: it continues from the branch, pull request, merge, or tag that already exists. It never deletes or force-pushes. If the publish itself fails, rerun the failed job; if the code is at fault, fix it and release the next patch version instead of moving the tag.
-
-`npm version` updates `package.json`, `package-lock.json`, the three `plugin.json` manifests, and the version the skills run (`scripts/sync-version.ts`). When running it by hand, keep the flag; without it npm commits only `package.json` and the lock file. `node scripts/sync-version.ts --check` lists files that differ, and `tests/version.test.ts` fails on them. Other pages say `webhand@latest`.
+`npm version` updates `package.json`, `package-lock.json`, the three `plugin.json` manifests, and the version the skills run (`scripts/sync-version.ts`). If you run `npm version` by hand, keep the flag; without it npm commits only `package.json` and the lock file. `node scripts/sync-version.ts --check` lists files that differ, and `tests/version.test.ts` fails on them. Other pages say `webhand@latest`.
 
 `release.yml` verifies that the tag matches all manifests and is on `main`, runs the checks and tests, and publishes to npm via trusted publishing (provenance attached; never publish locally). `prepublishOnly` runs `npm run check && npm run build && npm run check:package`. The npm tarball ships only `dist/`, `assets/`, the licenses, and the READMEs (`files` in `package.json`).
+
+### If the release stops or fails
+
+It says what is left and what to do next. Run the same command again: it continues from the branch, pull request, merge, or tag that already exists. It never deletes or force-pushes. If the publish itself fails, rerun the failed job; if the code is at fault, fix it and release the next patch version instead of moving the tag.
 
 ## Third-party code
 
