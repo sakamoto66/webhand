@@ -121,6 +121,8 @@ export interface Deps {
   runDir(settings: Record<string, unknown> | null): { dir: string; remove(): void };
   /** The version of the pinned acpx; throws when it cannot be run. Also fetches it once before the runs start. */
   acpxVersion(): string;
+  /** Runs `command` once (`npx -y PACKAGE@VERSION`) so that its package is fetched before parallel runs need it. */
+  warm(command: string): void;
   /** The absolute path of a command on PATH, or null. */
   which(command: string): string | null;
   /** `<command> --version`, trimmed; null when it cannot be read. */

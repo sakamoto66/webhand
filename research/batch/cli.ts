@@ -176,6 +176,18 @@ interface Batch {
   stop: string | null;
 }
 
+/** The adapter whose `launch` is read once for the batch: its host's version is asked for once, not for every run. */
+function onceLaunched(adapter: AgentAdapter): AgentAdapter {
+  let kept: ReturnType<AgentAdapter["launch"]> | null = null;
+  return {
+    ...adapter,
+    launch(deps) {
+      kept ??= adapter.launch(deps);
+      return kept;
+    },
+  };
+}
+
 /** What a row says about how its host was started, which is the same for every run of the batch. */
 function describeLaunch(adapter: AgentAdapter, deps: Deps, guarded = false, full = false): Json {
   let launch: ReturnType<AgentAdapter["launch"]> | null = null;
@@ -430,7 +442,8 @@ function report(batch: Batch, all: Job[]): void {
 }
 
 export async function batch(argv: string[], deps: Deps = defaults): Promise<void> {
-  const options = readOptions(argv, deps);
+  const read = readOptions(argv, deps);
+  const options = { ...read, adapter: onceLaunched(read.adapter) };
   const { adapter, agent, model, full, repeat, parallel, resetSerial, evalEvery, maxNg } = options;
   const all = readJobs(options.specs, repeat, deps);
   const serial = serialSpecs(options.serial, all);
@@ -439,6 +452,12 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
   const { commit, existing } = checkResults(out, results, agent, deps);
   // Stops here, with nothing recorded, when the pinned acpx cannot run; also fetches it before the parallel runs do.
   deps.out(`ACPX ${deps.acpxVersion()}`);
+  try {
+    const launch = adapter.launch(deps);
+    if (launch.pinned) deps.warm(launch.args[1]);
+  } catch {
+    // Each run records its own launch failure.
+  }
   checkOut(deps.registry(), out); // Also for a batch with nothing to run, which rewrites results.jsonl all the same.
   mkdirSync(out, { recursive: true });
   const profile = adapter.profile(full);

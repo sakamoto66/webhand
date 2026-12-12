@@ -5,7 +5,7 @@
 
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import { jsonLines } from "./shared.ts";
 import type { Job, Json, Options, TaskGuard, TaskSource, UsageCounts } from "./types.ts";
 
@@ -123,6 +123,9 @@ export function totalUsage(rows: Json[]): UsageCounts {
   return total;
 }
 
+/** `.env`, `.env.local` and the like hold secrets, in any folder. */
+const isEnvFile = (name: string) => name === ".env" || name.startsWith(".env.");
+
 /** What a run's working directory does not carry: git, instruction files, runtime output, and folders it never reads. */
 const NOT_COPIED = new Set([
   ".git",
@@ -166,6 +169,20 @@ export function claudeSettings(
   };
 }
 
+/** The working directories made and not yet removed, so that a stopped batch can remove them. */
+const liveDirs = new Set<string>();
+
+/** Removes every working directory still there; for the batch's own stop. */
+export function removeLiveRunDirs(): void {
+  for (const dir of liveDirs) removeRunDir(dir);
+}
+
+function removeRunDir(dir: string): void {
+  liveDirs.delete(dir);
+  // Only what makeRunDir made. `rm -r` does not follow the node_modules link.
+  if (resolve(dir).startsWith(`${resolve(tmpdir())}${sep}webhand-run-`)) rmSync(dir, { recursive: true, force: true });
+}
+
 export interface RunDir {
   dir: string;
   remove(): void;
@@ -180,12 +197,25 @@ export interface RunDir {
  */
 export function makeRunDir(repo: string, settings: Record<string, unknown> | null): RunDir {
   const dir = mkdtempSync(join(tmpdir(), "webhand-run-"));
+  liveDirs.add(dir);
+  try {
+    fill(repo, dir, settings);
+  } catch (error) {
+    removeRunDir(dir);
+    throw error;
+  }
+  return { dir, remove: () => removeRunDir(dir) };
+}
+
+function fill(repo: string, dir: string, settings: Record<string, unknown> | null): void {
   for (const name of readdirSync(repo)) {
-    if (NOT_COPIED.has(name)) continue;
+    if (NOT_COPIED.has(name) || isEnvFile(name)) continue;
     cpSync(join(repo, name), join(dir, name), {
       recursive: true,
       filter: (source) =>
-        !source.endsWith(`${sep}settings.local.json`) && !source.includes(`${sep}.claude${sep}worktrees`),
+        !isEnvFile(basename(source)) &&
+        !source.endsWith(`${sep}settings.local.json`) &&
+        !source.includes(`${sep}.claude${sep}worktrees`),
     });
   }
   if (existsSync(join(repo, "node_modules"))) symlinkSync(join(repo, "node_modules"), join(dir, "node_modules"));
@@ -193,14 +223,6 @@ export function makeRunDir(repo: string, settings: Record<string, unknown> | nul
     mkdirSync(join(dir, ".claude"), { recursive: true });
     writeFileSync(join(dir, ".claude", "settings.json"), JSON.stringify(settings));
   }
-  return {
-    dir,
-    remove: () => {
-      // Only what this function made. `rm -r` does not follow the node_modules link.
-      if (resolve(dir).startsWith(`${resolve(tmpdir())}${sep}webhand-run-`))
-        rmSync(dir, { recursive: true, force: true });
-    },
-  };
 }
 
 /** The arguments after `acpx`, for one run. `launch` names the host (see AgentAdapter.launch). */

@@ -1,7 +1,8 @@
 /** research/batch.ts with a fake acpx: no host, no Jev, no browser. */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,8 +18,11 @@ import {
   makeRunDir,
   readAcpxLog,
   redactLine,
+  removeLiveRunDirs,
   totalUsage,
 } from "../research/batch/acpx.ts";
+import { redactedWriter, runAcpx, stopGroup } from "../research/batch/acpx-run.ts";
+import { defaults } from "../research/batch/deps.ts";
 import { register } from "../research/batch/registry.ts";
 import { runCleanOf, taskVerifiedOf } from "../research/batch/sessions.ts";
 import type { Json } from "../research/batch/types.ts";
@@ -100,6 +104,7 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
   const output: string[] = [];
   const scored: string[][] = [];
   const dirs: string[] = [];
+  const warmed: string[] = [];
   let time = 0;
   const registry = join(tmpPath(), "batches.db");
   const deps: Deps = {
@@ -130,6 +135,7 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
       return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
     },
     acpxVersion: () => ACPX_VERSION,
+    warm: (command) => warmed.push(command),
     which: (command) => `/opt/bin/${command}`,
     hostVersion: (command) => `${command} 1.2.3`,
     progress: () => "PROGRESS",
@@ -152,7 +158,7 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
     },
     out: (text) => output.push(text),
   };
-  return { deps, calls, output, scored, dirs, commands: () => calls };
+  return { deps, calls, output, scored, dirs, warmed, commands: () => calls };
 }
 
 const args = (out: string, ...more: string[]) => ["--tasks", "hotel_filter", "--model", "m", "--out", out, ...more];
@@ -1610,5 +1616,161 @@ describe("detectCallerAgent", () => {
     // 10th node itself (index 9) is still checked.
     deepTable[91] = { comm: "agy", ppid: 90 };
     expect(detectCallerAgent({}, fromTable(deepTable), 100)).toBe("agy");
+  });
+});
+
+describe("research/batch/acpx.ts run directories", () => {
+  it("does not copy .env files, in any folder", () => {
+    const repo = tmpPath();
+    write(join(repo, "package.json"), "{}");
+    write(join(repo, ".env"), "SECRET=1");
+    write(join(repo, ".env.local"), "SECRET=2");
+    write(join(repo, "research", ".env"), "SECRET=3");
+    const run = makeRunDir(repo, null);
+    try {
+      expect(existsSync(join(run.dir, "package.json"))).toBe(true);
+      for (const name of [".env", ".env.local", "research/.env"]) expect(existsSync(join(run.dir, name))).toBe(false);
+    } finally {
+      run.remove();
+    }
+  });
+
+  it("removes a directory it could not fill, and every live one when the batch stops", () => {
+    const before = readdirSyncTmp();
+    expect(() => makeRunDir(join(tmpPath(), "missing"), null)).toThrow();
+    expect(readdirSyncTmp()).toEqual(before);
+    const one = makeRunDir(tmpPath(), null);
+    const two = makeRunDir(tmpPath(), null);
+    removeLiveRunDirs();
+    expect([one.dir, two.dir].map((dir) => existsSync(dir))).toEqual([false, false]);
+  });
+
+  it("warms the pinned adapter once, and asks the host's version once for the batch", async () => {
+    const host = fake({ hotel_filter: true });
+    let versions = 0;
+    await batch(["--tasks", "hotel_filter", "--agent", "agy", "--out", tmpPath(), "--repeat", "3"], {
+      ...host.deps,
+      hostVersion: () => {
+        versions++;
+        return "1";
+      },
+    });
+    expect(versions).toBe(1);
+    expect(host.warmed).toEqual([]);
+    const claude = fake({ hotel_filter: true });
+    await batch(args(tmpPath()), claude.deps);
+    expect(claude.warmed).toEqual([`npx -y ${CLAUDE_ADAPTER}`]);
+  });
+
+  it("is kept from starting acpx by the test setup", () => {
+    expect(() => defaults.acpx([], { cwd: "/", env: {}, log: "/x", limitMs: 1 })).toThrow("Tests never start acpx");
+    expect(() => defaults.acpxVersion()).toThrow("Tests never start acpx");
+  });
+});
+
+const readdirSyncTmp = () =>
+  readdirSync(tmpdir())
+    .filter((name) => name.startsWith("webhand-run-"))
+    .sort();
+
+describe("research/batch/acpx-run.ts", () => {
+  const read = (file: string) => readFileSync(file, "utf8");
+
+  it("keeps a character and a line that a chunk splits, and writes the last line without a newline", async () => {
+    const file = join(tmpPath(), "log");
+    const writer = redactedWriter(file);
+    const bytes = Buffer.from('{"t":"日本語"}\n{"t":"me@example.com"}\n{"last":1}');
+    // Cut inside the three bytes of 日 and inside the second line.
+    writer.write(bytes.subarray(0, 8));
+    writer.write(bytes.subarray(8, 25));
+    writer.write(bytes.subarray(25));
+    await writer.end();
+    expect(read(file)).toBe('{"t":"日本語"}\n{"t":"[email]"}\n{"last":1}\n');
+  });
+
+  it("drops the account line and starts the file again for each run", async () => {
+    const file = join(tmpPath(), "log");
+    write(file, "an earlier run");
+    const writer = redactedWriter(file);
+    writer.write('{"method":"_auth/status_update"}\n{"id":1}\n');
+    await writer.end();
+    expect(read(file)).toBe('{"id":1}\n');
+  });
+
+  /** A child that the test ends by hand; `kills` are the signals sent to its group. */
+  function fakeChild() {
+    const child = Object.assign(new EventEmitter(), {
+      pid: 4242,
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+    });
+    return child;
+  }
+
+  it("writes stdout and stderr to the log and its sibling, and returns the exit code", async () => {
+    const child = fakeChild();
+    const file = join(tmpPath(), "log");
+    const spawned: unknown[] = [];
+    const done = runAcpx(["exec"], { cwd: "/", env: { A: "1" }, log: file, limitMs: 60_000 }, ((...call: unknown[]) => {
+      spawned.push(call);
+      return child;
+    }) as never);
+    child.stdout.emit("data", Buffer.from('{"id":1}\n'));
+    child.stderr.emit("data", Buffer.from("warn me@example.com\n"));
+    child.emit("close", 3);
+    expect(await done).toEqual({ code: 3, killed: false });
+    expect(read(file)).toBe('{"id":1}\n');
+    expect(read(`${file}.stderr`)).toBe("warn [email]\n");
+    // Its own process group.
+    expect((spawned[0] as unknown[])[2]).toMatchObject({ detached: true, cwd: "/", env: { A: "1" } });
+  });
+
+  it("reports a process that did not start", async () => {
+    const child = fakeChild();
+    const done = runAcpx(
+      [],
+      { cwd: "/", env: {}, log: join(tmpPath(), "log"), limitMs: 60_000 },
+      (() => child) as never,
+    );
+    child.emit("error", new Error("spawn npx ENOENT"));
+    expect(await done).toEqual({ code: null, killed: false, error: "spawn npx ENOENT" });
+  });
+
+  it("stops the whole process group after the limit: SIGTERM, then SIGKILL, and answers when the child has closed", async () => {
+    vi.useFakeTimers();
+    try {
+      const child = fakeChild();
+      const kill = vi.spyOn(process, "kill").mockImplementation(() => true);
+      const done = runAcpx(
+        [],
+        { cwd: "/", env: {}, log: join(tmpPath(), "log"), limitMs: 1000 },
+        (() => child) as never,
+      );
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(kill).toHaveBeenCalledWith(-4242, "SIGTERM");
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(kill).toHaveBeenCalledWith(-4242, "SIGKILL");
+      child.emit("close", null);
+      expect(await done).toEqual({ code: null, killed: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends no SIGKILL once the child has closed, and ignores a group that is gone", () => {
+    vi.useFakeTimers();
+    try {
+      const sent: string[] = [];
+      const kill = ((_pid: number, name: string) => {
+        sent.push(name);
+        throw new Error("ESRCH");
+      }) as never;
+      const cancel = stopGroup({ pid: 7 } as never, kill);
+      cancel();
+      vi.advanceTimersByTime(20_000);
+      expect(sent).toEqual(["SIGTERM"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
