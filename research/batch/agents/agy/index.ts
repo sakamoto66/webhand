@@ -23,9 +23,13 @@ function guardFiles(guard: TaskGuard): RunFile[] {
 }
 
 // The host's own ACP server, by command: acpx's name for it does not start on the research machine.
+// `--model` must be an ID in the `model` config option that `agy acp` advertises at session/new (`gemini-4-hydrogen`, not
+// the model+effort IDs such as `gemini-4-hydrogen-low` in `models.availableModels`): acpx 0.24.0 rejects the latter.
+// Hydrogen is the execution model (agy's Orchestrator hands its plan to it). The thinking level is a separate option
+// (`thought_level`) that `--model` cannot set, so it stays at agy's own default.
 export const agy: AgentAdapter = {
   name: "agy",
-  defaultModel: "gemini-4-hydrogen-low",
+  defaultModel: "gemini-4-hydrogen",
   confirmed: false,
   profile: () => "full",
   launch: (deps) => ({
