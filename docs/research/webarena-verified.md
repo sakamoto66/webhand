@@ -78,10 +78,10 @@ uvx webarena-verified subset-export --name webarena-verified-hard --output state
 
 ```bash
 # データセット・空きメモリ・サイト疎通・認証方式（秘密は非表示）を確認
-node research/webarena.ts doctor --sites gitlab
+npm run webarena -- doctor --sites gitlab
 
 # サイト別・テンプレート代表タスクを一覧表示（中断後の未実行だけ絞る場合は --pending --out-dir DIR）
-node research/webarena.ts list --sites gitlab --one-per-template
+npm run webarena -- list --sites gitlab --one-per-template
 ```
 
 ## 5. タスクの実行
@@ -90,17 +90,17 @@ node research/webarena.ts list --sites gitlab --one-per-template
 
 ```bash
 # タスクの公開情報だけ確認（eval / expected は出力されない）
-node research/webarena.ts info --task-id 108
+npm run webarena -- info --task-id 108
 
 # セッション開始（network.har を自動記録）
-node research/webarena.ts start --task-id 108 --out-dir runs/webarena/round1 --step "..."
+npm run webarena -- start --task-id 108 --out-dir runs/webarena/round1 --step "..."
 
 # Jev で実行・必要なら answer / replan / act
-node research/webarena.ts run
+npm run webarena -- run
 
 # 終了（network.har フラッシュ + agent_response.json 出力、--eval で即時採点も可）
 # --eval は既定で 1 行サマリーのみ出力。全文ログを見たい場合は --verbose を併用
-node research/webarena.ts finish \
+npm run webarena -- finish \
   --status done \
   --task-type RETRIEVE \
   --wa-status SUCCESS \
@@ -127,7 +127,7 @@ npm run batch -- --tasks webarena/0,webarena/11,webarena/423 --serial webarena/4
 `WEBHAND_SCREENSHOTS=1` で実行したラウンドは、画面付きの HTML レポートにできます（一括実行では自動で作成）。`DIR/index.html` とタスクごとのページ（`DIR/<ID>/<ID>.html`）に、タスク内容、採点と状態、計画、各ステップと画面、各ファイル（`eval_result.json` を含む）へのリンクが並びます。
 
 ```bash
-node research/webarena.ts html --output-dir runs/webarena/round1
+npm run webarena -- html --output-dir runs/webarena/round1
 ```
 
 どのステップまで想定どおりだったかは自動では判定しません。ログを調べた結果を `DIR/notes.json`（`{"491": {"ok_until": 9, "summary": "…", "detail": "…"}}`）に書いて再実行すると、一覧とステップの色分けに反映されます。`eval_result.json` からは score と status だけを読みます。画面には入力値が写り、HAR には Cookie が含まれるため、レポートは共有しないでください。
@@ -135,11 +135,11 @@ node research/webarena.ts html --output-dir runs/webarena/round1
 ## 6. 一括オフライン採点と集計レポート
 
 ```bash
-node research/webarena.ts eval --output-dir runs/webarena/round1
+npm run webarena -- eval --output-dir runs/webarena/round1
 # またはタスク・サイト絞り込み
-node research/webarena.ts eval --output-dir runs/webarena/round1 --task-ids 0,1,2 --sites shopping_admin
+npm run webarena -- eval --output-dir runs/webarena/round1 --task-ids 0,1,2 --sites shopping_admin
 
 # 失敗・未完了を含む全タスクの Markdown / JSON 集計表を出力（期待値詳細は非表示）
-node research/webarena.ts report --output-dir runs/webarena/round1
-node research/webarena.ts report --output-dir runs/webarena/round1 --format json
+npm run webarena -- report --output-dir runs/webarena/round1
+npm run webarena -- report --output-dir runs/webarena/round1 --format json
 ```

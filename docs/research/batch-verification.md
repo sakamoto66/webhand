@@ -58,7 +58,7 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 | トークン | 終端 `result.usage` をそのまま `usage` に記録 | claude・codex は batch 経由で確認（codex: totalTokens・inputTokens・cachedReadTokens・outputTokens・thoughtTokens）。agy・opencode は probe。pi は未確認 |
 | 並列 | 子プロセスで `acpx exec` を同時に起動（最大 3） | claude の 3 並列を batch 経由で実機確認（衝突なし） |
 | ログ | `--format json` を `DIR/acpx/TASK-N.ndjson` に保存。`_auth/status_update` 行を落とし、他のメールは `[email]` に置換。stderr も同様 | `_auth/status_update` 以外の行に組織名が出ないことは**未確認**（メールは正規表現で置換）。保存ログにメールがないことは確認 |
-| 進捗 | run ごとにダッシュボードの表を端末に出す。ダッシュボードは自動で開かない（別端末で `node research/progress.ts`） | コード |
+| 進捗 | run ごとにダッシュボードの表を端末に出す。ダッシュボードは自動で開かない（別端末で `npm run progress`） | コード |
 
 `--out` はリポジトリ外か git の無視対象でなければ拒否する。未追跡の文書なども未コミット扱いで拒否するので、専用の worktree から実行する。無視対象のファイルと、実行中に変えて戻したファイルは検出しない。
 
