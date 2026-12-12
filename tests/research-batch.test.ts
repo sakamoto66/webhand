@@ -65,10 +65,9 @@ function acpxLog(text: string, stopReason = "end_turn"): string[] {
 }
 
 /** What a finished run leaves behind: the run log with run_end, in the place the task's source reads. */
-function leaveRun(prompt: string, home: string, verified: Record<string, boolean>, named: string | undefined): void {
-  const id = /webhand-webarena-research (\d+) /.exec(prompt)?.[1];
-  const out = /Pass --out-dir (\S+) to start/.exec(prompt)?.[1];
-  const task = named as string;
+function leaveRun(env: Record<string, string>, home: string, verified: Record<string, boolean>): void {
+  const { WEBHAND_WEBARENA_TASK: id, WEBHAND_WEBARENA_OUT: out } = env;
+  const task = env.WEBHAND_TASK as string;
   if (id && out) {
     const log = join(out, id, "webhand.jsonl");
     const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n") : [];
@@ -128,7 +127,7 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
       const how = behave(call);
       if (how.error) return { code: null, killed: false, error: how.error };
       time += 5_000;
-      leaveRun(prompt, call.home, verified, run.env.WEBHAND_TASK);
+      leaveRun(run.env, call.home, verified);
       mkdirSync(dirname(run.log), { recursive: true });
       writeFileSync(run.log, `${acpxLog(how.text ?? "done").join("\n")}\n`);
       return { code: how.code === undefined ? 0 : how.code, killed: how.killed ?? false };
@@ -156,6 +155,13 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
     defaultAgent: () => "claude",
     parentModel: () => null,
     webarenaIds: () => [0, 11, 423],
+    webarenaTask: (id) => ({
+      intent: `Intent of task ${id}`,
+      startUrls: ["http://127.0.0.1:7780/admin"],
+      dataset: "/data/webarena-verified.json",
+      config: "/data/config.json",
+      responseFile: "agent_response.json",
+    }),
     webarena(args) {
       scored.push(args);
       return `${args[0]} done`;
@@ -612,14 +618,36 @@ describe("research/batch.ts", () => {
     const host = fake({});
     await batch(["--webarena", "0", "--model", "m", "--out", out], host.deps);
     const [call] = host.calls;
-    expect(call.prompt).toBe(
-      `/webhand-webarena-research 0 (session: new) Pass --out-dir ${out} to start. Do not pass --eval.`,
-    );
+    expect(call.prompt).toMatch(/^\/webhand Intent of task 0 Start page: http:\/\/127\.0\.0\.1:7780\/admin Use a new/);
+    expect(call.prompt).not.toMatch(/webarena|--task|--out-dir|session: new/);
+    expect(call.env).toMatchObject({
+      WEBHAND_WEBARENA_TASK: "0",
+      WEBHAND_WEBARENA_OUT: out,
+      WEBARENA_DATASET: "/data/webarena-verified.json",
+      WEBARENA_CONFIG: "/data/config.json",
+    });
     expect(call.settings?.permissions.deny).toContain(`Read(/${out}/**)`);
     expect(call.settings?.permissions.deny).toContain("Bash(*eval_result.json*)");
     expect(call.settings).not.toHaveProperty("hooks");
     const [row] = readEvents(join(out, "results.jsonl"));
     expect(row.isolation.applied.guard).toContain("permissions.deny");
+  });
+
+  it("writes the response the host ends its message with, and none when it gives none", async () => {
+    const response = (id: number, out: string) => join(out, String(id), "agent_response.json");
+    const out = tmpPath();
+    const said = 'Done.\n{"task_type": "RETRIEVE", "status": "SUCCESS", "retrieved_data": ["a"]}';
+    await batch(
+      ["--webarena", "0,11", "--model", "m", "--out", out],
+      fake({}, (call) => ({ text: call.env.WEBHAND_WEBARENA_TASK === "0" ? said : "No answer" })).deps,
+    );
+    expect(JSON.parse(readFileSync(response(0, out), "utf8"))).toEqual({
+      task_type: "RETRIEVE",
+      status: "SUCCESS",
+      retrieved_data: ["a"],
+    });
+    expect(existsSync(response(11, out))).toBe(false);
+    expect(readEvents(join(out, "results.jsonl")).map((row) => row.answered)).toEqual([true, false]);
   });
 
   it.each([

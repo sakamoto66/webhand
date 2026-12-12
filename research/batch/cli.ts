@@ -226,7 +226,7 @@ async function runQueued(
   source.beforeRun?.(job, { parallel, serial, exclusive, firstOfKind: first, resetSerial }, deps);
   // A new home for every run, so a log left by an interrupted run is never taken for this one.
   const home = join(out, "homes", `${job.task}-${key.n}-${randomUUID().slice(0, 8)}`);
-  await source.load?.(job);
+  await source.load?.(job, deps);
   const web = await leaseWeb(job, source, deps);
   try {
     if (cleanCommit(deps) !== commit) throw new Error(`HEAD moved from ${commit} during the batch. Stopped.`);

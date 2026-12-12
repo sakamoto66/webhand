@@ -53,12 +53,14 @@ export interface TaskSource {
   parse(name: string, known: ReadonlySet<string>, deps: Deps): Job;
 
   /** Reads what prompt needs, before the commit is checked: nothing may wait between that check and the host's start. */
-  load?(job: Job): Promise<void>;
+  load?(job: Job, deps: Deps): Promise<void>;
   /** The prompt that opens the run. `skill` adds the host's command prefix; `env` is what the run adds. */
   prompt(job: Job, out: string, skill: (name: string) => string, env: Record<string, string>): string;
   /** Present when the run's host is to be an ordinary user of the skills, not a reader of a research skill. */
   workspace?(job: Job): Workspace;
   env(job: Job, options: Options): Record<string, string>;
+  /** After the host exits, from what it said last; what it returns is added to the run's line. */
+  afterRun?(job: Job, out: string, said: string): Json;
   /** The run logs to watch: one per started run. */
   logs(job: Job, home: string, out: string): string[];
   /** Every session of a run, for MULTI_SESSION; absent when they are not counted. */
@@ -150,6 +152,14 @@ export interface Deps {
   parentModel(): string | null;
   /** The IDs in the WebArena dataset. */
   webarenaIds(): number[];
+  /** What a user would ask for a WebArena task, and the files its run and its answer need. */
+  webarenaTask(id: number): {
+    intent: string;
+    startUrls: string[];
+    dataset: string;
+    config: string | null;
+    responseFile: string;
+  };
   /** The sites belonging to a WebArena task ID. */
   webarenaTaskSites?: (id: number) => string[];
   /** Runs research/webarena.ts and returns its output. */
@@ -172,6 +182,8 @@ export interface Workspace {
   skills: string[];
   /** The script that the `webhand` command on the run's PATH runs, by its path in the directory. */
   command: string;
+  /** True when the run reads its pages from the research web server. */
+  web?: boolean;
   /** Permission rules the host is denied, for a host that reads them from its settings. */
   deny: string[];
 }

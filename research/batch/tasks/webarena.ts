@@ -1,8 +1,10 @@
 /** WebArena-Verified tasks: IDs from the dataset, scored by webarena.ts eval, not by a tasks/ verify(). */
 
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { scoreFailed } from "../../progress/board.ts";
+import { answerOf } from "../../webarena/answer.ts";
 import { webarenaDir } from "../summary.ts";
 import type { Deps, Job, Json, TaskGuard, TaskSource } from "../types.ts";
 
@@ -16,6 +18,27 @@ interface WebArenaData {
 const webarenaSpec = (id: number) => `webarena/${id}`;
 
 const idOf = (job: Job) => (job.data as WebArenaData).id;
+
+const loaded = new Map<number, ReturnType<Deps["webarenaTask"]>>();
+
+function taskOf(job: Job) {
+  const task = loaded.get(idOf(job));
+  if (!task) throw new Error(`Task not loaded: ${job.task}`);
+  return task;
+}
+
+/**
+ * How the answer is to be given. WebArena-Verified scores a structured response, which every agent it measures is told
+ * the shape of; it is part of the request, not an instruction on how to use webhand.
+ */
+const ANSWER_FORMAT =
+  "End your last message with the answer as one JSON object on a single line: " +
+  '{"task_type": "RETRIEVE" | "MUTATE" | "NAVIGATE", "status": "SUCCESS" | "ACTION_NOT_ALLOWED_ERROR" | ' +
+  '"PERMISSION_DENIED_ERROR" | "NOT_FOUND_ERROR" | "DATA_VALIDATION_ERROR" | "UNKNOWN_ERROR", ' +
+  '"retrieved_data": array or null}. ' +
+  "task_type is NAVIGATE when showing a page is the goal, RETRIEVE when the answer is values, MUTATE when data is " +
+  "changed. retrieved_data holds only the values asked for, for a RETRIEVE that succeeded, and is null otherwise. " +
+  "When the items asked for do not exist the status is NOT_FOUND_ERROR; a count of zero is SUCCESS with [0].";
 
 function resetBookmarks(deps: Deps): void {
   if (!deps.resetWebArenaBookmarks) return;
@@ -63,16 +86,44 @@ export const webarenaSource: TaskSource = {
     return { spec: webarenaSpec(id), task: `webarena_${id}`, kind: "webarena", data: { id } };
   },
 
-  prompt: (job, out, skill) =>
-    `${skill("webhand-webarena-research")} ${idOf(job)} (session: new) ` +
-    `Pass --out-dir ${out} to start. Do not pass --eval.`,
-  env: () => {
-    const env: Record<string, string> = {};
-    for (const name of ["WEBARENA_DATASET", "WEBARENA_CONFIG"]) {
-      const value = process.env[name];
-      if (value) env[name] = resolve(value);
+  async load(job, deps) {
+    loaded.set(idOf(job), deps.webarenaTask(idOf(job)));
+  },
+  // What a user of the webhand skill would ask: no task ID, no research instructions.
+  prompt(job, _out, skill) {
+    const { intent, startUrls } = taskOf(job);
+    const [first, ...others] = startUrls;
+    const more = others.length ? `Other pages for this task: ${others.join(" ")} ` : "";
+    return (
+      `${skill("webhand")} ${intent} Start page: ${first} ${more}` +
+      `Use a new temporary session. I cannot answer questions or sign in while you work. ${ANSWER_FORMAT}`
+    );
+  },
+  env(job, { out }) {
+    const { dataset, config } = taskOf(job);
+    return {
+      WEBHAND_WEBARENA_TASK: String(idOf(job)),
+      WEBHAND_WEBARENA_OUT: out,
+      WEBARENA_DATASET: dataset,
+      ...(config ? { WEBARENA_CONFIG: config } : {}),
+    };
+  },
+  workspace: () => ({
+    skills: ["webhand", "webhand-extract"],
+    command: "research/webarena-webhand.ts",
+    deny: ["Read(./tasks/**)", "Read(./research/**)"],
+  }),
+  afterRun(job, out, said) {
+    const dir = join(out, String(idOf(job)));
+    const path = join(dir, taskOf(job).responseFile);
+    // An earlier, interrupted run's answer is not this run's.
+    rmSync(path, { force: true });
+    const answer = answerOf(said);
+    if (answer) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path, `${JSON.stringify(answer, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
     }
-    return env;
+    return { answered: Boolean(answer) };
   },
   logs: (job, _home, out) => [join(out, String(idOf(job)), "webhand.jsonl")],
   guard: (_job, env, out) => guardOf(env, out),

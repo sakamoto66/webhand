@@ -6,6 +6,7 @@
     "src/har/daemon.ts",
     "research/webhand.ts",
     "research/webarena.ts",
+    "research/webarena-webhand.ts",
     "research/engines.ts",
     "research/drilldown-probe.ts",
     "research/progress.ts",

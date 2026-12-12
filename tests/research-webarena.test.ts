@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { answerOf } from "../research/webarena/answer.ts";
 import {
   COMMANDS,
   maybeResetShoppingAdminBookmarks,
@@ -399,4 +400,24 @@ describe("writeHtmlReport", () => {
     expect(html).toContain("Chosen by: claude /");
     expect(html).toContain("Chosen by: host /");
   });
+});
+
+describe("answerOf", () => {
+  test.each([
+    ['{"task_type":"MUTATE","status":"SUCCESS","retrieved_data":[]}', { task_type: "MUTATE", status: "SUCCESS" }],
+    [
+      'Result:\n```json\n{\n  "task_type": "RETRIEVE",\n  "status": "NOT_FOUND_ERROR",\n  "retrieved_data": null\n}\n```',
+      { task_type: "RETRIEVE", status: "NOT_FOUND_ERROR" },
+    ],
+    ['`{"task_type":"navigate","status":"success"}`', { task_type: "NAVIGATE", status: "SUCCESS" }],
+  ])("reads %j", (said, answer) => {
+    expect(answerOf(said)).toEqual(answer);
+  });
+
+  test.each(["done", "{}", '{"task_type":"GUESS","status":"SUCCESS"}', '{"task_type":"RETRIEVE","status":"SUCCESS"}'])(
+    "is null for %j",
+    (said) => {
+      expect(answerOf(said)).toBeNull();
+    },
+  );
 });
