@@ -20,9 +20,9 @@ import {
   totalUsage,
 } from "../research/batch/acpx.ts";
 import { redactedWriter, runAcpx, stopGroup } from "../research/batch/acpx-run.ts";
-import { defaults } from "../research/batch/deps.ts";
 import { CLAUDE_ADAPTER, claudeSettings } from "../research/batch/agents/claude/index.ts";
 import { CODEX_ADAPTER } from "../research/batch/agents/codex/index.ts";
+import { defaults } from "../research/batch/deps.ts";
 import { register } from "../research/batch/registry.ts";
 import { runCleanOf, taskVerifiedOf } from "../research/batch/sessions.ts";
 import type { Json } from "../research/batch/types.ts";
