@@ -1,15 +1,16 @@
-/** The real implementations behind Deps: herdr, the host CLIs, WebArena and git. */
+/** The real implementations behind Deps: acpx, WebArena and git. */
 
 import { execFileSync } from "node:child_process";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { startCloakBrowserContainer } from "../lib/cloakbrowser-container.ts";
+import { manualRoots, newKept, screen } from "../progress/dashboard.ts";
 import { resetShoppingAdminBookmarks } from "../webarena/commands.ts";
 import { loadConfig } from "../webarena/config.ts";
 import { listTasksPublic, resolveDatasetPath } from "../webarena/dataset.ts";
-import { opencodeParentModel } from "./agents/opencode.ts";
+import { ACPX_VERSION, childEnv, makeRunDir } from "./acpx.ts";
+import { runAcpx } from "./acpx-run.ts";
+import { codexHookHash } from "./agents/codex/index.ts";
+import { opencodeParentModel } from "./agents/opencode/index.ts";
 import { detectCallerAgent } from "./detect.ts";
-import { guardPanes } from "./guard.ts";
 import { registryFile } from "./registry.ts";
 import type { Deps } from "./types.ts";
 
@@ -24,22 +25,45 @@ function loadWebArenaTaskSites(id: number): string[] {
   return webarenaSitesCache.get(id) ?? [];
 }
 
+const trimmed = (command: string, args: string[]) => {
+  try {
+    return execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return null;
+  }
+};
+
 export const defaults: Deps = {
   registry: registryFile,
-  herdr: (args) => execFileSync("herdr", args, { encoding: "utf8" }),
-  guardPanes,
+  acpx: runAcpx,
+  runDir: (settings, files) => makeRunDir(process.cwd(), settings, files),
+  acpxVersion: () => {
+    const found = execFileSync("npx", ["-y", `acpx@${ACPX_VERSION}`, "--version"], {
+      env: childEnv(process.env, {}),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    if (found !== ACPX_VERSION) throw new Error(`acpx ${found} ran, not the pinned ${ACPX_VERSION}`);
+    return found;
+  },
+  warm: (command) => {
+    // Fetches the adapter once, so that the runs under way together do not fetch it at the same time. Its own exit
+    // code does not matter: it waits for a client and ends when its input does.
+    const [bin, ...rest] = command.split(" ");
+    try {
+      execFileSync(bin, [...rest, "--help"], { env: childEnv(process.env, {}), stdio: "ignore", timeout: 120_000 });
+    } catch {
+      // Fetched or not, the runs say what they find.
+    }
+  },
+  which: (command) => trimmed("which", [command]),
+  hostVersion: (command) => trimmed(command, ["--version"]),
+  codexHookHash,
+  progress: () => screen(newKept(registryFile(), manualRoots(), 5 * 60_000), Date.now()),
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
   now: Date.now,
   defaultAgent: () => detectCallerAgent(),
   parentModel: () => opencodeParentModel(),
-  claudeDir: process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
-  claudeVersion: () => execFileSync("claude", ["--version"], { encoding: "utf8" }).trim(),
-  agyDir: process.env.ANTIGRAVITY_APP_DATA_DIR || join(homedir(), ".gemini", "antigravity-cli"),
-  agyVersion: () => execFileSync("agy", ["--version"], { encoding: "utf8" }).trim(),
-  opencodeDb: process.env.OPENCODE_DB || join(homedir(), ".local", "share", "opencode", "opencode.db"),
-  opencodeVersion: () => execFileSync("opencode", ["--version"], { encoding: "utf8" }).trim(),
-  piDir: process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent"),
-  piVersion: () => execFileSync("pi", ["--version"], { encoding: "utf8" }).trim(),
   webarenaIds: () => {
     const { config } = loadConfig(null);
     return listTasksPublic(resolveDatasetPath(config, null), config).tasks.map((task) => task.task_id);

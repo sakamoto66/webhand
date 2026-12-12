@@ -121,7 +121,7 @@ export function refreshSessions(out: string, rows: Json[], warn: (text: string) 
 }
 
 /** Writes one key of the rows into their lines of results.jsonl, matched by home; nothing else in a line changes. */
-export function saveKey(results: string, rows: Json[], key: "sessions" | "restarts"): void {
+export function saveKey(results: string, rows: Json[], key: "sessions"): void {
   if (!existsSync(results)) return;
   const values = new Map(rows.filter((row) => row.home).map((row) => [row.home, row[key]]));
   const before = readFileSync(results, "utf8");

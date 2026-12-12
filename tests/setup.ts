@@ -1,16 +1,25 @@
-/** Tests never read or write the person's ~/.webhand and never call Jev. */
+/** Tests never read or write the person's ~/.webhand and never call Jev or start acpx. */
 
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, vi } from "vitest";
+import { defaults } from "../research/batch/deps.ts";
 import { deps } from "../src/commands/context.ts";
 
 const blockJev = () => {
   throw new Error("Tests never call Jev. Replace deps.policy");
 };
 
+const blockAcpx = () => {
+  throw new Error("Tests never start acpx. Give batch() a fake deps.acpx");
+};
+
 deps.policy = blockJev;
+// The batch's real deps: a test that forgets to pass its own would start a host on the person's subscription.
+defaults.acpx = blockAcpx;
+defaults.acpxVersion = blockAcpx;
+defaults.warm = blockAcpx;
 
 const original = { ...deps };
 

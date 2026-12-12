@@ -1,7 +1,8 @@
 /** The shapes shared by the batch entry, the task sources, the agent adapters and the runner. */
 
-export type TokenCounts = Record<string, number>;
-export type AgentName = "claude" | "agy" | "opencode" | "pi";
+/** What acpx reports as `usage` for a turn (inputTokens, outputTokens, ...); null when the host reports none. */
+export type UsageCounts = Record<string, number>;
+export type AgentName = "claude" | "codex" | "agy" | "opencode" | "pi";
 // biome-ignore lint/suspicious/noExplicitAny: log, transcript and result lines are untyped JSON.
 export type Json = any;
 
@@ -90,38 +91,53 @@ export interface Options {
   out: string;
 }
 
-/** The panes whose host would go on if the batch ended now. `end` lets the guard go. */
-export interface PaneGuard {
-  add(pane: string): void;
-  remove(pane: string): void;
-  end(): void;
-}
-
 export interface ProcessInfo {
   comm: string;
   ppid: number;
 }
 
+/** How one `acpx exec` ended. */
+export interface AcpxExit {
+  /** The exit code; null when the process was killed by a signal or never started. */
+  code: number | null;
+  /** True when the batch killed it for running past its limit. */
+  killed: boolean;
+  /** Why it did not start, when it did not. */
+  error?: string;
+}
+
 export interface Deps {
   /** The database of the machine's batches: whose turn it is, and what each batch plans and has done. */
   registry(): string;
-  herdr(args: string[]): string;
-  /** Starts a guard that sends `key` to the panes still added to it when the batch's process ends, however it ends. */
-  guardPanes(key: string): PaneGuard;
+  /**
+   * Runs acpx, pinned to ACPX_VERSION, with `args` in `cwd` with exactly `env`, and writes its output, with account
+   * names removed, to `log`. Kills it after `limitMs`.
+   */
+  acpx(
+    args: string[],
+    run: { cwd: string; env: Record<string, string>; log: string; limitMs: number },
+  ): Promise<AcpxExit>;
+  /**
+   * A working directory for one run (see makeRunDir in acpx.ts), with these settings written to `.claude/settings.json`
+   * and these files beside them.
+   */
+  runDir(settings: Record<string, unknown> | null, files?: RunFile[]): { dir: string; remove(): void };
+  /** The version of the pinned acpx; throws when it cannot be run. Also fetches it once before the runs start. */
+  acpxVersion(): string;
+  /** Runs `command` once (`npx -y PACKAGE@VERSION`) so that its package is fetched before parallel runs need it. */
+  warm(command: string): void;
+  /** The absolute path of a command on PATH, or null. */
+  which(command: string): string | null;
+  /** `<command> --version`, trimmed; null when it cannot be read. */
+  hostVersion(command: string): string | null;
+  /** The hash codex reports for the guard hook of a run whose guard files are in `dir`; null if none. */
+  codexHookHash(dir: string): Promise<string | null>;
+  /** The text of the machine's dashboard (research/progress.ts), printed in the batch's terminal. */
+  progress(): string;
   sleep(ms: number): Promise<unknown>;
   now(): number;
   defaultAgent(): AgentName;
   parentModel(): string | null;
-  claudeDir: string;
-  claudeVersion(): string;
-  agyDir: string;
-  agyVersion(): string;
-  opencodeDb: string;
-  opencodeVersion(): string;
-  piDir: string;
-  piVersion(): string;
-  /** Overrides Pi's session storage; null/undefined follows PI_CODING_AGENT_SESSION_DIR, the setting, or the default. */
-  piSessionDir?: string | null;
   /** The IDs in the WebArena dataset. */
   webarenaIds(): number[];
   /** The sites belonging to a WebArena task ID. */
@@ -132,7 +148,7 @@ export interface Deps {
   resetWebArenaBookmarks?: () => { container: string; deleted: number } | null;
   /** Recreates a WebArena site container before a --serial task when --reset-serial is set. */
   resetWebArenaSite?: (site: string) => void;
-  /** Starts a parent-managed disposable CloakBrowser container so license secrets stay out of child panes. */
+  /** Starts a parent-managed disposable CloakBrowser container so license secrets stay out of child runs. */
   startCloakBrowser?: (options?: {
     fixtureDirs?: { hostPath: string; mountPath: string }[];
   }) => Promise<{ url: string; fixtureBaseUrl?: string; stop(): Promise<void> }>;
@@ -140,42 +156,64 @@ export interface Deps {
   out(text: string): void;
 }
 
-/** What differs between the hosts a run can be started in. */
+/** A file a run's working directory gets, by its path in it. */
+export interface RunFile {
+  path: string;
+  text: string;
+  executable?: boolean;
+}
+
+/** What differs between the hosts acpx can start: one adapter each, in agents/<tool>/index.ts. */
 export interface AgentAdapter {
   name: AgentName;
   /** The default model; null names none, and the command passes no --model. */
   defaultModel: string | null;
-  tokenKeys: readonly string[];
+  /** True when a batch has run a task through this host on the research machine; the rest are written but unconfirmed. */
+  confirmed: boolean;
   profile(full: boolean): "lean" | "full";
-  version(deps: Deps): string;
-  createSession(): string | null;
-  /** How the host is started, written to its rows when it is not the host's command run in the pane as it is. */
-  launch?: string;
+  /** What goes before `exec` to name the host: its acpx name, or `--agent COMMAND`; and the adapter that serves it. */
+  launch(deps: Deps): { args: string[]; adapter: string; pinned: boolean; host: string | null };
+  /** The slash command that starts a skill in this host. */
+  skill(name: string): string;
   /**
-   * For a host whose session outlives its terminal and whose command exits when idle: after run_end the runner waits
-   * for that exit, and sends this key to the pane before it closes.
+   * The model for a run when --model is not given and the host has the caller's own to follow (OpenCode's selected
+   * model); null passes none. Absent for a host whose model is `defaultModel`.
    */
-  interruptKey?: string;
-  buildEnv(job: Job, home: string, options: Options, task: TaskSource): Record<string, string>;
-  buildCommand(
-    job: Job,
-    env: Record<string, string>,
-    session: string | null,
-    options: Options,
-    task: TaskSource,
-  ): string[];
-  tokens(deps: Deps, session: string | null): TokenCounts | null;
+  callerModel?(deps: Deps): string | null;
   /**
-   * How many times a server resumed the session after what it took for its own restart; null when that cannot be read.
-   * Absent for a host that does not resume sessions.
+   * The settings a host reads from its working directory, written to `.claude/settings.json` (Claude's), with the
+   * run's environment. Absent for a host that has none; its guard is then in `guardFiles`.
    */
-  restarts?(deps: Deps, session: string | null): number | null;
+  settings?(env: Record<string, string>, guard: TaskGuard | null | undefined, full: boolean): Record<string, unknown>;
+  /** Names of environment variables a run's child keeps for this host, such as the folder of its own config. */
+  keepEnv?: string[];
+  /** How a batch started from this host is recognized; absent for a host that cannot be told. */
+  detect?: {
+    /** True when the caller's environment has this host's session markers. */
+    env(env: Record<string, string | undefined>): boolean;
+    /** What the name of one of the caller's ancestor processes looks like. */
+    process: RegExp;
+    /** Markers looked at last, when neither the environment nor an ancestor named a host. */
+    lateEnv?(env: Record<string, string | undefined>): boolean;
+  };
   /**
-   * Whether the host still marks the session or its subagents as running; null when that cannot be read. Only reads
-   * files. Absent, with interruptCommand, for a host that does not resume sessions.
+   * The files that make a guarded run's host deny what the guard names, for a host that takes them from its working
+   * directory. Absent for a host whose guard is not given this way (Claude's is its settings) or that has none.
    */
-  marked?(deps: Deps, session: string): boolean | null;
-  /** The command that stops the session by hand. */
-  interruptCommand?(session: string): string;
-  autoAnswers(home: string): number;
+  guardFiles?(guard: TaskGuard): RunFile[];
+  /** The environment those files need, given the working directory they were written to. */
+  guardEnv?(dir: string): Record<string, string>;
+  /**
+   * The environment a host needs in every run, whether the task is guarded or not (codex's sandbox profile is one: its
+   * network and writable folders are named there). Absent for a host that needs none.
+   */
+  hostEnv?(dir: string, guarded: boolean, deps: Deps): Promise<Record<string, string>>;
+  /** Which isolation items this host can apply, for the row's `isolation` and the docs. */
+  isolation(guarded: boolean, full: boolean): Isolation;
+}
+
+/** What a run did and did not separate from the user's setup, by item name. */
+export interface Isolation {
+  applied: Record<string, string>;
+  not_applied: Record<string, string>;
 }

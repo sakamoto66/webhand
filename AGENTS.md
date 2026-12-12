@@ -9,7 +9,8 @@
 - GOAL と手順の計画、入力値、完了確認、計画の見直し、最終判断はホストエージェント、GOAL までの操作選択は Jev が担う。どちらか一方を選ぶ構成に戻さない。
 - 変える変数は実験ごとに1つ。
 - 失敗実行もログから除外しない。
-- 計画側は作業中のコーディングエージェント（Claude Code・Antigravity・Codex など）がスキル経由で担う。`ANTHROPIC_API_KEY`・`OPENAI_API_KEY`・`GEMINI_API_KEY`、各社 SDK、`claude -p`・`codex exec`・`agy -p` などの直接呼び出しを使わない。
+- 計画側は作業中のコーディングエージェント（Claude Code・Antigravity・Codex など）がスキル経由で担う。webhand 自身のコードは、各社 SDK や `claude -p`・`codex exec`・`agy -p` などを直接呼ばない。
+- 例外は研究検証に限る。`research/batch.ts` がホストエージェントを `acpx`（`npx acpx@X.Y.Z` で exact 固定）経由で起動することだけを許可する。ホストの認証方式（ログインか API キーか）は AI ツール側に一任し、webhand は制御・検査・記録しない。配布する CLI・スキルと、研究以外では許可しない。保存する acpx のログからはアカウントのメールアドレスと組織名を除いてからコミット対象外の場所に置く。テストから acpx を実起動しない（deps をスタブ化する）。
 - 検証に失敗した方式に合わせてタスクや検証を緩めない。
 
 ## 実行の規則

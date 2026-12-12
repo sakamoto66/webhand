@@ -78,10 +78,10 @@ uvx webarena-verified subset-export --name webarena-verified-hard --output state
 
 ```bash
 # データセット・空きメモリ・サイト疎通・認証方式（秘密は非表示）を確認
-node research/webarena.ts doctor --sites gitlab
+npm run webarena -- doctor --sites gitlab
 
 # サイト別・テンプレート代表タスクを一覧表示（中断後の未実行だけ絞る場合は --pending --out-dir DIR）
-node research/webarena.ts list --sites gitlab --one-per-template
+npm run webarena -- list --sites gitlab --one-per-template
 ```
 
 ## 5. タスクの実行
@@ -90,17 +90,17 @@ node research/webarena.ts list --sites gitlab --one-per-template
 
 ```bash
 # タスクの公開情報だけ確認（eval / expected は出力されない）
-node research/webarena.ts info --task-id 108
+npm run webarena -- info --task-id 108
 
 # セッション開始（network.har を自動記録）
-node research/webarena.ts start --task-id 108 --out-dir runs/webarena/round1 --step "..."
+npm run webarena -- start --task-id 108 --out-dir runs/webarena/round1 --step "..."
 
 # Jev で実行・必要なら answer / replan / act
-node research/webarena.ts run
+npm run webarena -- run
 
 # 終了（network.har フラッシュ + agent_response.json 出力、--eval で即時採点も可）
 # --eval は既定で 1 行サマリーのみ出力。全文ログを見たい場合は --verbose を併用
-node research/webarena.ts finish \
+npm run webarena -- finish \
   --status done \
   --task-type RETRIEVE \
   --wa-status SUCCESS \
@@ -109,10 +109,10 @@ node research/webarena.ts finish \
   --eval
 ```
 
-複数タスクの実行には [herdr](https://herdr.dev) が必要です（起動した状態で実行します。なければ起動時に停止します。1 件の実行には不要です）。1 件ごとの新しいセッションを herdr で並列に実行します（進捗パネル付き、既定 3 並列）。研究用スキルに複数の ID やサイトを指定すると、これが使われます。サイトのデータを変えるタスクは `--serial` に指定し、他がすべて終わってから 1 件ずつ実行します。`--model` はユーザーがモデルを指定したときだけ付けます（省くと呼び出し元のエージェントに応じた既定を使い、OpenCode ではそのセッションで最後に選んだモデルを使います）。
+複数タスクの実行は、1 件ごとの新しいセッションを acpx 経由のホストエージェント（`acpx --approve-all exec`、ホストの認証方式は AI ツール側に一任）で並列に実行します（端末に進捗の表、既定 3 並列）。claude 以外は実機での確認が限られ、データセット・設定の読み取り拒否（guard）は claude・agy・opencode・pi が強制し（pi は実モデルの実セッションでは未確認）、codex は強制できません（開始時に警告します）。質問には答えず、質問で止まった実行は `needs_input` として成功に数えません。前提と未確認項目は [一括検証の前提](batch-verification.md) を参照してください。研究用スキルに複数の ID やサイトを指定すると、これが使われます。サイトのデータを変えるタスクは `--serial` に指定し、他がすべて終わってから 1 件ずつ実行します。`--model` はユーザーがモデルを指定したときだけ付けます（省くと呼び出し元のエージェントに応じた既定を使い、OpenCode ではそのセッションで最後に選んだモデルを使います）。
 
 ```bash
-node research/batch.ts --tasks webarena/0,webarena/11,webarena/423 --serial webarena/423 --out runs/webarena/round1
+npm run batch -- --tasks webarena/0,webarena/11,webarena/423 --serial webarena/423 --out runs/webarena/round1
 ```
 
 出力ディレクトリには実行メタデータ（`run_meta.json`）と、タスクごとに以下が生成されます。
@@ -127,7 +127,7 @@ node research/batch.ts --tasks webarena/0,webarena/11,webarena/423 --serial weba
 `WEBHAND_SCREENSHOTS=1` で実行したラウンドは、画面付きの HTML レポートにできます（一括実行では自動で作成）。`DIR/index.html` とタスクごとのページ（`DIR/<ID>/<ID>.html`）に、タスク内容、採点と状態、計画、各ステップと画面、各ファイル（`eval_result.json` を含む）へのリンクが並びます。
 
 ```bash
-node research/webarena.ts html --output-dir runs/webarena/round1
+npm run webarena -- html --output-dir runs/webarena/round1
 ```
 
 どのステップまで想定どおりだったかは自動では判定しません。ログを調べた結果を `DIR/notes.json`（`{"491": {"ok_until": 9, "summary": "…", "detail": "…"}}`）に書いて再実行すると、一覧とステップの色分けに反映されます。`eval_result.json` からは score と status だけを読みます。画面には入力値が写り、HAR には Cookie が含まれるため、レポートは共有しないでください。
@@ -135,11 +135,11 @@ node research/webarena.ts html --output-dir runs/webarena/round1
 ## 6. 一括オフライン採点と集計レポート
 
 ```bash
-node research/webarena.ts eval --output-dir runs/webarena/round1
+npm run webarena -- eval --output-dir runs/webarena/round1
 # またはタスク・サイト絞り込み
-node research/webarena.ts eval --output-dir runs/webarena/round1 --task-ids 0,1,2 --sites shopping_admin
+npm run webarena -- eval --output-dir runs/webarena/round1 --task-ids 0,1,2 --sites shopping_admin
 
-# 失敗・blocked・未完了を含む全タスクの Markdown / JSON 集計表を出力（期待値詳細は非表示）
-node research/webarena.ts report --output-dir runs/webarena/round1
-node research/webarena.ts report --output-dir runs/webarena/round1 --format json
+# 失敗・未完了を含む全タスクの Markdown / JSON 集計表を出力（期待値詳細は非表示）
+npm run webarena -- report --output-dir runs/webarena/round1
+npm run webarena -- report --output-dir runs/webarena/round1 --format json
 ```

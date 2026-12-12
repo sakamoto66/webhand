@@ -2,20 +2,20 @@
 
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { basename, join, relative, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { writeFileAtomic } from "../../src/core/fs.ts";
 import { reapSession } from "../session-reaper.ts";
 import { releaseResearchWeb } from "../web.ts";
-import { AGENT_CHOICES, agentFor } from "./agents/index.ts";
+import { ACPX_VERSION, totalUsage } from "./acpx.ts";
+import { AGENT_CHOICES, agentFor, DEFAULT_AGENT } from "./agents/index.ts";
 import { defaults } from "./deps.ts";
-import { checkOut, claimDashboard, MAX_RUNNING, type Registration, register, releaseDashboard } from "./registry.ts";
-import { agentVersion, cleanCommit, openDashboard, openPanes, runTask } from "./runner.ts";
+import { checkOut, MAX_RUNNING, type Registration, register } from "./registry.ts";
+import { cleanCommit, runTask } from "./runner.ts";
 import { refreshSessions, saveKey, trySessions } from "./sessions.ts";
 import { jsonLines, list } from "./shared.ts";
-import { orphanLines } from "./started.ts";
 import { parseJobs, resolveSerial, sourceFor, TASK_SOURCES } from "./tasks/index.ts";
-import type { AgentAdapter, Deps, Job, Json, PaneGuard } from "./types.ts";
+import type { AgentAdapter, Deps, Job, Json } from "./types.ts";
 
 const USAGE =
   `usage: node research/batch.ts [--tasks A,B,webarena/0] [--webarena 0,11] (give one or both) [--model MODEL] --out DIR ` +
@@ -48,14 +48,14 @@ function readOptions(argv: string[], deps: Deps) {
   if (!adapter) throw new Error(USAGE);
   const agent = adapter.name;
   // Snapshot when verification starts, so the children use the model the parent has selected right now.
-  const model = values.model ?? (agent === "opencode" ? deps.parentModel() : adapter.defaultModel);
+  const model = values.model ?? (adapter.callerModel ? adapter.callerModel(deps) : adapter.defaultModel);
   const repeat = Number(values.repeat);
   const asked = Number(values.parallel);
   const positive = (n: number) => Number.isInteger(n) && n >= 1;
   const evalEvery = Number(values["eval-every"]);
   const maxNg = values["max-ng"] === undefined ? null : Number(values["max-ng"]);
   const given = [values.tasks, values.webarena].filter(Boolean).length;
-  // An agent with a default model needs one; opencode omits it unless the caller names one.
+  // An agent with a default model needs one; one with none (a caller's own, or no --model at all) omits it.
   const needsModel = adapter.defaultModel !== null;
   const counts = positive(repeat) && positive(asked) && (evalEvery === 0 || positive(evalEvery));
   if (given === 0 || !values.out || !counts || (maxNg !== null && !positive(maxNg)) || (needsModel && !model))
@@ -123,9 +123,11 @@ function checkResults(out: string, results: string, agent: string, deps: Deps) {
   const existing = jsonLines(results);
   const other = existing.find((row) => row.commit !== commit);
   if (other) throw new Error(`${results} has a run of commit ${other.commit}, not HEAD ${commit}. Use a new --out.`);
-  const otherAgent = existing.find((row) => (row.agent ?? "claude") !== agent);
+  const otherAgent = existing.find((row) => (row.agent ?? DEFAULT_AGENT) !== agent);
   if (otherAgent) {
-    throw new Error(`${results} has a run of agent ${otherAgent.agent ?? "claude"}, not ${agent}. Use a new --out.`);
+    throw new Error(
+      `${results} has a run of agent ${otherAgent.agent ?? DEFAULT_AGENT}, not ${agent}. Use a new --out.`,
+    );
   }
   return { commit, existing };
 }
@@ -142,7 +144,7 @@ function planRuns(all: Job[], repeat: number, serial: Set<string>, existing: Jso
     for (const job of all) {
       const key = { agent: fixed.agent, task: job.task, n, profile: fixed.profile, model: fixed.model };
       const row = existing.find((one) =>
-        Object.entries(key).every(([k, v]) => (k === "agent" ? (one.agent ?? "claude") : one[k]) === v),
+        Object.entries(key).every(([k, v]) => (k === "agent" ? (one.agent ?? DEFAULT_AGENT) : one[k]) === v),
       );
       if (row) rows.push(row);
       else if (serial.has(job.spec)) later.push({ job, key });
@@ -165,8 +167,6 @@ interface Batch {
   profile: string;
   rows: Json[];
   deps: Deps;
-  /** For a host with an interrupt key, while there are panes: interrupts them when the batch's process ends. */
-  guard: PaneGuard | null;
   /** Score the finished runs every this many runs (--eval-every); 0 scores them only at the end. */
   evalEvery: number;
   /** Start no more runs once this many runs of this batch are NG (--max-ng); null never stops. */
@@ -178,18 +178,48 @@ interface Batch {
   stop: string | null;
 }
 
-/** One queued run in a pane: records its line in results.jsonl. */
+/** The adapter whose `launch` is read once for the batch: its host's version is asked for once, not for every run. */
+function onceLaunched(adapter: AgentAdapter): AgentAdapter {
+  let kept: ReturnType<AgentAdapter["launch"]> | null = null;
+  return {
+    ...adapter,
+    launch(deps) {
+      kept ??= adapter.launch(deps);
+      return kept;
+    },
+  };
+}
+
+/** What a row says about how its host was started, which is the same for every run of the batch. */
+function describeLaunch(adapter: AgentAdapter, deps: Deps, guarded = false, full = false): Json {
+  let launch: ReturnType<AgentAdapter["launch"]> | null = null;
+  try {
+    launch = adapter.launch(deps);
+  } catch {
+    // The run records its own launch failure.
+  }
+  return {
+    acpx_version: ACPX_VERSION,
+    adapter: launch?.adapter ?? null,
+    adapter_pinned: launch?.pinned ?? null,
+    agent_launch: launch?.args.join(" ") ?? null,
+    agent_version: launch?.host ?? null,
+    agent_confirmed: adapter.confirmed,
+    batch_node_version: process.version,
+    isolation: adapter.isolation(guarded, full),
+  };
+}
+
+/** One queued run: records its line in results.jsonl. */
 async function runQueued(
   batch: Batch,
   { job, key }: Queued,
-  pane: string,
   serial: boolean,
   exclusive: boolean,
   firstOfKind: Set<string>,
   started: (home: string) => void,
 ): Promise<string> {
-  const { adapter, model, full, parallel, resetSerial, out, results, commit, profile, rows, deps, guard } = batch;
-  const agent = adapter.name;
+  const { adapter, model, full, parallel, resetSerial, out, results, commit, profile, rows, deps } = batch;
   const source = sourceFor(job.kind);
   const first = !firstOfKind.has(job.kind);
   firstOfKind.add(job.kind);
@@ -199,22 +229,24 @@ async function runQueued(
   if (cleanCommit(deps) !== commit) throw new Error(`HEAD moved from ${commit} during the batch. Stopped.`);
   deps.out(`RUN ${job.task} #${key.n} (${profile})`);
   started(home);
-  const version = agentVersion(adapter, deps);
-  const versions = {
-    agent_version: version,
-    ...(agent === "claude" ? { claude_version: version } : {}),
-    ...(agent === "opencode" ? { opencode_version: version } : {}),
-    batch_node_version: process.version,
-    ...(adapter.launch ? { launch: adapter.launch } : {}),
-  };
-  const run = await runTask(job, source, home, pane, { model, full, out }, adapter, deps, guard);
+  const guarded = Boolean(source.guard?.(job, source.env(job, { model, full, out }), out));
+  const launch = describeLaunch(adapter, deps, guarded, full);
+  const options = { model, full, out };
+  const run = await runTask(
+    job,
+    source,
+    home,
+    join(out, "acpx", `${job.task}-${key.n}.ndjson`),
+    options,
+    adapter,
+    deps,
+  );
   const read = source.sessions;
   const sessions = read ? trySessions(() => read(job, home), home, deps.out) : null;
   // The line is written even when the sessions cannot be read; without them the run is counted as unchecked.
-  const row = { ...key, commit, ...versions, serial, ...run, home, ...(sessions ? { sessions } : {}) };
+  const row = { ...key, commit, ...launch, serial, ...run, home, ...(sessions ? { sessions } : {}) };
   appendFileSync(results, `${JSON.stringify(row)}\n`);
-  deps.out(`  ${job.task} #${key.n} ${source.resultLine(row)} end_reason=${row.end_reason} blocked=${row.blocked}`);
-  if (row.restarts > 0) deps.out(restartWarning(row));
+  deps.out(`  ${job.task} #${key.n} ${source.resultLine(row)} end_reason=${row.end_reason} exit=${row.exit_code}`);
   rows.push(row);
   batch.made.push({ job, row });
   batch.unscored.push(job);
@@ -263,7 +295,7 @@ function checkNg(batch: Batch): void {
 
 /**
  * Cleans up the sessions a run left without finish (a timeout, a second session): stops their browsers and releases
- * their research web leases, so the server can stop. Call it after the run's pane is closed. A released lease is taken
+ * their research web leases, so the server can stop. Call it after the run has ended. A released lease is taken
  * out of its session, so a later finish of that session does not release it again and stop a server other runs use.
  */
 async function cleanLeftSessions(home: string, deps: Deps): Promise<void> {
@@ -301,23 +333,6 @@ async function waitTurn(registration: Registration, deps: Deps): Promise<void> {
   while (!registration.myTurn());
 }
 
-/** Opens the dashboard when none runs on this machine. The batch goes on without one. */
-function showDashboard(deps: Deps): void {
-  const registry = deps.registry();
-  try {
-    const claim = claimDashboard(registry);
-    if (claim === null) return;
-    try {
-      openDashboard(registry, deps);
-    } catch (error) {
-      releaseDashboard(registry, claim);
-      throw error;
-    }
-  } catch (error) {
-    deps.out(`WARNING: could not open the dashboard: ${error instanceof Error ? error.message : String(error)}`);
-  }
-}
-
 /**
  * Takes this batch's place in the machine's queue and, when its turn comes, runs its runs; gives the turn up when they
  * are done or the batch stops.
@@ -339,7 +354,6 @@ async function runPending(
   );
   let reason: "finished" | "stopped" = "stopped";
   try {
-    showDashboard(deps);
     await waitTurn(registration, deps);
     await runTurn(batch, all, queued, exclusiveQueued, later, registration);
     if (!batch.stop) reason = "finished";
@@ -353,7 +367,7 @@ async function runPending(
   }
 }
 
-/** Runs the queued runs in a new herdr tab, in parallel, then exclusive non-serial runs, then --serial runs. */
+/** Runs the queued runs, `parallel` at a time, then exclusive non-serial runs, then --serial runs. */
 async function runTurn(
   batch: Batch,
   all: Job[],
@@ -362,7 +376,7 @@ async function runTurn(
   later: Queued[],
   registration: Registration,
 ): Promise<void> {
-  const { adapter, parallel, out, deps } = batch;
+  const { parallel, deps } = batch;
   const pending = [...queued, ...exclusiveQueued, ...later];
   for (const source of TASK_SOURCES) {
     const jobs = all.filter((job) => job.kind === source.kind);
@@ -372,32 +386,28 @@ async function runTurn(
     deps.out("NOTE: running shopping_admin tasks sequentially to prevent Magento ui_bookmark cross-contamination");
   }
   const firstOfKind = new Set<string>();
-  const panes = openPanes(Math.max(1, Math.min(parallel, queued.length)), `batch ${basename(out)}`, deps);
-  batch.guard = adapter.interruptKey ? deps.guardPanes(adapter.interruptKey) : null;
+  const slots = Math.max(1, Math.min(parallel, queued.length));
   let failure: unknown = null;
   /** Takes the next run until the queue is empty, or until any slot has stopped the batch. */
-  const work = async (queue: Queued[], slot: number, exclusive: boolean) => {
+  const work = async (queue: Queued[], exclusive: boolean) => {
     while (!failure && !batch.stop && queue.length > 0) {
       const next = queue.shift() as Queued;
       const seq = pending.indexOf(next);
       try {
-        panes.ensure(slot);
         const started = (home: string) => registration.start(seq, home);
-        const home = await runQueued(batch, next, panes.slots[slot], queue === later, exclusive, firstOfKind, started);
-        panes.renew(slot);
+        const home = await runQueued(batch, next, queue === later, exclusive, firstOfKind, started);
         await cleanLeftSessions(home, deps);
         // After the run's browsers are gone.
         registration.finish(seq);
+        deps.out(deps.progress());
       } catch (caught) {
         failure = caught;
       }
     }
   };
-  await Promise.all(panes.slots.map((_, slot) => work(queued, slot, false)));
-  await work(exclusiveQueued, 0, true);
-  await work(later, 0, true);
-  batch.guard?.end();
-  panes.closeSlots();
+  await Promise.all(Array.from({ length: slots }, () => work(queued, false)));
+  await work(exclusiveQueued, true);
+  await work(later, true);
   if (failure) throw failure;
 }
 
@@ -409,68 +419,57 @@ function recordLateSessions(batch: Batch, all: Job[]): void {
   saveKey(batch.results, rows, "sessions");
 }
 
-const restartWarning = (row: Json) =>
-  `WARNING: ${row.task} #${row.n} session ${row.session_id} was resumed ${row.restarts} time(s) after a server ` +
-  "restart: a server that started during the run may have run the host a second time";
-
-/**
- * Reads every run's restarts again: a server that starts later resumes a session whose host was never interrupted. A
- * count only grows; a run that cannot be read now keeps what was read before.
- */
-function recordLateRestarts(batch: Batch): void {
-  const { adapter, rows, deps } = batch;
-  if (!adapter.restarts) return;
-  for (const row of rows) {
-    const now = adapter.restarts(deps, row.session_id ?? null);
-    if (now === null || (typeof row.restarts === "number" && now <= row.restarts)) continue;
-    row.restarts = now;
-    if (now > 0) deps.out(restartWarning(row));
-  }
-  saveKey(batch.results, rows, "restarts");
-}
-
-/** RESTARTS k/N: of the N runs whose restarts were read, the k a server resumed. Unread runs are counted apart. */
-function restartLines(rows: Json[]): string[] {
-  const read = rows.filter((row) => typeof row.restarts === "number");
-  const resumed = read.filter((row) => row.restarts > 0);
-  const unchecked = rows.length - read.length;
-  return [
-    `RESTARTS ${resumed.length}/${read.length} (runs a server resumed after a restart / runs checked)`,
-    ...resumed.map((row) => `  ${row.task} #${row.n} restarts=${row.restarts} verified=${row.verified}`),
-    ...(unchecked > 0 ? [`RESTARTS_UNCHECKED ${unchecked} run(s): restarts could not be read`] : []),
-  ];
-}
-
 /** Each source's summary, then the tokens of all the runs. */
 function report(batch: Batch, all: Job[]): void {
-  const { adapter, rows, out, deps } = batch;
+  const { rows, out, deps } = batch;
   for (const source of TASK_SOURCES) {
     const jobs = all.filter((job) => job.kind === source.kind);
     if (jobs.length === 0) continue;
     // WebArena's scores are its own eval, not tasks/' verify().
     for (const line of source.afterAll?.(jobs, rows, out, deps) ?? []) deps.out(line);
   }
-  const total = (key: string) => rows.reduce((sum, row) => sum + (row.tokens?.[key] ?? 0), 0);
-  deps.out(`TOKENS ${adapter.tokenKeys.map((key) => `${key}=${total(key)}`).join(" ")}`);
-  const missing = rows.filter((row) => !row.tokens).length;
-  if (missing > 0) deps.out(`TOKENS missing for ${missing} run(s)`);
-  if (adapter.restarts) for (const line of restartLines(rows)) deps.out(line);
+  const total = totalUsage(rows);
+  deps.out(
+    `USAGE ${
+      Object.entries(total)
+        .map(([key, value]) => `${key}=${value}`)
+        .join(" ") || "none reported"
+    }`,
+  );
+  const missing = rows.filter((row) => !row.usage).length;
+  if (missing > 0) deps.out(`USAGE missing for ${missing} run(s)`);
+  const needInput = rows.filter((row) => row.end_reason === "needs_input").length;
+  if (needInput > 0)
+    deps.out(`NEEDS_INPUT ${needInput} run(s): the host asked a question and stopped; not counted as a success`);
 }
 
 export async function batch(argv: string[], deps: Deps = defaults): Promise<void> {
-  const options = readOptions(argv, deps);
+  const read = readOptions(argv, deps);
+  const options = { ...read, adapter: onceLaunched(read.adapter) };
   const { adapter, agent, model, full, repeat, parallel, resetSerial, evalEvery, maxNg } = options;
   const all = readJobs(options.specs, repeat, deps);
   const serial = serialSpecs(options.serial, all);
   const out = resolve(options.out);
   const results = join(out, "results.jsonl");
-  // Before the checks below can stop the batch: an earlier batch's host may still be there to stop.
-  for (const line of orphanLines(out, jsonLines(results), adapter, deps)) deps.out(line);
   const { commit, existing } = checkResults(out, results, agent, deps);
-  deps.herdr(["pane", "list"]); // Stops here, with nothing recorded, when herdr is not available.
+  // Stops here, with nothing recorded, when the pinned acpx cannot run; also fetches it before the parallel runs do.
+  deps.out(`ACPX ${deps.acpxVersion()}`);
+  try {
+    const launch = adapter.launch(deps);
+    if (launch.pinned) deps.warm(launch.args[1]);
+  } catch {
+    // Each run records its own launch failure.
+  }
   checkOut(deps.registry(), out); // Also for a batch with nothing to run, which rewrites results.jsonl all the same.
   mkdirSync(out, { recursive: true });
   const profile = adapter.profile(full);
+  // A host that cannot be given deny rules reads what the guard keeps from a run: the expected answers.
+  const guarded = all.filter((job) => sourceFor(job.kind).guard);
+  if (guarded.length > 0 && !("guard" in adapter.isolation(true, full).applied)) {
+    deps.out(
+      `WARNING: ${agent} cannot enforce the guard: ${guarded.length} run(s) of tasks with expected answers can read them`,
+    );
+  }
   const { rows, queued, exclusiveQueued, later } = planRuns(
     all,
     repeat,
@@ -491,7 +490,6 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
     profile,
     rows,
     deps,
-    guard: null,
     evalEvery,
     maxNg,
     made: [],
@@ -500,7 +498,6 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
   };
   await runPending(state, all, queued, exclusiveQueued, later);
   recordLateSessions(state, all);
-  recordLateRestarts(state);
   report(state, all);
   if (state.stop) {
     deps.out(

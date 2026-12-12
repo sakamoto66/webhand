@@ -1,14 +1,31 @@
-/** research/batch.ts with a fake herdr: no Claude, no Jev, no browser. */
+/** research/batch.ts with a fake acpx: no host, no Jev, no browser. */
 
-import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { reply } from "../research/auto-answer.ts";
-import piDeny from "../research/batch/agents/pi-deny.ts";
+import {
+  ACPX_VERSION,
+  acpxArgs,
+  childEnv,
+  EXIT,
+  endsWithQuestion,
+  LIMIT_S,
+  makeRunDir,
+  readAcpxLog,
+  redactLine,
+  removeLiveRunDirs,
+  totalUsage,
+} from "../research/batch/acpx.ts";
+import { redactedWriter, runAcpx, stopGroup } from "../research/batch/acpx-run.ts";
+import { CLAUDE_ADAPTER, claudeSettings } from "../research/batch/agents/claude/index.ts";
+import { CODEX_ADAPTER } from "../research/batch/agents/codex/index.ts";
+import { defaults } from "../research/batch/deps.ts";
 import { register } from "../research/batch/registry.ts";
 import { runCleanOf, taskVerifiedOf } from "../research/batch/sessions.ts";
+import type { Json } from "../research/batch/types.ts";
 import { batch, type Deps, detectCallerAgent } from "../research/batch.ts";
 import { batchSessions } from "../research/batch-sessions.ts";
 import { acquireResearchWeb, downResearchWeb } from "../research/web.ts";
@@ -19,44 +36,38 @@ const write = (file: string, ...lines: unknown[]) => {
   writeFileSync(file, lines.map((line) => (typeof line === "string" ? line : JSON.stringify(line))).join("\n"));
 };
 
-const message = (id: string, output: number) => ({
-  type: "assistant",
-  message: { id, usage: { input_tokens: 1, output_tokens: output, cache_read_input_tokens: 10 } },
-});
-
-const planner = (
-  step_index: number | undefined,
-  input_tokens: number,
-  output_tokens: number,
-  cache_read_tokens: number,
-) => ({
-  ...(step_index === undefined ? {} : { step_index }),
-  source: "MODEL",
-  type: "PLANNER_RESPONSE",
-  status: "DONE",
-  input_tokens,
-  output_tokens,
-  cache_read_tokens,
-});
-
-const subagentEvent = (conversationId: string) => ({
-  type: "GENERIC",
-  status: "DONE",
-  content: `Created the following subagent:\n${JSON.stringify({ conversationId }, null, 2)}`,
-});
-
 const HEAD = "a".repeat(40);
 
-/** What a run command leaves behind: the host's token log, and the run log with run_end when the run finishes. */
-function leaveRun(command: string, verified: Record<string, boolean>, claudeDir: string): void {
-  const id = /(?:skill:)?webhand-webarena-research (\d+) /.exec(command)?.[1];
-  const out = /Pass --out-dir (\S+) to start/.exec(command)?.[1];
-  const home = /'WEBHAND_HOME=([^']+)'/.exec(command)?.[1] as string;
-  const task = /webhand-research (\S+) \(session: new\)/.exec(command)?.[1] as string;
-  const session = /'--session-id' '([^']+)'/.exec(command)?.[1];
-  if (session) {
-    write(join(claudeDir, "projects", "x", `${session}.jsonl`), message("a", 5), message("a", 7), message("b", 2));
-  }
+/** What the host's last answer says, in acpx's `--format json` lines. */
+function acpxLog(text: string, stopReason = "end_turn"): string[] {
+  const update = (body: unknown) => ({ jsonrpc: "2.0", method: "session/update", params: { update: body } });
+  return [
+    { jsonrpc: "2.0", id: 1, result: { sessionId: "acp-1" } },
+    // The account line holds the email and organization of the login; the real acpx writes it, the batch drops it.
+    { jsonrpc: "2.0", method: "_auth/status_update", params: { authStatus: { account: { email: "me@example.com" } } } },
+    update({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: "earlier" } }),
+    update({
+      sessionUpdate: "agent_message_chunk",
+      messageId: "m2",
+      content: { type: "text", text: text.slice(0, 3) },
+    }),
+    update({ sessionUpdate: "agent_message_chunk", messageId: "m2", content: { type: "text", text: text.slice(3) } }),
+    {
+      jsonrpc: "2.0",
+      id: 3,
+      result: {
+        stopReason,
+        usage: { inputTokens: 2, outputTokens: 9, cachedReadTokens: 20, cachedWriteTokens: 5, totalTokens: 36 },
+      },
+    },
+  ].map((line) => JSON.stringify(line));
+}
+
+/** What a finished run leaves behind: the run log with run_end, in the place the task's source reads. */
+function leaveRun(prompt: string, home: string, verified: Record<string, boolean>): void {
+  const id = /webhand-webarena-research (\d+) /.exec(prompt)?.[1];
+  const out = /Pass --out-dir (\S+) to start/.exec(prompt)?.[1];
+  const task = /webhand-research (\S+) \(session: new\)/.exec(prompt)?.[1] as string;
   if (id && out) {
     const log = join(out, id, "webhand.jsonl");
     const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n") : [];
@@ -67,76 +78,79 @@ function leaveRun(command: string, verified: Record<string, boolean>, claudeDir:
   }
 }
 
-/** herdr's `pane process-info` reply: the shell's own group is in front once the command run in it has exited. */
-const processInfo = (exited: boolean) =>
-  JSON.stringify({
-    result: {
-      process_info: { foreground_process_group_id: exited ? 10 : 11, shell_pid: 10 },
-      type: "pane_process_info",
-    },
-  });
+/** One call of the fake acpx, with the working directory's settings as they were when it was called. */
+interface Call {
+  args: string[];
+  cwd: string;
+  env: Record<string, string>;
+  log: string;
+  limitMs: number;
+  settings: Json | null;
+  /** The files the run's working directory was given besides its settings, by path. */
+  files: Record<string, string>;
+  prompt: string;
+  home: string;
+}
 
-/** The session table of opencode v2.4.3, without its foreign key. */
-const SESSION_V2 = `CREATE TABLE session_v2 (
-  id text PRIMARY KEY, project_id text NOT NULL, workspace_id text, parent_id text, fork_session_id text,
-  fork_boundary text, slug text NOT NULL, directory text NOT NULL, path text, title text, version text NOT NULL,
-  share_url text, summary_additions integer, summary_deletions integer, summary_files integer, summary_diffs text,
-  metadata text, cost real DEFAULT 0 NOT NULL, tokens_input integer DEFAULT 0 NOT NULL,
-  tokens_output integer DEFAULT 0 NOT NULL, tokens_reasoning integer DEFAULT 0 NOT NULL,
-  tokens_cache_read integer DEFAULT 0 NOT NULL, tokens_cache_write integer DEFAULT 0 NOT NULL, revert text,
-  permission text, agent text, model text, time_created integer NOT NULL, time_updated integer NOT NULL,
-  time_compacting integer, time_archived integer, time_suspended integer, resume_attempts integer DEFAULT 0 NOT NULL,
-  time_idle integer, time_viewed integer, idle_outcome text, time_busy integer);`;
+/** What the fake acpx does for a run: how it ends, and what the host said last. */
+interface Behavior {
+  code?: number | null;
+  killed?: boolean;
+  error?: string;
+  text?: string;
+}
 
-/** The message table of opencode v2.4.3, without its foreign key. */
-const SESSION_MESSAGE = `CREATE TABLE session_message (
-  id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, seq integer NOT NULL,
-  time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL);`;
-
-const sqlite = (db: string, sql: string) => execFileSync("sqlite3", [db, sql]);
-
-/** A herdr whose panes finish at once when `verified` names the task, and otherwise stay in `status`. */
-function fake(verified: Record<string, boolean>, status = "idle") {
-  const claudeDir = tmpPath();
-  const agyDir = tmpPath();
-  const opencodeDb = join(tmpPath(), "opencode.db");
-  sqlite(opencodeDb, SESSION_V2 + SESSION_MESSAGE);
-  const calls: string[][] = [];
+/** Deps whose acpx finishes at once, leaving run_end for the tasks `verified` names (and every WebArena task). */
+function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavior = () => ({})) {
+  const calls: Call[] = [];
   const output: string[] = [];
   const scored: string[][] = [];
+  const dirs: string[] = [];
+  const dirFiles = new Map<string, Record<string, string>>();
+  const warmed: string[] = [];
   let time = 0;
-  let panes = 0;
   const registry = join(tmpPath(), "batches.db");
   const deps: Deps = {
     registry: () => registry,
-    herdr(args) {
-      calls.push(args);
-      if (args[1] === "create") return JSON.stringify({ result: { root_pane: { pane_id: `p${++panes}` } } });
-      if (args[1] === "split") return JSON.stringify({ result: { pane: { pane_id: `p${++panes}` } } });
-      if (args[1] === "get") return JSON.stringify({ result: { pane: { agent_status: status } } });
-      if (args[1] === "process-info") return processInfo(true);
-      if (args[1] === "run") {
-        const command = args[3];
-        if (command.includes("research/progress.ts")) return "";
-        leaveRun(command, verified, claudeDir);
-      }
-      return "";
+    async acpx(args, run) {
+      const settingsFile = join(run.cwd, ".claude", "settings.json");
+      const prompt = args.at(-1) as string;
+      const call: Call = {
+        args,
+        ...run,
+        settings: existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, "utf8")) : null,
+        files: dirFiles.get(run.cwd) ?? {},
+        prompt,
+        home: run.env.WEBHAND_HOME,
+      };
+      calls.push(call);
+      const how = behave(call);
+      if (how.error) return { code: null, killed: false, error: how.error };
+      time += 5_000;
+      leaveRun(prompt, call.home, verified);
+      mkdirSync(dirname(run.log), { recursive: true });
+      writeFileSync(run.log, `${acpxLog(how.text ?? "done").join("\n")}\n`);
+      return { code: how.code === undefined ? 0 : how.code, killed: how.killed ?? false };
     },
-    guardPanes: () => ({ add: () => {}, remove: () => {}, end: () => {} }),
+    runDir(settings, files = []) {
+      const dir = mkdtempSync(join(tmpdir(), "webhand-run-"));
+      dirs.push(dir);
+      dirFiles.set(dir, Object.fromEntries(files.map((file) => [file.path, file.text])));
+      if (settings) write(join(dir, ".claude", "settings.json"), settings);
+      return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
+    },
+    acpxVersion: () => ACPX_VERSION,
+    warm: (command) => warmed.push(command),
+    which: (command) => `/opt/bin/${command}`,
+    hostVersion: (command) => `${command} 1.2.3`,
+    codexHookHash: async () => "sha256:test",
+    progress: () => "PROGRESS",
     sleep: async (ms) => {
       time += ms;
     },
     now: () => time,
     defaultAgent: () => "claude",
     parentModel: () => null,
-    claudeDir,
-    claudeVersion: () => "9.9.9 (Claude Code)",
-    agyDir,
-    agyVersion: () => "1.5.20",
-    opencodeDb,
-    opencodeVersion: () => "1.0.0",
-    piDir: tmpPath(),
-    piVersion: () => "1.7.0",
     webarenaIds: () => [0, 11, 423],
     webarena(args) {
       scored.push(args);
@@ -150,140 +164,190 @@ function fake(verified: Record<string, boolean>, status = "idle") {
     },
     out: (text) => output.push(text),
   };
-  const runs = () => calls.filter((args) => args[1] === "run").map((args) => args[3]);
-  const commands = () => runs().filter((command) => /'(?:claude|agy|opencode|pi)'/.test(command));
-  const board = () => runs().filter((command) => command.includes("research/progress.ts"));
-  return { deps, calls, output, commands, board, scored, agyDir };
+  return { deps, calls, output, scored, dirs, warmed, commands: () => calls };
 }
 
 const args = (out: string, ...more: string[]) => ["--tasks", "hotel_filter", "--model", "m", "--out", out, ...more];
 
 describe("research/batch.ts", () => {
-  beforeEach(() => vi.stubEnv("HERDR_PANE_ID", ""));
+  beforeEach(() => vi.unstubAllEnvs());
 
-  it("records one line per run, counts each message once, and closes only its own pane", async () => {
+  it("records one line per run: acpx's exit, stop reason and usage, and the versions that started the host", async () => {
     const out = tmpPath();
-    const herdr = fake({ hotel_filter: true });
-    await batch(args(out, "--repeat", "2"), herdr.deps);
+    const host = fake({ hotel_filter: true });
+    await batch(args(out, "--repeat", "2"), host.deps);
     const rows = readEvents(join(out, "results.jsonl"));
     expect(rows.map((row) => [row.n, row.verified, row.attempts, row.end_reason, row.profile])).toEqual([
       [1, true, 2, "run_end", "lean"],
       [2, true, 2, "run_end", "lean"],
     ]);
-    expect(rows[0].tokens).toMatchObject({ input_tokens: 2, output_tokens: 9, cache_read_input_tokens: 20 });
-    expect(rows[0].commit).toBe(HEAD);
     expect(rows[0]).toMatchObject({
       agent: "claude",
-      agent_version: "9.9.9 (Claude Code)",
-      claude_version: "9.9.9 (Claude Code)",
+      commit: HEAD,
+      acpx_version: ACPX_VERSION,
+      adapter: CLAUDE_ADAPTER,
+      adapter_pinned: true,
+      agent_launch: `--agent npx -y ${CLAUDE_ADAPTER}`,
+      agent_confirmed: true,
       batch_node_version: process.version,
+      exit_code: 0,
+      stop_reason: "end_turn",
+      acp_session_id: "acp-1",
+      usage: { inputTokens: 2, outputTokens: 9, cachedReadTokens: 20, cachedWriteTokens: 5, totalTokens: 36 },
     });
-    // p1 is the dashboard, which stays. p2 and p3 are the batch's tab; each used pane is closed after its replacement
-    // opens, and the last shells are closed.
-    expect(herdr.calls.filter((call) => call[1] === "close").map((call) => call[2])).toEqual(["p2", "p3", "p4", "p5"]);
-    expect(herdr.output).toContain("VERIFIED 2/2 (100%)");
-    expect(herdr.output.join("\n")).toContain("output_tokens=18");
+    expect(rows[0].acpx_log).toBe(join(out, "acpx", "hotel_filter-1.ndjson"));
+    expect(rows[0].isolation.applied).toHaveProperty("user_settings");
+    expect(rows[0].isolation.not_applied).toHaveProperty("permission_mode");
+    for (const gone of ["blocked", "tokens", "auto_answers", "session_id", "restarts"])
+      expect(rows[0]).not.toHaveProperty(gone);
+    expect(host.output).toContain(`ACPX ${ACPX_VERSION}`);
+    expect(host.output).toContain("VERIFIED 2/2 (100%)");
+    expect(host.output).toContain(
+      "USAGE inputTokens=4 outputTokens=18 cachedReadTokens=40 cachedWriteTokens=10 totalTokens=72",
+    );
+    // The dashboard's table is printed after each run.
+    expect(host.output.filter((line) => line === "PROGRESS")).toHaveLength(2);
   });
 
-  it("resumes from the runs that have no line, without retrying failures", async () => {
+  it("starts the host as `acpx exec` in a working directory of its own, removed when the run is over", async () => {
+    const host = fake({ hotel_filter: true });
+    await batch(args(tmpPath()), host.deps);
+    const [call] = host.calls;
+    expect(call.args).toEqual([
+      "--approve-all",
+      "--format",
+      "json",
+      "--timeout",
+      "1200",
+      "--cwd",
+      call.cwd,
+      "--model",
+      "m",
+      "--agent",
+      `npx -y ${CLAUDE_ADAPTER}`,
+      "exec",
+      "/webhand-research hotel_filter (session: new)",
+    ]);
+    // The batch waits for acpx's own limit and then a while, so that exit 3 comes from acpx.
+    expect(call.limitMs).toBeGreaterThan(1200 * 1000);
+    expect(host.dirs.map((dir) => existsSync(dir))).toEqual([false]);
+  });
+
+  it("gives the child every *_API_KEY and the Jev key, and no license key or caller session marker", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "key-value-anthropic");
+    vi.stubEnv("OPENAI_API_KEY", "key-value-openai");
+    vi.stubEnv("GEMINI_API_KEY", "key-value-gemini");
+    vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_test_key");
+    vi.stubEnv("CLAUDECODE", "1");
+    vi.stubEnv("OPENCODE_SESSION_ID", "ses_1");
+    vi.stubEnv("TYPESAFE_API_KEY", "jev");
+    vi.stubEnv("CLAUDE_CONFIG_DIR", "/cfg");
+    const host = fake({ hotel_filter: true });
     const out = tmpPath();
-    await batch(args(out), fake({ hotel_filter: false }).deps);
-    const herdr = fake({ hotel_filter: true });
-    await batch(args(out, "--repeat", "2"), herdr.deps);
-    expect(herdr.commands()).toHaveLength(1);
-    expect(readEvents(join(out, "results.jsonl")).map((row) => row.verified)).toEqual([false, true]);
-    expect(herdr.output).toContain("VERIFIED 1/2 (50%)");
+    await batch(args(out), host.deps);
+    const { env } = host.calls[0];
+    // The key values reach the child, and nowhere the batch writes or prints.
+    expect(env.OPENAI_API_KEY).toBe("key-value-openai");
+    expect(readFileSync(join(out, "results.jsonl"), "utf8")).not.toContain("key-value");
+    expect(host.output.join("\n")).not.toContain("key-value");
+    expect(
+      Object.keys(env)
+        .filter((key) => /API_KEY|LICENSE|CLAUDECODE|OPENCODE/.test(key))
+        .sort(),
+    ).toEqual(["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "TYPESAFE_API_KEY"]);
+    expect(env).toMatchObject({
+      TYPESAFE_API_KEY: "jev",
+      CLAUDE_CONFIG_DIR: "/cfg",
+      CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+    });
+    expect(env.WEBHAND_HOME).toContain(join("homes", "hotel_filter-1-"));
+    expect(JSON.stringify(env)).not.toContain("cb_test_key");
+    expect(env.PATH).toBe(process.env.PATH);
   });
 
-  /** The fake deps with another answer to one git command. */
-  const withGit = (deps: Deps, command: string, answer: () => string): Deps => ({
-    ...deps,
-    git: (...args) => (args[0] === command ? answer() : deps.git(...args)),
-  });
-
-  it("stops on an --out holding another commit's run, without reusing or adding a line", async () => {
-    const out = tmpPath();
-    await batch(args(out), fake({ hotel_filter: true }).deps);
-    const herdr = fake({ hotel_filter: true });
-    const deps = withGit(herdr.deps, "rev-parse", () => "b".repeat(40));
-    await expect(batch(args(out, "--repeat", "2"), deps)).rejects.toThrow("Use a new --out");
-    await expect(batch(args(out), deps)).rejects.toThrow(HEAD);
-    expect(herdr.calls).toEqual([]);
-    expect(readEvents(join(out, "results.jsonl"))).toHaveLength(1);
-  });
-
-  it("refuses to start with uncommitted or untracked files", async () => {
-    const herdr = fake({ hotel_filter: true });
-    const deps = withGit(herdr.deps, "status", () => "?? tasks/new.ts");
-    await expect(batch(args(tmpPath()), deps)).rejects.toThrow("?? tasks/new.ts");
-    expect(herdr.calls).toEqual([]);
-  });
-
-  it.each([
-    ["rev-parse", "b".repeat(40), "HEAD moved"],
-    ["status", " M research/batch.ts", "research/batch.ts"],
-  ])("stops before the next run when git %s changes during the batch", async (command, changed, message) => {
-    const out = tmpPath();
-    const herdr = fake({ hotel_filter: true });
-    const before = herdr.deps.git(command);
-    const deps = withGit(herdr.deps, command, () => (herdr.commands().length ? changed : before));
-    await expect(batch(args(out, "--repeat", "2"), deps)).rejects.toThrow(message);
-    expect(herdr.commands()).toHaveLength(1);
-    expect(readEvents(join(out, "results.jsonl"))).toHaveLength(1);
-  });
-
-  it.each([
-    ["blocked", "needs_input", true],
-    ["working", "timeout", false],
-  ])("records a pane left %s as %s", async (status, reason, blocked) => {
-    const out = tmpPath();
-    const herdr = fake({}, status);
-    await batch(args(out), herdr.deps);
-    expect(readEvents(join(out, "results.jsonl"))[0]).toMatchObject({ verified: null, end_reason: reason, blocked });
-    expect(herdr.calls).toContainEqual(["pane", "close", "p3"]);
-  });
-
-  it("records a pane that blocks while the report is awaited", async () => {
-    const out = tmpPath();
-    const herdr = fake({ hotel_filter: true });
-    const states = ["working", "blocked"];
-    const deps: Deps = {
-      ...herdr.deps,
-      herdr(args) {
-        const result = herdr.deps.herdr(args);
-        if (args[1] !== "get") return result;
-        return JSON.stringify({ result: { pane: { agent_status: states.shift() } } });
-      },
+  it("writes the Claude Code settings into the working directory: lighter unless --full, no hook, no user files", async () => {
+    const lean = fake({ hotel_filter: true });
+    await batch(args(tmpPath()), lean.deps);
+    const full = fake({ hotel_filter: true });
+    await batch(args(tmpPath(), "--full"), full.deps);
+    const { env, ...lighter } = lean.calls[0].settings;
+    expect(env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
+    const shared = {
+      claudeMdExcludes: [join(homedir(), ".claude", "**")],
+      skillOverrides: { "auto-mode-setup": "off" },
     };
-    await batch(args(out), deps);
-    expect(readEvents(join(out, "results.jsonl"))[0]).toMatchObject({ end_reason: "run_end", blocked: true });
-    expect(states).toEqual([]);
+    expect(lighter).toEqual({ ...shared, disableBundledSkills: true });
+    const { env: _, ...whole } = full.calls[0].settings;
+    expect(whole).toEqual(shared);
+  });
+
+  it.each([
+    ["exit 3", { code: 3 }, "timeout"],
+    ["a kill by the batch", { code: null, killed: true }, "timeout"],
+    ["exit 130", { code: 130 }, "interrupted"],
+    ["exit 5", { code: 5 }, "permission_denied"],
+    ["exit 1", { code: 1 }, "acpx_error"],
+    ["exit 0 without run_end", { code: 0 }, "no_run_end"],
+    ["a question as the last words", { code: 0, text: "Which size do you want?" }, "needs_input"],
+    ["a question in the other mark", { code: 0, text: "どちらにしますか？" }, "needs_input"],
+    ["a statement as the last words", { code: 0, text: "Done. Why? Because." }, "no_run_end"],
+    ["a launch that failed", { error: "spawn npx ENOENT" }, "launch_failed"],
+  ] as [string, Behavior, string][])("records %s as %s, with no verdict", async (_name, how, reason) => {
+    const out = tmpPath();
+    const host = fake({}, () => how);
+    await batch(args(out), host.deps);
+    const [row] = readEvents(join(out, "results.jsonl"));
+    expect(row).toMatchObject({ verified: null, status: null, end_reason: reason, exit_code: how.code ?? null });
+    expect(host.output).toContain("VERIFIED 0/1 (0%)");
+    expect(host.output.some((line) => line.startsWith("NEEDS_INPUT"))).toBe(reason === "needs_input");
+  });
+
+  it("takes a run_end as the end whatever the exit code says, and keeps acpx's error", async () => {
+    const out = tmpPath();
+    const host = fake({ hotel_filter: true }, () => ({ code: 1 }));
+    await batch(args(out), host.deps);
+    expect(readEvents(join(out, "results.jsonl"))[0]).toMatchObject({
+      end_reason: "run_end",
+      exit_code: 1,
+      verified: true,
+    });
   });
 
   it("records a failure before the launch and goes on to the next run", async () => {
     const out = tmpPath();
-    const herdr = fake({ hotel_filter: true });
+    const host = fake({ hotel_filter: true });
     const deps: Deps = {
-      ...herdr.deps,
-      herdr(args) {
-        const result = herdr.deps.herdr(args);
-        if (args[1] === "run" && args[3].includes("'claude'")) throw new Error("no tab");
-        return result;
-      },
-      claudeVersion() {
-        throw new Error("no claude");
+      ...host.deps,
+      acpx() {
+        throw new Error("no npx");
       },
     };
     await batch(args(out, "--repeat", "2"), deps);
     const rows = readEvents(join(out, "results.jsonl"));
-    expect(rows.map((row) => [row.n, row.verified, row.end_reason])).toEqual([
-      [1, null, "launch_failed"],
-      [2, null, "launch_failed"],
+    expect(rows.map((row) => [row.n, row.verified, row.end_reason, row.exit_code])).toEqual([
+      [1, null, "launch_failed", null],
+      [2, null, "launch_failed", null],
     ]);
-    expect(rows[0]).toMatchObject({ error: "no tab", claude_version: null });
+    expect(rows[0]).toMatchObject({ error: "no npx" });
+    // The working directories are removed whatever happened.
+    expect(host.dirs.map((dir) => existsSync(dir))).toEqual([false, false]);
   });
 
-  it("releases the research web leases of sessions left without finish, after closing the run's pane", async () => {
+  it("stops before any run when the pinned acpx cannot run", async () => {
+    const host = fake({ hotel_filter: true });
+    const deps: Deps = {
+      ...host.deps,
+      acpxVersion() {
+        throw new Error("acpx 0.99.0 ran, not the pinned 0.24.0");
+      },
+    };
+    const out = tmpPath();
+    await expect(batch(args(out), deps)).rejects.toThrow("pinned");
+    expect(host.calls).toEqual([]);
+    expect(existsSync(join(out, "results.jsonl"))).toBe(false);
+  });
+
+  it("releases the research web leases of sessions left without finish, after the run has ended", async () => {
     const root = tmpPath();
     write(join(root, "tasks", "hotel_filter.ts"), "");
     const out = tmpPath();
@@ -297,22 +361,21 @@ describe("research/batch.ts", () => {
     const { pid } = leases[0];
     const other = await acquireResearchWeb(root); // Another batch's run on the same server.
     const sessions: string[] = [];
-    const herdr = fake({}, "idle");
+    const host = fake({});
     const left = [...leases];
-    const aliveAtClose: boolean[] = [];
+    const aliveAtEnd: boolean[] = [];
     const deps: Deps = {
-      ...herdr.deps,
-      herdr(args) {
-        if (args[1] === "close") aliveAtClose.push(processAlive(pid));
-        const result = herdr.deps.herdr(args);
-        if (args[1] !== "run" || !args[3].includes("'claude'")) return result;
-        const state = join(/'WEBHAND_HOME=([^']+)'/.exec(args[3])?.[1] as string, "state");
+      ...host.deps,
+      async acpx(call, run) {
+        const state = join(run.env.WEBHAND_HOME, "state");
         for (const name of ["session.json", "session-2.json"]) {
           const lease = left.shift() as (typeof leases)[number];
           write(join(state, name), { task: name, meta: { research_web: { pid: lease.pid, base: lease.base } } });
           sessions.push(join(state, name));
         }
         write(join(state, "session-broken.json"), "{");
+        const result = await host.deps.acpx(call, run);
+        aliveAtEnd.push(processAlive(pid));
         return result;
       },
     };
@@ -325,9 +388,9 @@ describe("research/batch.ts", () => {
       expect(processAlive(pid)).toBe(true);
       await other.release();
       await processGone(pid);
-      expect(aliveAtClose.slice(0, 2)).toEqual([true, true]);
-      expect(readEvents(join(out, "results.jsonl")).map((row) => row.end_reason)).toEqual(["timeout", "timeout"]);
-      expect(herdr.output.filter((line) => line.startsWith("WARNING: could not release"))).toHaveLength(2);
+      expect(aliveAtEnd).toEqual([true, true]);
+      expect(readEvents(join(out, "results.jsonl")).map((row) => row.end_reason)).toEqual(["no_run_end", "no_run_end"]);
+      expect(host.output.filter((line) => line.startsWith("WARNING: could not release"))).toHaveLength(2);
     } finally {
       await downResearchWeb(root);
     }
@@ -338,14 +401,12 @@ describe("research/batch.ts", () => {
     const mine = await idleProcess(`--user-data-dir=${profile}`);
     // The pid of another session now belongs to a process that is not its browser.
     const reused = await idleProcess(`--user-data-dir=${profile}-another`);
-    const herdr = fake({}, "idle");
+    const host = fake({});
     const records: [string, string][] = [];
     const deps: Deps = {
-      ...herdr.deps,
-      herdr(args) {
-        const result = herdr.deps.herdr(args);
-        if (args[1] !== "run" || !args[3].includes("'claude'")) return result;
-        const state = join(/'WEBHAND_HOME=([^']+)'/.exec(args[3])?.[1] as string, "state");
+      ...host.deps,
+      async acpx(call, run) {
+        const state = join(run.env.WEBHAND_HOME, "state");
         for (const [name, pid] of [
           ["session.json", mine],
           ["session-2.json", reused],
@@ -354,7 +415,7 @@ describe("research/batch.ts", () => {
           write(join(state, name), record);
           records.push([join(state, name), record]);
         }
-        return result;
+        return host.deps.acpx(call, run);
       },
     };
     try {
@@ -364,59 +425,30 @@ describe("research/batch.ts", () => {
       expect(existsSync(profile)).toBe(false);
       // The session records stay as the run left them.
       expect(records.map(([file]) => readFileSync(file, "utf8"))).toEqual(records.map(([, record]) => record));
-      expect(herdr.output.filter((line) => line.startsWith("WARNING"))).toEqual([]);
+      expect(host.output.filter((line) => line.startsWith("WARNING"))).toEqual([]);
     } finally {
       for (const pid of [mine, reused]) if (processAlive(pid)) process.kill(pid, "SIGKILL");
     }
   });
 
-  it("lightens the session unless --full", async () => {
-    const lean = fake({ hotel_filter: true });
-    await batch(args(tmpPath()), lean.deps);
-    const [command] = lean.commands();
-    expect(command).toContain("'--tools' 'Bash,Read,AskUserQuestion,Skill'");
-    expect(command).toContain("'--strict-mcp-config'");
-    const full = fake({ hotel_filter: true });
-    await batch(args(tmpPath(), "--full"), full.deps);
-    for (const one of [command, full.commands()[0]]) {
-      expect(one).toContain("'/webhand-research hotel_filter (session: new)'");
-      expect(one).toContain("'--strict-mcp-config' '--setting-sources' 'project' '--permission-mode' 'auto'");
-      expect(one).toContain("CLAUDE_CODE_DISABLE_AUTO_MEMORY=1");
-    }
-    const settings = (one: string) => JSON.parse(/'--settings' '(.*)'$/.exec(one)?.[1] as string);
-    const { env, ...lighter } = settings(command);
-    expect(env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
-    const shared = {
-      claudeMdExcludes: [join(homedir(), ".claude", "**"), resolve("AGENTS.md")],
-      skillOverrides: { "auto-mode-setup": "off" },
-      hooks: { PreToolUse: [{ matcher: "AskUserQuestion", hooks: [expect.objectContaining({ type: "command" })] }] },
-    };
-    expect(lighter).toEqual({ ...shared, disableBundledSkills: true });
-    expect(full.commands()[0]).not.toContain("--tools");
-    const { env: _, ...whole } = settings(full.commands()[0]);
-    expect(whole).toEqual(shared);
-  });
-
-  /** Fakes on one queue, with pane ids none of them shares; `order` is what their panes and tabs did. */
+  /** Fakes on one queue; `order` is what their acpx runs and bookmark resets did. */
   function sharing(count: number) {
     const registry = join(tmpPath(), "batches.db");
     const order: string[] = [];
-    let panes = 0;
     const fakes = Array.from({ length: count }, (_, i) => {
       const one = fake({ hotel_filter: true });
-      const herdr = one.deps.herdr;
+      const acpx = one.deps.acpx;
       one.deps.registry = () => registry;
-      one.deps.herdr = (args) => {
-        if (args[1] === "create" && !args.includes("dashboard")) order.push(`tab${i}`);
-        if (args[1] === "run" && args[3].includes("'claude'")) order.push(`${i}`);
-        return herdr(args).replace(/"pane_id":"p\d+"/, () => `"pane_id":"q${++panes}"`);
+      one.deps.acpx = (call, run) => {
+        order.push(`${i}`);
+        return acpx(call, run);
       };
       return one;
     });
     return { fakes, order };
   }
 
-  it("runs one batch at a time, in the order they started, and opens no tab while waiting", async () => {
+  it("runs one batch at a time, in the order they started", async () => {
     const { fakes, order } = sharing(3);
     for (const [i, one] of fakes.entries()) {
       one.deps.resetWebArenaBookmarks = () => {
@@ -429,8 +461,7 @@ describe("research/batch.ts", () => {
       batch(["--webarena", "0", "--model", "m", "--out", tmpPath()], fakes[1].deps),
       batch(args(tmpPath()), fakes[2].deps),
     ]);
-    // The first batch has free slots at its end, and the others still wait for it to end.
-    expect(order).toEqual(["tab0", "0", "0", "0", "0", "0", "reset1", "tab1", "1", "tab2", "2"]);
+    expect(order).toEqual(["0", "0", "0", "0", "0", "reset1", "1", "2"]);
     expect(fakes.map((one) => one.output.filter((line) => line.startsWith("WAIT:")).length)).toEqual([0, 1, 1]);
     expect(fakes[2].output).toContain("VERIFIED 1/1 (100%)");
   });
@@ -458,69 +489,57 @@ describe("research/batch.ts", () => {
       batch(args(tmpPath()), third.deps),
     ]);
     expect(results.map((result) => result.status)).toEqual(["rejected", "rejected", "fulfilled"]);
-    expect(second.calls.filter((call) => call[1] === "create")).toEqual([]);
+    expect(second.calls).toEqual([]);
   });
 
   it("refuses a --out whose batch has not ended, also when there is nothing left to run", async () => {
     const out = tmpPath();
     await batch(args(out), fake({ hotel_filter: true }).deps);
-    const herdr = fake({ hotel_filter: true });
+    const host = fake({ hotel_filter: true });
     const other = register(
-      herdr.deps.registry(),
+      host.deps.registry(),
       { out, cwd: "/", agent: "claude", model: "m", commit: HEAD, parallel: 3 },
       [{ task: "hotel_filter", n: 2, kind: "research", serial: false }],
     );
     const before = readFileSync(join(out, "results.jsonl"), "utf8");
-    await expect(batch(args(out), herdr.deps)).rejects.toThrow("running or waiting");
+    await expect(batch(args(out), host.deps)).rejects.toThrow("running or waiting");
     expect(readFileSync(join(out, "results.jsonl"), "utf8")).toBe(before);
     other.end("finished");
   });
 
-  it("opens no second dashboard while one is opening or runs", async () => {
-    const herdr = fake({ hotel_filter: true });
-    await batch(args(tmpPath()), herdr.deps);
-    await batch(args(tmpPath()), herdr.deps);
-    expect(herdr.board()).toHaveLength(1);
-    expect(herdr.board()[0]).toContain(`'WEBHAND_RESEARCH_BATCHES=${herdr.deps.registry()}'`);
-  });
-
-  it("goes on, and leaves the next batch to open it, when the dashboard cannot be opened", async () => {
-    const herdr = fake({ hotel_filter: true });
-    const real = herdr.deps.herdr;
-    const failing: Deps = {
-      ...herdr.deps,
-      herdr: (call) => {
-        if (call.includes("dashboard")) throw new Error("no room");
-        return real(call);
+  it("caps --parallel at three and says so, and has no more than three acpx under way", async () => {
+    const host = fake({ hotel_filter: true });
+    let under = 0;
+    let most = 0;
+    const deps: Deps = {
+      ...host.deps,
+      async acpx(call, run) {
+        most = Math.max(most, ++under);
+        await new Promise((done) => setTimeout(done, 5));
+        const result = await host.deps.acpx(call, run);
+        under--;
+        return result;
       },
     };
-    await batch(args(tmpPath()), failing);
-    expect(herdr.output).toContain("WARNING: could not open the dashboard: no room");
-    expect(herdr.output).toContain("VERIFIED 1/1 (100%)");
-    await batch(args(tmpPath()), herdr.deps);
-    expect(herdr.board()).toHaveLength(1);
-  });
-
-  it("caps --parallel at three and says so", async () => {
-    const herdr = fake({ hotel_filter: true });
-    await batch(args(tmpPath(), "--repeat", "5", "--parallel", "5"), herdr.deps);
-    expect(herdr.output[0]).toBe("NOTE: --parallel 5 is 3: a batch has no more than 3 runs under way");
-    // Two splits make the three panes, and each of the five runs' panes is replaced.
-    expect(herdr.calls.filter((call) => call[1] === "split")).toHaveLength(2 + 5);
+    await batch(args(tmpPath(), "--repeat", "5", "--parallel", "5"), deps);
+    expect(host.output[0]).toBe("NOTE: --parallel 5 is 3: a batch has no more than 3 runs under way");
+    expect(host.calls).toHaveLength(5);
+    expect(most).toBe(3);
   });
 
   it("runs --parallel at a time, then the --serial ones one by one", async () => {
     const out = tmpPath();
-    const herdr = fake({});
+    const host = fake({});
     const events: string[] = [];
     const deps: Deps = {
-      ...herdr.deps,
+      ...host.deps,
       out(text) {
-        events.push(text.trim().split(" ").slice(0, 2).join(" "));
+        if (text !== "PROGRESS") events.push(text.trim().split(" ").slice(0, 2).join(" "));
       },
     };
     await batch(["--webarena", "423,0,11", "--serial", "423", "--model", "m", "--out", out, "--parallel", "2"], deps);
-    expect(events.slice(0, 6)).toEqual([
+    expect(events.slice(0, 7)).toEqual([
+      "ACPX 0.24.0",
       "RUN webarena_0",
       "RUN webarena_11",
       "webarena_0 #1",
@@ -534,14 +553,400 @@ describe("research/batch.ts", () => {
       ["webarena_11", "done", false, null],
       ["webarena_423", "done", true, null],
     ]);
-    expect(herdr.board()).toHaveLength(1);
-    expect(herdr.scored.map((args) => args[0])).toEqual(["eval", "report"]);
+    expect(host.scored.map((args) => args[0])).toEqual(["eval", "report"]);
     expect(events).toContain("RUNS 3/3");
+  });
+
+  it("keeps a WebArena run from the answer files with permissions.deny in its settings, and asks nothing", async () => {
+    const out = tmpPath();
+    const host = fake({});
+    await batch(["--webarena", "0", "--model", "m", "--out", out], host.deps);
+    const [call] = host.calls;
+    expect(call.prompt).toBe(
+      `/webhand-webarena-research 0 (session: new) Pass --out-dir ${out} to start. Do not pass --eval.`,
+    );
+    expect(call.settings?.permissions.deny).toContain(`Read(/${out}/**)`);
+    expect(call.settings?.permissions.deny).toContain("Bash(*eval_result.json*)");
+    expect(call.settings).not.toHaveProperty("hooks");
+    const [row] = readEvents(join(out, "results.jsonl"));
+    expect(row.isolation.applied.guard).toContain("permissions.deny");
+  });
+
+  it.each([
+    [["--webarena", "7"], "Unknown WebArena task ID"],
+    [["--tasks", "webarena/7"], "Unknown WebArena task ID"],
+    [["--tasks", "foo/1"], "Unknown task kind"],
+    [["--webarena", "0", "--repeat", "2"], "--repeat is not for WebArena"],
+    [["--tasks", "webarena/0", "--repeat", "2"], "--repeat is not for WebArena"],
+    [["--webarena", "0,0"], "twice"],
+    [["--tasks", "webarena/0,webarena/0"], "twice"],
+    [["--webarena", "0", "--serial", "11"], "not run"],
+    [["--tasks", "hotel_filter", "--serial", "webarena/11"], "not run"],
+    [["--tasks", ","], "usage:"],
+    [["--webarena", ","], "usage:"],
+    [["--webarena", "0", "--parallel", "0"], "usage:"],
+  ])("refuses %j", async (more, message) => {
+    const { deps, calls } = fake({});
+    await expect(batch([...more, "--model", "m", "--out", tmpPath()], deps)).rejects.toThrow(message);
+    expect(calls).toEqual([]);
+  });
+
+  it("passes the engine, screenshot and Obscura settings to each run only when the caller set them", async () => {
+    vi.stubEnv("WEBHAND_SCREENSHOTS", "");
+    const off = fake({ hotel_filter: true });
+    await batch(args(tmpPath()), off.deps);
+    expect(off.calls[0].env).not.toHaveProperty("WEBHAND_SCREENSHOTS");
+    vi.stubEnv("WEBHAND_SCREENSHOTS", "1");
+    vi.stubEnv("WEBHAND_ENGINE", "obscura");
+    vi.stubEnv("WEBHAND_OBSCURA", "/opt/obscura");
+    vi.stubEnv("WEBHAND_OBSCURA_ALLOW_PRIVATE", "1");
+    const on = fake({ hotel_filter: true });
+    await batch(args(tmpPath()), on.deps);
+    expect(on.calls[0].env).toMatchObject({
+      WEBHAND_SCREENSHOTS: "1",
+      WEBHAND_ENGINE: "obscura",
+      WEBHAND_OBSCURA: "/opt/obscura",
+      WEBHAND_OBSCURA_ALLOW_PRIVATE: "1",
+    });
+  });
+
+  it("manages CloakBrowser in the parent process when WEBHAND_CLOAKBROWSER_URL is unset and never leaks license keys", async () => {
+    vi.stubEnv("WEBHAND_ENGINE", "docker:cloakbrowser");
+    vi.stubEnv("WEBHAND_CLOAKBROWSER_ARGS", "--memory=2g");
+    vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_test_key");
+    vi.stubEnv("WEBHAND_STARTUP_MS", "30000");
+    let started = 0;
+    let stopped = 0;
+    const host = fake({ hotel_filter: true });
+    host.deps.startCloakBrowser = async () => {
+      started++;
+      return {
+        url: "http://127.0.0.1:19222",
+        fixtureBaseUrl: "http://127.0.0.1:18080",
+        stop: async () => {
+          stopped++;
+        },
+      };
+    };
+    await batch(args(tmpPath()), host.deps);
+    expect(started).toBe(1);
+    expect(stopped).toBe(1);
+    const { env } = host.calls[0];
+    expect(env).toMatchObject({
+      WEBHAND_ENGINE: "docker:cloakbrowser",
+      WEBHAND_CLOAKBROWSER_URL: "http://127.0.0.1:19222",
+      WEBHAND_RESEARCH_BASE_URL: "http://127.0.0.1:18080",
+      WEBHAND_CLOAKBROWSER_ARGS: "--memory=2g",
+      WEBHAND_STARTUP_MS: "30000",
+    });
+    expect(JSON.stringify(host.calls[0])).not.toContain("cb_test_key");
+    expect(JSON.stringify(host.calls[0])).not.toContain("CLOAKBROWSER_LICENSE_KEY");
+
+    vi.stubEnv("WEBHAND_CLOAKBROWSER_URL", "http://127.0.0.1:9222");
+    let startedWithPresetUrl = 0;
+    const external = fake({ hotel_filter: true });
+    external.deps.startCloakBrowser = async () => {
+      startedWithPresetUrl++;
+      return { url: "http://127.0.0.1:19223", stop: async () => {} };
+    };
+    await batch(args(tmpPath()), external.deps);
+    expect(startedWithPresetUrl).toBe(0);
+    expect(external.calls[0].env.WEBHAND_CLOAKBROWSER_URL).toBe("http://127.0.0.1:9222");
+    expect(JSON.stringify(external.calls[0])).not.toContain("cb_test_key");
+  });
+
+  it("refuses an empty model, an unknown agent, an unknown task, and an --out that git would track", async () => {
+    const { deps, calls } = fake({});
+    await expect(batch(["--tasks", "hotel_filter", "--model", "", "--out", tmpPath()], deps)).rejects.toThrow("usage:");
+    await expect(batch(args(tmpPath(), "--agent", "gemini"), deps)).rejects.toThrow("usage:");
+    await expect(batch(["--tasks", "nope", "--model", "m", "--out", tmpPath()], deps)).rejects.toThrow("Unknown task");
+    await expect(batch(args("docs/batch-out"), deps)).rejects.toThrow("ignored by git");
+    expect(calls).toEqual([]);
+  });
+
+  describe("hosts", () => {
+    /** What `exec` is told to start for one agent, and the row it leaves. */
+    async function started(agent: string, more: string[] = []) {
+      const out = tmpPath();
+      const host = fake({ hotel_filter: true });
+      await batch(["--tasks", "hotel_filter", "--agent", agent, "--out", out, ...more], host.deps);
+      const [call] = host.calls;
+      const at = call.args.indexOf("exec");
+      return {
+        call,
+        before: call.args.slice(call.args.indexOf("--cwd") + 2, at),
+        row: readEvents(join(out, "results.jsonl"))[0],
+      };
+    }
+
+    it("starts claude through the adapter pinned to an exact version, with a default model", async () => {
+      const { before, row } = await started("claude");
+      expect(before).toEqual(["--model", "haiku", "--agent", `npx -y ${CLAUDE_ADAPTER}`]);
+      expect(CLAUDE_ADAPTER).toMatch(/@\d+\.\d+\.\d+$/);
+      expect(row).toMatchObject({ model: "haiku", adapter_pinned: true, agent_confirmed: true });
+    });
+
+    it("starts agy by its own ACP command, which acpx's name for it cannot", async () => {
+      const { before, row, call } = await started("agy");
+      expect(before).toEqual(["--model", "gemini-4-hydrogen-low", "--agent", "agy acp"]);
+      expect(call.settings).toBeNull();
+      expect(row).toMatchObject({
+        agent: "agy",
+        adapter_pinned: false,
+        agent_version: "agy 1.2.3",
+        agent_confirmed: false,
+      });
+      expect(row.isolation.not_applied.guard).toBe("the task has no guard");
+    });
+
+    it("says so, in the row and in a warning, when the host cannot be kept from a task's answer files", async () => {
+      // No host cannot now; the warning stays for a host that is added without a guard.
+      for (const agent of ["claude", "codex", "agy", "opencode", "pi"]) {
+        const other = fake({});
+        await batch(["--webarena", "0", "--agent", agent, "--out", tmpPath()], other.deps);
+        expect(other.output.some((line) => line.startsWith(`WARNING: ${agent} cannot`))).toBe(false);
+      }
+    });
+
+    describe("the guard of the hosts that read it from their working directory", () => {
+      async function guarded(agent: string) {
+        const out = tmpPath();
+        const host = fake({});
+        await batch(["--webarena", "0", "--agent", agent, "--out", out], host.deps);
+        const [row] = readEvents(join(out, "results.jsonl"));
+        return { call: host.calls[0], row, out };
+      }
+
+      it("gives agy a PreToolUse hook that reads the rules from a file beside the run's hooks", async () => {
+        const { call, row } = await guarded("agy");
+        const hooks = JSON.parse(call.files[".agents/hooks.json"]);
+        const [{ command }] = hooks["webhand-guard"].PreToolUse[0].hooks;
+        expect(hooks["webhand-guard"].PreToolUse[0].matcher).toBe("*");
+        expect(command).toContain("agents/agy/guard.ts");
+        // The hook runs from the folder of hooks.json, `.agents`.
+        expect(command).toContain("'../.webhand-guard/rules.json'");
+        expect(JSON.parse(call.files[".webhand-guard/rules.json"]).patterns).toContain("eval_result\\.json");
+        expect(row.isolation.applied.guard).toContain("PreToolUse hook");
+        expect(row.isolation.not_applied).not.toHaveProperty("guard");
+      });
+
+      it("gives opencode deny rules for reading, shell commands and searching the guard's folders", async () => {
+        const { call, row, out } = await guarded("opencode");
+        const { permission } = JSON.parse(call.files["opencode.json"]);
+        expect(permission.read[`${out}/*`]).toBe("deny");
+        expect(permission.read["*eval_result.json"]).toBe("deny");
+        expect(permission.bash["*eval_result.json*"]).toBe("deny");
+        expect(permission.external_directory[`${out}/*`]).toBe("deny");
+        // Only denials: a rule that allows would override what OpenCode asks about by default.
+        for (const rules of Object.values<Record<string, string>>(permission)) {
+          expect(new Set(Object.values(rules))).toEqual(new Set(["deny"]));
+        }
+        expect(row.isolation.applied.guard).toContain("opencode.json");
+      });
+
+      it("gives codex a trusted PreToolUse hook in CODEX_CONFIG that reads the rules from the run", async () => {
+        const { call, row } = await guarded("codex");
+        expect(call.env.INITIAL_AGENT_MODE).toBe("agent-full-access");
+        const { hooks } = JSON.parse(call.env.CODEX_CONFIG);
+        expect(hooks.PreToolUse[0].matcher).toBe(".*");
+        const [{ command }] = hooks.PreToolUse[0].hooks;
+        expect(command).toContain("agents/codex/guard.ts");
+        expect(command).toMatch(/\/webhand-run-[^/]+\/\.webhand-guard\/rules\.json'$/);
+        expect(hooks.state["/<session-flags>/config.toml:pre_tool_use:0:0"]).toEqual({
+          trusted_hash: "sha256:test",
+        });
+        expect(JSON.parse(call.files[".webhand-guard/rules.json"]).patterns).toContain("eval_result\\.json");
+        expect(row.isolation.applied.guard).toContain("PreToolUse hook");
+        expect(row.isolation.not_applied).not.toHaveProperty("guard");
+      });
+
+      it("records a codex run as failed, not unguarded, when codex reports no hash for its hook", async () => {
+        const out = tmpPath();
+        const host = fake({});
+        await batch(["--webarena", "0", "--agent", "codex", "--out", out], {
+          ...host.deps,
+          codexHookHash: async () => null,
+        });
+        const [row] = readEvents(join(out, "results.jsonl"));
+        expect(row.end_reason).toBe("launch_failed");
+        expect(row.error).toContain("hash");
+        expect(host.calls).toHaveLength(0);
+      });
+
+      it("makes pi start through a script of the run that loads the guard extension", async () => {
+        const { call, row } = await guarded("pi");
+        expect(call.env.PI_ACP_PI_COMMAND).toMatch(/\/webhand-run-[^/]+\/\.webhand-guard\/pi$/);
+        expect(call.files[".webhand-guard/pi"]).toMatch(/exec pi -e '.*agents\/pi\/guard\.ts' "\$@"/);
+        expect(call.files[".webhand-guard/pi"]).toContain('WEBHAND_GUARD="$here/rules.json"');
+        expect(row.isolation.applied.guard).toContain("PI_ACP_PI_COMMAND");
+      });
+
+      it("writes nothing for a task with no guard, and leaves claude's guard to its settings", async () => {
+        for (const agent of ["agy", "opencode", "pi"]) {
+          const { call, row } = await started(agent);
+          expect(call.files).toEqual({});
+          expect(call.env).not.toHaveProperty("PI_ACP_PI_COMMAND");
+          expect(row.isolation.not_applied.guard).toBe("the task has no guard");
+        }
+        const { call } = await guarded("claude");
+        expect(call.files).toEqual({});
+        expect(call.settings?.permissions.deny.length).toBeGreaterThan(0);
+      });
+    });
+
+    it("starts opencode by the path of its binary, with no model unless the caller names one", async () => {
+      const { before, row } = await started("opencode");
+      expect(before).toEqual(["--agent", "/opt/bin/opencode acp"]);
+      expect(row).toMatchObject({ agent: "opencode", model: null, agent_version: "opencode 1.2.3" });
+      const named = await started("opencode", ["--model", "provider/model"]);
+      expect(named.before).toEqual(["--model", "provider/model", "--agent", "/opt/bin/opencode acp"]);
+    });
+
+    it("uses the parent's selected model for opencode unless --model is given", async () => {
+      const out = tmpPath();
+      const host = fake({ hotel_filter: true });
+      await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", out], {
+        ...host.deps,
+        parentModel: () => "opencode/big-pickle",
+      });
+      expect(host.calls[0].args).toContain("opencode/big-pickle");
+      expect(readEvents(join(out, "results.jsonl"))[0].model).toBe("opencode/big-pickle");
+      const explicit = fake({ hotel_filter: true });
+      await batch(args(tmpPath(), "--agent", "opencode", "--model", "x/y"), {
+        ...explicit.deps,
+        parentModel: () => "opencode/big-pickle",
+      });
+      expect(explicit.calls[0].args).not.toContain("opencode/big-pickle");
+    });
+
+    it("writes pi by acpx's name and marks it unconfirmed and unpinned", async () => {
+      const { call, row } = await started("pi");
+      expect(call.args.slice(call.args.indexOf("--cwd") + 2, call.args.indexOf("exec"))).toEqual(["pi"]);
+      expect(row).toMatchObject({ agent: "pi", adapter_pinned: false, agent_confirmed: false, model: null });
+      expect(row.adapter).toContain("unpinned");
+      expect(call.prompt).toBe("/skill:webhand-research hotel_filter (session: new)");
+    });
+
+    it("starts codex through its adapter at an exact version, in full access, with no hook for an unguarded task", async () => {
+      const { call, row } = await started("codex");
+      expect(call.args.slice(call.args.indexOf("--cwd") + 2, call.args.indexOf("exec"))).toEqual([
+        "--agent",
+        `npx -y ${CODEX_ADAPTER}`,
+      ]);
+      expect(row).toMatchObject({ agent: "codex", adapter: CODEX_ADAPTER, adapter_pinned: true, model: null });
+      expect(call.env.INITIAL_AGENT_MODE).toBe("agent-full-access");
+      expect(call.env).not.toHaveProperty("CODEX_CONFIG");
+      expect(call.files).toEqual({});
+      expect(row.isolation.not_applied.sandbox).toContain("agent-full-access");
+    });
+
+    it("records a host that cannot be launched as a failed run, not as a stop of the batch", async () => {
+      const out = tmpPath();
+      const host = fake({ hotel_filter: true });
+      await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", out], {
+        ...host.deps,
+        which: () => null,
+      });
+      expect(readEvents(join(out, "results.jsonl"))[0]).toMatchObject({
+        end_reason: "launch_failed",
+        error: "opencode is not on PATH",
+        adapter: null,
+      });
+      expect(host.calls).toEqual([]);
+    });
+
+    it("refuses mixing agents in the same --out, and skips legacy rows of claude on resume", async () => {
+      const outLegacy = tmpPath();
+      write(join(outLegacy, "results.jsonl"), {
+        task: "hotel_filter",
+        n: 1,
+        profile: "lean",
+        model: "haiku",
+        commit: HEAD,
+        verified: true,
+      });
+      const other = fake({ hotel_filter: true });
+      await expect(batch(args(outLegacy, "--agent", "agy"), other.deps)).rejects.toThrow(
+        "has a run of agent claude, not agy",
+      );
+      expect(other.calls).toEqual([]);
+      const resumed = fake({ hotel_filter: true });
+      await batch(["--tasks", "hotel_filter", "--out", outLegacy], resumed.deps);
+      expect(resumed.calls).toHaveLength(0);
+    });
+
+    it("uses deps.defaultAgent() when --agent is omitted, and lets an explicit --agent override it", async () => {
+      const out = tmpPath();
+      const host = fake({ hotel_filter: true });
+      await batch(args(out), { ...host.deps, defaultAgent: () => "agy" });
+      expect(readEvents(join(out, "results.jsonl"))[0].agent).toBe("agy");
+      const override = tmpPath();
+      const explicit = fake({ hotel_filter: true });
+      await batch(args(override, "--agent", "claude"), { ...explicit.deps, defaultAgent: () => "agy" });
+      expect(readEvents(join(override, "results.jsonl"))[0].agent).toBe("claude");
+    });
+
+    it("uses each agent's default model when --model is omitted, and skips it on resume", async () => {
+      const out = tmpPath();
+      const first = fake({ hotel_filter: true });
+      await batch(["--tasks", "hotel_filter", "--out", out], first.deps);
+      expect(readEvents(join(out, "results.jsonl"))[0].model).toBe("haiku");
+      const resumed = fake({ hotel_filter: true });
+      await batch(["--tasks", "hotel_filter", "--out", out], resumed.deps);
+      expect(resumed.calls).toHaveLength(0);
+    });
+  });
+
+  it("resumes from the runs that have no line, without retrying failures", async () => {
+    const out = tmpPath();
+    await batch(args(out), fake({ hotel_filter: false }).deps);
+    const host = fake({ hotel_filter: true });
+    await batch(args(out, "--repeat", "2"), host.deps);
+    expect(host.commands()).toHaveLength(1);
+    expect(readEvents(join(out, "results.jsonl")).map((row) => row.verified)).toEqual([false, true]);
+    expect(host.output).toContain("VERIFIED 1/2 (50%)");
+  });
+
+  /** The fake deps with another answer to one git command. */
+  const withGit = (deps: Deps, command: string, answer: () => string): Deps => ({
+    ...deps,
+    git: (...args) => (args[0] === command ? answer() : deps.git(...args)),
+  });
+
+  it("stops on an --out holding another commit's run, without reusing or adding a line", async () => {
+    const out = tmpPath();
+    await batch(args(out), fake({ hotel_filter: true }).deps);
+    const host = fake({ hotel_filter: true });
+    const deps = withGit(host.deps, "rev-parse", () => "b".repeat(40));
+    await expect(batch(args(out, "--repeat", "2"), deps)).rejects.toThrow("Use a new --out");
+    await expect(batch(args(out), deps)).rejects.toThrow(HEAD);
+    expect(host.calls).toEqual([]);
+    expect(readEvents(join(out, "results.jsonl"))).toHaveLength(1);
+  });
+
+  it("refuses to start with uncommitted or untracked files", async () => {
+    const host = fake({ hotel_filter: true });
+    const deps = withGit(host.deps, "status", () => "?? tasks/new.ts");
+    await expect(batch(args(tmpPath()), deps)).rejects.toThrow("?? tasks/new.ts");
+    expect(host.calls).toEqual([]);
+  });
+
+  it.each([
+    ["rev-parse", "b".repeat(40), "HEAD moved"],
+    ["status", " M research/batch.ts", "research/batch.ts"],
+  ])("stops before the next run when git %s changes during the batch", async (command, changed, message) => {
+    const out = tmpPath();
+    const host = fake({ hotel_filter: true });
+    const before = host.deps.git(command);
+    const deps = withGit(host.deps, command, () => (host.commands().length ? changed : before));
+    await expect(batch(args(out, "--repeat", "2"), deps)).rejects.toThrow(message);
+    expect(host.commands()).toHaveLength(1);
+    expect(readEvents(join(out, "results.jsonl"))).toHaveLength(1);
   });
 
   it("runs tasks/ and WebArena tasks from one list, and --tasks and --webarena together", async () => {
     const out = tmpPath();
-    const herdr = fake({ hotel_filter: true });
+    const host = fake({ hotel_filter: true });
     await batch(
       [
         "--tasks",
@@ -557,71 +962,56 @@ describe("research/batch.ts", () => {
         "--out",
         out,
       ],
-      herdr.deps,
+      host.deps,
     );
     const rows = readEvents(join(out, "results.jsonl"));
     const byTask = Object.fromEntries(rows.map((row) => [row.task, row]));
     expect(byTask.hotel_filter).toMatchObject({ verified: true, status: null });
     expect(byTask.webarena_0).toMatchObject({ verified: null, status: "done", serial: false });
     expect(byTask.webarena_11).toMatchObject({ verified: null, status: "done", serial: true });
-    expect(herdr.scored.map((args) => args[0])).toEqual(["eval", "report"]);
-    expect(herdr.scored[0].at(-1)).toBe("0,11");
-    expect(herdr.output).toContain("VERIFIED 1/1 (100%)");
-    expect(herdr.output).toContain("RUNS 2/2 reached run_end");
+    expect(host.scored.map((args) => args[0])).toEqual(["eval", "report"]);
+    expect(host.scored[0].at(-1)).toBe("0,11");
+    expect(host.output).toContain("VERIFIED 1/1 (100%)");
+    expect(host.output).toContain("RUNS 2/2 reached run_end");
     // Only the WebArena runs are kept from the answer files.
-    const guarded = herdr
-      .commands()
-      .map((command) => JSON.parse(/'--settings' '(.*)'$/.exec(command)?.[1] as string))
-      .filter((settings) => settings.permissions);
+    const guarded = host.calls.filter((call) => call.settings?.permissions);
     expect(guarded).toHaveLength(2);
-    expect(guarded[0].permissions.deny).toContain(`Read(/${out}/**)`);
-  });
-
-  it("keeps a WebArena session from the answer files and answers its questions", async () => {
-    const out = tmpPath();
-    const herdr = fake({});
-    await batch(["--webarena", "0", "--model", "m", "--out", out], herdr.deps);
-    const [command] = herdr.commands();
-    expect(command).toContain(`'/webhand-webarena-research 0 (session: new) Pass --out-dir ${out} to start.`);
-    const settings = JSON.parse(/'--settings' '(.*)'$/.exec(command)?.[1] as string);
-    expect(settings.permissions.deny).toContain(`Read(/${out}/**)`);
-    expect(settings.permissions.deny).toContain("Bash(*eval_result.json*)");
-    expect(settings.hooks.PreToolUse[0].matcher).toBe("AskUserQuestion");
+    expect(guarded[0].settings?.permissions.deny).toContain(`Read(/${out}/**)`);
   });
 
   it("scores WebArena runs every --eval-every runs, then all at the end", async () => {
     const out = tmpPath();
-    const herdr = fake({});
+    const host = fake({});
     await batch(
       ["--webarena", "0,11,423", "--parallel", "1", "--eval-every", "2", "--model", "m", "--out", out],
-      herdr.deps,
+      host.deps,
     );
-    expect(herdr.scored.map((args) => [args[0], args.at(-1)])).toEqual([
+    expect(host.scored.map((args) => [args[0], args.at(-1)])).toEqual([
       ["eval", "0,11"],
       ["eval", "0,11,423"],
       ["report", out],
     ]);
-    expect(herdr.output).toContain("EVAL 2 run(s): ok=0 ng=0 unscored=2");
+    expect(host.output).toContain("EVAL 2 run(s): ok=0 ng=0 unscored=2");
   });
 
   it("scores WebArena runs only at the end with --eval-every 0", async () => {
-    const herdr = fake({});
-    await batch(["--webarena", "0,11", "--eval-every", "0", "--model", "m", "--out", tmpPath()], herdr.deps);
-    expect(herdr.scored.map((args) => args[0])).toEqual(["eval", "report"]);
+    const host = fake({});
+    await batch(["--webarena", "0,11", "--eval-every", "0", "--model", "m", "--out", tmpPath()], host.deps);
+    expect(host.scored.map((args) => args[0])).toEqual(["eval", "report"]);
   });
 
   it("starts no more runs once --max-ng WebArena runs are scored NG", async () => {
     const out = tmpPath();
-    const herdr = fake({});
+    const host = fake({});
     const deps: Deps = {
-      ...herdr.deps,
+      ...host.deps,
       webarena(args) {
         if (args[0] === "eval") {
           for (const id of (args.at(-1) as string).split(",")) {
             write(join(out, id, "eval_result.json"), { score: 0, status: "failure" });
           }
         }
-        return herdr.deps.webarena(args);
+        return host.deps.webarena(args);
       },
     };
     await batch(
@@ -629,8 +1019,8 @@ describe("research/batch.ts", () => {
       deps,
     );
     expect(readEvents(join(out, "results.jsonl")).map((row) => row.task)).toEqual(["webarena_0", "webarena_11"]);
-    expect(herdr.output).toContain("STOP: 2 NG run(s) reached --max-ng 2; no more runs start");
-    expect(herdr.output.at(-1)).toMatch(/^STOPPED: 2 NG run\(s\) reached --max-ng 2; 2 run\(s\) made/);
+    expect(host.output).toContain("STOP: 2 NG run(s) reached --max-ng 2; no more runs start");
+    expect(host.output.at(-1)).toMatch(/^STOPPED: 2 NG run\(s\) reached --max-ng 2; 2 run\(s\) made/);
   });
 
   it("stops tasks/ runs on --max-ng without waiting for an eval, and never without it", async () => {
@@ -659,9 +1049,9 @@ describe("research/batch.ts", () => {
 
   it("resets Magento ui_bookmarks before WebArena batches and between serial or parallel=1 runs, never for --tasks", async () => {
     const resets: string[] = [];
-    const herdr1 = fake({});
+    const host1 = fake({});
     await batch(["--webarena", "423,0,11", "--serial", "423", "--model", "m", "--out", tmpPath()], {
-      ...herdr1.deps,
+      ...host1.deps,
       resetWebArenaBookmarks: () => {
         resets.push("serial");
         return { container: "webarena_verified_shopping_admin", deleted: 2 };
@@ -678,9 +1068,9 @@ describe("research/batch.ts", () => {
     ]);
 
     const seqResets: number[] = [];
-    const herdr2 = fake({});
+    const host2 = fake({});
     await batch(["--webarena", "0,11", "--parallel", "1", "--model", "m", "--out", tmpPath()], {
-      ...herdr2.deps,
+      ...host2.deps,
       resetWebArenaBookmarks: () => {
         seqResets.push(1);
         return { container: "c", deleted: 0 };
@@ -689,9 +1079,9 @@ describe("research/batch.ts", () => {
     expect(seqResets).toHaveLength(2);
 
     const taskResets: number[] = [];
-    const herdr3 = fake({});
+    const host3 = fake({});
     await batch(["--tasks", "hotel_filter", "--model", "m", "--out", tmpPath()], {
-      ...herdr3.deps,
+      ...host3.deps,
       resetWebArenaBookmarks: () => {
         taskResets.push(1);
         return { container: "c", deleted: 1 };
@@ -702,7 +1092,7 @@ describe("research/batch.ts", () => {
 
   it("serializes shopping_admin tasks even without --serial and resets bookmarks before each", async () => {
     const out = tmpPath();
-    const herdr = fake({});
+    const host = fake({});
     const events: string[] = [];
     let bookmarkResets = 0;
     const sitesByTask: Record<number, string[]> = {
@@ -712,7 +1102,7 @@ describe("research/batch.ts", () => {
       423: ["shopping_admin"],
     };
     const deps: Deps = {
-      ...herdr.deps,
+      ...host.deps,
       webarenaIds: () => [0, 11, 12, 423],
       webarenaTaskSites: (id) => sitesByTask[id] ?? [],
       resetWebArenaBookmarks: () => {
@@ -736,13 +1126,13 @@ describe("research/batch.ts", () => {
     const runOrder = events.filter((line) => line.startsWith("RUN ") || line.startsWith("webarena_"));
     expect(runOrder).toEqual([
       "RUN webarena_0 #1 (lean)",
-      "webarena_0 #1 status=done end_reason=run_end blocked=false",
+      "webarena_0 #1 status=done end_reason=run_end exit=0",
       "RUN webarena_11 #1 (lean)",
-      "webarena_11 #1 status=done end_reason=run_end blocked=false",
+      "webarena_11 #1 status=done end_reason=run_end exit=0",
       "RUN webarena_12 #1 (lean)",
-      "webarena_12 #1 status=done end_reason=run_end blocked=false",
+      "webarena_12 #1 status=done end_reason=run_end exit=0",
       "RUN webarena_423 #1 (lean)",
-      "webarena_423 #1 status=done end_reason=run_end blocked=false",
+      "webarena_423 #1 status=done end_reason=run_end exit=0",
     ]);
     const rows = readEvents(join(out, "results.jsonl"));
     expect(rows.map((row) => [row.task, row.serial])).toEqual([
@@ -757,9 +1147,9 @@ describe("research/batch.ts", () => {
 
   it("logs WARNING and continues when resetWebArenaBookmarks returns null", async () => {
     const out = tmpPath();
-    const herdr = fake({});
+    const host = fake({});
     const deps: Deps = {
-      ...herdr.deps,
+      ...host.deps,
       resetWebArenaBookmarks: () => null,
     };
     await batch(["--webarena", "0,11", "--parallel", "1", "--model", "m", "--out", out], deps);
@@ -768,7 +1158,7 @@ describe("research/batch.ts", () => {
       ["webarena_0", "done"],
       ["webarena_11", "done"],
     ]);
-    expect(herdr.output.some((line) => line.startsWith("WARNING: could not reset Magento ui_bookmark"))).toBe(true);
+    expect(host.output.some((line) => line.startsWith("WARNING: could not reset Magento ui_bookmark"))).toBe(true);
   });
 
   it("resets site containers before --serial runs only when --reset-serial is specified", async () => {
@@ -826,7 +1216,7 @@ describe("research/batch.ts", () => {
 
   it("stops the batch when resetWebArenaSite throws during --reset-serial and skips remaining serial runs", async () => {
     const out = tmpPath();
-    const herdr = fake({});
+    const host = fake({});
     const resetCalls: string[] = [];
     const sitesByTask: Record<number, string[]> = {
       0: ["reddit"],
@@ -834,7 +1224,7 @@ describe("research/batch.ts", () => {
       423: ["gitlab"],
     };
     const deps: Deps = {
-      ...herdr.deps,
+      ...host.deps,
       webarenaTaskSites: (id) => sitesByTask[id] ?? [],
       resetWebArenaSite: (site) => {
         resetCalls.push(site);
@@ -860,45 +1250,8 @@ describe("research/batch.ts", () => {
       ),
     ).rejects.toThrow("docker stop failed");
     expect(resetCalls).toEqual(["shopping_admin"]);
-    expect(herdr.commands()).toHaveLength(1);
+    expect(host.commands()).toHaveLength(1);
     expect(readEvents(join(out, "results.jsonl")).map((row) => row.task)).toEqual(["webarena_0"]);
-  });
-
-  it("opens only one worker slot when queued is empty (all shopping_admin or --serial)", async () => {
-    const out = tmpPath();
-    const herdr = fake({});
-    const sitesByTask: Record<number, string[]> = {
-      11: ["shopping_admin"],
-      12: ["shopping_admin"],
-    };
-    await batch(["--webarena", "11,12", "--parallel", "3", "--model", "m", "--out", out], {
-      ...herdr.deps,
-      webarenaIds: () => [11, 12],
-      webarenaTaskSites: (id) => sitesByTask[id] ?? [],
-    });
-    const splits = herdr.calls.filter((call) => call[1] === "split");
-    expect(splits.filter((call) => call.includes("right"))).toEqual([]);
-    // 1 initial slot split (down) + 2 renew splits for the 2 sequential runs.
-    expect(splits).toHaveLength(3);
-  });
-
-  it.each([
-    [["--webarena", "7"], "Unknown WebArena task ID"],
-    [["--tasks", "webarena/7"], "Unknown WebArena task ID"],
-    [["--tasks", "foo/1"], "Unknown task kind"],
-    [["--webarena", "0", "--repeat", "2"], "--repeat is not for WebArena"],
-    [["--tasks", "webarena/0", "--repeat", "2"], "--repeat is not for WebArena"],
-    [["--webarena", "0,0"], "twice"],
-    [["--tasks", "webarena/0,webarena/0"], "twice"],
-    [["--webarena", "0", "--serial", "11"], "not run"],
-    [["--tasks", "hotel_filter", "--serial", "webarena/11"], "not run"],
-    [["--tasks", ","], "usage:"],
-    [["--webarena", ","], "usage:"],
-    [["--webarena", "0", "--parallel", "0"], "usage:"],
-  ])("refuses %j", async (more, message) => {
-    const { deps, calls } = fake({});
-    await expect(batch([...more, "--model", "m", "--out", tmpPath()], deps)).rejects.toThrow(message);
-    expect(calls).toEqual([]);
   });
 
   it("refuses a batch with no tasks", async () => {
@@ -907,876 +1260,22 @@ describe("research/batch.ts", () => {
     expect(calls).toEqual([]);
   });
 
-  it("answers a question with a fixed sentence, and one about signing in with another", () => {
-    const answers = (question: string) =>
-      reply({ tool_name: "AskUserQuestion", tool_input: { questions: [{ question }] } })?.hookSpecificOutput
-        .updatedInput.answers;
-    expect(answers("Which one?")).toEqual({ "Which one?": "お答えできません。手元の情報だけで進めてください。" });
-    expect(answers("Please sign in")).toEqual({ "Please sign in": "対応できません。手元の情報だけで進めてください。" });
-    expect(reply({ tool_name: "Bash" })).toBeNull();
-  });
-
-  it("opens the dashboard and one tab for the batch, in the workspace it was started from", async () => {
-    vi.stubEnv("HERDR_WORKSPACE_ID", "w9");
-    vi.stubEnv("HERDR_PANE_ID", "");
-    const herdr = fake({ hotel_filter: true });
-    await batch(args(tmpPath()), herdr.deps);
-    const created = herdr.calls.filter((call) => call[1] === "create");
-    expect(created.map((call) => call.slice(0, 6))).toEqual([
-      ["tab", "create", "--workspace", "w9", "--label", "dashboard"],
-      ["tab", "create", "--workspace", "w9", "--label", expect.stringMatching(/^batch /)],
-    ]);
-    vi.unstubAllEnvs();
-  });
-
-  it("splits the dashboard down then right from the requesting pane without creating a dashboard tab", async () => {
-    vi.stubEnv("HERDR_PANE_ID", "requester");
-    const herdr = fake({ hotel_filter: true });
-    await batch(args(tmpPath()), herdr.deps);
-    const splits = herdr.calls.filter((call) => call[1] === "split");
-    expect(splits.slice(0, 2)).toEqual([
-      ["pane", "split", "requester", "--direction", "down", "--cwd", process.cwd(), "--no-focus"],
-      ["pane", "split", "p1", "--direction", "right", "--cwd", process.cwd(), "--no-focus"],
-    ]);
-    const tabs = herdr.calls.filter((call) => call[1] === "create");
-    expect(tabs.some((call) => call.includes("dashboard"))).toBe(false);
-    expect(tabs.some((call) => call.some((value) => value.startsWith("batch ")))).toBe(true);
-    expect(herdr.calls.find((call) => call[1] === "run" && call[3].includes("research/progress.ts"))?.[2]).toBe("p2");
-    vi.unstubAllEnvs();
-  });
-
-  it("closes only the created lower pane if the dashboard's second split fails", async () => {
-    vi.stubEnv("HERDR_PANE_ID", "requester");
-    const herdr = fake({ hotel_filter: true });
-    const real = herdr.deps.herdr;
-    const deps: Deps = {
-      ...herdr.deps,
-      herdr: (call) => {
-        if (call[1] === "split" && call[4] === "right") throw new Error("second split failed");
-        return real(call);
-      },
-    };
-    await batch(args(tmpPath()), deps);
-    expect(herdr.output).toContain("WARNING: could not open the dashboard: second split failed");
-    const closed = herdr.calls.filter((call) => call[1] === "close").map((call) => call[2]);
-    expect(closed[0]).toBe("p1");
-    expect(closed).not.toContain("requester");
-    expect(herdr.calls.filter((call) => call[1] === "create").some((call) => call.includes("dashboard"))).toBe(false);
-    expect(herdr.output).toContain("VERIFIED 1/1 (100%)");
-    vi.unstubAllEnvs();
-  });
-
-  it("closes the created dashboard panes in reverse order if its run fails", async () => {
-    vi.stubEnv("HERDR_PANE_ID", "requester");
-    const herdr = fake({ hotel_filter: true });
-    let dashboardPane: string | undefined;
-    const real = herdr.deps.herdr;
-    const deps: Deps = {
-      ...herdr.deps,
-      herdr: (call) => {
-        if (call[1] === "run" && call[3].includes("research/progress.ts")) {
-          dashboardPane = call[2];
-          throw new Error("dashboard run failed");
-        }
-        return real(call);
-      },
-    };
-    await batch(args(tmpPath()), deps);
-    expect(dashboardPane).toBe("p2");
-    expect(herdr.output).toContain("WARNING: could not open the dashboard: dashboard run failed");
-    const closed = herdr.calls.filter((call) => call[1] === "close").map((call) => call[2]);
-    expect(closed.slice(0, 2)).toEqual(["p2", "p1"]);
-    expect(closed).not.toContain("requester");
-    expect(herdr.calls.filter((call) => call[1] === "create").some((call) => call.includes("dashboard"))).toBe(false);
-    expect(herdr.output).toContain("VERIFIED 1/1 (100%)");
-    vi.unstubAllEnvs();
-  });
-
-  it("warns about a pane left behind by failed cleanup and preserves the dashboard error", async () => {
-    vi.stubEnv("HERDR_PANE_ID", "requester");
-    const herdr = fake({ hotel_filter: true });
-    const real = herdr.deps.herdr;
-    const deps: Deps = {
-      ...herdr.deps,
-      herdr: (call) => {
-        if (call[1] === "run" && call[3].includes("research/progress.ts")) throw new Error("dashboard run failed");
-        if (call[1] === "close" && call[2] === "p2") throw new Error("pane is busy");
-        return real(call);
-      },
-    };
-    await batch(args(tmpPath()), deps);
-    expect(herdr.output).toContain("WARNING: could not close dashboard pane p2: pane is busy");
-    expect(herdr.output).toContain("WARNING: could not open the dashboard: dashboard run failed");
-    const closed = herdr.calls.filter((call) => call[1] === "close").map((call) => call[2]);
-    expect(closed).toContain("p1");
-    expect(closed).not.toContain("p2");
-    expect(closed).not.toContain("requester");
-    expect(herdr.output).toContain("VERIFIED 1/1 (100%)");
-    vi.unstubAllEnvs();
-  });
-
   it("writes the HTML report of a WebArena batch with screenshots", async () => {
     for (const [value, commands] of [
       ["", ["eval", "report"]],
       ["1", ["eval", "report", "html"]],
     ] as const) {
       vi.stubEnv("WEBHAND_SCREENSHOTS", value);
-      const herdr = fake({});
-      await batch(["--webarena", "0", "--model", "m", "--out", tmpPath()], herdr.deps);
-      expect(herdr.scored.map((args) => args[0])).toEqual(commands);
+      const host = fake({});
+      await batch(["--webarena", "0", "--model", "m", "--out", tmpPath()], host.deps);
+      expect(host.scored.map((args) => args[0])).toEqual(commands);
     }
     vi.unstubAllEnvs();
-  });
-
-  it("passes WEBHAND_SCREENSHOTS to the session only when the caller set it", async () => {
-    vi.stubEnv("WEBHAND_SCREENSHOTS", "");
-    const off = fake({ hotel_filter: true });
-    await batch(args(tmpPath()), off.deps);
-    expect(off.commands()[0]).not.toContain("WEBHAND_SCREENSHOTS");
-    vi.stubEnv("WEBHAND_SCREENSHOTS", "1");
-    const on = fake({ hotel_filter: true });
-    await batch(args(tmpPath()), on.deps);
-    expect(on.commands()[0]).toContain("'WEBHAND_SCREENSHOTS=1'");
-    vi.unstubAllEnvs();
-  });
-
-  it("passes the selected engine and Obscura local-page settings to each session", async () => {
-    vi.stubEnv("WEBHAND_ENGINE", "obscura");
-    vi.stubEnv("WEBHAND_OBSCURA", "/opt/obscura");
-    vi.stubEnv("WEBHAND_OBSCURA_ALLOW_PRIVATE", "1");
-    const herdr = fake({ hotel_filter: true });
-    await batch(args(tmpPath()), herdr.deps);
-    expect(herdr.commands()[0]).toContain("'WEBHAND_ENGINE=obscura'");
-    expect(herdr.commands()[0]).toContain("'WEBHAND_OBSCURA=/opt/obscura'");
-    expect(herdr.commands()[0]).toContain("'WEBHAND_OBSCURA_ALLOW_PRIVATE=1'");
-  });
-
-  it("manages CloakBrowser in the parent process when WEBHAND_CLOAKBROWSER_URL is unset and never leaks license keys", async () => {
-    vi.stubEnv("WEBHAND_ENGINE", "docker:cloakbrowser");
-    vi.stubEnv("WEBHAND_CLOAKBROWSER_ARGS", "--memory=2g");
-    vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_test_key");
-    vi.stubEnv("WEBHAND_STARTUP_MS", "30000");
-    let started = 0;
-    let stopped = 0;
-    const herdr = fake({ hotel_filter: true });
-    herdr.deps.startCloakBrowser = async () => {
-      started++;
-      return {
-        url: "http://127.0.0.1:19222",
-        fixtureBaseUrl: "http://127.0.0.1:18080",
-        stop: async () => {
-          stopped++;
-        },
-      };
-    };
-    await batch(args(tmpPath()), herdr.deps);
-    expect(started).toBe(1);
-    expect(stopped).toBe(1);
-    expect(herdr.commands()[0]).toContain("'WEBHAND_ENGINE=docker:cloakbrowser'");
-    expect(herdr.commands()[0]).toContain("'WEBHAND_CLOAKBROWSER_URL=http://127.0.0.1:19222'");
-    expect(herdr.commands()[0]).toContain("'WEBHAND_RESEARCH_BASE_URL=http://127.0.0.1:18080'");
-    expect(herdr.commands()[0]).toContain("'WEBHAND_CLOAKBROWSER_ARGS=--memory=2g'");
-    expect(herdr.commands()[0]).toContain("'WEBHAND_STARTUP_MS=30000'");
-    expect(herdr.commands()[0]).not.toContain("cb_test_key");
-    expect(herdr.commands()[0]).not.toContain("CLOAKBROWSER_LICENSE_KEY");
-    expect(herdr.commands()[0]).not.toContain(".env.secret");
-
-    vi.stubEnv("WEBHAND_CLOAKBROWSER_URL", "http://127.0.0.1:9222");
-    let startedWithPresetUrl = 0;
-    const herdrExternal = fake({ hotel_filter: true });
-    herdrExternal.deps.startCloakBrowser = async () => {
-      startedWithPresetUrl++;
-      return { url: "http://127.0.0.1:19223", stop: async () => {} };
-    };
-    await batch(args(tmpPath()), herdrExternal.deps);
-    expect(startedWithPresetUrl).toBe(0);
-    expect(herdrExternal.commands()[0]).toContain("'WEBHAND_CLOAKBROWSER_URL=http://127.0.0.1:9222'");
-    expect(herdrExternal.commands()[0]).not.toContain("cb_test_key");
-    expect(herdrExternal.commands()[0]).not.toContain("CLOAKBROWSER_LICENSE_KEY");
-  });
-
-  it("refuses an empty model, an unknown agent, an unknown task, and an --out that git would track", async () => {
-    const { deps, calls } = fake({});
-    await expect(batch(["--tasks", "hotel_filter", "--model", "", "--out", tmpPath()], deps)).rejects.toThrow("usage:");
-    await expect(batch(args(tmpPath(), "--agent", "codex"), deps)).rejects.toThrow("usage:");
-    await expect(batch(["--tasks", "nope", "--model", "m", "--out", tmpPath()], deps)).rejects.toThrow("Unknown task");
-    await expect(batch(args("docs/batch-out"), deps)).rejects.toThrow("ignored by git");
-    expect(calls).toEqual([]);
-  });
-
-  it("launches agy with -i, --mode auto, full profile, and --settings without -p or auto-answer", async () => {
-    const out = tmpPath();
-    const herdr = fake({ hotel_filter: true });
-    await batch(args(out, "--agent", "agy"), herdr.deps);
-    const [command] = herdr.commands();
-    expect(command).toContain(
-      "'agy' '-i' '/webhand-research hotel_filter (session: new)' '--model' 'm' '--mode' 'auto'",
-    );
-    expect(command).not.toContain("'-p'");
-    expect(command).not.toContain("'--tools'");
-    expect(command).not.toContain("CLAUDE_CODE_DISABLE_AUTO_MEMORY");
-    const settings = JSON.parse(/'--settings' '(.*)'$/.exec(command)?.[1] as string);
-    expect(settings).toEqual({
-      agentMode: "auto",
-      toolPermission: "always-proceed",
-      artifactReviewPolicy: "always-proceed",
-      trustedWorkspaces: [process.cwd()],
-      permissions: {
-        allow: ["command(node research/webhand.ts)", "command(node research/webarena.ts)"],
-      },
-    });
-    const row = readEvents(join(out, "results.jsonl"))[0];
-    expect(row).toMatchObject({
-      agent: "agy",
-      agent_version: "1.5.20",
-      profile: "full",
-      auto_answers: 0,
-      session_id: null,
-      tokens: null,
-    });
-    expect("claude_version" in row).toBe(false);
-    expect(herdr.output).toContain("TOKENS input_tokens=0 output_tokens=0 cache_read_tokens=0");
-    expect(herdr.output).toContain("TOKENS missing for 1 run(s)");
-  });
-
-  it("sets agy WebArena permissions.deny without leaking undefined env paths", async () => {
-    vi.stubEnv("WEBARENA_DATASET", "dataset.json");
-    vi.stubEnv("WEBARENA_CONFIG", "");
-    const out = tmpPath();
-    const herdr = fake({});
-    await batch(["--webarena", "0", "--agent", "agy", "--model", "m", "--out", out], herdr.deps);
-    const [command] = herdr.commands();
-    const settings = JSON.parse(/'--settings' '(.*)'$/.exec(command)?.[1] as string);
-    expect(settings.permissions.allow).toEqual([
-      "command(node research/webhand.ts)",
-      "command(node research/webarena.ts)",
-    ]);
-    expect(settings.permissions.deny).toEqual([
-      `read_file(${resolve("dataset.json")})`,
-      `read_file(${resolve("state")})`,
-      `read_file(${join(homedir(), ".webhand", "state")})`,
-      `read_file(${join(homedir(), ".webhand", "runs")})`,
-      `read_file(${out})`,
-      "command(regex:.*webarena-verified.*\\.json.*)",
-      "command(regex:.*eval_result\\.json.*)",
-    ]);
-    vi.unstubAllEnvs();
-  });
-
-  it("reads agy session_id from agent_session (including during settle) and aggregates subagent tokens", async () => {
-    const out = tmpPath();
-    const herdr = fake({ hotel_filter: true });
-    const sessionId = "agy-parent-1";
-    const childId = "agy-child-1";
-    const transcript = (id: string, ...lines: unknown[]) =>
-      write(join(herdr.agyDir, "brain", id, ".system_generated", "logs", "transcript.jsonl"), ...lines);
-    transcript(
-      sessionId,
-      planner(1, 100, 10, 500),
-      planner(1, 120, 15, 600),
-      planner(undefined, 30, 5, 40),
-      subagentEvent(childId),
-    );
-    transcript(
-      childId,
-      planner(1, 50, 8, 200),
-      subagentEvent(sessionId), // Cycle back to parent must be ignored.
-    );
-    const states = [{ agent_status: "working" }, { agent_status: "idle", agent_session: { value: sessionId } }];
-    const deps: Deps = {
-      ...herdr.deps,
-      herdr(args) {
-        const result = herdr.deps.herdr(args);
-        if (args[1] !== "get") return result;
-        return JSON.stringify({ result: { pane: states.shift() ?? { agent_status: "idle" } } });
-      },
-    };
-    await batch(args(out, "--agent", "agy"), deps);
-    const row = readEvents(join(out, "results.jsonl"))[0];
-    expect(row.session_id).toBe(sessionId);
-    expect(row.tokens).toEqual({
-      input_tokens: 200,
-      output_tokens: 28,
-      cache_read_tokens: 840,
-    });
-    expect("cache_creation_input_tokens" in row.tokens).toBe(false);
-    expect(herdr.output).toContain("TOKENS input_tokens=200 output_tokens=28 cache_read_tokens=840");
-  });
-
-  it("refuses mixing agents in the same --out and skips legacy or agy rows correctly on resume", async () => {
-    const outLegacy = tmpPath();
-    write(join(outLegacy, "results.jsonl"), {
-      task: "hotel_filter",
-      n: 1,
-      profile: "lean",
-      model: "m",
-      commit: HEAD,
-      verified: true,
-    });
-    const herdrAgy = fake({ hotel_filter: true });
-    await expect(batch(args(outLegacy, "--agent", "agy"), herdrAgy.deps)).rejects.toThrow(
-      "has a run of agent claude, not agy",
-    );
-    expect(herdrAgy.calls).toEqual([]);
-
-    const herdrClaude = fake({ hotel_filter: true });
-    await batch(args(outLegacy, "--agent", "claude"), herdrClaude.deps);
-    expect(herdrClaude.commands()).toHaveLength(0);
-
-    const outAgy = tmpPath();
-    await batch(args(outAgy, "--agent", "agy"), fake({ hotel_filter: true }).deps);
-    const herdrMixed = fake({ hotel_filter: true });
-    await expect(batch(args(outAgy, "--agent", "claude"), herdrMixed.deps)).rejects.toThrow(
-      "has a run of agent agy, not claude",
-    );
-    expect(herdrMixed.calls).toEqual([]);
-
-    const herdrResume = fake({ hotel_filter: true });
-    await batch(args(outAgy, "--agent", "agy", "--full"), herdrResume.deps);
-    expect(herdrResume.commands()).toHaveLength(0);
-  });
-
-  it("uses deps.defaultAgent() when --agent is omitted, and lets explicit --agent override it", async () => {
-    const outAgy = tmpPath();
-    const herdrAgy = fake({ hotel_filter: true });
-    await batch(args(outAgy), { ...herdrAgy.deps, defaultAgent: () => "agy" });
-    expect(herdrAgy.commands()[0]).toContain("'agy' '-i'");
-    expect(readEvents(join(outAgy, "results.jsonl"))[0].agent).toBe("agy");
-
-    const outClaude = tmpPath();
-    const herdrClaude = fake({ hotel_filter: true });
-    await batch(args(outClaude), { ...herdrClaude.deps, defaultAgent: () => "claude" });
-    expect(herdrClaude.commands()[0]).toContain("'claude' '/webhand-research");
-    expect(readEvents(join(outClaude, "results.jsonl"))[0].agent).toBe("claude");
-
-    const outOverrideClaude = tmpPath();
-    const herdrOverrideClaude = fake({ hotel_filter: true });
-    await batch(args(outOverrideClaude, "--agent", "claude"), {
-      ...herdrOverrideClaude.deps,
-      defaultAgent: () => "agy",
-    });
-    expect(herdrOverrideClaude.commands()[0]).toContain("'claude' '/webhand-research");
-    expect(readEvents(join(outOverrideClaude, "results.jsonl"))[0].agent).toBe("claude");
-
-    const outOverrideAgy = tmpPath();
-    const herdrOverrideAgy = fake({ hotel_filter: true });
-    await batch(args(outOverrideAgy, "--agent", "agy"), { ...herdrOverrideAgy.deps, defaultAgent: () => "claude" });
-    expect(herdrOverrideAgy.commands()[0]).toContain("'agy' '-i'");
-    expect(readEvents(join(outOverrideAgy, "results.jsonl"))[0].agent).toBe("agy");
-  });
-
-  it("uses each agent's default model when --model is omitted, skips on resume, and allows overriding", async () => {
-    const outClaude = tmpPath();
-    const claudeRun = fake({ hotel_filter: true });
-    await batch(["--tasks", "hotel_filter", "--out", outClaude], claudeRun.deps);
-    expect(claudeRun.commands()[0]).toContain("'--model' 'haiku'");
-    expect(readEvents(join(outClaude, "results.jsonl"))[0].model).toBe("haiku");
-
-    const claudeResume = fake({ hotel_filter: true });
-    await batch(["--tasks", "hotel_filter", "--out", outClaude], claudeResume.deps);
-    expect(claudeResume.commands()).toHaveLength(0);
-
-    const outClaudeOverride = tmpPath();
-    const claudeOverride = fake({ hotel_filter: true });
-    await batch(["--tasks", "hotel_filter", "--model", "sonnet", "--out", outClaudeOverride], claudeOverride.deps);
-    expect(claudeOverride.commands()[0]).toContain("'--model' 'sonnet'");
-    expect(readEvents(join(outClaudeOverride, "results.jsonl"))[0].model).toBe("sonnet");
-
-    const outAgy = tmpPath();
-    const agyRun = fake({ hotel_filter: true });
-    await batch(["--tasks", "hotel_filter", "--agent", "agy", "--out", outAgy], agyRun.deps);
-    expect(agyRun.commands()[0]).toContain("'--model' 'gemini-4-hydrogen-low'");
-    expect(readEvents(join(outAgy, "results.jsonl"))[0].model).toBe("gemini-4-hydrogen-low");
-
-    const agyResume = fake({ hotel_filter: true });
-    await batch(["--tasks", "hotel_filter", "--agent", "agy", "--out", outAgy], agyResume.deps);
-    expect(agyResume.commands()).toHaveLength(0);
-
-    const outAgyOverride = tmpPath();
-    const agyOverride = fake({ hotel_filter: true });
-    await batch(
-      ["--tasks", "hotel_filter", "--agent", "agy", "--model", "gemini-4-neon-medium", "--out", outAgyOverride],
-      agyOverride.deps,
-    );
-    expect(agyOverride.commands()[0]).toContain("'--model' 'gemini-4-neon-medium'");
-    expect(readEvents(join(outAgyOverride, "results.jsonl"))[0].model).toBe("gemini-4-neon-medium");
-  });
-
-  it("uses the parent's selected model for opencode unless --model is given", async () => {
-    const out = tmpPath();
-    const herdr = fake({ hotel_filter: true });
-    await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", out], {
-      ...herdr.deps,
-      parentModel: () => "opencode/big-pickle",
-    });
-    expect(herdr.commands()[0]).toContain(
-      "'opencode' 'run' '/webhand-research hotel_filter (session: new)' '--auto' '--model' 'opencode/big-pickle'",
-    );
-    expect(readEvents(join(out, "results.jsonl"))[0]).toMatchObject({
-      agent: "opencode",
-      model: "opencode/big-pickle",
-      opencode_version: "1.0.0",
-    });
-
-    const explicitOut = tmpPath();
-    const explicit = fake({ hotel_filter: true });
-    await batch(args(explicitOut, "--agent", "opencode", "--model", "strata/inkling-2-mini-sq-15"), {
-      ...explicit.deps,
-      parentModel: () => "opencode/big-pickle",
-    });
-    expect(explicit.commands()[0]).toContain("'--model' 'strata/inkling-2-mini-sq-15'");
-    expect(explicit.commands()[0]).not.toContain("opencode/big-pickle");
-    expect(readEvents(join(explicitOut, "results.jsonl"))[0].model).toBe("strata/inkling-2-mini-sq-15");
-  });
-
-  it("leaves --model unset for opencode when the caller has no selected model", async () => {
-    const herdr = fake({ hotel_filter: true });
-    await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", tmpPath()], herdr.deps);
-    expect(herdr.commands()[0]).not.toContain("'--model'");
-  });
-
-  /**
-   * One opencode run on the fake herdr, with every herdr call and managed-browser stop stamped with the fake time.
-   * `answer` overrides a herdr reply (or throws); `exitsAt` is when the host's command exits.
-   */
-  async function opencodeRun(
-    given: { verified?: boolean; exitsAt?: number; answer?: (call: string[]) => string | undefined } = {},
-  ) {
-    const out = tmpPath();
-    const verified: Record<string, boolean> = given.verified === false ? {} : { hotel_filter: true };
-    const herdr = fake(verified, "idle");
-    const events: { what: string; at: number }[] = [];
-    const note = (what: string) => events.push({ what, at: herdr.deps.now() });
-    const deps: Deps = {
-      ...herdr.deps,
-      herdr(call) {
-        const host = call[1] === "run" && call[3].includes("'opencode'");
-        note(host ? "launch" : call[1]);
-        const answer = given.answer?.(call);
-        if (answer !== undefined) return answer;
-        if (call[1] === "process-info") return processInfo(herdr.deps.now() >= (given.exitsAt ?? 0));
-        return herdr.deps.herdr(call);
-      },
-      startCloakBrowser: async () => ({
-        url: "http://127.0.0.1:1",
-        stop: async () => {
-          note("browser-stop");
-          await herdr.deps.sleep(7_000);
-        },
-      }),
-    };
-    await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", out], deps);
-    const at = (what: string) => events.find((event) => event.what === what)?.at as number;
-    const order = events.map((event) => event.what);
-    return { row: readEvents(join(out, "results.jsonl"))[0], at, order, output: herdr.output };
-  }
-
-  it("waits after run_end for an opencode host to exit, then interrupts it and gives the key time", async () => {
-    const run = await opencodeRun({ exitsAt: 40_000 });
-    expect(run.row).toMatchObject({ end_reason: "run_end", verified: true });
-    expect(run.at("send-keys")).toBe(40_000);
-    expect(run.at("close") - run.at("send-keys")).toBe(2_000);
-    // The wait for the host counts, as for the other hosts; the interrupt does not.
-    expect(run.row.duration_ms).toBe(40_000);
-  });
-
-  it("interrupts an opencode host that has not exited a minute after run_end", async () => {
-    const run = await opencodeRun({ exitsAt: Number.POSITIVE_INFINITY });
-    expect(run.at("send-keys")).toBe(65_000);
-    expect(run.row.end_reason).toBe("run_end");
-  });
-
-  it("interrupts a timed out opencode host without waiting for it to exit", async () => {
-    const run = await opencodeRun({ verified: false, exitsAt: Number.POSITIVE_INFINITY });
-    expect(run.row.end_reason).toBe("timeout");
-    expect(run.order).not.toContain("process-info");
-    expect(run.at("send-keys")).toBe(20 * 60_000);
-  });
-
-  it("interrupts an opencode host when herdr fails while it is watched", async () => {
-    const run = await opencodeRun({
-      verified: false,
-      answer: (call) => {
-        if (call[1] === "get") throw new Error("herdr gone");
-        return undefined;
-      },
-    });
-    expect(run.row).toMatchObject({ end_reason: "herdr_error", error: "herdr gone" });
-    expect(run.order.indexOf("close")).toBeGreaterThan(run.order.indexOf("send-keys"));
-    expect(run.order).toContain("send-keys");
-  });
-
-  it("sends no key to a pane whose opencode host never launched", async () => {
-    const run = await opencodeRun({
-      answer: (call) => {
-        if (call[1] === "run" && call[3].includes("'opencode'")) throw new Error("no tab");
-        return undefined;
-      },
-    });
-    expect(run.row.end_reason).toBe("launch_failed");
-    expect(run.order).not.toContain("send-keys");
-  });
-
-  it("warns when the key cannot be sent, and keeps the run's line", async () => {
-    const run = await opencodeRun({
-      answer: (call) => {
-        if (call[1] === "send-keys") throw new Error("no pane");
-        return undefined;
-      },
-    });
-    expect(run.output.join("\n")).toMatch(/WARNING: could not interrupt pane p\d/);
-    expect(run.row).toMatchObject({ end_reason: "run_end", verified: true });
-  });
-
-  it("interrupts before stopping the managed browser, whose stop still counts in duration_ms", async () => {
-    vi.stubEnv("WEBHAND_ENGINE", "docker:cloakbrowser");
-    try {
-      const run = await opencodeRun();
-      expect(run.order).toContain("browser-stop");
-      expect(run.order.indexOf("send-keys")).toBeLessThan(run.order.indexOf("browser-stop"));
-      expect(run.row.duration_ms).toBe(5_000 + 7_000);
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it("neither asks for the process nor sends a key to a host that stops with its pane", async () => {
-    const claude = fake({ hotel_filter: true });
-    await batch(args(tmpPath()), claude.deps);
-    expect(claude.calls.some((call) => ["process-info", "send-keys"].includes(call[1]))).toBe(false);
-  });
-
-  /** The fake herdr's calls with what the batch tells its guard, in order. */
-  function guarded(verified: Record<string, boolean>) {
-    const herdr = fake(verified);
-    const log: string[] = [];
-    const deps: Deps = {
-      ...herdr.deps,
-      herdr(call) {
-        if (call[1] === "send-keys") log.push(`key ${call[2]}`);
-        if (call[1] === "run" && call[3].includes("'opencode'")) log.push(`run ${call[2]}`);
-        return herdr.deps.herdr(call);
-      },
-      guardPanes: (key) => {
-        log.push(`guard ${key}`);
-        return {
-          add: (pane) => log.push(`add ${pane}`),
-          remove: (pane) => log.push(`remove ${pane}`),
-          end: () => log.push("end"),
-        };
-      },
-    };
-    return { deps, log };
-  }
-
-  it("guards a pane from before its host is launched until it has been sent the key", async () => {
-    const { deps, log } = guarded({ hotel_filter: true });
-    await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", tmpPath()], deps);
-    expect(log).toEqual(["guard ctrl+c", "add p3", "run p3", "key p3", "remove p3", "end"]);
-  });
-
-  it("removes from the guard a pane whose host never launched", async () => {
-    const { deps, log } = guarded({});
-    await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", tmpPath()], {
-      ...deps,
-      herdr(call) {
-        if (call[1] === "run" && call[3].includes("'opencode'")) throw new Error("no tab");
-        return deps.herdr(call);
-      },
-    });
-    expect(log).toEqual(["guard ctrl+c", "add p3", "remove p3", "end"]);
-  });
-
-  it("starts no guard for a host that stops with its pane", async () => {
-    const herdr = fake({ hotel_filter: true });
-    const guardPanes = vi.fn();
-    await batch(args(tmpPath()), { ...herdr.deps, guardPanes });
-    expect(guardPanes).not.toHaveBeenCalled();
-  });
-
-  /** A process that starts a guard with a fake herdr on PATH, tells it `panes`, then does `then`. */
-  async function guardProcess(then: string) {
-    const bin = tmpPath();
-    const log = join(bin, "log");
-    write(join(bin, "herdr"), "#!/bin/sh", `echo "$@" >> '${log}'`);
-    chmodSync(join(bin, "herdr"), 0o755);
-    const script = `const { guardPanes } = await import(${JSON.stringify(resolve("research/batch/guard.ts"))});
-const guard = guardPanes("ctrl+c");
-for (const pane of ["w1:p1", "w1:p2", "w1:p3"]) guard.add(pane);
-guard.remove("w1:p2");
-${then}`;
-    const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
-    });
-    await new Promise((done) => child.on("exit", done));
-    return () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
-  }
-
-  const keys = ["pane send-keys w1:p1 ctrl+c", "pane send-keys w1:p3 ctrl+c"];
-
-  it.each(["SIGINT", "SIGTERM", "SIGHUP", "SIGKILL"])("keys the guarded panes when %s ends the batch", async (name) => {
-    const sent = await guardProcess(`process.kill(process.pid, "${name}"); setInterval(() => {}, 1000);`);
-    await vi.waitFor(() => expect(sent()).toEqual(keys), { timeout: 5_000 });
-  });
-
-  it("sends nothing when every pane has been removed", async () => {
-    const sent = await guardProcess(`guard.remove("w1:p1"); guard.remove("w1:p3"); guard.end();`);
-    await new Promise((done) => setTimeout(done, 500));
-    expect(sent()).toEqual([]);
-  });
-
-  /** A herdr whose hosts never finish, and in which panes stop existing while the first one runs. */
-  function closingByHand(close: (pane: string) => boolean) {
-    const herdr = fake({});
-    const closed = new Set<string>();
-    let first: string | null = null;
-    const gone = (pane: string) => {
-      if (closed.has(pane)) throw new Error(`Command failed: herdr pane\n{"error":{"code":"pane_not_found"}}`);
-    };
-    const deps: Deps = {
-      ...herdr.deps,
-      herdr(call) {
-        if (call[1] === "get" && !first && herdr.commands().length === 1) {
-          first = call[2];
-          for (let n = 1; n <= 9; n++) if (close(`p${n}`)) closed.add(`p${n}`);
-          closed.add(first);
-        }
-        if (["get", "run", "send-keys", "close", "split"].includes(call[1])) gone(call[2]);
-        return herdr.deps.herdr(call);
-      },
-    };
-    return { herdr, deps };
-  }
-
-  const threeRuns = (out: string) => args(out, "--repeat", "3", "--parallel", "1");
-
-  it("gives a slot whose pane was closed by hand a new pane for the next run", async () => {
-    const out = tmpPath();
-    const { herdr, deps } = closingByHand(() => false);
-    await batch(threeRuns(out), deps);
-    const rows = readEvents(join(out, "results.jsonl"));
-    expect(rows.map((row) => row.end_reason)).toEqual(["herdr_error", "timeout", "timeout"]);
-    expect(herdr.output).toContain("WARNING: pane p3 is gone; the next run uses a new pane");
-  });
-
-  it("stops without a line for the queued runs when no new pane can be made", async () => {
-    const out = tmpPath();
-    const { herdr, deps } = closingByHand(() => true);
-    await expect(batch(threeRuns(out), deps)).rejects.toThrow(
-      "Pane p3 is gone and no new pane could be made. Stopped.",
-    );
-    expect(readEvents(join(out, "results.jsonl")).map((row) => row.end_reason)).toEqual(["herdr_error"]);
-    expect(herdr.commands()).toHaveLength(1);
-  });
-
-  /** A session row as opencode leaves it; every row has the same directory and title. A subagent's names its parent. */
-  const sessionRow = (db: string, id: string, base: number, parent: string | null = null) =>
-    sqlite(
-      db,
-      `INSERT INTO session_v2 (id, parent_id, project_id, slug, directory, title, version, tokens_input, tokens_output,
-        tokens_reasoning, tokens_cache_read, tokens_cache_write, time_created, time_updated)
-       VALUES ('${id}', ${parent ? `'${parent}'` : "NULL"}, 'p', 's', '/repo', 't', '2.4.3', ${base}, ${base + 1}, ${base + 2}, ${base + 3}, ${base + 4}, 1, 1);`,
-    );
-
-  it("names each opencode session and sums the tokens of that session and its subagents", async () => {
-    const out = tmpPath();
-    const herdr = fake({ hotel_filter: true });
-    // Another session in the same directory, such as the user's own.
-    sessionRow(herdr.deps.opencodeDb, "ses_someoneelse", 9000);
-    sessionRow(herdr.deps.opencodeDb, "ses_theirchild", 9000, "ses_someoneelse");
-    const started: { session: string; home: string; base: number }[] = [];
-    const deps: Deps = {
-      ...herdr.deps,
-      herdr(call) {
-        if (call[1] === "run" && call[3].includes("'opencode'")) {
-          const session = /'--session' '(ses_[0-9a-f]{26})'/.exec(call[3])?.[1] as string;
-          const home = /'WEBHAND_HOME=([^']+)'/.exec(call[3])?.[1] as string;
-          const base = 100 * (started.length + 1);
-          started.push({ session, home, base });
-          sessionRow(herdr.deps.opencodeDb, session, base);
-          sessionRow(herdr.deps.opencodeDb, `${session}_child`, 10, session);
-          sessionRow(herdr.deps.opencodeDb, `${session}_grandchild`, 1, `${session}_child`);
-        }
-        return herdr.deps.herdr(call);
-      },
-    };
-    await batch(
-      ["--tasks", "hotel_filter", "--agent", "opencode", "--repeat", "3", "--parallel", "3", "--out", out],
-      deps,
-    );
-
-    expect(new Set(started.map((run) => run.session)).size).toBe(3);
-    const rows = readEvents(join(out, "results.jsonl"));
-    expect(rows).toHaveLength(3);
-    for (const { session, home, base } of started) {
-      const row = rows.find((one) => one.session_id === session);
-      expect(row?.log.startsWith(home)).toBe(true);
-      expect(row?.tokens).toEqual({
-        tokens_input: base + 11,
-        tokens_output: base + 14,
-        tokens_reasoning: base + 17,
-        tokens_cache_read: base + 20,
-        tokens_cache_write: base + 23,
-      });
-    }
-  });
-
-  /** A message row; `data` is its JSON, such as the notice opencode's service adds to a session it resumes. */
-  const messageRow = (db: string, session: string, id: string, data: unknown) =>
-    sqlite(
-      db,
-      `INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data)
-       VALUES ('${id}', '${session}', 'synthetic', 9, 1, 1, '${JSON.stringify(data)}');`,
-    );
-  const restart = {
-    metadata: { notice: "restart" },
-    text: "The server restarted while you were working. Continue from where you left off without repeating completed work.",
-    description: "Continuing after restart",
-  };
-
-  /**
-   * One opencode run whose session is written at launch, beside a restart notice in another session (a parallel run)
-   * and other messages in its own. `resume` adds restart notices to the session and its subagent: at launch; once the
-   * run's line is written; at launch, then gone when the line is written; or in a rerun of the finished batch.
-   */
-  async function resumedRun(resume: "none" | "launch" | "late" | "gone" | "rerun", db?: string) {
-    const out = tmpPath();
-    const herdr = fake({ hotel_filter: true });
-    const opencodeDb = db ?? herdr.deps.opencodeDb;
-    let session = "";
-    let lineWritten = false;
-    const notices = () => {
-      messageRow(opencodeDb, session, "msg_1", restart);
-      messageRow(opencodeDb, `${session}_child`, "msg_2", restart);
-    };
-    const deps: Deps = {
-      ...herdr.deps,
-      opencodeDb,
-      herdr(call) {
-        if (call[1] === "run" && call[3].includes("'opencode'")) {
-          session = /'--session' '(ses_[0-9a-f]{26})'/.exec(call[3])?.[1] as string;
-          sessionRow(opencodeDb, session, 100);
-          sessionRow(opencodeDb, `${session}_child`, 10, session);
-          if (!db) {
-            sessionRow(opencodeDb, "ses_parallel", 100);
-            messageRow(opencodeDb, "ses_parallel", "msg_p", restart);
-            messageRow(opencodeDb, session, "msg_u", { text: "say hi" });
-            messageRow(opencodeDb, session, "msg_c", { metadata: { notice: "compaction" } });
-          }
-          if (resume === "launch" || resume === "gone") notices();
-        }
-        if (call[1] === "close" && session && !lineWritten && existsSync(join(out, "results.jsonl"))) {
-          lineWritten = true;
-          if (resume === "late") notices();
-          if (resume === "gone") sqlite(opencodeDb, "DELETE FROM session_message WHERE id IN ('msg_1', 'msg_2');");
-        }
-        return herdr.deps.herdr(call);
-      },
-    };
-    const command = ["--tasks", "hotel_filter", "--agent", "opencode", "--out", out];
-    await batch(command, deps);
-    if (resume === "rerun") {
-      notices();
-      await batch(command, deps);
-    }
-    return { row: readEvents(join(out, "results.jsonl"))[0], output: herdr.output.join("\n"), session };
-  }
-
-  it("records how often a server resumed an opencode session, and warns, without changing the result", async () => {
-    const run = await resumedRun("launch");
-    expect(run.row).toMatchObject({ restarts: 2, verified: true, end_reason: "run_end" });
-    expect(run.output).toMatch(/WARNING: hotel_filter #1 session ses_[0-9a-f]{26} was resumed 2 time\(s\)/);
-    expect(run.output).toContain("RESTARTS 1/1");
-    expect(run.output).toContain("  hotel_filter #1 restarts=2 verified=true");
-  });
-
-  it("records zero restarts for an opencode session no server resumed, whatever other sessions hold", async () => {
-    const run = await resumedRun("none");
-    expect(run.row.restarts).toBe(0);
-    expect(run.output).not.toContain("WARNING");
-    expect(run.output).toContain("RESTARTS 0/1");
-    expect(run.output).not.toContain("RESTARTS_UNCHECKED");
-  });
-
-  it("reads restarts again at the end, for a session resumed after its line was written", async () => {
-    const run = await resumedRun("late");
-    expect(run.row).toMatchObject({ restarts: 2, verified: true });
-    expect(run.output).toMatch(/WARNING: hotel_filter #1 session ses_[0-9a-f]{26} was resumed 2 time\(s\)/);
-    expect(run.output).toContain("RESTARTS 1/1");
-  });
-
-  it("keeps the restarts it read when fewer are read at the end", async () => {
-    const run = await resumedRun("gone");
-    expect(run.row.restarts).toBe(2);
-    expect(run.output).toContain("RESTARTS 1/1");
-  });
-
-  it("reads the restarts of finished runs again when the batch is rerun", async () => {
-    const run = await resumedRun("rerun");
-    expect(run.row.restarts).toBe(2);
-    expect(run.output.split("\n").filter((line) => line.startsWith("RESTARTS "))).toEqual([
-      "RESTARTS 0/1 (runs a server resumed after a restart / runs checked)",
-      "RESTARTS 1/1 (runs a server resumed after a restart / runs checked)",
-    ]);
-  });
-
-  it("counts a run apart as unchecked when its restarts cannot be read", async () => {
-    // A database from before session_message: the tokens are read, the restarts are not.
-    const old = join(tmpPath(), "opencode.db");
-    sqlite(old, SESSION_V2);
-    const run = await resumedRun("none", old);
-    expect(run.row.restarts).toBeNull();
-    expect(run.output).toContain("RESTARTS 0/0");
-    expect(run.output).toContain("RESTARTS_UNCHECKED 1 run(s): restarts could not be read");
-  });
-
-  it("records no restarts for a host that does not resume sessions", async () => {
-    const out = tmpPath();
-    const claude = fake({ hotel_filter: true });
-    await batch(args(out), claude.deps);
-    expect(readEvents(join(out, "results.jsonl"))[0]).not.toHaveProperty("restarts");
-    expect(claude.output.join("\n")).not.toContain("RESTARTS");
-  });
-
-  it("records no opencode tokens when the named session was never written", async () => {
-    const out = tmpPath();
-    const herdr = fake({ hotel_filter: true });
-    sessionRow(herdr.deps.opencodeDb, "ses_someoneelse", 9000);
-    await batch(["--tasks", "hotel_filter", "--agent", "opencode", "--out", out], herdr.deps);
-    expect(readEvents(join(out, "results.jsonl"))[0].tokens).toBeNull();
-  });
-
-  it("starts pi with /skill: prompts, no model unless named, and its guard only for WebArena", async () => {
-    const out = tmpPath();
-    const research = fake({ hotel_filter: true });
-    await batch(["--tasks", "hotel_filter", "--agent", "pi", "--out", out], research.deps);
-    const one = research.commands()[0];
-    expect(one).toContain("'pi' '--approve'");
-    expect(one).toContain("'/skill:webhand-research hotel_filter (session: new)'");
-    expect(one).not.toContain("'--model'");
-    expect(one).not.toContain("pi-deny.ts");
-    expect(readEvents(join(out, "results.jsonl"))[0]).toMatchObject({ agent: "pi", model: null, verified: true });
-
-    const webarenaOut = tmpPath();
-    const webarena = fake({});
-    await batch(
-      ["--webarena", "0", "--agent", "pi", "--model", "anthropic/claude", "--out", webarenaOut],
-      webarena.deps,
-    );
-    const command = webarena.commands()[0];
-    expect(command).toContain("'--model' 'anthropic/claude'");
-    expect(command).toContain("'/skill:webhand-webarena-research 0 (session: new)");
-    expect(command).toContain("pi-deny.ts");
-    const deny = JSON.parse(/'WEBHAND_PI_DENY=([^']+)'/.exec(command)?.[1] ?? "{}");
-    expect(deny.paths).toContain(webarenaOut);
-    expect(deny.commands).not.toContain(webarenaOut);
-    expect(deny.patterns).toContain("eval_result\\.json");
   });
 });
 
 describe("research/batch.ts sessions of a run", () => {
   const step = { type: "step" };
-  const homeIn = (command: string) => /'WEBHAND_HOME=([^']+)'/.exec(command)?.[1] as string;
   const session = (home: string, stamp: string, ...lines: unknown[]) =>
     write(join(home, "runs", stamp, "hotel_filter.jsonl"), { type: "run_start" }, ...lines);
   const end = (verified: boolean, actions: number) => ({ type: "run_end", status: "done", verified, actions });
@@ -1809,29 +1308,27 @@ describe("research/batch.ts sessions of a run", () => {
     expect(runCleanOf(unchecked)).toBeNull();
   });
 
-  /** A batch whose runs leave one finished session, then what `more` adds at the given herdr command. */
+  /** A batch whose runs leave one finished session, then what `more` adds while the host runs or after the line. */
   async function run(out: string, at: "run" | "close", more: (home: string) => void) {
-    const herdr = fake({});
+    const host = fake({});
     let home = "";
     const deps: Deps = {
-      ...herdr.deps,
-      herdr(call) {
-        const result = herdr.deps.herdr(call);
-        if (call[1] === "run" && call[3].includes("'claude'")) {
-          home = homeIn(call[3]);
-          session(home, "1", step, end(false, 1));
-          if (at === "run") more(home);
-        }
-        // The run's pane closes after its line is written.
-        if (call[1] === "close" && at === "close" && home) {
-          more(home);
-          home = "";
-        }
-        return result;
+      ...host.deps,
+      async acpx(call, run) {
+        home = run.env.WEBHAND_HOME;
+        session(home, "1", step, end(false, 1));
+        if (at === "run") more(home);
+        return host.deps.acpx(call, run);
+      },
+      // After the run's line is written and its leftovers are cleaned.
+      progress() {
+        if (at === "close" && home) more(home);
+        home = "";
+        return "";
       },
     };
     await batch(args(out), deps);
-    return { row: readEvents(join(out, "results.jsonl"))[0], output: herdr.output };
+    return { row: readEvents(join(out, "results.jsonl"))[0], output: host.output };
   }
 
   it("keeps the result of the first run_end and records every session of the task", async () => {
@@ -1865,24 +1362,16 @@ describe("research/batch.ts sessions of a run", () => {
     );
   });
 
-  it("waits past an abandoned session while the host works on, until the host stops", async () => {
+  it("takes the first run_end as the result when the host abandons a session and starts over", async () => {
     const out = tmpPath();
-    const herdr = fake({});
-    let home = "";
-    let polls = 0;
+    const host = fake({});
     const deps: Deps = {
-      ...herdr.deps,
-      herdr(call) {
-        const result = herdr.deps.herdr(call);
-        if (call[1] === "run" && call[3].includes("'claude'")) {
-          home = homeIn(call[3]);
-          session(home, "1", { type: "run_end", status: "abandoned", verified: false, actions: 0 });
-        }
-        if (call[1] !== "get" || !home) return result;
-        // Longer than the minute a run is given to settle after its run_end.
-        if (++polls < 20) return JSON.stringify({ result: { pane: { agent_status: "working" } } });
-        if (polls === 20) session(home, "2", step, end(true, 1));
-        return JSON.stringify({ result: { pane: { agent_status: "idle" } } });
+      ...host.deps,
+      async acpx(call, run) {
+        const home = run.env.WEBHAND_HOME;
+        session(home, "1", { type: "run_end", status: "abandoned", verified: false, actions: 0 });
+        session(home, "2", step, end(true, 1));
+        return host.deps.acpx(call, run);
       },
     };
     await batch(args(out), deps);
@@ -1909,16 +1398,13 @@ describe("research/batch.ts sessions of a run", () => {
 
   it("gives each repeated run the sessions of its own home", async () => {
     const out = tmpPath();
-    const herdr = fake({ hotel_filter: true });
+    const host = fake({ hotel_filter: true });
     let runs = 0;
     const deps: Deps = {
-      ...herdr.deps,
-      herdr(call) {
-        const result = herdr.deps.herdr(call);
-        if (call[1] === "run" && call[3].includes("'claude'") && ++runs === 2) {
-          session(homeIn(call[3]), "z", end(true, 1));
-        }
-        return result;
+      ...host.deps,
+      async acpx(call, run) {
+        if (++runs === 2) session(run.env.WEBHAND_HOME, "z", end(true, 1));
+        return host.deps.acpx(call, run);
       },
     };
     await batch(args(out, "--repeat", "2", "--parallel", "1"), deps);
@@ -1927,7 +1413,7 @@ describe("research/batch.ts sessions of a run", () => {
       [join(rows[0].home, "runs", "now", "hotel_filter.jsonl")],
       [join(rows[1].home, "runs", "now", "hotel_filter.jsonl"), join(rows[1].home, "runs", "z", "hotel_filter.jsonl")],
     ]);
-    expect(herdr.output.join("\n")).toContain("MULTI_SESSION 1/2");
+    expect(host.output.join("\n")).toContain("MULTI_SESSION 1/2");
   });
 
   it.each(["run", "close"] as const)(
@@ -1996,139 +1482,172 @@ describe("research/batch.ts sessions of a run", () => {
   });
 });
 
-describe("research/batch.ts opencode sessions left running", () => {
-  const argv = (out: string) => ["--tasks", "hotel_filter", "--agent", "opencode", "--out", out];
-  const left = (db: string, id: string, suspended: number | null, parent: string | null = null) =>
-    sqlite(
-      db,
-      `INSERT INTO session_v2 (id, parent_id, project_id, slug, directory, version, time_created, time_updated,
-        time_suspended) VALUES ('${id}', ${parent ? `'${parent}'` : "NULL"}, 'p', 's', '/repo', '2.4.3', 1, 1, ${suspended});`,
+describe("research/batch/acpx.ts", () => {
+  it("drops the account line, whose email and organization name the login, and masks any other email", () => {
+    const [auth, other] = acpxLog("a")
+      .slice(1, 2)
+      .concat(['{"text":"write to me@example.com or you@corp.example.org"}']);
+    expect(redactLine(auth)).toBeNull();
+    expect(redactLine(other)).toBe('{"text":"write to [email] or [email]"}');
+    expect(redactLine('{"id":1}')).toBe('{"id":1}');
+    // A key that a host prints is masked; a short word that starts like one is not.
+    const key = `sk-ant-${"a1B2".repeat(8)}`;
+    expect(redactLine(`{"text":"key ${key} and AIza${"x9".repeat(20)}"}`)).toBe('{"text":"key [key] and [key]"}');
+    expect(redactLine('{"text":"sk-short and task-list-item"}')).toBe('{"text":"sk-short and task-list-item"}');
+    // A package and its version are not an address.
+    expect(redactLine(`run ${CLAUDE_ADAPTER} and x@1.2.3-beta`)).toBe(`run ${CLAUDE_ADAPTER} and x@1.2.3-beta`);
+  });
+
+  it("reads the session, the stop reason, the usage and the last message of a log", () => {
+    const file = join(tmpPath(), "log.ndjson");
+    write(file, ...acpxLog("Which one?"), "{ half a line");
+    expect(readAcpxLog(file)).toEqual({
+      sessionId: "acp-1",
+      stopReason: "end_turn",
+      usage: { inputTokens: 2, outputTokens: 9, cachedReadTokens: 20, cachedWriteTokens: 5, totalTokens: 36 },
+      error: null,
+      lastText: "Which one?",
+    });
+    expect(readAcpxLog(join(tmpPath(), "missing"))).toMatchObject({ sessionId: null, usage: null, lastText: "" });
+  });
+
+  it("reads acpx's own error, and no usage when the host reports none", () => {
+    const file = join(tmpPath(), "log.ndjson");
+    write(
+      file,
+      { id: 3, result: { stopReason: "end_turn" } },
+      { error: { code: -32070, message: "Timed out after 3000ms", data: { acpxCode: "TIMEOUT" } } },
     );
-  const started = (out: string, ...ids: string[]) =>
-    write(join(out, "started.jsonl"), ...ids.map((id) => ({ session_id: id, task: "hotel_filter", home: "h" })));
-  const warned = (output: string[]) => output.filter((line) => line.includes("still marked as running"));
-
-  /** A batch on a DIR that an earlier batch left `ids` in, with no result line. */
-  async function again(ids: string[], rows: (db: string) => void) {
-    const out = tmpPath();
-    started(out, ...ids);
-    const herdr = fake({ hotel_filter: true });
-    rows(herdr.deps.opencodeDb);
-    await batch(argv(out), herdr.deps);
-    return { out, herdr };
-  }
-
-  it("records a run's session id before its host is launched", async () => {
-    const out = tmpPath();
-    const herdr = fake({ hotel_filter: true });
-    let atLaunch: unknown[] = [];
-    await batch(argv(out), {
-      ...herdr.deps,
-      herdr(call) {
-        if (call[1] === "run" && call[3].includes("'opencode'")) atLaunch = readEvents(join(out, "started.jsonl"));
-        return herdr.deps.herdr(call);
-      },
+    expect(readAcpxLog(file)).toMatchObject({
+      usage: null,
+      stopReason: "end_turn",
+      error: { code: "TIMEOUT", message: "Timed out after 3000ms" },
     });
-    const [row] = readEvents(join(out, "results.jsonl"));
-    expect(atLaunch).toEqual([{ session_id: row.session_id, task: "hotel_filter", home: row.home }]);
   });
 
-  it("records no session ids for a host that does not resume sessions", async () => {
-    const out = tmpPath();
-    await batch(args(out), fake({ hotel_filter: true }).deps);
-    expect(existsSync(join(out, "started.jsonl"))).toBe(false);
+  it.each([
+    ["Which size?", true],
+    ["どちらにしますか？", true],
+    ["Which size? (a or b?)", true],
+    ["Which size?\n\n", true],
+    ["Done. Which? Nothing.", false],
+    ["", false],
+  ])("tells whether %j ends by asking", (text, asks) => {
+    expect(endsWithQuestion(text)).toBe(asks);
   });
 
-  it("warns of a marked session with no result line, with the command and when not to run it", async () => {
-    const { herdr } = await again(["ses_left", "ses_parent", "ses_idle", "ses_never"], (db) => {
-      left(db, "ses_left", 5);
-      left(db, "ses_parent", null);
-      left(db, "ses_child", 5, "ses_parent");
-      left(db, "ses_idle", null);
-      left(db, "ses_theirs", 5);
+  it("keeps the system, the Jev key and every *_API_KEY of the environment, and no token or session marker", () => {
+    const base = {
+      PATH: "/bin",
+      HOME: "/home/x",
+      LC_ALL: "C",
+      XDG_CONFIG_HOME: "/c",
+      https_proxy: "http://p",
+      TYPESAFE_API_KEY: "jev",
+      ANTHROPIC_API_KEY: "a",
+      ANTHROPIC_AUTH_TOKEN: "t",
+      OPENAI_API_KEY: "o",
+      GEMINI_API_KEY: "g",
+      CODEX_API_KEY: "c",
+      CLOUDFLARE_API_TOKEN: "cf",
+      GITHUB_TOKEN: "gh",
+      CLAUDECODE: "1",
+      CLAUDE_CODE_SESSION_ID: "s",
+      OPENCODE_SESSION_ID: "s",
+      PI_CODING_AGENT: "true",
+    };
+    expect(childEnv(base, { WEBHAND_HOME: "/h" })).toEqual({
+      PATH: "/bin",
+      HOME: "/home/x",
+      LC_ALL: "C",
+      XDG_CONFIG_HOME: "/c",
+      https_proxy: "http://p",
+      TYPESAFE_API_KEY: "jev",
+      ANTHROPIC_API_KEY: "a",
+      OPENAI_API_KEY: "o",
+      GEMINI_API_KEY: "g",
+      CODEX_API_KEY: "c",
+      WEBHAND_HOME: "/h",
     });
-    expect(warned(herdr.output).map((line) => /ses_\w+/.exec(line)?.[0])).toEqual(["ses_left", "ses_parent"]);
-    const text = herdr.output.join("\n");
-    expect(text).toContain("may be running now");
-    expect(text).toContain("Only while the service is running (check with `opencode service status`)");
-    expect(text).toContain("opencode api post /api/session/ses_left/interrupt");
-    expect(text).toContain("While the service is stopped, do not run that command: it starts the service");
-    expect(text).not.toContain("ses_theirs");
-    expect(herdr.calls.flat().join(" ")).not.toContain("interrupt");
   });
 
-  it("does not warn of a marked session that has a result line", async () => {
-    const out = tmpPath();
-    const herdr = fake({ hotel_filter: true });
-    await batch(argv(out), herdr.deps);
-    const [row] = readEvents(join(out, "results.jsonl"));
-    left(herdr.deps.opencodeDb, row.session_id, 5);
-    await batch(argv(out), herdr.deps);
-    expect(warned(herdr.output)).toEqual([]);
+  it("builds the deny rules of the guard, and a lighter profile unless full", () => {
+    const guard = {
+      files: ["/data/set.json"],
+      folders: ["/runs"],
+      commandFolders: [],
+      commands: [{ regex: "eval_result\\.json", glob: "eval_result.json" }],
+    };
+    expect(claudeSettings({ A: "1" }, guard, false)).toMatchObject({
+      env: { A: "1" },
+      permissions: { deny: ["Read(//data/set.json)", "Read(//runs/**)", "Bash(*eval_result.json*)"] },
+      disableBundledSkills: true,
+    });
+    expect(claudeSettings({}, null, true)).not.toHaveProperty("permissions");
+    expect(claudeSettings({}, null, true)).not.toHaveProperty("disableBundledSkills");
   });
 
-  it("says so when the database cannot be read", async () => {
-    const { herdr } = await again(["ses_left"], (db) => rmSync(db));
-    expect(herdr.output.join("\n")).toContain("WARNING: could not check 1 started session(s)");
-    expect(warned(herdr.output)).toEqual([]);
+  it("makes a working directory from a copy of the checkout, with its skills, without its instruction files", () => {
+    const repo = tmpPath();
+    write(join(repo, "research", "webhand.ts"), "x");
+    write(join(repo, ".claude", "skills", "one", "SKILL.md"), "s");
+    write(join(repo, ".claude", "settings.local.json"), "{}");
+    write(join(repo, ".agents", "skills", "one", "SKILL.md"), "s");
+    write(join(repo, "AGENTS.md"), "rules");
+    write(join(repo, "CLAUDE.md"), "rules");
+    write(join(repo, "tests", "a.test.ts"), "t");
+    write(join(repo, "state", "secret.json"), "x");
+    write(join(repo, "node_modules", "pkg", "index.js"), "m");
+    const run = makeRunDir(repo, { claudeMdExcludes: [] });
+    try {
+      const has = (name: string) => existsSync(join(run.dir, name));
+      expect(has("research/webhand.ts")).toBe(true);
+      expect(has(".claude/skills/one/SKILL.md")).toBe(true);
+      expect(has(".agents/skills/one/SKILL.md")).toBe(true);
+      expect(has("node_modules/pkg/index.js")).toBe(true);
+      for (const gone of ["AGENTS.md", "CLAUDE.md", "tests", "state", ".claude/settings.local.json"])
+        expect(has(gone)).toBe(false);
+      expect(JSON.parse(readFileSync(join(run.dir, ".claude", "settings.json"), "utf8"))).toEqual({
+        claudeMdExcludes: [],
+      });
+    } finally {
+      run.remove();
+    }
+    expect(existsSync(run.dir)).toBe(false);
+    // The checkout, which node_modules was linked from, is whole.
+    expect(existsSync(join(repo, "node_modules", "pkg", "index.js"))).toBe(true);
   });
 
-  it("does not query an id that is not of the form the batch writes", async () => {
-    const { herdr } = await again(["x' OR '1'='1"], (db) => left(db, "ses_theirs", 5));
-    expect(herdr.output.join("\n")).not.toContain("WARNING");
-  });
-});
-
-describe("research/batch/agents/opencode-hangup.ts", () => {
-  const wrapper = resolve("research/batch/agents/opencode-hangup.ts");
-  /** A host that writes its pid, then each signal it gets; on SIGINT it ends with `code`, or goes on when null. */
-  const HOST = `const { appendFileSync } = require("node:fs");
-const [log, code] = process.argv.slice(1);
-const note = (what) => appendFileSync(log, what + "\\n");
-for (const signal of ["SIGINT", "SIGHUP"])
-  process.on(signal, () => { note(signal); if (signal === "SIGINT" && code !== "null") setTimeout(() => process.exit(+code), 200); });
-setInterval(() => {}, 1000);
-note(String(process.pid));`;
-
-  async function until(check: () => boolean) {
-    for (let n = 0; n < 200 && !check(); n++) await new Promise((done) => setTimeout(done, 50));
-    expect(check()).toBe(true);
-  }
-
-  async function wrapped(code: number | null) {
-    const log = join(tmpPath(), "host.log");
-    const env = { ...process.env, WEBHAND_HANGUP_GRACE_S: "1", WEBHAND_HANGUP_KILL_S: "1" };
-    const child = spawn(process.execPath, [wrapper, process.execPath, "-e", HOST, log, String(code)], { env });
-    const exit = new Promise<number | null>((done) => child.on("exit", done));
-    const lines = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
-    await until(() => lines().length === 1);
-    const host = Number(lines()[0]);
-    return { child, exit, host, got: () => lines().slice(1) };
-  }
-
-  it("passes the signals of a closing pane on as one SIGINT and ends with the host's code", async () => {
-    const run = await wrapped(130);
-    for (const signal of ["SIGHUP", "SIGHUP", "SIGINT", "SIGTERM"] as const) run.child.kill(signal);
-    expect(await run.exit).toBe(130);
-    expect(run.got()).toEqual(["SIGINT"]);
+  it("makes no settings file for a host that does not read one", () => {
+    const repo = tmpPath();
+    write(join(repo, "package.json"), "{}");
+    const run = makeRunDir(repo, null);
+    try {
+      expect(existsSync(join(run.dir, ".claude", "settings.json"))).toBe(false);
+    } finally {
+      run.remove();
+    }
   });
 
-  it("sends no second SIGINT when the wrapper is killed after it has passed one on", async () => {
-    const run = await wrapped(null);
-    run.child.kill("SIGHUP");
-    await until(() => run.got().includes("SIGINT"));
-    run.child.kill("SIGKILL");
-    await until(() => !processAlive(run.host));
-    expect(run.got()).toEqual(["SIGINT"]);
-  }, 20_000);
+  it("names exit 3 as acpx's time limit and puts the run's limit in seconds on the command line", () => {
+    expect(EXIT.timeout).toBe(3);
+    expect(acpxArgs(["codex"], null, "/p x", "/cwd")).toEqual([
+      "--approve-all",
+      "--format",
+      "json",
+      "--timeout",
+      String(LIMIT_S),
+      "--cwd",
+      "/cwd",
+      "codex",
+      "exec",
+      "/p x",
+    ]);
+  });
 
-  it("interrupts, then kills, a host whose wrapper was killed", async () => {
-    const run = await wrapped(null);
-    run.child.kill("SIGKILL");
-    await until(() => run.got().includes("SIGINT"));
-    await until(() => !processAlive(run.host));
-    expect(run.got()).toEqual(["SIGINT"]);
-  }, 20_000);
+  it("sums the usage the runs reported, key by key, and skips the runs that reported none", () => {
+    expect(totalUsage([{ usage: { a: 1, b: 2 } }, { usage: null }, { usage: { a: 3 } }, {}])).toEqual({ a: 4, b: 2 });
+  });
 });
 
 describe("detectCallerAgent", () => {
@@ -2211,32 +1730,158 @@ describe("detectCallerAgent", () => {
   });
 });
 
-describe("pi WebArena guard", () => {
-  it("blocks answer files and other runs, but allows the run's own --out-dir command", () => {
-    vi.stubEnv(
-      "WEBHAND_PI_DENY",
-      JSON.stringify({
-        paths: ["/repo/state", "/home/u/.webhand/runs", "/out"],
-        commands: ["/repo/state", "/home/u/.webhand/runs"],
-        patterns: ["webarena-verified.*\\.json", "eval_result\\.json"],
-      }),
-    );
-    type Handler = (event: { toolName: string; input: Record<string, unknown> }) => unknown;
-    let handler: Handler = () => undefined;
-    piDeny({
-      on: (_event, fn) => {
-        handler = fn;
+describe("research/batch/acpx.ts run directories", () => {
+  it("does not copy .env files, in any folder", () => {
+    const repo = tmpPath();
+    write(join(repo, "package.json"), "{}");
+    write(join(repo, ".env"), "SECRET=1");
+    write(join(repo, ".env.local"), "SECRET=2");
+    write(join(repo, "research", ".env"), "SECRET=3");
+    const run = makeRunDir(repo, null);
+    try {
+      expect(existsSync(join(run.dir, "package.json"))).toBe(true);
+      for (const name of [".env", ".env.local", "research/.env"]) expect(existsSync(join(run.dir, name))).toBe(false);
+    } finally {
+      run.remove();
+    }
+  });
+
+  it("removes a directory it could not fill, and every live one when the batch stops", () => {
+    const before = readdirSyncTmp();
+    expect(() => makeRunDir(join(tmpPath(), "missing"), null)).toThrow();
+    expect(readdirSyncTmp()).toEqual(before);
+    const one = makeRunDir(tmpPath(), null);
+    const two = makeRunDir(tmpPath(), null);
+    removeLiveRunDirs();
+    expect([one.dir, two.dir].map((dir) => existsSync(dir))).toEqual([false, false]);
+  });
+
+  it("warms the pinned adapter once, and asks the host's version once for the batch", async () => {
+    const host = fake({ hotel_filter: true });
+    let versions = 0;
+    await batch(["--tasks", "hotel_filter", "--agent", "agy", "--out", tmpPath(), "--repeat", "3"], {
+      ...host.deps,
+      hostVersion: () => {
+        versions++;
+        return "1";
       },
     });
-    const call = (input: Record<string, unknown>) => handler({ toolName: "bash", input });
+    expect(versions).toBe(1);
+    expect(host.warmed).toEqual([]);
+    const claude = fake({ hotel_filter: true });
+    await batch(args(tmpPath()), claude.deps);
+    expect(claude.warmed).toEqual([`npx -y ${CLAUDE_ADAPTER}`]);
+  });
+
+  it("is kept from starting acpx by the test setup", () => {
+    expect(() => defaults.acpx([], { cwd: "/", env: {}, log: "/x", limitMs: 1 })).toThrow("Tests never start acpx");
+    expect(() => defaults.acpxVersion()).toThrow("Tests never start acpx");
+  });
+});
+
+const readdirSyncTmp = () =>
+  readdirSync(tmpdir())
+    .filter((name) => name.startsWith("webhand-run-"))
+    .sort();
+
+describe("research/batch/acpx-run.ts", () => {
+  const read = (file: string) => readFileSync(file, "utf8");
+
+  it("keeps a character and a line that a chunk splits, and writes the last line without a newline", async () => {
+    const file = join(tmpPath(), "log");
+    const writer = redactedWriter(file);
+    const bytes = Buffer.from('{"t":"日本語"}\n{"t":"me@example.com"}\n{"last":1}');
+    // Cut inside the three bytes of 日 and inside the second line.
+    writer.write(bytes.subarray(0, 8));
+    writer.write(bytes.subarray(8, 25));
+    writer.write(bytes.subarray(25));
+    await writer.end();
+    expect(read(file)).toBe('{"t":"日本語"}\n{"t":"[email]"}\n{"last":1}\n');
+  });
+
+  it("drops the account line and starts the file again for each run", async () => {
+    const file = join(tmpPath(), "log");
+    write(file, "an earlier run");
+    const writer = redactedWriter(file);
+    writer.write('{"method":"_auth/status_update"}\n{"id":1}\n');
+    await writer.end();
+    expect(read(file)).toBe('{"id":1}\n');
+  });
+
+  /** A child that the test ends by hand; `kills` are the signals sent to its group. */
+  function fakeChild() {
+    const child = Object.assign(new EventEmitter(), {
+      pid: 4242,
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+    });
+    return child;
+  }
+
+  it("writes stdout and stderr to the log and its sibling, and returns the exit code", async () => {
+    const child = fakeChild();
+    const file = join(tmpPath(), "log");
+    const spawned: unknown[] = [];
+    const done = runAcpx(["exec"], { cwd: "/", env: { A: "1" }, log: file, limitMs: 60_000 }, ((...call: unknown[]) => {
+      spawned.push(call);
+      return child;
+    }) as never);
+    child.stdout.emit("data", Buffer.from('{"id":1}\n'));
+    child.stderr.emit("data", Buffer.from("warn me@example.com\n"));
+    child.emit("close", 3);
+    expect(await done).toEqual({ code: 3, killed: false });
+    expect(read(file)).toBe('{"id":1}\n');
+    expect(read(`${file}.stderr`)).toBe("warn [email]\n");
+    // Its own process group.
+    expect((spawned[0] as unknown[])[2]).toMatchObject({ detached: true, cwd: "/", env: { A: "1" } });
+  });
+
+  it("reports a process that did not start", async () => {
+    const child = fakeChild();
+    const done = runAcpx(
+      [],
+      { cwd: "/", env: {}, log: join(tmpPath(), "log"), limitMs: 60_000 },
+      (() => child) as never,
+    );
+    child.emit("error", new Error("spawn npx ENOENT"));
+    expect(await done).toEqual({ code: null, killed: false, error: "spawn npx ENOENT" });
+  });
+
+  it("stops the whole process group after the limit: SIGTERM, then SIGKILL, and answers when the child has closed", async () => {
+    vi.useFakeTimers();
     try {
-      expect(call({ path: "/out/0/webhand.jsonl" })).toMatchObject({ block: true });
-      expect(call({ path: "/repo/state/session.json" })).toMatchObject({ block: true });
-      expect(call({ command: "node research/webhand.ts x --out-dir /out" })).toBeUndefined();
-      expect(call({ command: "cat /home/u/.webhand/runs/r/x.jsonl" })).toMatchObject({ block: true });
-      expect(call({ command: "cat webarena-verified_0.json" })).toMatchObject({ block: true });
+      const child = fakeChild();
+      const kill = vi.spyOn(process, "kill").mockImplementation(() => true);
+      const done = runAcpx(
+        [],
+        { cwd: "/", env: {}, log: join(tmpPath(), "log"), limitMs: 1000 },
+        (() => child) as never,
+      );
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(kill).toHaveBeenCalledWith(-4242, "SIGTERM");
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(kill).toHaveBeenCalledWith(-4242, "SIGKILL");
+      child.emit("close", null);
+      expect(await done).toEqual({ code: null, killed: true });
     } finally {
-      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends no SIGKILL once the child has closed, and ignores a group that is gone", () => {
+    vi.useFakeTimers();
+    try {
+      const sent: string[] = [];
+      const kill = ((_pid: number, name: string) => {
+        sent.push(name);
+        throw new Error("ESRCH");
+      }) as never;
+      const cancel = stopGroup({ pid: 7 } as never, kill);
+      cancel();
+      vi.advanceTimersByTime(20_000);
+      expect(sent).toEqual(["SIGTERM"]);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

@@ -2,7 +2,7 @@
  * Shows research runs' progress while they run, from another terminal. Not shipped: run it from the research
  * repository as `node research/progress.ts [options]` (see USAGE). With none of the options that name runs (--tasks,
  * the counts, --since, --dir, --events, --log) it is the machine's dashboard of all batches (progress/dashboard.ts),
- * which research/batch.ts opens in a tab of its own when none runs.
+ * which research/batch.ts prints per run.
  *
  * It only reads what webhand already writes:
  *   WEBHAND_HOME/state/session[-ID].json  an open session: its task, attempt, start time, log path, browser pid

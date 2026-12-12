@@ -1,6 +1,7 @@
 /** Infers the host agent a batch was started from. */
 
 import { execFileSync } from "node:child_process";
+import { DEFAULT_AGENT, detectable } from "./agents/index.ts";
 import type { AgentName, ProcessInfo } from "./types.ts";
 
 const MAX_ANCESTOR_DEPTH = 10;
@@ -25,10 +26,8 @@ export function detectCallerAgent(
   readProcess: (pid: number) => ProcessInfo | null = readProcessPs,
   startPid: number = process.pid,
 ): AgentName {
-  if (env.ANTIGRAVITY_SOURCE_METADATA) return "agy";
-  if (env.CLAUDE_CODE_SESSION_ID || env.CLAUDECODE) return "claude";
-  if (env.OPENCODE || env.OPENCODE_SESSION_ID) return "opencode";
-  if (env.PI_CODING_AGENT === "true" || env.AI_AGENT === "pi") return "pi";
+  const hosts = detectable();
+  for (const host of hosts) if (host.detect?.env(env)) return host.name;
 
   const visited = new Set<number>();
   let pid = startPid;
@@ -42,14 +41,11 @@ export function detectCallerAgent(
     }
     if (!info) break;
     const comm = info.comm.trim();
-    if (/^(?:agy(?:\..*)?|antigravity(?:-.*)?)$/.test(comm)) return "agy";
-    if (/^claude(?:-.*)?$/.test(comm)) return "claude";
-    if (/^opencode(?:-.*)?$/.test(comm)) return "opencode";
-    if (/^pi(?:-.*)?$/.test(comm)) return "pi";
+    for (const host of hosts) if (host.detect?.process.test(comm)) return host.name;
     if (!Number.isInteger(info.ppid) || info.ppid <= 1 || info.ppid === pid) break;
     pid = info.ppid;
   }
 
-  if (env.ANTIGRAVITY_AGENTAPI_EXE) return "agy";
-  return "claude";
+  for (const host of hosts) if (host.detect?.lateEnv?.(env)) return host.name;
+  return DEFAULT_AGENT;
 }

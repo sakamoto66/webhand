@@ -1,125 +1,119 @@
-# 一括検証の前提（Claude Code と agy 対応）
+# 一括検証の前提（acpx 経由）
 
-`research/batch.ts` で `tasks/` の研究タスクを一括実行するときの前提と、Claude Code・agy（Antigravity CLI）で同じ検証をするための仕様・制約をまとめる。使い方は [DEVELOPMENT.ja.md](../../DEVELOPMENT.ja.md)、規則の正は [AGENTS.md](../../AGENTS.md)。
+`research/batch.ts` で `tasks/` の研究タスクを一括実行するときの前提と、ホストエージェント（claude・codex・agy・opencode・pi）を **acpx** で起動して同じ検証をするための仕様・制約をまとめる。使い方は [DEVELOPMENT.ja.md](../../DEVELOPMENT.ja.md)、規則の正は [AGENTS.md](../../AGENTS.md)。
 
-2026-11-29 時点。Claude Code の実現方法（§2）は 2026-11-26（コミット `12d5dcf` 時点）の試走をベースとしている（並列実行・WebArena・自動回答・commit 照合と未コミット変更の拒否は、その後の追加で未試走）。**agy 対応（§3）は今回の調査結果、`research/batch.ts` の `--agent agy` 実装、および `hotel_filter` の最小実セッション試走 2 回（1 回目 `8a25c69`・sandbox 起因で `verified: false`、2 回目 `bfe1448`・`always-proceed` で `verified: true`）を反映した。**
+2026-12-12 時点。acpx 0.24.0 の実機調査（claude・agy・opencode）をもとにした仕様で、実装後の実機確認は §4 の未確認項目に残す。2026-11 までの端末ペイン経由の実行（対話 CLI の起動、`research/auto-answer.ts`、`blocked`）は廃止した。その `results.jsonl` とは項目が非互換なので、比較せず新しい `--out` を使う。
 
 ## 1. どのエージェントでも共通の前提
-
-「現状」は `batch.ts`（Claude Code 向け）が満たしている度合い。
 
 | 前提 | 現状 |
 | --- | --- |
 | 成功は `verify()` のみ（`DONE`・`status` は申告） | 満たす。`VERIFIED` は記録されたタスクセッションのいずれかで `verify()` が成功した run を数える。`RUN_CLEAN` はすべてのセッションが `done` かつ `verify()` 成功の場合だけ数える |
-| 1 タスク 1 新規セッション | **複数セッションを記録する**。タスク達成とセッション全体の健全性を分け、追加セッションの成功で最初の結果行を上書きしない。並列数は `--parallel`（既定 3、上限 3）、`--serial` のタスクは最後に 1 件ずつ。batch はマシンで起動順に1つずつ実行する（限界は DEVELOPMENT.ja.md）。並列数は行にないので、比較する回ではそろえる |
-| `session: new`（使い捨てプロファイル） | 起動文で指定。実際の値（ログの `run_start.session`）は batch が照合しない |
-| 質問・権限確認の扱い | AskUserQuestion には固定文を自動回答する（`research/auto-answer.ts`、行の `auto_answers`）。権限確認と文章での質問には回答しない。ただし権限モード auto では判定器がツール呼び出しを許可・拒否し、研究スキルの `allowed-tools` は一部を事前許可する |
-| 失敗も記録し、自動再試行しない | 時間切れ・起動失敗も 1 行になる。ただし batch 自体が中断された実行は行が残らず、再実行でやり直される（セッション内の再計画は webhand の試行上限に従う） |
-| 変える変数は 1 つ。条件が違う回は比較しない | **commit と agent 混在だけ強制**。DIR に HEAD と違う commit の行や異種 `agent` の行があれば停止し、開始時と各実行の直前に未コミット変更・未追跡ファイル（git の無視対象を除く）があるか、実行の間に HEAD が動いても停止する。再実行で飛ばす判定は `agent`・`task`・`n`・`profile`・`model` で、版や環境変数が違っても同じ DIR の行を流用するので、条件を変えたら新しい `--out` を使う |
-| 直接呼び出し（`claude -p`・`codex exec`・`agy -p` など）と各社 API キー・SDK を使わない | 満たす。対話の CLI を端末で起動する |
-| ユーザー環境の差を持ち込まない（指示ファイル・hook・プラグイン・ユーザースキル・自動メモリ・MCP を読み込まず、`AGENTS.md` は読む） | **一部**。管理設定、ログイン、リポジトリより上のフォルダの `CLAUDE.md` / `AGENTS.md`、ペインが引き継ぐ環境変数（`TYPESAFE_MODEL`・`WEBHAND_*` など）、端末の Chrome は残る。リポジトリ内の設定（プロジェクトの設定・スキル、`.webhand/runbooks`）は条件の一部で、読まれる |
+| 1 タスク 1 新規セッション | **複数セッションを記録する**。タスク達成とセッション全体の健全性を分け、追加セッションの成功で最初の結果行を上書きしない。並列数は `--parallel`（既定 3、上限 3、子プロセス）、`--serial` のタスクは最後に 1 件ずつ。batch はマシンで起動順に1つずつ実行する（限界は DEVELOPMENT.ja.md）。並列数は行にないので、比較する回ではそろえる |
+| `session: new`（使い捨てプロファイル） | 起動文で指定。実際の値（ログの `run_start.session`）は batch が照合しない。acpx は `exec`（保存セッションを作らない1ターン）で起動する |
+| 質問・権限確認の扱い | 権限は `--approve-all` で全許可。質問に答える仕組みはない（固定文を送る追加ターンも実装しない）。`run_end` がなく、`end_turn` で止まり、最後の発言が `?` か `？` で終わる実行は `needs_input`（コードの判定。実機で質問を起こしていない）とし、成功に数えない。判定は `run_end` の有無で足り、最終判断は `verify()` |
+| 失敗も記録し、自動再試行しない | 時間切れ（acpx の終了コード 3、または上限の 2 分後に batch が kill）・起動失敗も 1 行になる。ただし batch 自体が中断された実行は行が残らず、再実行でやり直される（セッション内の再計画は webhand の試行上限に従う） |
+| 変える変数は 1 つ。条件が違う回は比較しない | **commit と agent 混在だけ強制**。DIR に HEAD と違う commit の行や異種 `agent` の行があれば停止し、開始時と各実行の直前に未コミット変更・未追跡ファイル（git の無視対象を除く）があるか、実行の間に HEAD が動いても停止する。再実行で飛ばす判定は `agent`・`task`・`n`・`profile`・`model` で（acpx では `profile` の lean は「同梱スキル無効」だけで、旧と同じ意味ではない）、版や環境変数が違っても同じ DIR の行を流用するので、条件を変えたら新しい `--out` を使う |
+| webhand 自身のコードが直接呼び出し（`claude -p`・`codex exec`・`agy -p` など）と各社 SDK を使わない | **研究検証に限り acpx 経由を許可**（AGENTS.md）。ホストの認証方式（ログインか API キーか）は AI ツール側に一任し、webhand は制御・検査・記録しない。子の環境は許可リスト方式（`*_API_KEY` 系は AI ツールが環境変数のキーで接続できるよう通す。ライセンスキー・トークン・呼び出し元のセッション印は渡さない。`TYPESAFE_API_KEY`・各ホストの設定フォルダ・プロキシ・システム変数は渡す）。配布する CLI とスキルは対象外 |
+| ユーザー環境の差を持ち込まない | **エージェントごとに一部**。acpx のオプションと環境変数で可能な範囲だけ分け、残りは行の `isolation` に記録する（§2） |
 | 項目を記録する | **一部**。下の表 |
-| タスクのソースを読ませない | **指示のみ**（WebArena はデータセット・設定・実行記録の `Read` を拒否する設定を渡すが、実セッションで未確認）。研究スキルが `tasks/` を開くな・一覧するなと書くが、機械的な拒否は batch にもリポジトリの設定にも見当たらず、読んだかの検査もない |
+| タスクのソースを読ませない | **ガード付きタスク（WebArena など）は claude・codex・agy・opencode・pi で機械的に拒否**。claude は実行 cwd の `.claude/settings.json` の `permissions.deny`（`--approve-all` 付きでも `Read` と `Bash(cat 期待値ファイル)` が拒否されることを実機で確認）、agy は実行 cwd の `.agents/hooks.json` の PreToolUse フック、opencode は実行 cwd の `opencode.json` の `permission`、pi は拡張（`PI_ACP_PI_COMMAND` 経由の `-e`）、codex は `CODEX_CONFIG` の PreToolUse フック（OS サンドボックスではなくフックで拒否。サンドボックスは使えない：§3）。強制の仕組みと実機確認の範囲は §3 の「guard」。guard を実装していないホストを加えたときは、ガード付きタスクの開始時に `WARNING: <agent> cannot enforce the guard` を出す。`tasks/` のタスクには guard がない。実行 cwd はチェックアウトのコピー（`tests`・`docs`・`.git` などは含めないが、`tasks/` と `research/` は含む）なので、`verify()` を含むソースが cwd に残る。研究スキルの指示で読まないようにしているだけで、読んだかの検査もない |
 
 ### 記録する項目
 
-`DIR/results.jsonl` の 1 行と、行の `log` が指す実行ログに分かれる。`log` とトップレベルの結果フィールドは、結果行を書いたセッションをそのまま保持する。`tasks/` の行は全セッションを `sessions`、実行の場所を `home` に持つ。論理タスクの`VERIFIED`はトップレベルまたはいずれかの記録セッションで`verify()`が成功したかを示す。`RUN_CLEAN`は全セッションで`run_end`・`status=done`・`verified=true`を要求し、未達のタスクは`RUN_NOT_CLEAN`、セッション記録が読めないrunは`RUN_CLEAN_UNCHECKED`に分ける。生ログとトップレベルの結果は変更せず、`MULTI_SESSION n/N`と後からの読み直し（`research/batch-sessions.ts`）は[DEVELOPMENT.ja.md](../../DEVELOPMENT.ja.md)を参照。
+`DIR/results.jsonl` の 1 行と、行の `log` が指す実行ログに分かれる。`log` とトップレベルの結果フィールドは、結果行を書いたセッションをそのまま保持する。`tasks/` の行は全セッションを `sessions`、実行の場所を `home` に持つ。論理タスクの `VERIFIED` はトップレベルまたはいずれかの記録セッションで `verify()` が成功したかを示す。`RUN_CLEAN` は全セッションで `run_end`・`status=done`・`verified=true` を要求し、未達のタスクは `RUN_NOT_CLEAN`、セッション記録が読めない run は `RUN_CLEAN_UNCHECKED` に分ける。生ログとトップレベルの結果は変更せず、`MULTI_SESSION n/N` と後からの読み直し（`research/batch-sessions.ts`）は [DEVELOPMENT.ja.md](../../DEVELOPMENT.ja.md) を参照。
 
 | 項目 | 場所と注意 |
 | --- | --- |
 | 結果 | `verified`、`attempts`（`run_end` がなければ null） |
-| 時間 | `duration_ms`。タブ作成から、`run_end` 後の応答待ち（最大 60 秒）の終わりまで。5 秒間隔の確認 |
-| ホストのトークン | `tokens`。取れなければ null。Claude Code は 4 区分（`input_tokens`・`output_tokens`・`cache_creation_input_tokens`・`cache_read_input_tokens`）、agy は 3 区分（`input_tokens`・`output_tokens`・`cache_read_tokens`、`cache_creation_input_tokens` は存在せず 0 埋めしない）で、両者は比較しない。Jev の分は実行ログの `run_end.providers` |
-| 構成・モデル | `agent`（`claude` / `agy`、未指定時は呼び出し元から自動判定: Antigravity → `agy`、Claude Code → `claude`、通常端末 → `claude`）、`profile`（lean / full、agy は full のみ）、`model`。`model` は `[--model MODEL]` の指定値（省略時の既定は `claude`: `haiku`、`agy`: `gemini-4-hydrogen-medium`）で、実際に応答したモデルではない |
+| 時間 | `duration_ms`。acpx の起動から終了まで。順番待ちは含まない。上限は acpx の `--timeout` 20 分で、batch は 2 分後に kill する |
+| ホストのトークン | `usage`（acpx の `--format json` の終端 `result.usage` をそのまま。取れなければ null。`USAGE` 行に合計と取れなかった run 数）。claude は `inputTokens`・`outputTokens`・`cachedReadTokens`・`cachedWriteTokens`、agy と opencode は `inputTokens`・`outputTokens`・`thoughtTokens`（cache は 0 固定に見える）。区分がエージェントで違うので比較しない。codex・pi は未確認。Jev の分は実行ログの `run_end.providers` |
+| 構成・モデル | `agent`（`claude` / `codex` / `agy` / `opencode` / `pi`）、`profile`、`model`。`model` は `[--model MODEL]` の指定値で、実際に応答したモデルではない |
+| acpx | `acpx_version`（`research/batch/acpx.ts` の `ACPX_VERSION`＝0.24.0、開始時に `--version` で照合）、`adapter`・`adapter_pinned`（claude は 0.95.0、codex は `@agentclientprotocol/codex-acp@1.13.1` に固定、pi は範囲指定のまま。codex の固定は `--agent "npx -y …@1.13.1"` で実機確認）、`agent_launch`、`agent_version`（agy・opencode のみ）、`agent_confirmed`（batch でタスクを実行した実績があるホストだけ true）、`exit_code`（0・1・2・3=時間切れ・5=権限拒否・130）、`stop_reason`、`acp_session_id`、`acpx_log`（`DIR/acpx/TASK-N.ndjson`）、`acpx_error` |
+| 分離 | `isolation` = `{applied, not_applied}`（§2）。エージェントごとに異なる |
 | commit | `commit`（HEAD）。起動直前は未コミット変更なし。実行中の変更は行になく、ログの `run_start.git.dirty` |
-| 版 | `agent_version`（`claude` 時は `claude_version` も後方互換で併記）と `batch_node_version` は **batch プロセス側**の値。ペイン内の CLI・Node と同じとは限らない。Chrome の版は行になく、ログの `run_start.chrome` |
+| 版 | Chrome の版は行になく、ログの `run_start.chrome`。`batch_node_version` は batch プロセスの Node |
 | Jev のモデル | 行になく、ログの `call` の `model`（応答にあればその値）。既定の指定は `jev-latest` で固定されない |
-| 終了理由 | `end_reason`（`run_end`・`needs_input`・`timeout`・`herdr_error`・`launch_failed`）、`error` |
-| 停止の有無 | `blocked`。5 秒間隔で herdr の状態を見るため、短い停止は漏れ得る |
+| 終了理由 | `end_reason`（`run_end`・`timeout`・`interrupted`・`permission_denied`・`acpx_error`・`needs_input`・`no_run_end`・`launch_failed`）、`error`。`run_end` があれば終了コードが非 0 でも `run_end` |
 
-起動前に失敗した行や `run_end` がない行は `log` が null で、ログ側の項目は取れないことがある。
+起動前に失敗した行や `run_end` がない行は `log` が null で、ログ側の項目は取れないことがある。`blocked`・`tokens`・`auto_answers`・`session_id`・`restarts`・`claude_version`・`opencode_version`・`launch` は廃止した（権限は全許可、質問は `needs_input`）。
 
-## 2. Claude Code での実現方法
+acpx の `--format json` の出力には、claude のアカウントのメールアドレスと組織名（`_auth/status_update`）が出る。保存・共有する前に除去し、`runs/` など git の無視対象に置く。コミットしない。
 
-確認の欄: **試走** = CC 2.1.332・Claude Sonnet 5.5 の `hotel_filter`。1 回の試走は lean と full 各 1 実行で、`5ed9b5a`・`825cf59`・`12d5dcf` の 3 回（条件が違い、回の間は比較できない）。**静的** = CC 2.1.332 の実体を読んだ確認。**コード** = `batch.ts` が渡していることだけ（テストは偽の herdr）。
+## 2. acpx での起動と分離
+
+実行は `acpx --approve-all --format json --timeout <秒> --cwd <dir> <agent> exec "<起動文>"`。各実行の標準出力は `--out` 配下の実行ごとのログファイルに保存し、進捗は端末の表（`research/progress.ts`）に出す。
 
 | 目的 | 指定・方法 | 確認 |
 | --- | --- | --- |
-| ユーザー・ローカル設定を外す（設定の env・hook・権限、プラグイン、ユーザー／同期スキル） | `--setting-sources project` | 静的。試走でスキル一覧にユーザー・同期・プラグイン由来がないことを確認。同期プラグインのダウンロード済み分は未確認 |
-| 権限モードを固定 | `--permission-mode auto` | 試走。auto 非対応モデルは未確認（既定モデル `haiku` での `--permission-mode auto` 動作も実セッション未確認） |
-| ユーザーの指示ファイルを外す | `--settings` の `claudeMdExcludes`（`~/.claude/**`） | 静的 + 試走（読み込んだ指示は `AGENTS.md` のみ） |
-| MCP を外す | `--strict-mcp-config`（`--mcp-config` は渡さない） | コード |
-| 自動メモリを切る | `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`（`env` コマンドと `--settings` の `env` の両方） | コード |
-| 軽量構成（lean、既定） | `--tools Bash,Read,AskUserQuestion,Skill` と `disableBundledSkills`。`--full` は両方とも付けない | 試走（スキル一覧は lean 8 件、full 26 件） |
-| 作業後の auto mode 設定の質問を出さない | `skillOverrides: {"auto-mode-setup": "off"}` | 静的 + 試走（12d5dcf で表示なし）。サーバー側の条件変化は否定できない |
-| 研究スキルの起動 | 起動文 `/webhand-research NAME (session: new)`。`.claude/skills/` は `.agents/skills/` へのシンボリックリンク | 試走 |
-| 実行ごとの状態の分離（ログ、サイト記憶、ユーザー手順書） | `WEBHAND_HOME` を `DIR/homes/` の実行専用フォルダにする | コード |
-| セッションの特定とトークン | `--session-id` に UUID。`$CLAUDE_CONFIG_DIR`（既定 `~/.claude`）の `projects/*/ID.jsonl` と `ID/subagents/` の usage を message ID ごとに 1 回数える | 試走（値を記録） |
-| 起動・状態・終了 | herdr の `tab create`（起動元のワークスペース）と `pane split`（リポジトリを cwd）、`pane run`、`pane get` の `agent_status`、`pane close`（自分のペインだけ）。終了はログの `run_end`、上限 20 分 | 試走（hook なしで `working`・`blocked` を検出） |
-| 版の取得 | `claude --version`、`process.version` | 試走 |
-| 認証と Jev のキー | 端末のログインと、ペインの `TYPESAFE_API_KEY` を使う | 試走 |
+| 版の固定 | `ACPX_VERSION`（0.24.0）を `npx -y acpx@0.24.0` で実行し、開始時に `--version` で照合。claude のアダプタは `--agent "npx -y @agentclientprotocol/claude-agent-acp@0.95.0"` で固定（`^0.95.0` の解決先は 0.95.0 のみ） | claude で実機確認 |
+| エージェントの起動 | `claude`（上記）、`codex`=`--agent "npx -y @agentclientprotocol/codex-acp@1.13.1"`、`pi`=`pi`（アダプタは acpx 内蔵の範囲指定）、`agy`=`--agent "agy acp"`、`opencode`=`--agent "<which の絶対パス> acp"`。`acpx antigravity`・`acpx opencode` は動かない | claude は batch 経由で実機確認。agy・opencode は probe で起動のみ、batch 経由は**未実行**。codex は batch 経由で tasks/ 1件と WebArena 1件を実機確認（2026-12-12）。pi は**未確認** |
+| 研究スキルの起動 | 起動文 `/webhand-research NAME (session: new)`（`pi` は `/skill:NAME`）。実行 cwd は実行ごとのチェックアウトのコピー（`AGENTS.md`・`CLAUDE.md`・`tests`・`docs`・`state`・`runs`・`.git` を含めず、`node_modules` はリンク）。シンボリックリンクだと `node research/webhand.ts` が動かないのでコピー | claude で実機確認（tasks/ 3 件、WebArena 1 件） |
+| ユーザー設定・ユーザー指示 | acpx が設定源を project・local に固定。`~/.claude/**` は `claudeMdExcludes`。スキルは cwd の `.claude/skills` のみ。自動メモリは切る | claude で `applied`（コードの指定。個別の実機確認は**未実施**） |
+| 環境変数 | 許可リスト方式で子に渡す。`*_API_KEY` 系は通す（ホストの認証は AI ツール側に一任）。キーの値はログ・結果行・isolation 欄に出さない（ログはキー形式の文字列を `[key]` に置換） | ユニットテストで確認 |
+| guard | claude: 実行 cwd の `.claude/settings.json` の `permissions.deny`。agy・opencode・pi: 実行 cwd に置くファイルと環境変数（§3 の「guard」）。いずれもガード付きタスクのみ | claude で実機確認（`--approve-all` 付きでも `Read`・`Bash(cat …)` を拒否、フック不要）。agy・opencode は acpx 経由の実機で確認、pi は同じ経路をローカルのダミーモデルで確認（ログインした実セッションは未実施）。codex はフックの deny を acpx 経由の実セッションで確認、ガード付き WebArena（94）の batch 実行はフックが付いた状態で完走。ガード付きの設定の実セッションで、パスを直書きした cat・python・ファイル名を含む相対 cat（拒否）と対象外のファイル（読める）を確認（穴は §3） |
+| 渡せないもの | `--setting-sources`、`--strict-mcp-config`、`--permission-mode`、`--tools`、`--session-id`、agy・opencode・pi の設定のうち guard 以外 | `isolation.not_applied`（`tools`・`permission_mode`・`ask_user_question`・`mcp`）に記録。`--full` は claude の同梱スキルを残すだけの意味に縮小 |
+| 権限と質問 | `--approve-all`。claude は AskUserQuestion がなく本文で質問して `end_turn`、agy は `ask_question` を本文に出して `end_turn`、opencode は `question` が failed で `end_turn` | probe で確認（batch 経由は未実行）。codex は `--approve-all` で権限確認は出ず（full access で承認を求めない）、質問で止まることは**未確認**（`needs_extra_value` は質問せず verify() まで通った）。pi は未確認 |
+| 時間切れ | acpx `--timeout 1200`（終了コード 3）。batch は 2 分後に kill | 短い `--timeout` で終了コード 3 を確認。ツール実行中の挙動と kill の実機は**未確認**（kill はユニットのみ） |
+| トークン | 終端 `result.usage` をそのまま `usage` に記録 | claude・codex は batch 経由で確認（codex: totalTokens・inputTokens・cachedReadTokens・outputTokens・thoughtTokens）。agy・opencode は probe。pi は未確認 |
+| 並列 | 子プロセスで `acpx exec` を同時に起動（最大 3） | claude の 3 並列を batch 経由で実機確認（衝突なし） |
+| ログ | `--format json` を `DIR/acpx/TASK-N.ndjson` に保存。`_auth/status_update` 行を落とし、他のメールは `[email]` に置換。stderr も同様 | `_auth/status_update` 以外の行に組織名が出ないことは**未確認**（メールは正規表現で置換）。保存ログにメールがないことは確認 |
+| 進捗 | run ごとにダッシュボードの表を端末に出す。ダッシュボードは自動で開かない（別端末で `npm run progress`） | コード |
 
 `--out` はリポジトリ外か git の無視対象でなければ拒否する。未追跡の文書なども未コミット扱いで拒否するので、専用の worktree から実行する。無視対象のファイルと、実行中に変えて戻したファイルは検出しない。
 
-比較する回では `TYPESAFE_MODEL` で Jev のモデルを固定する。batch の起動時に指定してもペインには届かない（`batch.ts` がペインに渡す環境変数は `WEBHAND_HOME`、`CLAUDE_CODE_DISABLE_AUTO_MEMORY`、呼び出し側で指定した `WEBHAND_SCREENSHOTS`、WebArena の `WEBARENA_DATASET`・`WEBARENA_CONFIG` だけで、`pane split` に `--env` を付けない。herdr 0.9.3 では、呼び出し側だけに設定した値は新しいペインで未設定だった）。指定はペインのシェルが読む起動ファイル（例: `~/.bashrc` の `export`）で実行前に行う。webhand は `process.env.TYPESAFE_MODEL`（なければ `jev-latest`）を使うが、ペインの値が `claude` を経て webhand に届くことは実セッションで未確認、herdr サーバー側の環境変数で指定する方法も未確認なので、実行後に各ログの `call` の `model` を確かめる。モデルは行にも再実行の判定にも含まれないので、変えるときは新しい `--out` を使う。
+比較する回では `TYPESAFE_MODEL` で Jev のモデルを固定する。acpx は親の環境を子へ継承するので、batch を起動するシェルで指定すれば届く見込みだが、webhand までの到達は実機で未確認なので、実行後に各ログの `call` の `model` を確かめる。モデルは行にも再実行の判定にも含まれないので、変えるときは新しい `--out` を使う。
 
-## 3. agy 対応の調査結果と採用仕様
+## 3. エージェントごとの差
 
-リポジトリ内の構成と、今回の agy（Antigravity CLI）調査で確認した前提:
+| エージェント | 起動 | usage | 質問 | 備考 |
+| --- | --- | --- | --- | --- |
+| claude | claude-agent-acp 0.95.0（固定） | 取れる（4 区分、cost あり） | AskUserQuestion なし。本文で質問して `end_turn` | 動作 |
+| agy | `--agent "agy acp"` | 取れる（`thoughtTokens` あり） | `ask_question` を本文に出して `end_turn`。回答は待たない | 質問で止まれば `needs_input`。batch 経由は未実行。既定モデル `gemini-4-hydrogen-low` |
+| opencode | `--agent "<絶対パス> acp"` | 取れる（`thoughtTokens` あり、cost は 0） | `question` が failed、本文で報告して `end_turn` | batch 経由は未実行。モデルは依頼元セッションの選択（プロバイダの確認は未実施） |
+| codex | `--agent "npx -y @agentclientprotocol/codex-acp@1.13.1"`（固定）。既定モデル `gpt-6-luna[medium]` | 取れる（`totalTokens`・`inputTokens`・`cachedReadTokens`・`outputTokens`・`thoughtTokens`） | **未確認**（質問を起こせていない） | 2026-12-12 に実機（ChatGPT ログイン）。`INITIAL_AGENT_MODE=agent-full-access` で起動し、guard は PreToolUse フック。tasks/ guest_add は `verify()` 1/1、WebArena 94 は run_end・eval 1/1（eval の得点）。結果行の `agent_confirmed` は batch が書く値（コードの `confirmed`）のままで、codex は今は false |
+| pi | `acpx pi` | 未確認 | 未確認 | この機械では `~/.pi/agent/auth.json` が空で認証で停止 |
 
-- `.antigravity-plugin/plugin.json`: プラグインのマニフェスト（名前・版・説明など）。
-- `hooks.json`（ルート）と `hooks/ask-allow-control.mjs`: `run_command` の PreToolUse で `--allow-control` を含む webhand コマンドに `force_ask` を返す（`tests/hook.test.ts` は入力を模した単体テスト）。ただし、プラグイン未導入のプロジェクト単体実行ではルートの `hooks.json` は読み込まれない（探索先は `.agents/hooks.json`）。
-- `.agents/skills/webhand-research/SKILL.md` などの研究スキル本体: プラグイン未導入でも `.agents/skills/` から自動読込される。ただし frontmatter の `allowed-tools` は Antigravity 仕様外のため効かず、本文の `AskUserQuestion`（agy では `ask_question`）も `research/auto-answer.ts` と互換性がない。
-- `DEVELOPMENT.ja.md`: `agy plugin validate .` と `agy plugin install .` の手順。`--strict` の想定内警告として、ルートの `AGENTS.md`（開発者向け規則）と `hooks/hooks.json`（Claude Code 用）が挙がる。
+エージェントが違う結果は条件が複数違う（トークン区分、設定の分離の程度、ツール構成など）ため、1 変数の比較にはしない。
 
-確認区分: **試走** = agy 1.5.20・`gemini-4-neon-medium` による `hotel_filter` 2 回（1 回目 `8a25c69` は `proceed-in-sandbox` での失敗記録、2 回目 `bfe1448` は `always-proceed` での成功記録）。**静的** = CLI 仕様・ヘルプ・設定挙動・リポジトリ構成の確認。**コード** = `research/batch.ts` の採用仕様（単体テスト・モック前提）。**実セッション試走で要確認** = 未実施で今後確認が必要な点。
+### guard（claude 以外）の調査（2026-12-12）
 
-| 項目 | 調査結果と採用仕様 | 確認区分 |
-| --- | --- | --- |
-| 起動と指示の渡し方 | `agy -i "<起動文>"`（`--prompt-interactive`）、`--model <ID>`、`--mode auto`、`--settings "<JSON>"` を使用する（`agy -p` は使用禁止）。 | 試走（`/webhand-research hotel_filter (session: new)` 展開・完走を確認） |
-| スキルの配置と呼び出し | `.agents/skills/webhand-*` はプラグイン未導入で自動読込される。`SKILL.md` の `allowed-tools` は Antigravity 仕様外のため効かず、`--settings` の `permissions.allow`（`command(...)`）で代替する。 | 静的 + 試走（プラグイン未導入でのスキル自動展開・完走を確認） |
-| `AGENTS.md` を読む | リポジトリの `AGENTS.md` はプラグイン未導入で自動読込される。 | 静的 |
-| 設定の分離（最重要制約） | Claude Code の `--setting-sources project`・`--strict-mcp-config`・`claudeMdExcludes`・`CLAUDE_CODE_DISABLE_AUTO_MEMORY` に相当する公式指定がない。ユーザー側の `~/.gemini/GEMINI.md`・導入済みプラグイン（rtk 等）・ユーザースキル・ユーザーフック（`~/.gemini/config/hooks.json` 等）・MCP は残る。リポジトリルートの `hooks.json` はプラグイン未導入では無効（探索先は `.agents/hooks.json`）。 | 静的 |
-| 権限モード・保護・`ask_question` | `--mode auto` に加え、`--settings` で `toolPermission`（`"always-proceed"`）、`artifactReviewPolicy`（`"always-proceed"`）、`trustedWorkspaces`、`permissions.allow`（`command(...)`）を指定する。`proceed-in-sandbox` では Linux の terminal sandbox が `127.0.0.1` loopback を隔離し Chrome CDP 接続（特に `finish` 内の `verify()`）を阻害したため `always-proceed` を採用する（`Deny > Ask > Allow` により `permissions.deny` は有効）。`ask_question` は `research/auto-answer.ts` と非互換のため初期対応では自動回答を入れず、herdr の `blocked` 検出（`end_reason: "needs_input"`）に任せる。 | 試走（`trust_prompt` 回避、`blocked: false`、`always-proceed` での `verified: true` 完走を確認。`ask_question` 停止は未試走） |
-| ツール限定（lean 相当） | `--tools` 等のツール限定 CLI 指定がないため、agy は単一構成（`--full` 相当、`profile: "full"`）として運用する。 | 静的 / コード |
-| タスクのソースを読ませない | WebArena 実行時は `--settings` の `permissions.deny` に `read_file(...)` と `command(regex:...)` を指定してデータセット・設定・実行記録の参照を拒否する。`tasks/` は指示のみ。 | 静的 / コード（実セッションでの拒否動作は未確認） |
-| セッション ID とトークン | `--session-id` 指定不可のため、`herdr pane get` の `agent_session.value` から取得する。`${ANTIGRAVITY_APP_DATA_DIR}/brain/<id>/.system_generated/logs/transcript.jsonl` の `PLANNER_RESPONSE`（`step_index` で重複排除）と、親 transcript 内の `invoke_subagent` 結果に含まれる `conversationId` を再帰走査し、`input_tokens`・`output_tokens`・`cache_read_tokens` の 3 区分を集計する（`cache_creation_input_tokens` は存在せず 0 埋めしない）。Claude Code の 4 区分とは比較しない。 | 試走（`agent_session` 取得と親 `transcript.jsonl` 10 行の 3 区分集計を確認。subagent 再帰は単体テストのみ） |
-| 状態検出と終了 | herdr の画面認識ベースの `agent_status`（`working` / `idle` / `done` / `blocked`）を利用する。質問・権限待ちは `blocked`（`end_reason: "needs_input"`）として扱う。 | 試走（`working` / `done` と `run_end` 終了を確認。`blocked` 停止は未試走） |
-| 版の取得 | `agy --version` で取得する（Claude Code 同様、batch プロセス側の値）。 | 試走（`1.5.20` 記録） |
+**旧方式（main = d577d7f）が実機で効いていたか。** claude と agy は `--settings` の `permissions.deny`（agy は `read_file(...)`・`command(regex:...)`、`research/batch/agents/agy.ts`）、pi は拡張 `pi-deny.ts`（`-e` で読み込み、パスを `WEBHAND_PI_DENY` で渡す）が WebArena の guard を強制していた。旧 docs は agy を「静的 / コード（実セッションでの拒否動作は未確認）」、WebArena 全般を「拒否する設定を渡すが、実セッションで未確認」と書いており、pi の guard の実機確認の記録は docs にない。旧テストはコマンドラインの文字列と `pi-deny.ts` の関数単体の確認だけ（`git log -S` で導入は agy が 230f673、pi が e9dd47f）。つまり**旧方式の agy・pi は「コードのみ」で、実機で効いた記録はない**。opencode は旧 `agents/opencode.ts` に deny の実装がなく（`.opencode/opencode.json` はスキルの指定だけ）、guard はなかった。
 
-### `research/batch.ts` の agy 対応仕様
+**acpx 側で渡せるもの（acpx 0.24.0 のソースと `--help`）。**
 
-- `--agent claude|agy` を追加（未指定時は呼び出し元から自動判定: Antigravity → `agy`、Claude Code → `claude`、通常端末 → `claude`）。
-- `[--model MODEL]` を省略可能にし、未指定時はエージェントごとの既定モデル（`claude`: `haiku`、`agy`: `gemini-4-hydrogen-medium`）を使用する（`--model ""` の空文字指定は拒否。なお `haiku` での `--permission-mode auto` 動作は実セッション未確認）。
-- `results.jsonl` の各行に `agent`・`agent_version` を記録する（`agent` が `claude` のときは後方互換のため `claude_version` も併記）。
-- 既存の `results.jsonl` に異種 `agent` が含まれる `--out` は起動時に拒否する（同一 `--out` 内での混在を禁止）。
-- 再実行スキップ判定キーに `agent` を追加する（`agent`・`task`・`n`・`profile`・`model`）。
-- agy 実行時は単一構成（`profile: "full"`）として扱う。
+- `--permission-policy`（`autoApprove`・`autoDeny`・`escalate`・`defaultAction`）は、ACP の `session/request_permission` に付くツールの種別・名前・タイトルの先頭語としか照合しない（`findPolicyRule`・`permissionMatchTokens`）。パスもコマンドの中身も見ないので、「この期待値ファイルだけ読ませない」は書けない。権限確認が出ないツール呼び出しにも効かない。
+- `--allowed-tools` は claude-agent-acp 向けの session オプションで、他のホストの設定にはならない。
+- `--agent "COMMAND"` の文字列は空白で分割されて起動コマンドになるので、引数は足せる。ただし `agy acp` は `--settings` を受けない（実機: 使い方を表示して終了）。環境変数は acpx から子（アダプタ、その先のホスト）に引き継がれる。
+- 各ホストの設定は、acpx の外の、ホスト自身の cwd 配下の設定読み込みで渡すのが実際に効いた経路になる。
 
-エージェントが違う結果は条件が複数違う（トークン区分、ユーザー環境設定・フック・プラグインの残存、lean 構成の有無など）ため、Claude Code の回と 1 変数の比較にはしない。
+**ホストごとのコードの置き場所。** ホスト固有の処理（起動引数、設定ファイルの生成、guard、isolation の文面、既定モデル、版の取得、`confirmed`、呼び出し元の判定、子に通す環境変数）は、`research/batch/agents/<tool>/`（`claude`・`codex`・`agy`・`opencode`・`pi`）に1ツール1フォルダで置く。アダプタは `index.ts`。共通の型は `types.ts` の `AgentAdapter` で、登録は `agents/index.ts` の1か所（`--agent` の選択肢、呼び出し元の判定順、既定のエージェント）。`acpx.ts`・`runner.ts`・`cli.ts`・`detect.ts` はホストの名前を知らず、アダプタに尋ねる。ホストが自分で実行する guard のスクリプトは、フックを持つホストのフォルダに `guard.ts` として置く（`agy`・`codex`・`pi`。別プロセスで動くので batch のコードを import せず、共通の判定 `agents/rules.ts` だけを読む。`claude`・`opencode` はフック本体がなく `index.ts` だけ）。ホストをまたぐ共通部は `agents/shared.ts` と `agents/rules.ts`。新しいホストは `agents/<tool>/index.ts` を足して `agents/index.ts` に登録する。
 
-### 最小実セッション試走の記録（2026-11-29）
+| エージェント | 渡し方 | 結果 | 出典・確認 |
+| --- | --- | --- | --- |
+| claude | cwd の `.claude/settings.json` の `permissions.deny` | **効く（実機で確認）** | core の実機（`--approve-all` 付き） |
+| agy | cwd の `.agents/hooks.json` の PreToolUse フック（`agents/agy/guard.ts`）。ツール呼び出しの引数の文字列をパスとコマンドとして `rules.json` と照合し、`deny` を返す。フックの失敗は agy が通してしまうので、失敗時は自分で `deny` を返す | **効く（acpx 経由の実機で確認）**。`read_file` と `run_command`（`cat`）は deny、ガード外の `read_file` と `echo` は通った。`--approve-all` 付き | agy 1.5.27 に同梱の文書（Lifecycle Hooks: `<customization root>/.agents/hooks.json`、`decision: deny`）。`agy changelog`。許可の返し方は `ask`（`{}` を返すと許可すべき呼び出しも deny になるのを実機で確認、`allow` は通るが agy 側の判定を飛ばすので使わない） |
+| opencode | cwd の `opencode.json` の `permission`（`read`・`bash`・`external_directory`。deny のみ） | **効く（acpx 経由の実機で確認）**。`read`・`bash`（`cat`）は deny、ガード外の `read`・`echo` は通った。フォルダ（`other_runs` など）の grep・glob は `external_directory` の deny で拒否 | opencode 2.4.5。`opencode debug config` で cwd の `opencode.json` が設定源に出ることを確認。公式 docs（Permissions） |
+| pi | `PI_ACP_PI_COMMAND`（pi-acp が起動する pi のコマンド。pi-acp 0.0.33 のソース）に、`pi -e agents/pi/guard.ts` を実行する run 専用のスクリプトを指定。拡張が `tool_call` を `block` する | **効く見込み（ダミーモデルで実機確認、ログイン済みの実セッションは未確認）**。acpx → pi-acp → スクリプト → pi の経路で、`read`・`bash` が deny、ガード外は通った。モデルはローカルの OpenAI 互換のダミー（有料 API なし）で、ツール呼び出しだけを返す | pi 公式 docs（extensions の `tool_call` で `{ block: true }`、CLI の `-e` は project trust の前から読まれる）。この機械の pi は未ログインなので、実モデルでの確認は未実施 |
+| codex | `CODEX_CONFIG`（JSON）の `hooks.PreToolUse`（matcher `.*`）で `agents/codex/guard.ts` を呼ぶ。codex はユーザー設定のフックを `hooks.state.<key>.trusted_hash` が一致するときだけ実行するので、batch が `codex app-server` の `hooks/list` で報告されるハッシュを run ごとに取って同じ JSON に入れる（取れなければ run は `launch_failed`）。`INITIAL_AGENT_MODE=agent-full-access` | フックの deny（`exit 2` と stderr の理由）をガード付きの設定で acpx 経由の実セッションで確認。ガード付き WebArena 94 は batch で完走 | 一次資料: codex の config 仕様（permission profile の `filesystem` の `deny`、`hooks`、`hooks.state`）と codex-acp 1.13.1 のソース。**OS サンドボックスの deny（permission profile）は実機で効いた（cat・python・ls・symlink・cp・glob を拒否）が使えない**: codex-acp は毎ターン `sandboxPolicy: workspaceWrite, networkAccess: false` を渡し（`CODEX_CONFIG` で上書き不可）、サンドボックス内では loopback の listen が EPERM になって webhand（research web server・Chrome）が動かない。`full access` ではサンドボックスがなく、profile の deny は効かない。そのためフックで代える |
 
-1. **1 回目（`8a25c69`、`toolPermission: "proceed-in-sandbox"`）**
-   - 条件: `node research/batch.ts --agent agy --tasks hotel_filter --model gemini-4-neon-medium --out /tmp/webhand-agy-trial-20261129-125945 --parallel 1`（`agy 1.5.20`）
-   - 結果: `status: "done"`、`end_reason: "run_end"`、`blocked: false`、**`verified: false`**、`attempts: 1`、`duration_ms: 160226`、実 Jev 呼び出し 6 回で `GOAL_REPORTED` 到達。
-   - 取得値: `session_id: "f1ad6f5b-4ac1-436c-9bc7-e170115a4eb5"`、`tokens: {"input_tokens": 61327, "output_tokens": 3598, "cache_read_tokens": 166940}`（`transcript.jsonl` の `PLANNER_RESPONSE` 10 行と一致）。
-   - 原因と修正: `proceed-in-sandbox` 下では Linux terminal sandbox が `127.0.0.1` loopback を隔離するため、`start`・`observe`・`replan` の初回が失敗してホスト側が `BypassSandbox: true` で再実行した一方、`finish` が sandbox 内で実行され `verify()` の CDP 接続（`127.0.0.1:45467`）が `ECONNREFUSED` で失敗した。これを踏まえ `toolPermission: "always-proceed"` へ修正した。
-2. **2 回目（`bfe1448`、`toolPermission: "always-proceed"`）**
-   - 条件: `node research/batch.ts --agent agy --tasks hotel_filter --model gemini-4-neon-medium --out /tmp/webhand-agy-retrial-20261129-133045 --parallel 1`（`agy 1.5.20`）
-   - 結果: `status: "done"`、`end_reason: "run_end"`、`blocked: false`、**`verified: true`**、`attempts: 1`、`duration_ms: 65099`、実 Jev 呼び出し 6 回（5 操作で `GOAL_REPORTED` 到達）。
-   - 取得値: `session_id: "3a9a1593-740a-4428-b2a4-a8434ca89d45"`、`tokens: {"input_tokens": 52185, "output_tokens": 2848, "cache_read_tokens": 94798}`。
+**残る穴（claude 以外の 3 つ）。** これはパスとコマンドの文字列の照合で、攻撃を防ぐ仕組みではない。(1) シェルが別の形でパスを組み立てる読み方（`cd` してから相対で読む、親フォルダを再帰 grep するなど）は止めない。(2) opencode の grep ツールは、ガードのフォルダそのものを探す呼び出しは止まるが、答えのファイル自体や親フォルダを探す呼び出しは止まらない（opencode 2.4.5 で、deny したファイルの内容が grep の結果に出ることを確認）。(3) agy・pi は引数の中の文字列をまとめてパスとして調べる（フィールド名によらない）ので、claude や opencode より広く止まる（`eval_result.json` を `read` でも止める）。(4) 実行 cwd にコピーされた `research/` のコードは読める。
 
-### 引き続き実セッションで未確認の点
+実機の確認に使ったのは、使い捨ての作業フォルダと、ガードに見立てたフォルダだけ。agy・opencode で最小の呼び出しを数回行った。
 
-- WebArena 実走時の `permissions.deny`（`read_file(...)`・`command(regex:...)`）による参照拒否の挙動（`always-proceed` 下での `Deny > Ask > Allow` 適用含む）。
-- `ask_question`・権限確認・タイムアウト発生時の herdr `blocked` 検出と `needs_input` / `timeout` 終了。
-- subagent（`invoke_subagent`）が起動した実セッションでの再帰トークン集計。
+## 4. 未確認点
 
-## 4. 未確認点（Claude Code）
+2026-12-12 の batch 経由の実機は claude のみ。
 
-- main の checkout からの実行（試走は worktree）。
-- 実セッションでの時間切れと、質問・権限確認での停止。
-- 実セッションでの複数タスク・複数回の連続実行。
-- 他の端末（初回通知、同期プラグイン、上位フォルダの指示ファイル）。
-- 時間切れ後に残る Chrome と、batch を Ctrl-C で止めたあとのペイン（どちらも後始末は未実装）。
+- pi の実機（この機械は未ログイン。コードと表だけ）。
+- codex: 質問で止まるか（`needs_input`。`needs_extra_value` では質問が起きなかった）、スラッシュ起動（`/webhand-research NAME`）を codex が展開したのか自分でスキルを探して読んだのか。
+- agy・opencode は probe では `--agent` で起動できたが、**本実装（batch）経由のタスク実行は未実行**（行は `agent_confirmed=false`）。agy・opencode・pi でのスラッシュコマンドと、質問時の挙動の batch 経由の確認も未実施。
+- `--timeout`（20 分）がツール実行中にどう働くか。batch の kill（上限 + 2 分、SIGTERM のあと残っていれば SIGKILL）、SIGINT・SIGTERM での後始末（実行の停止、作業ディレクトリの削除、終了コード 130・143）、アダプタの事前取得（並列で同時に取得しないため。失敗しても無視する）は、実プロセスでは未確認（ユニットのみ）。
+- `needs_input` の判定（最後の発言が質問で終わる）は、実機で質問を起こしていない（ユニットのみ）。
+- `HOME` / `CLAUDE_CONFIG_DIR` を分けた場合の認証の持ち越し（使っていない。分けない）。
+- agy・opencode・pi の並列（codex は `--parallel 2` で tasks/ 2件が衝突なく verify() 2/2）。`--mcp-config` と `--strict-mcp-config`、`--allowed-tools` と `--tools` の同等性（使っていない）。
+- 親の環境に `CLAUDE_CONFIG_DIR` 等が無い他ユーザーの環境、Windows。
+- guard: pi は実モデルのログイン済み実セッションで未確認（ダミーモデルでのみ確認）。codex の拒否は OS サンドボックスではなくフックで、claude・agy と同種の「呼び出しの文字列を見る」拒否であり、強さは claude の `permissions.deny` と同等ではない（OS が止めるのではない）。**実機で通った穴**（2026-12-12、ガード付きの設定）: (1) `cd` して glob の相対名で `cat webarena-v*.json`（データセットの全文が読めた）、(2) 親ディレクトリへの `grep -r`（期待値ファイルの親）、(3) `ls ~/.webhand/runs`（チルダ表記。**修正済み**：規則に `~` と `$HOME` の形を足し、ユニットテストあり。実機での再確認は未実施）。実機で止まった: 絶対パスの `cat`、Python の `open(絶対パス)`、`os.path.join` で組み立てたがファイル名を文字列に含む Python、`eval_result.json` の cat。未検証: パスを断片から組み立てる Python などの難読化。フックは Bash・apply_patch・MCP の呼び出しだけを見る。codex 以外も guard が効くが、opencode の grep でガードのファイル自体を探す呼び出しなどの穴が残る（§3）。agy・opencode の guard は batch（`runTask`）経由の WebArena 実行では未実行で、acpx 経由の最小の呼び出しだけで確認した。
+- npx のキャッシュが無い環境での初回起動時間（約 14 秒）。ネットワークとホストの認証が必要。
+- main の checkout からの実行、他の端末（初回通知、同期プラグイン）。
+- 時間切れ後に残る Chrome と、batch を Ctrl-C で止めたあとの子プロセス（後始末は未実装）。
