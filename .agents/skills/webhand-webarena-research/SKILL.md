@@ -9,6 +9,14 @@ allowed-tools: Read(.agents/skills/webhand-webarena-research/references/*), Bash
 
 Do not run tasks in this session, even one task named once: this session may hold memory or context that would leak into the run. For any task run (one task runs as a batch of one, `--tasks webarena/ID`), task discovery (`list`/`doctor`), batch `eval`/`report`, or an HTML report / `notes.json`, read `.agents/skills/webhand-webarena-research/references/batch-ops.md` and follow it.
 
-`research/batch.ts` starts each task's host with a plain `/webhand` request (the task's intent, its start URL, and the shape of the answer), so what is measured is the `webhand` skill as a user runs it. **Never open or read** the WebArena dataset JSON (`state/webarena/*.json`), `eval_result.json`, or `state/webarena/config.json`: reading expected answers invalidates the benchmark, and the config file may hold test-environment auto-login credentials.
+`research/batch.ts` starts each task's host with a plain `/webhand` request (the task's intent, its start URL, and the shape of the answer), so what is measured is the `webhand` skill as a user runs it. **Never open or read** the WebArena dataset JSON (`state/webarena/*.json`) or `state/webarena/config.json`: the dataset holds every task's expected answer, and the config file may hold test-environment auto-login credentials.
 
 Keep `webarena_verified_score` distinct from `tasks/`'s `verify()` — never call it `verify()`.
+
+## Checking answers after scoring
+
+To find out why a scored run failed, you may read that run's `DIR/ID/eval_result.json`, in this session and only after the run is scored. A session that runs a task still may not read it.
+
+- A change is not shown to work by a task whose expected answer was used to design it, nor by a task of the same intent template (`intent_template_id` in `info`). Such a task still shows whether that task now passes, and still counts for regression checks and for later changes designed without its answer.
+- When you read an answer, add a line to `.agents/skills/webhand-webarena-research/references/studied-tasks.md`, and name the change there once one is made from it. When you report a score, count studied and unseen tasks apart.
+- Put only general rules into `skills/`: no expected value, and no wording taken from a task.
