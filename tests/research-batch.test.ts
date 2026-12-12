@@ -232,21 +232,28 @@ describe("research/batch.ts", () => {
     expect(host.dirs.map((dir) => existsSync(dir))).toEqual([false]);
   });
 
-  it("gives the child no model API key, license key or caller session marker, and keeps the Jev key", async () => {
-    vi.stubEnv("ANTHROPIC_API_KEY", "a");
-    vi.stubEnv("OPENAI_API_KEY", "o");
-    vi.stubEnv("GEMINI_API_KEY", "g");
+  it("gives the child every *_API_KEY and the Jev key, and no license key or caller session marker", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "key-value-anthropic");
+    vi.stubEnv("OPENAI_API_KEY", "key-value-openai");
+    vi.stubEnv("GEMINI_API_KEY", "key-value-gemini");
     vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_test_key");
     vi.stubEnv("CLAUDECODE", "1");
     vi.stubEnv("OPENCODE_SESSION_ID", "ses_1");
     vi.stubEnv("TYPESAFE_API_KEY", "jev");
     vi.stubEnv("CLAUDE_CONFIG_DIR", "/cfg");
     const host = fake({ hotel_filter: true });
-    await batch(args(tmpPath()), host.deps);
+    const out = tmpPath();
+    await batch(args(out), host.deps);
     const { env } = host.calls[0];
-    expect(Object.keys(env).filter((key) => /API_KEY|LICENSE|CLAUDECODE|OPENCODE/.test(key))).toEqual([
-      "TYPESAFE_API_KEY",
-    ]);
+    // The key values reach the child, and nowhere the batch writes or prints.
+    expect(env.OPENAI_API_KEY).toBe("key-value-openai");
+    expect(readFileSync(join(out, "results.jsonl"), "utf8")).not.toContain("key-value");
+    expect(host.output.join("\n")).not.toContain("key-value");
+    expect(
+      Object.keys(env)
+        .filter((key) => /API_KEY|LICENSE|CLAUDECODE|OPENCODE/.test(key))
+        .sort(),
+    ).toEqual(["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "TYPESAFE_API_KEY"]);
     expect(env).toMatchObject({
       TYPESAFE_API_KEY: "jev",
       CLAUDE_CONFIG_DIR: "/cfg",
@@ -1452,6 +1459,10 @@ describe("research/batch/acpx.ts", () => {
     expect(redactLine(auth)).toBeNull();
     expect(redactLine(other)).toBe('{"text":"write to [email] or [email]"}');
     expect(redactLine('{"id":1}')).toBe('{"id":1}');
+    // A key that a host prints is masked; a short word that starts like one is not.
+    const key = `sk-ant-${"a1B2".repeat(8)}`;
+    expect(redactLine(`{"text":"key ${key} and AIza${"x9".repeat(20)}"}`)).toBe('{"text":"key [key] and [key]"}');
+    expect(redactLine('{"text":"sk-short and task-list-item"}')).toBe('{"text":"sk-short and task-list-item"}');
     // A package and its version are not an address.
     expect(redactLine(`run ${CLAUDE_ADAPTER} and x@1.2.3-beta`)).toBe(`run ${CLAUDE_ADAPTER} and x@1.2.3-beta`);
   });
@@ -1494,7 +1505,7 @@ describe("research/batch/acpx.ts", () => {
     expect(endsWithQuestion(text)).toBe(asks);
   });
 
-  it("keeps the system and the Jev key of the environment, and nothing that pays or signs in", () => {
+  it("keeps the system, the Jev key and every *_API_KEY of the environment, and no token or session marker", () => {
     const base = {
       PATH: "/bin",
       HOME: "/home/x",
@@ -1521,6 +1532,10 @@ describe("research/batch/acpx.ts", () => {
       XDG_CONFIG_HOME: "/c",
       https_proxy: "http://p",
       TYPESAFE_API_KEY: "jev",
+      ANTHROPIC_API_KEY: "a",
+      OPENAI_API_KEY: "o",
+      GEMINI_API_KEY: "g",
+      CODEX_API_KEY: "c",
       WEBHAND_HOME: "/h",
     });
   });

@@ -8,8 +8,7 @@ import { agyGuardFiles, opencodeGuardFiles, piGuardEnv, piGuardFiles } from "../
 import type { AgentAdapter, AgentName, Isolation } from "../types.ts";
 
 const ALWAYS = {
-  api_keys:
-    "the child gets a named set of variables (system, host config folders, proxy, Jev key) and no model API key",
+  env: "the child gets a named set of variables (system, host config folders, proxy, Jev key, *_API_KEY); how the host signs in is left to its tool",
   cwd: "the run has a working directory of its own, a copy of the checkout without its instruction files, tests and docs",
 };
 

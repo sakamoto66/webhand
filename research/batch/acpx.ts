@@ -23,11 +23,12 @@ export const EXIT = { ok: 0, timeout: 3, denied: 5, interrupted: 130 } as const;
 
 /**
  * What a run's child gets of the batch's environment: the system's own, the config folders of the hosts, the proxy and
- * certificate settings, and the Jev key that webhand itself reads. Nothing else: no model API key (the run uses the
- * subscription login only), no license key, no token, and none of the caller's session markers.
+ * certificate settings, the Jev key that webhand itself reads, and every `*_API_KEY`. How a host signs in (a login or a
+ * key) is its tool's business: the batch neither controls nor checks it, so a key reaches the host when the tool is set
+ * up to use one. Nothing else: no license key, no token, and none of the caller's session markers.
  */
 const KEPT =
-  /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|TERM|COLORTERM|TMPDIR|TZ|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|LC_.*|XDG_.*|NVM_.*|WSL.*|TYPESAFE_API_KEY|CLAUDE_CONFIG_DIR|ANTIGRAVITY_APP_DATA_DIR|PI_CODING_AGENT_DIR|[Hh][Tt][Tt][Pp][Ss]?_[Pp][Rr][Oo][Xx][Yy]|[Nn][Oo]_[Pp][Rr][Oo][Xx][Yy]|SSL_CERT_.*|NODE_EXTRA_CA_CERTS)$/;
+  /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|TERM|COLORTERM|TMPDIR|TZ|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|LC_.*|XDG_.*|NVM_.*|WSL.*|[A-Z][A-Z0-9_]*_API_KEY|CLAUDE_CONFIG_DIR|ANTIGRAVITY_APP_DATA_DIR|PI_CODING_AGENT_DIR|[Hh][Tt][Tt][Pp][Ss]?_[Pp][Rr][Oo][Xx][Yy]|[Nn][Oo]_[Pp][Rr][Oo][Xx][Yy]|SSL_CERT_.*|NODE_EXTRA_CA_CERTS)$/;
 
 /** The environment of a run: the part of the batch's own that is kept, plus the run's. */
 export function childEnv(base: NodeJS.ProcessEnv, run: Record<string, string>): Record<string, string> {
@@ -60,13 +61,16 @@ export function runEnv(job: Job, home: string, options: Options, task: TaskSourc
 // A domain ends in letters, so `package@0.95.0` is not taken for an address.
 const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}\b/g;
 
+// What an API key looks like in text: a vendor prefix and a long run of key characters (sk-..., sk-ant-..., AIza...).
+const API_KEY_TEXT = /\b(?:sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{30,})/g;
+
 /**
  * A line of acpx's JSON output as it may be stored: the host's account line, which names the account's email and
  * organization, is dropped, and any other email is masked. Null drops the line.
  */
 export function redactLine(line: string): string | null {
   if (line.includes('"_auth/status_update"')) return null;
-  return line.replace(EMAIL, "[email]");
+  return line.replace(EMAIL, "[email]").replace(API_KEY_TEXT, "[key]");
 }
 
 /** What a run's acpx log says. */

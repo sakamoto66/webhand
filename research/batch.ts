@@ -10,8 +10,8 @@
  * Every host is started the same way (research/batch/acpx.ts): `npx acpx@ACPX_VERSION --approve-all --format json
  * --timeout 1200 --cwd RUNDIR [--model M] [--agent COMMAND | NAME] exec PROMPT`, with acpx pinned to an exact version
  * and the Claude adapter too. RUNDIR is a copy of the checkout made for the run; Claude Code reads its skills, settings
- * and deny rules from there. The child gets a named part of the environment and no model API key: the run uses the
- * subscription login only. acpx's JSON output is kept, without the account line, in DIR/acpx/TASK-N.ndjson.
+ * and deny rules from there. The child gets a named part of the environment (with any `*_API_KEY`): how the host signs in is left to its
+ * tool. acpx's JSON output is kept, without the account line, in DIR/acpx/TASK-N.ndjson.
  * Each line holds acpx's version, the adapter and how the host was started, acpx's exit code (3 is its time limit), the
  * turn's stop reason, the usage acpx reports (null when none), and `isolation`: what the run did and did not keep from
  * the user's setup. A host that asks a question stops its turn: a run with no run_end whose last words are a question

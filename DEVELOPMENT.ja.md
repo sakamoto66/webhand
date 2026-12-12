@@ -105,7 +105,7 @@ docs/                案内図（`README.md`）、ユーザー文書（`usage*.m
 **役割**
 
 - GOAL と手順の計画、入力値、完了確認、計画の見直し、最終判断はホストエージェント、GOAL までの操作選択は Jev が担う。どちらか一方に集約する設計へ戻さない。
-- 計画側は作業中のコーディングエージェント（Claude Code・Antigravity・Codex 等）がスキル経由で担う。`ANTHROPIC_API_KEY`・`OPENAI_API_KEY`・`GEMINI_API_KEY`、各社 SDK、`claude -p`・`codex exec`・`agy -p` の直接呼び出しを使わない。例外は研究検証だけで、`research/batch.ts` がホストエージェントを `acpx` 経由で起動してよい（サブスクのログインのみ。API キーは子の環境から外す）。配布する CLI とスキルは使わない。
+- 計画側は作業中のコーディングエージェント（Claude Code・Antigravity・Codex 等）がスキル経由で担う。webhand 自身のコードは、各社 SDK や `claude -p`・`codex exec`・`agy -p` を直接呼ばない。例外は研究検証だけで、`research/batch.ts` がホストエージェントを `acpx` 経由で起動してよい（ホストの認証方式は AI ツール側に一任し、webhand は制御・検査・記録しない）。配布する CLI とスキルは使わない。
 
 **実行**
 

@@ -14,7 +14,7 @@
 | 質問・権限確認の扱い | 権限は `--approve-all` で全許可。質問に答える仕組みはない（固定文を送る追加ターンも実装しない）。`run_end` がなく、`end_turn` で止まり、最後の発言が `?` か `？` で終わる実行は `needs_input`（コードの判定。実機で質問を起こしていない）とし、成功に数えない。判定は `run_end` の有無で足り、最終判断は `verify()` |
 | 失敗も記録し、自動再試行しない | 時間切れ（acpx の終了コード 3、または上限の 2 分後に batch が kill）・起動失敗も 1 行になる。ただし batch 自体が中断された実行は行が残らず、再実行でやり直される（セッション内の再計画は webhand の試行上限に従う） |
 | 変える変数は 1 つ。条件が違う回は比較しない | **commit と agent 混在だけ強制**。DIR に HEAD と違う commit の行や異種 `agent` の行があれば停止し、開始時と各実行の直前に未コミット変更・未追跡ファイル（git の無視対象を除く）があるか、実行の間に HEAD が動いても停止する。再実行で飛ばす判定は `agent`・`task`・`n`・`profile`・`model` で（acpx では `profile` の lean は「同梱スキル無効」だけで、旧と同じ意味ではない）、版や環境変数が違っても同じ DIR の行を流用するので、条件を変えたら新しい `--out` を使う |
-| 直接呼び出し（`claude -p`・`codex exec`・`agy -p` など）と各社 API キー・SDK を使わない | **研究検証に限り acpx 経由を許可**（AGENTS.md）。サブスクのログインのみ。子の環境は許可リスト方式（モデルの API キー・ライセンスキー・トークン・呼び出し元のセッション印は渡さない。`TYPESAFE_API_KEY`・各ホストの設定フォルダ・プロキシ・システム変数は渡す。この環境のシェルには `OPENAI_API_KEY`・`GEMINI_API_KEY` がある）。配布する CLI とスキルは対象外 |
+| webhand 自身のコードが直接呼び出し（`claude -p`・`codex exec`・`agy -p` など）と各社 SDK を使わない | **研究検証に限り acpx 経由を許可**（AGENTS.md）。ホストの認証方式（ログインか API キーか）は AI ツール側に一任し、webhand は制御・検査・記録しない。子の環境は許可リスト方式（`*_API_KEY` 系は AI ツールが環境変数のキーで接続できるよう通す。ライセンスキー・トークン・呼び出し元のセッション印は渡さない。`TYPESAFE_API_KEY`・各ホストの設定フォルダ・プロキシ・システム変数は渡す）。配布する CLI とスキルは対象外 |
 | ユーザー環境の差を持ち込まない | **エージェントごとに一部**。acpx のオプションと環境変数で可能な範囲だけ分け、残りは行の `isolation` に記録する（§2） |
 | 項目を記録する | **一部**。下の表 |
 | タスクのソースを読ませない | **ガード付きタスク（WebArena など）は claude・agy・opencode・pi で機械的に拒否**。claude は実行 cwd の `.claude/settings.json` の `permissions.deny`（`--approve-all` 付きでも `Read` と `Bash(cat 期待値ファイル)` が拒否されることを実機で確認）、agy は実行 cwd の `.agents/hooks.json` の PreToolUse フック、opencode は実行 cwd の `opencode.json` の `permission`、pi は拡張（`PI_ACP_PI_COMMAND` 経由の `-e`）。強制の仕組みと実機確認の範囲は §3 の「guard」。codex だけは渡せるか**未確認**で、ガード付きタスクを走らせると開始時に `WARNING: codex cannot enforce the guard` を出す。`tasks/` のタスクには guard がない。実行 cwd はチェックアウトのコピー（`tests`・`docs`・`.git` などは含めないが、`tasks/` と `research/` は含む）なので、`verify()` を含むソースが cwd に残る。研究スキルの指示で読まないようにしているだけで、読んだかの検査もない |
@@ -50,7 +50,7 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 | エージェントの起動 | `claude`（上記）、`codex`=`codex`、`pi`=`pi`（アダプタは acpx 内蔵の範囲指定）、`agy`=`--agent "agy acp"`、`opencode`=`--agent "<which の絶対パス> acp"`。`acpx antigravity`・`acpx opencode` は動かない | claude は batch 経由で実機確認。agy・opencode は probe で起動のみ、batch 経由は**未実行**。codex・pi は**未確認** |
 | 研究スキルの起動 | 起動文 `/webhand-research NAME (session: new)`（`pi` は `/skill:NAME`）。実行 cwd は実行ごとのチェックアウトのコピー（`AGENTS.md`・`CLAUDE.md`・`tests`・`docs`・`state`・`runs`・`.git` を含めず、`node_modules` はリンク）。シンボリックリンクだと `node research/webhand.ts` が動かないのでコピー | claude で実機確認（tasks/ 3 件、WebArena 1 件） |
 | ユーザー設定・ユーザー指示 | acpx が設定源を project・local に固定。`~/.claude/**` は `claudeMdExcludes`。スキルは cwd の `.claude/skills` のみ。自動メモリは切る | claude で `applied`（コードの指定。個別の実機確認は**未実施**） |
-| 環境変数 | 許可リスト方式で子に渡す。モデル API キー等は渡さない（子の環境にモデル API キー 0 個、`TYPESAFE_API_KEY` 1 個を実機確認） | claude で実機確認 |
+| 環境変数 | 許可リスト方式で子に渡す。`*_API_KEY` 系は通す（ホストの認証は AI ツール側に一任）。キーの値はログ・結果行・isolation 欄に出さない（ログはキー形式の文字列を `[key]` に置換） | ユニットテストで確認 |
 | guard | claude: 実行 cwd の `.claude/settings.json` の `permissions.deny`。agy・opencode・pi: 実行 cwd に置くファイルと環境変数（§3 の「guard」）。いずれもガード付きタスクのみ | claude で実機確認（`--approve-all` 付きでも `Read`・`Bash(cat …)` を拒否、フック不要）。agy・opencode は acpx 経由の実機で確認、pi は同じ経路をローカルのダミーモデルで確認（ログインした実セッションは未実施）。codex は未確認（警告） |
 | 渡せないもの | `--setting-sources`、`--strict-mcp-config`、`--permission-mode`、`--tools`、`--session-id`、agy・opencode・pi の設定のうち guard 以外 | `isolation.not_applied`（`tools`・`permission_mode`・`ask_user_question`・`mcp`）に記録。`--full` は claude の同梱スキルを残すだけの意味に縮小 |
 | 権限と質問 | `--approve-all`。claude は AskUserQuestion がなく本文で質問して `end_turn`、agy は `ask_question` を本文に出して `end_turn`、opencode は `question` が failed で `end_turn` | probe で確認（batch 経由は未実行）。codex・pi は未確認 |
@@ -68,7 +68,7 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 
 | エージェント | 起動 | usage | 質問 | 備考 |
 | --- | --- | --- | --- | --- |
-| claude | claude-agent-acp 0.95.0（固定） | 取れる（4 区分、cost あり） | AskUserQuestion なし。本文で質問して `end_turn` | サブスク（Claude Pro）で動作 |
+| claude | claude-agent-acp 0.95.0（固定） | 取れる（4 区分、cost あり） | AskUserQuestion なし。本文で質問して `end_turn` | 動作 |
 | agy | `--agent "agy acp"` | 取れる（`thoughtTokens` あり） | `ask_question` を本文に出して `end_turn`。回答は待たない | 質問で止まれば `needs_input`。batch 経由は未実行。既定モデル `gemini-4-hydrogen-low` |
 | opencode | `--agent "<絶対パス> acp"` | 取れる（`thoughtTokens` あり、cost は 0） | `question` が failed、本文で報告して `end_turn` | batch 経由は未実行。モデルは依頼元セッションの選択（プロバイダの確認は未実施） |
 | codex | `acpx codex` | 未確認 | 未確認 | この機械では未ログイン。アダプタの起動は成功し認証で停止 |
@@ -97,11 +97,11 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 
 **残る穴（claude 以外の 3 つ）。** これはパスとコマンドの文字列の照合で、攻撃を防ぐ仕組みではない。(1) シェルが別の形でパスを組み立てる読み方（`cd` してから相対で読む、親フォルダを再帰 grep するなど）は止めない。(2) opencode の grep ツールは、ガードのフォルダそのものを探す呼び出しは止まるが、答えのファイル自体や親フォルダを探す呼び出しは止まらない（opencode 2.4.5 で、deny したファイルの内容が grep の結果に出ることを確認）。(3) agy・pi は引数の中の文字列をまとめてパスとして調べる（フィールド名によらない）ので、claude や opencode より広く止まる（`eval_result.json` を `read` でも止める）。(4) 実行 cwd にコピーされた `research/` のコードは読める。
 
-実機の確認に使ったのは、使い捨ての作業フォルダと、ガードに見立てたフォルダだけ。ログイン済みの agy・opencode のサブスクで最小の呼び出しを数回行った（有料 API は使っていない）。
+実機の確認に使ったのは、使い捨ての作業フォルダと、ガードに見立てたフォルダだけ。agy・opencode で最小の呼び出しを数回行った。
 
 ## 4. 未確認点
 
-2026-12-12 の実機は claude のみ（サブスクのログイン）。
+2026-12-12 の batch 経由の実機は claude のみ。
 
 - codex・pi の実機（この機械は未ログイン。コードと表だけ）。
 - agy・opencode は probe では `--agent` で起動できたが、**本実装（batch）経由のタスク実行は未実行**（行は `agent_confirmed=false`）。agy・opencode・pi でのスラッシュコマンドと、質問時の挙動の batch 経由の確認も未実施。
@@ -111,6 +111,6 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 - agy・opencode・pi・codex の並列。`--mcp-config` と `--strict-mcp-config`、`--allowed-tools` と `--tools` の同等性（使っていない）。
 - 親の環境に `CLAUDE_CONFIG_DIR` 等が無い他ユーザーの環境、Windows。
 - guard: pi は実モデルのログイン済み実セッションで未確認（ダミーモデルでのみ確認）。codex は実装していない（上の表）。codex 以外は guard が効くが、opencode の grep でガードのファイル自体を探す呼び出しなどの穴が残る（§3）。agy・opencode の guard は batch（`runTask`）経由の WebArena 実行では未実行で、acpx 経由の最小の呼び出しだけで確認した。
-- npx のキャッシュが無い環境での初回起動時間（約 14 秒）。ネットワークとサブスクのログインが必要。
+- npx のキャッシュが無い環境での初回起動時間（約 14 秒）。ネットワークとホストの認証が必要。
 - main の checkout からの実行、他の端末（初回通知、同期プラグイン）。
 - 時間切れ後に残る Chrome と、batch を Ctrl-C で止めたあとの子プロセス（後始末は未実装）。
