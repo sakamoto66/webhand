@@ -29,6 +29,7 @@ import type { Json } from "../research/batch/types.ts";
 import { batch, type Deps, detectCallerAgent } from "../research/batch.ts";
 import { batchSessions } from "../research/batch-sessions.ts";
 import { acquireResearchWeb, downResearchWeb } from "../research/web.ts";
+import { withoutGoalAndUrl } from "../research/webhand.ts";
 import { idleProcess, inDirectory, processAlive, processGone, readEvents, tmpPath } from "./helpers.ts";
 
 const write = (file: string, ...lines: unknown[]) => {
@@ -64,10 +65,10 @@ function acpxLog(text: string, stopReason = "end_turn"): string[] {
 }
 
 /** What a finished run leaves behind: the run log with run_end, in the place the task's source reads. */
-function leaveRun(prompt: string, home: string, verified: Record<string, boolean>): void {
+function leaveRun(prompt: string, home: string, verified: Record<string, boolean>, named: string | undefined): void {
   const id = /webhand-webarena-research (\d+) /.exec(prompt)?.[1];
   const out = /Pass --out-dir (\S+) to start/.exec(prompt)?.[1];
-  const task = /webhand-research (\S+) \(session: new\)/.exec(prompt)?.[1] as string;
+  const task = named as string;
   if (id && out) {
     const log = join(out, id, "webhand.jsonl");
     const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n") : [];
@@ -127,7 +128,7 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
       const how = behave(call);
       if (how.error) return { code: null, killed: false, error: how.error };
       time += 5_000;
-      leaveRun(prompt, call.home, verified);
+      leaveRun(prompt, call.home, verified, run.env.WEBHAND_TASK);
       mkdirSync(dirname(run.log), { recursive: true });
       writeFileSync(run.log, `${acpxLog(how.text ?? "done").join("\n")}\n`);
       return { code: how.code === undefined ? 0 : how.code, killed: how.killed ?? false };
@@ -139,6 +140,7 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
       if (settings) write(join(dir, ".claude", "settings.json"), settings);
       return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
     },
+    researchWeb: async () => ({ base: "http://127.0.0.1:9", release: async () => {} }),
     acpxVersion: () => ACPX_VERSION,
     warm: (command) => warmed.push(command),
     which: (command) => `/opt/bin/${command}`,
@@ -147,6 +149,8 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
     progress: () => "PROGRESS",
     sleep: async (ms) => {
       time += ms;
+      // Yields like a timer: a waiting batch must let another's file reads finish.
+      await new Promise((done) => setImmediate(done));
     },
     now: () => time,
     defaultAgent: () => "claude",
@@ -171,6 +175,48 @@ const args = (out: string, ...more: string[]) => ["--tasks", "hotel_filter", "--
 
 describe("research/batch.ts", () => {
   beforeEach(() => vi.unstubAllEnvs());
+
+  it("runs a research task as a plain webhand request: the task is in the environment, not the prompt", async () => {
+    const host = fake({ hotel_filter: true });
+    await batch(args(tmpPath()), host.deps);
+    const [call] = host.calls;
+    expect(call.prompt).not.toMatch(/webhand-research|--task|session: new/);
+    expect(call.env.WEBHAND_TASK).toBe("hotel_filter");
+  });
+
+  it("names a start URL on the research web server, which it releases when the run is over", async () => {
+    vi.stubEnv("WEBHAND_RESEARCH_WEB", "1");
+    const host = fake({ hotel_filter: true });
+    const release = vi.fn(async () => {});
+    await batch(args(tmpPath()), { ...host.deps, researchWeb: async () => ({ base: "http://127.0.0.1:9", release }) });
+    const [call] = host.calls;
+    expect(call.prompt).toContain("Start page: http://127.0.0.1:9/tasks/fixtures/");
+    expect(call.env.WEBHAND_RESEARCH_BASE_URL).toBe("http://127.0.0.1:9");
+    expect(release).toHaveBeenCalledOnce();
+    expect(call.env.PATH.startsWith(`${call.cwd}/bin:`)).toBe(true);
+    expect(call.env.CLAUDE_ENV_FILE).toBe(`${call.cwd}/bin/env.sh`);
+  });
+
+  it("offers only the workspace's skills, a webhand command and its deny rules in the run's directory", () => {
+    const workspace = { skills: ["webhand"], command: "research/webhand.ts", deny: ["Read(./tasks/**)"] };
+    const run = makeRunDir(process.cwd(), { permissions: { deny: ["Read(//x)"] } }, [], workspace);
+    try {
+      expect(readdirSync(join(run.dir, ".claude", "skills"))).toEqual(["webhand"]);
+      expect(readdirSync(join(run.dir, ".agents", "skills"))).toEqual(["webhand"]);
+      expect(existsSync(join(process.cwd(), ".agents", "skills", "webhand-research", "SKILL.md"))).toBe(true);
+      const settings = JSON.parse(readFileSync(join(run.dir, ".claude", "settings.json"), "utf8"));
+      expect(settings.permissions.deny).toEqual(["Read(//x)", "Read(./tasks/**)"]);
+      const tasks = execFileSync(join(run.dir, "bin", "webhand"), ["tasks"], { cwd: run.dir, encoding: "utf8" });
+      expect(tasks).toContain("hotel_filter");
+    } finally {
+      run.remove();
+    }
+  });
+
+  it("drops a host's own --goal and --url when the environment names the task", () => {
+    const given = ["--goal", "g", "--url=http://x", "--session", "new", "--url", "http://y", "--run"];
+    expect(withoutGoalAndUrl(given)).toEqual(["--session", "new", "--run"]);
+  });
 
   it("records one line per run: acpx's exit, stop reason and usage, and the versions that started the host", async () => {
     const out = tmpPath();
@@ -226,7 +272,7 @@ describe("research/batch.ts", () => {
       "--agent",
       `npx -y ${CLAUDE_ADAPTER}`,
       "exec",
-      "/webhand-research hotel_filter (session: new)",
+      expect.stringMatching(/^\/webhand .+ Start page: \S+ Use a new temporary session\./),
     ]);
     // The batch waits for acpx's own limit and then a while, so that exit 3 comes from acpx.
     expect(call.limitMs).toBeGreaterThan(1200 * 1000);
@@ -262,7 +308,7 @@ describe("research/batch.ts", () => {
     });
     expect(env.WEBHAND_HOME).toContain(join("homes", "hotel_filter-1-"));
     expect(JSON.stringify(env)).not.toContain("cb_test_key");
-    expect(env.PATH).toBe(process.env.PATH);
+    expect(env.PATH.endsWith(`:${process.env.PATH}`)).toBe(true);
   });
 
   it("writes the Claude Code settings into the working directory: lighter unless --full, no hook, no user files", async () => {
@@ -349,7 +395,11 @@ describe("research/batch.ts", () => {
 
   it("releases the research web leases of sessions left without finish, after the run has ended", async () => {
     const root = tmpPath();
-    write(join(root, "tasks", "hotel_filter.ts"), "");
+    mkdirSync(join(root, "tasks"));
+    writeFileSync(
+      join(root, "tasks", "hotel_filter.ts"),
+      'export const GOAL = "g";\nexport const startUrl = () => "about:blank";\n',
+    );
     const out = tmpPath();
     // What two `start --task` commands in each of two runs hold when none of them finishes.
     const leases = [
@@ -824,7 +874,7 @@ describe("research/batch.ts", () => {
       expect(call.args.slice(call.args.indexOf("--cwd") + 2, call.args.indexOf("exec"))).toEqual(["pi"]);
       expect(row).toMatchObject({ agent: "pi", adapter_pinned: false, agent_confirmed: false, model: null });
       expect(row.adapter).toContain("unpinned");
-      expect(call.prompt).toBe("/skill:webhand-research hotel_filter (session: new)");
+      expect(call.prompt).toMatch(/^\/skill:webhand /);
     });
 
     it("starts codex through its adapter at an exact version, in full access, with no hook for an unguarded task", async () => {

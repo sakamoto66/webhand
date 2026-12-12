@@ -7,8 +7,9 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlin
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { hostEnvNames } from "./agents/index.ts";
+import { quote } from "./agents/shared.ts";
 import { jsonLines } from "./shared.ts";
-import type { Job, Json, Options, RunFile, TaskSource, UsageCounts } from "./types.ts";
+import type { Job, Json, Options, RunFile, TaskSource, UsageCounts, Workspace } from "./types.ts";
 
 /** The acpx every run uses. The only place the version is written; each row records it. */
 export const ACPX_VERSION = "0.24.0";
@@ -172,11 +173,17 @@ export interface RunDir {
  * `node_modules` linked in. `node research/webhand.ts` runs from it as from the checkout's root; a link to the
  * folder would not do, because those scripts compare the path node resolved with the one it was started with.
  */
-export function makeRunDir(repo: string, settings: Record<string, unknown> | null, files: RunFile[] = []): RunDir {
+export function makeRunDir(
+  repo: string,
+  settings: Record<string, unknown> | null,
+  files: RunFile[] = [],
+  workspace?: Workspace,
+): RunDir {
   const dir = mkdtempSync(join(tmpdir(), "webhand-run-"));
   liveDirs.add(dir);
   try {
-    fill(repo, dir, settings, files);
+    fill(repo, dir, workspace ? withDeny(settings, workspace.deny) : settings, files);
+    if (workspace) offer(repo, dir, workspace);
   } catch (error) {
     removeRunDir(dir);
     throw error;
@@ -205,6 +212,37 @@ function fill(repo: string, dir: string, settings: Record<string, unknown> | nul
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, file.text, { mode: file.executable ? 0o755 : 0o644 });
   }
+}
+
+/** The settings with these rules denied too; null stays null, for a host that reads no settings. */
+function withDeny(settings: Record<string, unknown> | null, deny: string[]): Record<string, unknown> | null {
+  if (!settings) return null;
+  const permissions = (settings.permissions ?? {}) as { deny?: string[] };
+  return { ...settings, permissions: { ...permissions, deny: [...(permissions.deny ?? []), ...deny] } };
+}
+
+/** The variables that put a workspace's `webhand` command first on the host's PATH. */
+export function workspaceEnv(dir: string, path = process.env.PATH ?? ""): Record<string, string> {
+  return {
+    PATH: `${join(dir, "bin")}:${path}`,
+    // Claude Code runs this before each Bash command: its shell snapshot would otherwise set PATH again.
+    CLAUDE_ENV_FILE: join(dir, "bin", "env.sh"),
+  };
+}
+
+/** Lists only the workspace's skills in the run's directory, and writes its `webhand` command. */
+function offer(repo: string, dir: string, workspace: Workspace): void {
+  for (const host of [".claude", ".agents"]) {
+    const skills = join(dir, host, "skills");
+    // A symlink there is removed, not followed.
+    rmSync(skills, { recursive: true, force: true });
+    for (const name of workspace.skills) cpSync(join(repo, "skills", name), join(skills, name), { recursive: true });
+  }
+  const bin = join(dir, "bin");
+  mkdirSync(bin, { recursive: true });
+  const script = `#!/bin/sh\nexec node "$(dirname "$0")/../${workspace.command}" "$@"\n`;
+  writeFileSync(join(bin, "webhand"), script, { mode: 0o755 });
+  writeFileSync(join(bin, "env.sh"), `export PATH=${quote(bin)}:"$PATH"\n`);
 }
 
 /** The arguments after `acpx`, for one run. `launch` names the host (see AgentAdapter.launch). */

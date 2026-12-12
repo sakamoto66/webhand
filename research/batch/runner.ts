@@ -2,7 +2,17 @@
 
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { acpxArgs, childEnv, EXIT, endsWithQuestion, KILL_GRACE_MS, LIMIT_S, readAcpxLog, runEnv } from "./acpx.ts";
+import {
+  acpxArgs,
+  childEnv,
+  EXIT,
+  endsWithQuestion,
+  KILL_GRACE_MS,
+  LIMIT_S,
+  readAcpxLog,
+  runEnv,
+  workspaceEnv,
+} from "./acpx.ts";
 import { jsonLines } from "./shared.ts";
 import type { AcpxExit, AgentAdapter, Deps, Job, Json, Options, TaskSource } from "./types.ts";
 
@@ -44,6 +54,13 @@ function whyStopped(code: number | null, killed: boolean, ended: boolean, asked:
   return asked ? "needs_input" : "no_run_end";
 }
 
+/** The web server of a run whose prompt names a start URL; null when the run needs none of its own. */
+export async function leaseWeb(job: Job, task: TaskSource, deps: Deps) {
+  if (!task.workspace?.(job) || needsManagedBrowser(deps)) return null;
+  if (process.env.WEBHAND_RESEARCH_BASE_URL || process.env.WEBHAND_RESEARCH_WEB === "0") return null;
+  return deps.researchWeb();
+}
+
 /** One run: starts the host through acpx in a working directory of its own and waits for it to exit. */
 export async function runTask(
   job: Job,
@@ -53,6 +70,7 @@ export async function runTask(
   options: Options,
   adapter: AgentAdapter,
   deps: Deps,
+  web: Awaited<ReturnType<typeof leaseWeb>> = null,
 ) {
   const started = deps.now();
   let managedBrowser: Awaited<ReturnType<typeof startManagedBrowser>> | null = null;
@@ -60,26 +78,31 @@ export async function runTask(
   let exit: AcpxExit = { code: null, killed: false };
   let before = 0;
   let dir: ReturnType<Deps["runDir"]> | null = null;
+  let prompt: string | null = null;
   try {
     mkdirSync(home, { recursive: true });
     mkdirSync(dirname(acpxLog), { recursive: true });
     const run = runEnv(job, home, options, task);
     // Awaited only when needed: the browser is only started for the run that uses it.
     if (needsManagedBrowser(deps)) managedBrowser = await startManagedBrowser(job, task, run, deps);
+    const workspace = task.workspace?.(job);
+    // The run's own `webhand` reads the pages where the prompt says they are.
+    const base = web?.base ?? process.env.WEBHAND_RESEARCH_BASE_URL;
+    if (workspace && base && !run.WEBHAND_RESEARCH_BASE_URL) run.WEBHAND_RESEARCH_BASE_URL = base;
     const launch = adapter.launch(deps);
     const guard = task.guard?.(job, run, options.out);
     const settings = adapter.settings?.(run, guard, options.full) ?? null;
-    dir = deps.runDir(settings, guard ? (adapter.guardFiles?.(guard) ?? []) : []);
+    dir = deps.runDir(settings, guard ? (adapter.guardFiles?.(guard) ?? []) : [], workspace);
     const guardEnv = {
       ...(guard ? (adapter.guardEnv?.(dir.dir) ?? {}) : {}),
       ...(adapter.hostEnv ? await adapter.hostEnv(dir.dir, Boolean(guard), deps) : {}),
     };
-    const prompt = task.prompt(job, options.out, adapter.skill);
+    prompt = task.prompt(job, options.out, adapter.skill, run);
     // An earlier, interrupted run of a WebArena task leaves its log in the same folder.
     before = runEnds(job, task, home, options.out).length;
     exit = await deps.acpx(acpxArgs(launch.args, options.model, prompt, dir.dir), {
       cwd: dir.dir,
-      env: childEnv(process.env, { ...run, ...guardEnv }),
+      env: childEnv(process.env, { ...run, ...guardEnv, ...(workspace ? workspaceEnv(dir.dir) : {}) }),
       log: acpxLog,
       limitMs: LIMIT_S * 1000 + KILL_GRACE_MS,
     });
@@ -90,6 +113,7 @@ export async function runTask(
     // Before the browser goes: a host still working would act on it.
     dir?.remove();
     if (managedBrowser) await managedBrowser.stop();
+    await web?.release();
   }
   const end = runEnds(job, task, home, options.out)[before] ?? null;
   const said = readAcpxLog(acpxLog);
@@ -100,6 +124,7 @@ export async function runTask(
     status: end?.status ?? null,
     attempts: end?.attempts ?? null,
     duration_ms: deps.now() - started,
+    prompt,
     end_reason: reason,
     exit_code: exit.code,
     stop_reason: said.stopReason,

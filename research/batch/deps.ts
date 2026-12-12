@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { startCloakBrowserContainer } from "../lib/cloakbrowser-container.ts";
 import { manualRoots, newKept, screen } from "../progress/dashboard.ts";
+import { acquireResearchWeb } from "../web.ts";
 import { resetShoppingAdminBookmarks } from "../webarena/commands.ts";
 import { loadConfig } from "../webarena/config.ts";
 import { listTasksPublic, resolveDatasetPath } from "../webarena/dataset.ts";
@@ -36,7 +37,8 @@ const trimmed = (command: string, args: string[]) => {
 export const defaults: Deps = {
   registry: registryFile,
   acpx: runAcpx,
-  runDir: (settings, files) => makeRunDir(process.cwd(), settings, files),
+  runDir: (settings, files, workspace) => makeRunDir(process.cwd(), settings, files, workspace),
+  researchWeb: () => acquireResearchWeb(),
   acpxVersion: () => {
     const found = execFileSync("npx", ["-y", `acpx@${ACPX_VERSION}`, "--version"], {
       env: childEnv(process.env, {}),
