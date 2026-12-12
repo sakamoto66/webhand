@@ -8,22 +8,37 @@ webhand は、npm で CLI を配布する複数エージェント向けプラグ
 
 ## セットアップ
 
-必要なもの: Node.js 24（パッケージ対応は 22 以上、CI は 24）、Google Chrome、git。
+全員が必要な手順です。必要なもの: Node.js 24（パッケージ対応は 22 以上、CI は 24）、Google Chrome、git。
 
 ```bash
 npm ci                         # husky の pre-commit フックも入る
 npm run build && npm link      # webhand コマンドをこの作業ツリーのビルドに向ける
 webhand doctor                 # Node・Chrome/WSL・TYPESAFE_API_KEY・環境を診断
+```
+
+以降は状況によります。
+
+### このチェックアウトのスキルを試すとき
+
+使うエージェントで読み込みます：
+
+```bash
 claude --plugin-dir .          # Claude Code: このチェックアウトのスキルを読み込む
 agy plugin validate .          # Antigravity: プラグイン設定・スキル・ルート hooks.json を検証
 agy plugin install .           # Antigravity: このチェックアウトをローカルプラグインとして導入
+codex plugin marketplace add . # Codex CLI: このディレクトリをローカルマーケットプレイスとして追加
 ```
 
-Codex CLI では、このディレクトリをローカルマーケットプレイスとして追加（`codex plugin marketplace add .`）すると、配布スキル（`skills/`。`.codex-plugin/plugin.json` の `skills`）が読み込まれます。`.agents/skills/` にあるのは研究・リファクタリング用のリポジトリ限定スキルで、配布スキルではありません。なお、このマルチエージェントリポジトリでは `agy plugin validate . --strict` が 2 件の想定内警告（ルートの `AGENTS.md` は開発者向け規則、`hooks/hooks.json` は Claude Code 用で Antigravity はルート `hooks.json` を読む）を出します。
+- Codex が読み込むのは配布スキル（`skills/`。`.codex-plugin/plugin.json` の `skills`）です。`.agents/skills/` にあるのは研究・リファクタリング用のリポジトリ限定スキルで、配布スキルではありません。
+- このマルチエージェントリポジトリでは、`agy plugin validate . --strict` が 2 件の想定内警告を出します。ルートの `AGENTS.md` は開発者向け規則であること、`hooks/hooks.json` は Claude Code 用で Antigravity はルート `hooks.json` を読むことです。
 
-このリポジトリ内でスキルの `npx -y webhand@<版>` を実行すると、`<版>` がこのチェックアウトの版に合う場合は `webhand: not found` になります（npm が、`package.json` の版を持つこのリポジトリ自体で指定が満たされると判断し、ローカル `node_modules/.bin` を探すため）。`npm link`（スキルが `webhand` を直接呼ぶ）か `npx -y webhand@latest` を使ってください。
+### スキルの `npx` が `webhand: not found` になるとき
 
-実行ログをリポジトリ内に残したいときは、シェルの環境変数 `WEBHAND_HOME` にこのリポジトリの絶対パスを設定するか、Claude Code の `.claude/settings.local.json`（コミットしない）に書きます：
+このリポジトリ内でスキルの `npx -y webhand@<版>` を実行すると、`<版>` がこのチェックアウトの版に合う場合にこうなります（npm が、`package.json` の版を持つこのリポジトリ自体で指定が満たされると判断し、ローカル `node_modules/.bin` を探すため）。`npm link`（スキルが `webhand` を直接呼ぶ）か `npx -y webhand@latest` を使ってください。
+
+### 任意: 実行ログをリポジトリ内に置く
+
+設定しなければ `~/.webhand` を使います。実行ログをリポジトリ内に残したいときは、`WEBHAND_HOME` にこのリポジトリの絶対パスを、シェル（`export WEBHAND_HOME=/absolute/path/to/this/repository`）か、Claude Code の `.claude/settings.local.json`（コミットしない）で設定します：
 
 ```json
 { "env": { "WEBHAND_HOME": "/absolute/path/to/this/repository" } }

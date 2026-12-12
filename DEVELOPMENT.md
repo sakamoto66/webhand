@@ -8,22 +8,37 @@ webhand is two things at once: a multi-agent plugin/skill suite (for Claude Code
 
 ## Setup
 
-Requirements: Node.js 24 (the package supports 22 and later; CI runs 24), Google Chrome, and git.
+Everyone needs the following. Requirements: Node.js 24 (the package supports 22 and later; CI runs 24), Google Chrome, and git.
 
 ```bash
 npm ci                         # also installs the husky pre-commit hook
 npm run build && npm link      # point the webhand command at this working tree's build
 webhand doctor                 # verify Node, Chrome/WSL, TYPESAFE_API_KEY, and workspace
+```
+
+The rest depends on your situation.
+
+### To try the skills from this checkout
+
+Load them in the agent you use:
+
+```bash
 claude --plugin-dir .          # Claude Code: load the skills from this checkout
 agy plugin validate .          # Antigravity: validate the plugin manifest, skills, and root hooks.json
 agy plugin install .           # Antigravity: install this checkout as a local plugin
+codex plugin marketplace add . # Codex CLI: add this directory as a local marketplace
 ```
 
-For Codex CLI, add this directory as a local marketplace (`codex plugin marketplace add .`) to load the distributed skills (`skills/`, per `.codex-plugin/plugin.json`). `.agents/skills/` holds repository-only skills (research and refactoring), not the distributed ones. Note that `agy plugin validate . --strict` emits two expected warnings in this multi-agent repo (`AGENTS.md` at the root is contributor rules, not plugin rules; `hooks/hooks.json` is for Claude Code while Antigravity loads root `hooks.json`).
+- Codex loads the distributed skills (`skills/`, per `.codex-plugin/plugin.json`). `.agents/skills/` holds repository-only skills (research and refactoring), not the distributed ones.
+- `agy plugin validate . --strict` emits two expected warnings in this multi-agent repo: `AGENTS.md` at the root is contributor rules, not plugin rules, and `hooks/hooks.json` is for Claude Code while Antigravity loads root `hooks.json`.
 
-Inside this repository, the skills' `npx -y webhand@<version>` fails with `webhand: not found` when `<version>` matches this checkout: npm treats the repository itself (the version in `package.json`) as satisfying the spec and looks for the bin in the local `node_modules/.bin`. Use `npm link` (the skills then run `webhand` directly) or `npx -y webhand@latest`.
+### If a skill's `npx` fails with `webhand: not found`
 
-To keep run logs inside the repository, set `WEBHAND_HOME` to the repository's absolute path in your shell environment (for example `export WEBHAND_HOME=/absolute/path/to/this/repository`), or in Claude Code via `.claude/settings.local.json` (not committed):
+Inside this repository, the skills' `npx -y webhand@<version>` fails this way when `<version>` matches this checkout: npm treats the repository itself (the version in `package.json`) as satisfying the spec and looks for the bin in the local `node_modules/.bin`. Use `npm link` (the skills then run `webhand` directly) or `npx -y webhand@latest`.
+
+### Optional: keep run logs in the repository
+
+Without this, webhand uses `~/.webhand`. To keep run logs inside the repository, set `WEBHAND_HOME` to the repository's absolute path, either in your shell (`export WEBHAND_HOME=/absolute/path/to/this/repository`) or in Claude Code's `.claude/settings.local.json` (not committed):
 
 ```json
 { "env": { "WEBHAND_HOME": "/absolute/path/to/this/repository" } }
