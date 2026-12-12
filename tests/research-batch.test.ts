@@ -86,6 +86,8 @@ interface Call {
   log: string;
   limitMs: number;
   settings: Json | null;
+  /** The files the run's working directory was given besides its settings, by path. */
+  files: Record<string, string>;
   prompt: string;
   home: string;
 }
@@ -104,6 +106,7 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
   const output: string[] = [];
   const scored: string[][] = [];
   const dirs: string[] = [];
+  const dirFiles = new Map<string, Record<string, string>>();
   const warmed: string[] = [];
   let time = 0;
   const registry = join(tmpPath(), "batches.db");
@@ -116,6 +119,7 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
         args,
         ...run,
         settings: existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, "utf8")) : null,
+        files: dirFiles.get(run.cwd) ?? {},
         prompt,
         home: run.env.WEBHAND_HOME,
       };
@@ -128,9 +132,10 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
       writeFileSync(run.log, `${acpxLog(how.text ?? "done").join("\n")}\n`);
       return { code: how.code === undefined ? 0 : how.code, killed: how.killed ?? false };
     },
-    runDir(settings) {
+    runDir(settings, files = []) {
       const dir = mkdtempSync(join(tmpdir(), "webhand-run-"));
       dirs.push(dir);
+      dirFiles.set(dir, Object.fromEntries(files.map((file) => [file.path, file.text])));
       if (settings) write(join(dir, ".claude", "settings.json"), settings);
       return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
     },
@@ -689,16 +694,76 @@ describe("research/batch.ts", () => {
     it("says so, in the row and in a warning, when the host cannot be kept from a task's answer files", async () => {
       const out = tmpPath();
       const host = fake({});
-      await batch(["--webarena", "0", "--agent", "agy", "--out", out], host.deps);
+      await batch(["--webarena", "0", "--agent", "codex", "--out", out], host.deps);
       const [row] = readEvents(join(out, "results.jsonl"));
       expect(row.isolation.not_applied.guard).toContain("not denied");
       expect(row.isolation.applied).not.toHaveProperty("guard");
       expect(host.output).toContain(
-        "WARNING: agy cannot enforce the guard: 1 run(s) of tasks with expected answers can read them",
+        "WARNING: codex cannot enforce the guard: 1 run(s) of tasks with expected answers can read them",
       );
-      const claude = fake({});
-      await batch(["--webarena", "0", "--out", tmpPath()], claude.deps);
-      expect(claude.output.some((line) => line.startsWith("WARNING: claude cannot"))).toBe(false);
+      expect(host.calls[0].files).toEqual({});
+      for (const agent of ["claude", "agy", "opencode", "pi"]) {
+        const other = fake({});
+        await batch(["--webarena", "0", "--agent", agent, "--out", tmpPath()], other.deps);
+        expect(other.output.some((line) => line.startsWith(`WARNING: ${agent} cannot`))).toBe(false);
+      }
+    });
+
+    describe("the guard of the hosts that read it from their working directory", () => {
+      async function guarded(agent: string) {
+        const out = tmpPath();
+        const host = fake({});
+        await batch(["--webarena", "0", "--agent", agent, "--out", out], host.deps);
+        const [row] = readEvents(join(out, "results.jsonl"));
+        return { call: host.calls[0], row, out };
+      }
+
+      it("gives agy a PreToolUse hook that reads the rules from a file beside the run's hooks", async () => {
+        const { call, row } = await guarded("agy");
+        const hooks = JSON.parse(call.files[".agents/hooks.json"]);
+        const [{ command }] = hooks["webhand-guard"].PreToolUse[0].hooks;
+        expect(hooks["webhand-guard"].PreToolUse[0].matcher).toBe("*");
+        expect(command).toContain("guards/agy.ts");
+        // The hook runs from the folder of hooks.json, `.agents`.
+        expect(command).toContain("'../.webhand-guard/rules.json'");
+        expect(JSON.parse(call.files[".webhand-guard/rules.json"]).patterns).toContain("eval_result\\.json");
+        expect(row.isolation.applied.guard).toContain("PreToolUse hook");
+        expect(row.isolation.not_applied).not.toHaveProperty("guard");
+      });
+
+      it("gives opencode deny rules for reading, shell commands and searching the guard's folders", async () => {
+        const { call, row, out } = await guarded("opencode");
+        const { permission } = JSON.parse(call.files["opencode.json"]);
+        expect(permission.read[`${out}/*`]).toBe("deny");
+        expect(permission.read["*eval_result.json"]).toBe("deny");
+        expect(permission.bash["*eval_result.json*"]).toBe("deny");
+        expect(permission.external_directory[`${out}/*`]).toBe("deny");
+        // Only denials: a rule that allows would override what OpenCode asks about by default.
+        for (const rules of Object.values<Record<string, string>>(permission)) {
+          expect(new Set(Object.values(rules))).toEqual(new Set(["deny"]));
+        }
+        expect(row.isolation.applied.guard).toContain("opencode.json");
+      });
+
+      it("makes pi start through a script of the run that loads the guard extension", async () => {
+        const { call, row } = await guarded("pi");
+        expect(call.env.PI_ACP_PI_COMMAND).toMatch(/\/webhand-run-[^/]+\/\.webhand-guard\/pi$/);
+        expect(call.files[".webhand-guard/pi"]).toMatch(/exec pi -e '.*guards\/pi\.ts' "\$@"/);
+        expect(call.files[".webhand-guard/pi"]).toContain('WEBHAND_GUARD="$here/rules.json"');
+        expect(row.isolation.applied.guard).toContain("PI_ACP_PI_COMMAND");
+      });
+
+      it("writes nothing for a task with no guard, and leaves claude's guard to its settings", async () => {
+        for (const agent of ["agy", "opencode", "pi"]) {
+          const { call, row } = await started(agent);
+          expect(call.files).toEqual({});
+          expect(call.env).not.toHaveProperty("PI_ACP_PI_COMMAND");
+          expect(row.isolation.not_applied.guard).toBe("the task has no guard");
+        }
+        const { call } = await guarded("claude");
+        expect(call.files).toEqual({});
+        expect(call.settings?.permissions.deny.length).toBeGreaterThan(0);
+      });
     });
 
     it("starts opencode by the path of its binary, with no model unless the caller names one", async () => {

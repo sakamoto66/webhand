@@ -12,6 +12,8 @@
     "research/shared.ts",
     "research/batch-sessions.ts",
     "research/batches.ts",
+    "research/batch/guards/agy.ts",
+    "research/batch/guards/pi.ts",
     "tasks/*.ts",
     "scripts/*.ts",
     "tests/**/*.test.ts"

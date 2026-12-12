@@ -117,8 +117,11 @@ export interface Deps {
     args: string[],
     run: { cwd: string; env: Record<string, string>; log: string; limitMs: number },
   ): Promise<AcpxExit>;
-  /** A working directory for one run (see makeRunDir in acpx.ts), with these settings written to `.claude/settings.json`. */
-  runDir(settings: Record<string, unknown> | null): { dir: string; remove(): void };
+  /**
+   * A working directory for one run (see makeRunDir in acpx.ts), with these settings written to `.claude/settings.json`
+   * and these files beside them.
+   */
+  runDir(settings: Record<string, unknown> | null, files?: RunFile[]): { dir: string; remove(): void };
   /** The version of the pinned acpx; throws when it cannot be run. Also fetches it once before the runs start. */
   acpxVersion(): string;
   /** Runs `command` once (`npx -y PACKAGE@VERSION`) so that its package is fetched before parallel runs need it. */
@@ -151,6 +154,13 @@ export interface Deps {
   out(text: string): void;
 }
 
+/** A file a run's working directory gets, by its path in it. */
+export interface RunFile {
+  path: string;
+  text: string;
+  executable?: boolean;
+}
+
 /** What differs between the hosts acpx can start: one table row each, in agents/index.ts. */
 export interface AgentAdapter {
   name: AgentName;
@@ -163,6 +173,13 @@ export interface AgentAdapter {
   launch(deps: Deps): { args: string[]; adapter: string; pinned: boolean; host: string | null };
   /** The slash command that starts a skill in this host. */
   skill(name: string): string;
+  /**
+   * The files that make a guarded run's host deny what the guard names, for a host that takes them from its working
+   * directory. Absent for a host whose guard is not given this way (Claude's is its settings) or that has none.
+   */
+  guardFiles?(guard: TaskGuard): RunFile[];
+  /** The environment those files need, given the working directory they were written to. */
+  guardEnv?(dir: string): Record<string, string>;
   /** Which isolation items this host can apply, for the row's `isolation` and the docs. */
   isolation(guarded: boolean, full: boolean): Isolation;
 }

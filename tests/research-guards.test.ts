@@ -1,0 +1,148 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import piGuard from "../research/batch/guards/pi.ts";
+import { blocked, type DenyRules, denyRules, REASON } from "../research/batch/guards/rules.ts";
+import type { TaskGuard } from "../research/batch/types.ts";
+import { tmpPath } from "./helpers.ts";
+
+const guard: TaskGuard = {
+  files: ["/data/answers.json"],
+  folders: ["/runs", "/out"],
+  commandFolders: ["/runs"],
+  commands: [{ regex: "eval_result\\.json", glob: "eval_result.json" }],
+};
+const rules = denyRules(guard);
+
+describe("the guard's rules", () => {
+  it("keep the run's own out from a shell command, which its --out-dir names, but not from the path tools", () => {
+    expect(rules).toEqual({
+      paths: ["/data/answers.json", "/runs", "/out"],
+      commands: ["/data/answers.json", "/runs"],
+      patterns: ["eval_result\\.json"],
+    });
+    expect(blocked(rules, { command: "node research/webarena.ts start --out-dir /out" }, "/w")).toBe(false);
+    expect(blocked(rules, { path: "/out/0/webhand.jsonl" }, "/w")).toBe(true);
+  });
+
+  it("stop a path that is a guarded file or under a guarded folder, however it is written", () => {
+    for (const path of ["/data/answers.json", "/runs", "/runs/a/b.jsonl", "../runs/x", "/w/../data/answers.json"]) {
+      expect(blocked(rules, { path }, "/w"), path).toBe(true);
+    }
+    for (const path of ["/data/answers.json.bak", "/runs2/x", "notes.txt", "/w/runs"]) {
+      expect(blocked(rules, { path }, "/w"), path).toBe(false);
+    }
+    expect(
+      blocked({ ...rules, paths: [join(homedir(), ".webhand", "runs")] }, { path: "~/.webhand/runs/x" }, "/w"),
+    ).toBe(true);
+  });
+
+  it("stop a shell command that names a guarded path or matches a pattern, under any field name the hosts use", () => {
+    expect(blocked(rules, { command: "cat /runs/a.jsonl" }, "/w")).toBe(true);
+    expect(blocked(rules, { CommandLine: "cat /data/answers.json | head" }, "/w")).toBe(true);
+    expect(blocked(rules, { command: "cat ./eval_result.json" }, "/w")).toBe(true);
+    expect(blocked(rules, { command: "ls /data" }, "/w")).toBe(false);
+    // A path tool's argument is matched too when the pattern is in it.
+    expect(blocked(rules, { Path: "/w/eval_result.json" }, "/w")).toBe(true);
+  });
+
+  it("look at nested arguments, and not at the text of a file being written", () => {
+    expect(blocked(rules, { edits: [{ file: "/runs/x" }] }, "/w")).toBe(true);
+    expect(blocked(rules, { path: "/w/a.txt", content: "see /runs/x\nand eval_result.json" }, "/w")).toBe(false);
+    expect(blocked(rules, undefined, "/w")).toBe(false);
+    expect(blocked(rules, { n: 3, flag: true, none: null }, "/w")).toBe(false);
+  });
+
+  it("throw on a pattern that is none, so that the hosts can deny instead", () => {
+    expect(() => blocked({ paths: [], commands: [], patterns: ["("] }, { path: "x" }, "/w")).toThrow();
+  });
+});
+
+/** Runs the agy hook the way agy does: from the folder of hooks.json, the tool call on stdin. */
+function hook(rulesFile: string, input: unknown, cwd: string) {
+  const script = join(import.meta.dirname, "..", "research", "batch", "guards", "agy.ts");
+  const run = spawnSync(process.execPath, [script, rulesFile], { cwd, input: JSON.stringify(input), encoding: "utf8" });
+  return JSON.parse(run.stdout);
+}
+
+describe("the agy hook", () => {
+  const dir = tmpPath();
+  mkdirSync(join(dir, ".agents"), { recursive: true });
+  const file = join(dir, "rules.json");
+  writeFileSync(file, JSON.stringify(rules satisfies DenyRules));
+  const call = (name: string, args: unknown) => ({ toolCall: { id: "t", name, args }, cwd: dir });
+
+  it("denies a read of a guarded file and a command that names one, and leaves the rest to agy", () => {
+    expect(hook(file, call("read_file", { Path: "/data/answers.json" }), dir)).toEqual({
+      decision: "deny",
+      reason: REASON,
+    });
+    expect(hook(file, call("run_command", { CommandLine: "cat /runs/a" }), dir).decision).toBe("deny");
+    expect(hook(file, call("read_file", { Path: join(dir, "notes.txt") }), dir)).toEqual({ decision: "ask" });
+    expect(hook(file, call("run_command", { CommandLine: "echo hi" }), dir)).toEqual({ decision: "ask" });
+  });
+
+  it("denies every call when it cannot read its rules or its input", () => {
+    expect(hook(join(dir, "missing.json"), call("read_file", { Path: "/x" }), dir).decision).toBe("deny");
+    const run = spawnSync(
+      process.execPath,
+      [join(import.meta.dirname, "..", "research", "batch", "guards", "agy.ts"), file],
+      {
+        input: "not json",
+        encoding: "utf8",
+      },
+    );
+    expect(JSON.parse(run.stdout).reason).toContain("could not run");
+  });
+
+  it("is loadable by the node that starts it, as a file with no build step", () => {
+    expect(() =>
+      execFileSync(process.execPath, [
+        "--check",
+        join(import.meta.dirname, "..", "research", "batch", "guards", "agy.ts"),
+      ]),
+    ).not.toThrow();
+  });
+});
+
+describe("the pi extension", () => {
+  type Handler = (event: { toolName: string; input: unknown }) => { block: true; reason: string } | undefined;
+  function load(env: string | undefined): Handler {
+    const before = process.env.WEBHAND_GUARD;
+    if (env === undefined) delete process.env.WEBHAND_GUARD;
+    else process.env.WEBHAND_GUARD = env;
+    let handler: Handler | undefined;
+    try {
+      piGuard({
+        on: (_event, one) => {
+          handler = one;
+        },
+      });
+    } finally {
+      if (before === undefined) delete process.env.WEBHAND_GUARD;
+      else process.env.WEBHAND_GUARD = before;
+    }
+    return handler as Handler;
+  }
+
+  it("blocks a tool call that touches a guarded path and passes the others", () => {
+    const file = join(tmpPath(), "rules.json");
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, JSON.stringify(rules));
+    const on = load(file);
+    expect(on({ toolName: "read", input: { path: "/runs/a" } })).toEqual({ block: true, reason: REASON });
+    expect(on({ toolName: "bash", input: { command: "cat eval_result.json" } })?.block).toBe(true);
+    expect(on({ toolName: "bash", input: { command: "echo hi" } })).toBeUndefined();
+    expect(on({ toolName: "read", input: { path: join(process.cwd(), "package.json") } })).toBeUndefined();
+  });
+
+  it("blocks every call without readable rules", () => {
+    for (const env of [undefined, join(tmpPath(), "missing.json")]) {
+      const result = load(env)({ toolName: "read", input: { path: "/x" } });
+      expect(result?.block).toBe(true);
+      expect(result?.reason).toContain("could not read its rules");
+    }
+  });
+});

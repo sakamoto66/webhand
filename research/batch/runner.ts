@@ -77,15 +77,16 @@ export async function runTask(
     // Awaited only when needed: the browser is only started for the run that uses it.
     if (needsManagedBrowser(deps)) managedBrowser = await startManagedBrowser(job, task, run, deps);
     const launch = adapter.launch(deps);
-    const settings =
-      adapter.name === "claude" ? claudeSettings(run, task.guard?.(job, run, options.out), options.full) : null;
-    dir = deps.runDir(settings);
+    const guard = task.guard?.(job, run, options.out);
+    const settings = adapter.name === "claude" ? claudeSettings(run, guard, options.full) : null;
+    dir = deps.runDir(settings, guard ? (adapter.guardFiles?.(guard) ?? []) : []);
+    const guardEnv = guard ? (adapter.guardEnv?.(dir.dir) ?? {}) : {};
     const prompt = task.prompt(job, options.out, adapter.skill);
     // An earlier, interrupted run of a WebArena task leaves its log in the same folder.
     before = runEnds(job, task, home, options.out).length;
     exit = await deps.acpx(acpxArgs(launch.args, options.model, prompt, dir.dir), {
       cwd: dir.dir,
-      env: childEnv(process.env, run),
+      env: childEnv(process.env, { ...run, ...guardEnv }),
       log: acpxLog,
       limitMs: LIMIT_S * 1000 + KILL_GRACE_MS,
     });

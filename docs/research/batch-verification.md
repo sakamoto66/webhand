@@ -17,7 +17,7 @@
 | 直接呼び出し（`claude -p`・`codex exec`・`agy -p` など）と各社 API キー・SDK を使わない | **研究検証に限り acpx 経由を許可**（AGENTS.md）。サブスクのログインのみ。子の環境は許可リスト方式（モデルの API キー・ライセンスキー・トークン・呼び出し元のセッション印は渡さない。`TYPESAFE_API_KEY`・各ホストの設定フォルダ・プロキシ・システム変数は渡す。この環境のシェルには `OPENAI_API_KEY`・`GEMINI_API_KEY` がある）。配布する CLI とスキルは対象外 |
 | ユーザー環境の差を持ち込まない | **エージェントごとに一部**。acpx のオプションと環境変数で可能な範囲だけ分け、残りは行の `isolation` に記録する（§2） |
 | 項目を記録する | **一部**。下の表 |
-| タスクのソースを読ませない | **ガード付きタスク（WebArena など）は claude で機械的に拒否**（実行 cwd の `.claude/settings.json` の `permissions.deny`。`--approve-all` 付きでも `Read` と `Bash(cat 期待値ファイル)` が拒否されることを実機で確認）。claude 以外ではガードを強制できず、開始時に `WARNING: <agent> cannot enforce the guard` を出す。`tasks/` のタスクには guard がない。実行 cwd はチェックアウトのコピー（`tests`・`docs`・`.git` などは含めないが、`tasks/` と `research/` は含む）なので、`verify()` を含むソースが cwd に残る。研究スキルの指示で読まないようにしているだけで、読んだかの検査もない |
+| タスクのソースを読ませない | **ガード付きタスク（WebArena など）は claude・agy・opencode・pi で機械的に拒否**。claude は実行 cwd の `.claude/settings.json` の `permissions.deny`（`--approve-all` 付きでも `Read` と `Bash(cat 期待値ファイル)` が拒否されることを実機で確認）、agy は実行 cwd の `.agents/hooks.json` の PreToolUse フック、opencode は実行 cwd の `opencode.json` の `permission`、pi は拡張（`PI_ACP_PI_COMMAND` 経由の `-e`）。強制の仕組みと実機確認の範囲は §3 の「guard」。codex だけは渡せるか**未確認**で、ガード付きタスクを走らせると開始時に `WARNING: codex cannot enforce the guard` を出す。`tasks/` のタスクには guard がない。実行 cwd はチェックアウトのコピー（`tests`・`docs`・`.git` などは含めないが、`tasks/` と `research/` は含む）なので、`verify()` を含むソースが cwd に残る。研究スキルの指示で読まないようにしているだけで、読んだかの検査もない |
 
 ### 記録する項目
 
@@ -51,8 +51,8 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 | 研究スキルの起動 | 起動文 `/webhand-research NAME (session: new)`（`pi` は `/skill:NAME`）。実行 cwd は実行ごとのチェックアウトのコピー（`AGENTS.md`・`CLAUDE.md`・`tests`・`docs`・`state`・`runs`・`.git` を含めず、`node_modules` はリンク）。シンボリックリンクだと `node research/webhand.ts` が動かないのでコピー | claude で実機確認（tasks/ 3 件、WebArena 1 件） |
 | ユーザー設定・ユーザー指示 | acpx が設定源を project・local に固定。`~/.claude/**` は `claudeMdExcludes`。スキルは cwd の `.claude/skills` のみ。自動メモリは切る | claude で `applied`（コードの指定。個別の実機確認は**未実施**） |
 | 環境変数 | 許可リスト方式で子に渡す。モデル API キー等は渡さない（子の環境にモデル API キー 0 個、`TYPESAFE_API_KEY` 1 個を実機確認） | claude で実機確認 |
-| guard | 実行 cwd の `.claude/settings.json` の `permissions.deny`（ガード付きタスクのみ） | claude で実機確認（`--approve-all` 付きでも `Read`・`Bash(cat …)` を拒否、フック不要）。claude 以外では**不可**（警告） |
-| 渡せないもの | `--setting-sources`、`--strict-mcp-config`、`--permission-mode`、`--tools`、`--session-id`、agy・opencode・pi の各設定 | `isolation.not_applied`（`tools`・`permission_mode`・`ask_user_question`・`mcp`）に記録。`--full` は claude の同梱スキルを残すだけの意味に縮小 |
+| guard | claude: 実行 cwd の `.claude/settings.json` の `permissions.deny`。agy・opencode・pi: 実行 cwd に置くファイルと環境変数（§3 の「guard」）。いずれもガード付きタスクのみ | claude で実機確認（`--approve-all` 付きでも `Read`・`Bash(cat …)` を拒否、フック不要）。agy・opencode は acpx 経由の実機で確認、pi は同じ経路をローカルのダミーモデルで確認（ログインした実セッションは未実施）。codex は未確認（警告） |
+| 渡せないもの | `--setting-sources`、`--strict-mcp-config`、`--permission-mode`、`--tools`、`--session-id`、agy・opencode・pi の設定のうち guard 以外 | `isolation.not_applied`（`tools`・`permission_mode`・`ask_user_question`・`mcp`）に記録。`--full` は claude の同梱スキルを残すだけの意味に縮小 |
 | 権限と質問 | `--approve-all`。claude は AskUserQuestion がなく本文で質問して `end_turn`、agy は `ask_question` を本文に出して `end_turn`、opencode は `question` が failed で `end_turn` | probe で確認（batch 経由は未実行）。codex・pi は未確認 |
 | 時間切れ | acpx `--timeout 1200`（終了コード 3）。batch は 2 分後に kill | 短い `--timeout` で終了コード 3 を確認。ツール実行中の挙動と kill の実機は**未確認**（kill はユニットのみ） |
 | トークン | 終端 `result.usage` をそのまま `usage` に記録 | claude は batch 経由で確認。agy・opencode は probe。codex・pi は未確認 |
@@ -76,6 +76,29 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 
 エージェントが違う結果は条件が複数違う（トークン区分、設定の分離の程度、ツール構成など）ため、1 変数の比較にはしない。
 
+### guard（claude 以外）の調査（2026-12-12）
+
+**旧方式（main = d577d7f）が実機で効いていたか。** claude と agy は `--settings` の `permissions.deny`（agy は `read_file(...)`・`command(regex:...)`、`research/batch/agents/agy.ts`）、pi は拡張 `pi-deny.ts`（`-e` で読み込み、パスを `WEBHAND_PI_DENY` で渡す）が WebArena の guard を強制していた。旧 docs は agy を「静的 / コード（実セッションでの拒否動作は未確認）」、WebArena 全般を「拒否する設定を渡すが、実セッションで未確認」と書いており、pi の guard の実機確認の記録は docs にない。旧テストはコマンドラインの文字列と `pi-deny.ts` の関数単体の確認だけ（`git log -S` で導入は agy が 230f673、pi が e9dd47f）。つまり**旧方式の agy・pi は「コードのみ」で、実機で効いた記録はない**。opencode は旧 `agents/opencode.ts` に deny の実装がなく（`.opencode/opencode.json` はスキルの指定だけ）、guard はなかった。
+
+**acpx 側で渡せるもの（acpx 0.24.0 のソースと `--help`）。**
+
+- `--permission-policy`（`autoApprove`・`autoDeny`・`escalate`・`defaultAction`）は、ACP の `session/request_permission` に付くツールの種別・名前・タイトルの先頭語としか照合しない（`findPolicyRule`・`permissionMatchTokens`）。パスもコマンドの中身も見ないので、「この期待値ファイルだけ読ませない」は書けない。権限確認が出ないツール呼び出しにも効かない。
+- `--allowed-tools` は claude-agent-acp 向けの session オプションで、他のホストの設定にはならない。
+- `--agent "COMMAND"` の文字列は空白で分割されて起動コマンドになるので、引数は足せる。ただし `agy acp` は `--settings` を受けない（実機: 使い方を表示して終了）。環境変数は acpx から子（アダプタ、その先のホスト）に引き継がれる。
+- 各ホストの設定は、acpx の外の、ホスト自身の cwd 配下の設定読み込みで渡すのが実際に効いた経路になる。
+
+| エージェント | 渡し方 | 結果 | 出典・確認 |
+| --- | --- | --- | --- |
+| claude | cwd の `.claude/settings.json` の `permissions.deny` | **効く（実機で確認）** | core の実機（`--approve-all` 付き） |
+| agy | cwd の `.agents/hooks.json` の PreToolUse フック（`guards/agy.ts`）。ツール呼び出しの引数の文字列をパスとコマンドとして `rules.json` と照合し、`deny` を返す。フックの失敗は agy が通してしまうので、失敗時は自分で `deny` を返す | **効く（acpx 経由の実機で確認）**。`read_file` と `run_command`（`cat`）は deny、ガード外の `read_file` と `echo` は通った。`--approve-all` 付き | agy 1.5.27 に同梱の文書（Lifecycle Hooks: `<customization root>/.agents/hooks.json`、`decision: deny`）。`agy changelog`。許可の返し方は `ask`（`{}` を返すと許可すべき呼び出しも deny になるのを実機で確認、`allow` は通るが agy 側の判定を飛ばすので使わない） |
+| opencode | cwd の `opencode.json` の `permission`（`read`・`bash`・`external_directory`。deny のみ） | **効く（acpx 経由の実機で確認）**。`read`・`bash`（`cat`）は deny、ガード外の `read`・`echo` は通った。フォルダ（`other_runs` など）の grep・glob は `external_directory` の deny で拒否 | opencode 2.4.5。`opencode debug config` で cwd の `opencode.json` が設定源に出ることを確認。公式 docs（Permissions） |
+| pi | `PI_ACP_PI_COMMAND`（pi-acp が起動する pi のコマンド。pi-acp 0.0.33 のソース）に、`pi -e guards/pi.ts` を実行する run 専用のスクリプトを指定。拡張が `tool_call` を `block` する | **効く見込み（ダミーモデルで実機確認、ログイン済みの実セッションは未確認）**。acpx → pi-acp → スクリプト → pi の経路で、`read`・`bash` が deny、ガード外は通った。モデルはローカルの OpenAI 互換のダミー（有料 API なし）で、ツール呼び出しだけを返す | pi 公式 docs（extensions の `tool_call` で `{ block: true }`、CLI の `-e` は project trust の前から読まれる）。この機械の pi は未ログインなので、実モデルでの確認は未実施 |
+| codex | 未実装 | **未確認**。`codex-acp` の環境変数 `CODEX_CONFIG`（セッション設定に JSON をマージ）と、設定の `permissions` プロファイルの `filesystem` の `deny_read` が公式にある（見込み） | codex-acp 1.1.5 の README、codex の config 仕様。この機械は未ログインで、`deny_read` が `--approve-all`・acpx 経由で効くか、プロジェクトの `.codex/config.toml` が未信頼の cwd で無視される（確認した仕様）ことの回避を試していない |
+
+**残る穴（claude 以外の 3 つ）。** これはパスとコマンドの文字列の照合で、攻撃を防ぐ仕組みではない。(1) シェルが別の形でパスを組み立てる読み方（`cd` してから相対で読む、親フォルダを再帰 grep するなど）は止めない。(2) opencode の grep ツールは、ガードのフォルダそのものを探す呼び出しは止まるが、答えのファイル自体や親フォルダを探す呼び出しは止まらない（opencode 2.4.5 で、deny したファイルの内容が grep の結果に出ることを確認）。(3) agy・pi は引数の中の文字列をまとめてパスとして調べる（フィールド名によらない）ので、claude や opencode より広く止まる（`eval_result.json` を `read` でも止める）。(4) 実行 cwd にコピーされた `research/` のコードは読める。
+
+実機の確認に使ったのは、使い捨ての作業フォルダと、ガードに見立てたフォルダだけ。ログイン済みの agy・opencode のサブスクで最小の呼び出しを数回行った（有料 API は使っていない）。
+
 ## 4. 未確認点
 
 2026-12-12 の実機は claude のみ（サブスクのログイン）。
@@ -87,7 +110,7 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 - `HOME` / `CLAUDE_CONFIG_DIR` を分けた場合の認証の持ち越し（使っていない。分けない）。
 - agy・opencode・pi・codex の並列。`--mcp-config` と `--strict-mcp-config`、`--allowed-tools` と `--tools` の同等性（使っていない）。
 - 親の環境に `CLAUDE_CONFIG_DIR` 等が無い他ユーザーの環境、Windows。
-- guard は claude 以外で不可。ガード付きタスクを claude 以外で動かすと警告だけを出す。
+- guard: pi は実モデルのログイン済み実セッションで未確認（ダミーモデルでのみ確認）。codex は実装していない（上の表）。codex 以外は guard が効くが、opencode の grep でガードのファイル自体を探す呼び出しなどの穴が残る（§3）。agy・opencode の guard は batch（`runTask`）経由の WebArena 実行では未実行で、acpx 経由の最小の呼び出しだけで確認した。
 - npx のキャッシュが無い環境での初回起動時間（約 14 秒）。ネットワークとサブスクのログインが必要。
 - main の checkout からの実行、他の端末（初回通知、同期プラグイン）。
 - 時間切れ後に残る Chrome と、batch を Ctrl-C で止めたあとの子プロセス（後始末は未実装）。

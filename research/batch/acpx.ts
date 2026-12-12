@@ -5,9 +5,9 @@
 
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { jsonLines } from "./shared.ts";
-import type { Job, Json, Options, TaskGuard, TaskSource, UsageCounts } from "./types.ts";
+import type { Job, Json, Options, RunFile, TaskGuard, TaskSource, UsageCounts } from "./types.ts";
 
 /** The acpx every run uses. The only place the version is written; each row records it. */
 export const ACPX_VERSION = "0.24.0";
@@ -195,11 +195,11 @@ export interface RunDir {
  * `node_modules` linked in. `node research/webhand.ts` runs from it as from the checkout's root; a link to the
  * folder would not do, because those scripts compare the path node resolved with the one it was started with.
  */
-export function makeRunDir(repo: string, settings: Record<string, unknown> | null): RunDir {
+export function makeRunDir(repo: string, settings: Record<string, unknown> | null, files: RunFile[] = []): RunDir {
   const dir = mkdtempSync(join(tmpdir(), "webhand-run-"));
   liveDirs.add(dir);
   try {
-    fill(repo, dir, settings);
+    fill(repo, dir, settings, files);
   } catch (error) {
     removeRunDir(dir);
     throw error;
@@ -207,7 +207,7 @@ export function makeRunDir(repo: string, settings: Record<string, unknown> | nul
   return { dir, remove: () => removeRunDir(dir) };
 }
 
-function fill(repo: string, dir: string, settings: Record<string, unknown> | null): void {
+function fill(repo: string, dir: string, settings: Record<string, unknown> | null, files: RunFile[]): void {
   for (const name of readdirSync(repo)) {
     if (NOT_COPIED.has(name) || isEnvFile(name)) continue;
     cpSync(join(repo, name), join(dir, name), {
@@ -222,6 +222,11 @@ function fill(repo: string, dir: string, settings: Record<string, unknown> | nul
   if (settings) {
     mkdirSync(join(dir, ".claude"), { recursive: true });
     writeFileSync(join(dir, ".claude", "settings.json"), JSON.stringify(settings));
+  }
+  for (const file of files) {
+    const path = join(dir, file.path);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, file.text, { mode: file.executable ? 0o755 : 0o644 });
   }
 }
 

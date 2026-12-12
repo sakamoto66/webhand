@@ -4,6 +4,7 @@
  */
 
 import { CLAUDE_ADAPTER } from "../acpx.ts";
+import { agyGuardFiles, opencodeGuardFiles, piGuardEnv, piGuardFiles } from "../guard.ts";
 import type { AgentAdapter, AgentName, Isolation } from "../types.ts";
 
 const ALWAYS = {
@@ -42,14 +43,33 @@ function claudeIsolation(guarded: boolean, full: boolean): Isolation {
   };
 }
 
-function otherIsolation(name: string): (guarded: boolean, full: boolean) => Isolation {
-  return (guarded) => ({
-    applied: ALWAYS,
-    not_applied: { ...NEVER, ...notEnforced(name), ...(guarded ? {} : { guard: "the task has no guard" }) },
-  });
+/** What a host that is given the guard through files in its working directory says of it, by host. */
+const GUARDS: Partial<Record<AgentName, string>> = {
+  agy: "a PreToolUse hook in the run's .agents/hooks.json denies the answer files and other runs' records",
+  opencode: "permission.read and permission.bash deny rules in the run's opencode.json",
+  pi: "an extension (-e, through PI_ACP_PI_COMMAND) blocks the tool calls that name the answer files or other runs' records",
+};
+
+function otherIsolation(name: AgentName): (guarded: boolean, full: boolean) => Isolation {
+  return (guarded) => {
+    const guard = GUARDS[name];
+    const denies = guarded && guard !== undefined;
+    const { guard: notDenied, ...others } = notEnforced(name);
+    return {
+      applied: { ...ALWAYS, ...(denies ? { guard } : {}) },
+      not_applied: {
+        ...NEVER,
+        ...others,
+        ...(denies ? {} : { guard: guarded ? notDenied : "the task has no guard" }),
+      },
+    };
+  };
 }
 
-const simple = (name: AgentName, options: Pick<AgentAdapter, "defaultModel" | "confirmed" | "launch" | "skill">) => ({
+const simple = (
+  name: AgentName,
+  options: Pick<AgentAdapter, "defaultModel" | "confirmed" | "launch" | "skill" | "guardFiles" | "guardEnv">,
+) => ({
   name,
   profile: () => "full" as const,
   isolation: otherIsolation(name),
@@ -91,6 +111,8 @@ const ADAPTERS: Record<AgentName, AgentAdapter> = {
     confirmed: false,
     launch: () => ({ args: ["pi"], adapter: "pi-acp@^0.0.33 (acpx's, unpinned)", pinned: false, host: null }),
     skill: (name) => `/skill:${name}`,
+    guardFiles: piGuardFiles,
+    guardEnv: piGuardEnv,
   }),
   // The host's own ACP server, by command: acpx's names for these two do not start on the research machine.
   agy: simple("agy", {
@@ -103,6 +125,7 @@ const ADAPTERS: Record<AgentName, AgentAdapter> = {
       host: deps.hostVersion("agy"),
     }),
     skill: slash,
+    guardFiles: agyGuardFiles,
   }),
   opencode: simple("opencode", {
     defaultModel: null,
@@ -118,6 +141,7 @@ const ADAPTERS: Record<AgentName, AgentAdapter> = {
       };
     },
     skill: slash,
+    guardFiles: opencodeGuardFiles,
   }),
 };
 
