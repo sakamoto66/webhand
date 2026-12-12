@@ -61,7 +61,7 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 ### ホストの選択
 
 - `--agent` 未指定時は呼び出し元から自動判定します（Antigravity → `agy`、Claude Code → `claude`、OpenCode → `opencode`、Pi → `pi`、通常端末 → `claude`。Codex は判定されないので `--agent codex` で指定します）。
-- `--model` 未指定時は `claude` と `agy` が既定モデル（`claude`: `haiku`、`agy`: `gemini-4-hydrogen-low`）を使い、`opencode` は依頼元の OpenCode セッションが選択中のモデルを使い、`codex` と `pi` はモデルを渡しません。
+- `--model` 未指定時は `claude` と `agy` が既定モデル（`claude`: `haiku`、`agy`: `gemini-4-hydrogen`）を使い、`opencode` は依頼元の OpenCode セッションが選択中のモデルを使い、`codex` と `pi` はモデルを渡しません。
 - ホストごとに違う処理（起動引数、guard のファイル、isolation、既定モデル、呼び出し元の判定）は `research/batch/agents/<tool>.ts` に1ツール1ファイルで置き、`agents/index.ts` に登録します。共通のコードはホストの名前を知りません。
 
 ### 実行の起動（acpx）

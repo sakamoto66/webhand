@@ -41,7 +41,7 @@ This page is for people who *run* research experiments: batches, the dashboard, 
 ### Choosing the host agent
 
 - When `--agent` is omitted, it is detected from the caller (Antigravity → `agy`, Claude Code → `claude`, OpenCode → `opencode`, Pi → `pi`, plain terminal → `claude`; Codex is never detected, so name it with `--agent codex`).
-- When `--model` is omitted, `claude` and `agy` use their default model (`claude`: `haiku`, `agy`: `gemini-4-hydrogen-low`); `opencode` uses the model the requesting OpenCode session has selected; `codex` and `pi` pass no model.
+- When `--model` is omitted, `claude` and `agy` use their default model (`claude`: `haiku`, `agy`: `gemini-4-hydrogen`); `opencode` uses the model the requesting OpenCode session has selected; `codex` and `pi` pass no model.
 - What differs per host (launch arguments, guard files, isolation, default model, caller detection) lives in one file each, `research/batch/agents/<tool>.ts`, registered in `agents/index.ts`; the shared code does not name a host.
 
 ### How a run is started (acpx)
