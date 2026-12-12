@@ -109,7 +109,7 @@ node research/webarena.ts finish \
   --eval
 ```
 
-複数タスクの実行には [herdr](https://herdr.dev) が必要です（起動した状態で実行します。なければ起動時に停止します。1 件の実行には不要です）。1 件ごとの新しいセッションを herdr で並列に実行します（進捗パネル付き、既定 3 並列）。研究用スキルに複数の ID やサイトを指定すると、これが使われます。サイトのデータを変えるタスクは `--serial` に指定し、他がすべて終わってから 1 件ずつ実行します。`--model` はユーザーがモデルを指定したときだけ付けます（省くと呼び出し元のエージェントに応じた既定を使い、OpenCode ではそのセッションで最後に選んだモデルを使います）。
+複数タスクの実行は、1 件ごとの新しいセッションを acpx 経由のホストエージェント（`acpx --approve-all exec`、サブスクのログインのみ、`*_API_KEY` は子の環境から外す）で並列に実行します（端末に進捗の表、既定 3 並列）。codex・pi は実機未確認です。質問には答えず、質問で止まった実行は `needs_input` として成功に数えません。前提と未確認項目は [一括検証の前提](batch-verification.md) を参照してください。研究用スキルに複数の ID やサイトを指定すると、これが使われます。サイトのデータを変えるタスクは `--serial` に指定し、他がすべて終わってから 1 件ずつ実行します。`--model` はユーザーがモデルを指定したときだけ付けます（省くと呼び出し元のエージェントに応じた既定を使い、OpenCode ではそのセッションで最後に選んだモデルを使います）。
 
 ```bash
 node research/batch.ts --tasks webarena/0,webarena/11,webarena/423 --serial webarena/423 --out runs/webarena/round1
@@ -139,7 +139,7 @@ node research/webarena.ts eval --output-dir runs/webarena/round1
 # またはタスク・サイト絞り込み
 node research/webarena.ts eval --output-dir runs/webarena/round1 --task-ids 0,1,2 --sites shopping_admin
 
-# 失敗・blocked・未完了を含む全タスクの Markdown / JSON 集計表を出力（期待値詳細は非表示）
+# 失敗・未完了を含む全タスクの Markdown / JSON 集計表を出力（期待値詳細は非表示）
 node research/webarena.ts report --output-dir runs/webarena/round1
 node research/webarena.ts report --output-dir runs/webarena/round1 --format json
 ```
