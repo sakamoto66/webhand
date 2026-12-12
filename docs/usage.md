@@ -159,7 +159,7 @@ webhand memory show example.com                           # inspect or `clear` l
 webhand record --name svc/proc --url https://example.com  # record a demonstration manually
 ```
 
-For all 18 CLI commands, options, exit codes, and environment variables, see [Reference](reference.md#commands).
+For all 21 CLI commands, options, exit codes, and environment variables, see [Reference](reference.md#commands).
 
 ---
 

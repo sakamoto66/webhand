@@ -738,7 +738,7 @@ describe("research/batch.ts", () => {
 
     it("starts agy by its own ACP command, which acpx's name for it cannot", async () => {
       const { before, row, call } = await started("agy");
-      expect(before).toEqual(["--model", "gemini-4-hydrogen-low", "--agent", "agy acp"]);
+      expect(before).toEqual(["--model", "gemini-4-hydrogen", "--agent", "agy acp"]);
       expect(call.settings).toBeNull();
       expect(row).toMatchObject({
         agent: "agy",
