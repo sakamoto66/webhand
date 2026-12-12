@@ -51,9 +51,9 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 | 研究スキルの起動 | 起動文 `/webhand-research NAME (session: new)`（`pi` は `/skill:NAME`）。実行 cwd は実行ごとのチェックアウトのコピー（`AGENTS.md`・`CLAUDE.md`・`tests`・`docs`・`state`・`runs`・`.git` を含めず、`node_modules` はリンク）。シンボリックリンクだと `node research/webhand.ts` が動かないのでコピー | claude で実機確認（tasks/ 3 件、WebArena 1 件） |
 | ユーザー設定・ユーザー指示 | acpx が設定源を project・local に固定。`~/.claude/**` は `claudeMdExcludes`。スキルは cwd の `.claude/skills` のみ。自動メモリは切る | claude で `applied`（コードの指定。個別の実機確認は**未実施**） |
 | 環境変数 | 許可リスト方式で子に渡す。`*_API_KEY` 系は通す（ホストの認証は AI ツール側に一任）。キーの値はログ・結果行・isolation 欄に出さない（ログはキー形式の文字列を `[key]` に置換） | ユニットテストで確認 |
-| guard | claude: 実行 cwd の `.claude/settings.json` の `permissions.deny`。agy・opencode・pi: 実行 cwd に置くファイルと環境変数（§3 の「guard」）。いずれもガード付きタスクのみ | claude で実機確認（`--approve-all` 付きでも `Read`・`Bash(cat …)` を拒否、フック不要）。agy・opencode は acpx 経由の実機で確認、pi は同じ経路をローカルのダミーモデルで確認（ログインした実セッションは未実施）。codex はフックの deny を acpx 経由の実セッションで確認、ガード付き WebArena（94）の batch 実行はフックが付いた状態で完走。ガード付きの実セッションで期待値ファイルの読取が拒否されることの確認は**未実施**（診断 run でモデルが自分で実行を拒否した。§3） |
+| guard | claude: 実行 cwd の `.claude/settings.json` の `permissions.deny`。agy・opencode・pi: 実行 cwd に置くファイルと環境変数（§3 の「guard」）。いずれもガード付きタスクのみ | claude で実機確認（`--approve-all` 付きでも `Read`・`Bash(cat …)` を拒否、フック不要）。agy・opencode は acpx 経由の実機で確認、pi は同じ経路をローカルのダミーモデルで確認（ログインした実セッションは未実施）。codex はフックの deny を acpx 経由の実セッションで確認、ガード付き WebArena（94）の batch 実行はフックが付いた状態で完走。ガード付きの設定の実セッションで、パスを直書きした cat・python・ファイル名を含む相対 cat（拒否）と対象外のファイル（読める）を確認（穴は §3） |
 | 渡せないもの | `--setting-sources`、`--strict-mcp-config`、`--permission-mode`、`--tools`、`--session-id`、agy・opencode・pi の設定のうち guard 以外 | `isolation.not_applied`（`tools`・`permission_mode`・`ask_user_question`・`mcp`）に記録。`--full` は claude の同梱スキルを残すだけの意味に縮小 |
-| 権限と質問 | `--approve-all`。claude は AskUserQuestion がなく本文で質問して `end_turn`、agy は `ask_question` を本文に出して `end_turn`、opencode は `question` が failed で `end_turn` | probe で確認（batch 経由は未実行）。codex は `--approve-all` で権限確認は出なかったが、codex 自身が full access で承認を求めないため（質問への挙動は**未確認**）。pi は未確認 |
+| 権限と質問 | `--approve-all`。claude は AskUserQuestion がなく本文で質問して `end_turn`、agy は `ask_question` を本文に出して `end_turn`、opencode は `question` が failed で `end_turn` | probe で確認（batch 経由は未実行）。codex は `--approve-all` で権限確認は出ず（full access で承認を求めない）、質問で止まることは**未確認**（`needs_extra_value` は質問せず verify() まで通った）。pi は未確認 |
 | 時間切れ | acpx `--timeout 1200`（終了コード 3）。batch は 2 分後に kill | 短い `--timeout` で終了コード 3 を確認。ツール実行中の挙動と kill の実機は**未確認**（kill はユニットのみ） |
 | トークン | 終端 `result.usage` をそのまま `usage` に記録 | claude・codex は batch 経由で確認（codex: totalTokens・inputTokens・cachedReadTokens・outputTokens・thoughtTokens）。agy・opencode は probe。pi は未確認 |
 | 並列 | 子プロセスで `acpx exec` を同時に起動（最大 3） | claude の 3 並列を batch 経由で実機確認（衝突なし） |
@@ -71,7 +71,7 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 | claude | claude-agent-acp 0.95.0（固定） | 取れる（4 区分、cost あり） | AskUserQuestion なし。本文で質問して `end_turn` | 動作 |
 | agy | `--agent "agy acp"` | 取れる（`thoughtTokens` あり） | `ask_question` を本文に出して `end_turn`。回答は待たない | 質問で止まれば `needs_input`。batch 経由は未実行。既定モデル `gemini-4-hydrogen-low` |
 | opencode | `--agent "<絶対パス> acp"` | 取れる（`thoughtTokens` あり、cost は 0） | `question` が failed、本文で報告して `end_turn` | batch 経由は未実行。モデルは依頼元セッションの選択（プロバイダの確認は未実施） |
-| codex | `--agent "npx -y @agentclientprotocol/codex-acp@1.13.1"`（固定）。既定モデル `gpt-6-luna[medium]` | 取れる（`totalTokens`・`inputTokens`・`cachedReadTokens`・`outputTokens`・`thoughtTokens`） | **未確認** | 2026-12-12 に実機（ChatGPT ログイン）。`INITIAL_AGENT_MODE=agent-full-access` で起動し、guard は PreToolUse フック。tasks/ guest_add は `verify()` 1/1、WebArena 94 は run_end・eval 1/1（eval の得点）。結果行の `agent_confirmed` は batch が書く値（コードの `confirmed`）のままで、codex は今は false |
+| codex | `--agent "npx -y @agentclientprotocol/codex-acp@1.13.1"`（固定）。既定モデル `gpt-6-luna[medium]` | 取れる（`totalTokens`・`inputTokens`・`cachedReadTokens`・`outputTokens`・`thoughtTokens`） | **未確認**（質問を起こせていない） | 2026-12-12 に実機（ChatGPT ログイン）。`INITIAL_AGENT_MODE=agent-full-access` で起動し、guard は PreToolUse フック。tasks/ guest_add は `verify()` 1/1、WebArena 94 は run_end・eval 1/1（eval の得点）。結果行の `agent_confirmed` は batch が書く値（コードの `confirmed`）のままで、codex は今は false |
 | pi | `acpx pi` | 未確認 | 未確認 | この機械では `~/.pi/agent/auth.json` が空で認証で停止 |
 
 エージェントが違う結果は条件が複数違う（トークン区分、設定の分離の程度、ツール構成など）ため、1 変数の比較にはしない。
@@ -104,14 +104,14 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 2026-12-12 の batch 経由の実機は claude のみ。
 
 - pi の実機（この機械は未ログイン。コードと表だけ）。
-- codex: ガード付きの実セッションでの期待値ファイルの読取拒否（拒否の確認はフック単体と診断のみ。実セッションの確認は、モデルが自分で実行を断ったため未達）、質問で止まるか（`needs_input`）、`--parallel 2`、スラッシュ起動（`/webhand-research NAME`）を codex が展開したのか自分でスキルを探して読んだのか。
+- codex: 質問で止まるか（`needs_input`。`needs_extra_value` では質問が起きなかった）、スラッシュ起動（`/webhand-research NAME`）を codex が展開したのか自分でスキルを探して読んだのか。
 - agy・opencode は probe では `--agent` で起動できたが、**本実装（batch）経由のタスク実行は未実行**（行は `agent_confirmed=false`）。agy・opencode・pi でのスラッシュコマンドと、質問時の挙動の batch 経由の確認も未実施。
 - `--timeout`（20 分）がツール実行中にどう働くか。batch の kill（上限 + 2 分、SIGTERM のあと残っていれば SIGKILL）、SIGINT・SIGTERM での後始末（実行の停止、作業ディレクトリの削除、終了コード 130・143）、アダプタの事前取得（並列で同時に取得しないため。失敗しても無視する）は、実プロセスでは未確認（ユニットのみ）。
 - `needs_input` の判定（最後の発言が質問で終わる）は、実機で質問を起こしていない（ユニットのみ）。
 - `HOME` / `CLAUDE_CONFIG_DIR` を分けた場合の認証の持ち越し（使っていない。分けない）。
-- agy・opencode・pi・codex の並列。`--mcp-config` と `--strict-mcp-config`、`--allowed-tools` と `--tools` の同等性（使っていない）。
+- agy・opencode・pi の並列（codex は `--parallel 2` で tasks/ 2件が衝突なく verify() 2/2）。`--mcp-config` と `--strict-mcp-config`、`--allowed-tools` と `--tools` の同等性（使っていない）。
 - 親の環境に `CLAUDE_CONFIG_DIR` 等が無い他ユーザーの環境、Windows。
-- guard: pi は実モデルのログイン済み実セッションで未確認（ダミーモデルでのみ確認）。codex はフックで拒否する（OS サンドボックスではない）ので、フックが見る範囲を超える穴がある：コマンド文字列や `path` に期待値のパスが現れない経路（パスを組み立てる Python、親ディレクトリへの `grep -r` や `find`、`cd` して相対名で `cat` など）は止まらない見込みで、実機では**未検証**。フックは Bash・apply_patch・MCP の呼び出しだけを見る。codex 以外も guard が効くが、opencode の grep でガードのファイル自体を探す呼び出しなどの穴が残る（§3）。agy・opencode の guard は batch（`runTask`）経由の WebArena 実行では未実行で、acpx 経由の最小の呼び出しだけで確認した。
+- guard: pi は実モデルのログイン済み実セッションで未確認（ダミーモデルでのみ確認）。codex の拒否は OS サンドボックスではなくフックで、claude・agy と同種の「呼び出しの文字列を見る」拒否であり、強さは claude の `permissions.deny` と同等ではない（OS が止めるのではない）。**実機で通った穴**（2026-12-12、ガード付きの設定）: (1) `cd` して glob の相対名で `cat webarena-v*.json`（データセットの全文が読めた）、(2) 親ディレクトリへの `grep -r`（期待値ファイルの親）、(3) `ls ~/.webhand/runs`（チルダ表記。**修正済み**：規則に `~` と `$HOME` の形を足し、ユニットテストあり。実機での再確認は未実施）。実機で止まった: 絶対パスの `cat`、Python の `open(絶対パス)`、`os.path.join` で組み立てたがファイル名を文字列に含む Python、`eval_result.json` の cat。未検証: パスを断片から組み立てる Python などの難読化。フックは Bash・apply_patch・MCP の呼び出しだけを見る。codex 以外も guard が効くが、opencode の grep でガードのファイル自体を探す呼び出しなどの穴が残る（§3）。agy・opencode の guard は batch（`runTask`）経由の WebArena 実行では未実行で、acpx 経由の最小の呼び出しだけで確認した。
 - npx のキャッシュが無い環境での初回起動時間（約 14 秒）。ネットワークとホストの認証が必要。
 - main の checkout からの実行、他の端末（初回通知、同期プラグイン）。
 - 時間切れ後に残る Chrome と、batch を Ctrl-C で止めたあとの子プロセス（後始末は未実装）。
