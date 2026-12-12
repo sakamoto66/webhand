@@ -1,7 +1,8 @@
 /** The shapes shared by the batch entry, the task sources, the agent adapters and the runner. */
 
-export type TokenCounts = Record<string, number>;
-export type AgentName = "claude" | "agy" | "opencode" | "pi";
+/** What acpx reports as `usage` for a turn (inputTokens, outputTokens, ...); null when the host reports none. */
+export type UsageCounts = Record<string, number>;
+export type AgentName = "claude" | "codex" | "agy" | "opencode" | "pi";
 // biome-ignore lint/suspicious/noExplicitAny: log, transcript and result lines are untyped JSON.
 export type Json = any;
 
@@ -90,38 +91,46 @@ export interface Options {
   out: string;
 }
 
-/** The panes whose host would go on if the batch ended now. `end` lets the guard go. */
-export interface PaneGuard {
-  add(pane: string): void;
-  remove(pane: string): void;
-  end(): void;
-}
-
 export interface ProcessInfo {
   comm: string;
   ppid: number;
 }
 
+/** How one `acpx exec` ended. */
+export interface AcpxExit {
+  /** The exit code; null when the process was killed by a signal or never started. */
+  code: number | null;
+  /** True when the batch killed it for running past its limit. */
+  killed: boolean;
+  /** Why it did not start, when it did not. */
+  error?: string;
+}
+
 export interface Deps {
   /** The database of the machine's batches: whose turn it is, and what each batch plans and has done. */
   registry(): string;
-  herdr(args: string[]): string;
-  /** Starts a guard that sends `key` to the panes still added to it when the batch's process ends, however it ends. */
-  guardPanes(key: string): PaneGuard;
+  /**
+   * Runs acpx, pinned to ACPX_VERSION, with `args` in `cwd` with exactly `env`, and writes its output, with account
+   * names removed, to `log`. Kills it after `limitMs`.
+   */
+  acpx(
+    args: string[],
+    run: { cwd: string; env: Record<string, string>; log: string; limitMs: number },
+  ): Promise<AcpxExit>;
+  /** A working directory for one run (see makeRunDir in acpx.ts), with these settings written to `.claude/settings.json`. */
+  runDir(settings: Record<string, unknown> | null): { dir: string; remove(): void };
+  /** The version of the pinned acpx; throws when it cannot be run. Also fetches it once before the runs start. */
+  acpxVersion(): string;
+  /** The absolute path of a command on PATH, or null. */
+  which(command: string): string | null;
+  /** `<command> --version`, trimmed; null when it cannot be read. */
+  hostVersion(command: string): string | null;
+  /** The text of the machine's dashboard (research/progress.ts), printed in the batch's terminal. */
+  progress(): string;
   sleep(ms: number): Promise<unknown>;
   now(): number;
   defaultAgent(): AgentName;
   parentModel(): string | null;
-  claudeDir: string;
-  claudeVersion(): string;
-  agyDir: string;
-  agyVersion(): string;
-  opencodeDb: string;
-  opencodeVersion(): string;
-  piDir: string;
-  piVersion(): string;
-  /** Overrides Pi's session storage; null/undefined follows PI_CODING_AGENT_SESSION_DIR, the setting, or the default. */
-  piSessionDir?: string | null;
   /** The IDs in the WebArena dataset. */
   webarenaIds(): number[];
   /** The sites belonging to a WebArena task ID. */
@@ -132,7 +141,7 @@ export interface Deps {
   resetWebArenaBookmarks?: () => { container: string; deleted: number } | null;
   /** Recreates a WebArena site container before a --serial task when --reset-serial is set. */
   resetWebArenaSite?: (site: string) => void;
-  /** Starts a parent-managed disposable CloakBrowser container so license secrets stay out of child panes. */
+  /** Starts a parent-managed disposable CloakBrowser container so license secrets stay out of child runs. */
   startCloakBrowser?: (options?: {
     fixtureDirs?: { hostPath: string; mountPath: string }[];
   }) => Promise<{ url: string; fixtureBaseUrl?: string; stop(): Promise<void> }>;
@@ -140,42 +149,24 @@ export interface Deps {
   out(text: string): void;
 }
 
-/** What differs between the hosts a run can be started in. */
+/** What differs between the hosts acpx can start: one table row each, in agents/index.ts. */
 export interface AgentAdapter {
   name: AgentName;
   /** The default model; null names none, and the command passes no --model. */
   defaultModel: string | null;
-  tokenKeys: readonly string[];
+  /** True when this host was run on the research machine; the rest are written but unconfirmed. */
+  confirmed: boolean;
   profile(full: boolean): "lean" | "full";
-  version(deps: Deps): string;
-  createSession(): string | null;
-  /** How the host is started, written to its rows when it is not the host's command run in the pane as it is. */
-  launch?: string;
-  /**
-   * For a host whose session outlives its terminal and whose command exits when idle: after run_end the runner waits
-   * for that exit, and sends this key to the pane before it closes.
-   */
-  interruptKey?: string;
-  buildEnv(job: Job, home: string, options: Options, task: TaskSource): Record<string, string>;
-  buildCommand(
-    job: Job,
-    env: Record<string, string>,
-    session: string | null,
-    options: Options,
-    task: TaskSource,
-  ): string[];
-  tokens(deps: Deps, session: string | null): TokenCounts | null;
-  /**
-   * How many times a server resumed the session after what it took for its own restart; null when that cannot be read.
-   * Absent for a host that does not resume sessions.
-   */
-  restarts?(deps: Deps, session: string | null): number | null;
-  /**
-   * Whether the host still marks the session or its subagents as running; null when that cannot be read. Only reads
-   * files. Absent, with interruptCommand, for a host that does not resume sessions.
-   */
-  marked?(deps: Deps, session: string): boolean | null;
-  /** The command that stops the session by hand. */
-  interruptCommand?(session: string): string;
-  autoAnswers(home: string): number;
+  /** What goes before `exec` to name the host: its acpx name, or `--agent COMMAND`; and the adapter that serves it. */
+  launch(deps: Deps): { args: string[]; adapter: string; pinned: boolean; host: string | null };
+  /** The slash command that starts a skill in this host. */
+  skill(name: string): string;
+  /** Which isolation items this host can apply, for the row's `isolation` and the docs. */
+  isolation(guarded: boolean, full: boolean): Isolation;
+}
+
+/** What a run did and did not separate from the user's setup, by item name. */
+export interface Isolation {
+  applied: Record<string, string>;
+  not_applied: Record<string, string>;
 }

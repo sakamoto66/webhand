@@ -53,3 +53,23 @@ export function detectCallerAgent(
   if (env.ANTIGRAVITY_AGENTAPI_EXE) return "agy";
   return "claude";
 }
+
+/** The caller's selected OpenCode model in `provider/model#variant` form, for the child sessions. */
+export function opencodeParentModel(env: Record<string, string | undefined> = process.env): string | null {
+  const session = env.OPENCODE_SESSION_ID;
+  if (!session) return null;
+  try {
+    const reply = JSON.parse(
+      execFileSync("opencode", ["api", "get", `/api/session/${encodeURIComponent(session)}`], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }),
+    );
+    const model = reply.data?.model;
+    if (typeof model?.id !== "string" || typeof model.providerID !== "string") return null;
+    const variant = typeof model.variant === "string" && model.variant !== "default" ? `#${model.variant}` : "";
+    return `${model.providerID}/${model.id}${variant}`;
+  } catch {
+    return null;
+  }
+}

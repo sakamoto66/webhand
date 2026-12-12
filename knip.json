@@ -9,9 +9,6 @@
     "research/engines.ts",
     "research/drilldown-probe.ts",
     "research/progress.ts",
-    "research/auto-answer.ts",
-    "research/batch/agents/pi-deny.ts",
-    "research/batch/agents/opencode-hangup.ts",
     "research/shared.ts",
     "research/batch-sessions.ts",
     "research/batches.ts",
@@ -20,5 +17,5 @@
     "tests/**/*.test.ts"
   ],
   "project": ["src/**/*.ts", "tests/**/*.ts", "tasks/**/*.ts", "research/**/*.ts", "scripts/**/*.ts"],
-  "ignoreBinaries": ["agy", "herdr", "pi", "uvx", "opencode", "sqlite3"]
+  "ignoreBinaries": ["uvx", "opencode"]
 }
