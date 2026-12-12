@@ -3,8 +3,8 @@
  * acpx names the host, how its skill is called, and which parts of the user's setup a run can leave out of it.
  */
 
-import { CLAUDE_ADAPTER } from "../acpx.ts";
-import { agyGuardFiles, opencodeGuardFiles, piGuardEnv, piGuardFiles } from "../guard.ts";
+import { CLAUDE_ADAPTER, CODEX_ADAPTER } from "../acpx.ts";
+import { agyGuardFiles, codexEnv, codexGuardFiles, opencodeGuardFiles, piGuardEnv, piGuardFiles } from "../guard.ts";
 import type { AgentAdapter, AgentName, Isolation } from "../types.ts";
 
 const ALWAYS = {
@@ -46,6 +46,8 @@ function claudeIsolation(guarded: boolean, full: boolean): Isolation {
 const GUARDS: Partial<Record<AgentName, string>> = {
   agy: "a PreToolUse hook in the run's .agents/hooks.json denies the answer files and other runs' records",
   opencode: "permission.read and permission.bash deny rules in the run's opencode.json",
+  codex:
+    "a PreToolUse hook in CODEX_CONFIG (trusted by its hash) blocks the tool calls that name the answer files or other runs' records",
   pi: "an extension (-e, through PI_ACP_PI_COMMAND) blocks the tool calls that name the answer files or other runs' records",
 };
 
@@ -58,6 +60,12 @@ function otherIsolation(name: AgentName): (guarded: boolean, full: boolean) => I
       applied: { ...ALWAYS, ...(denies ? { guard } : {}) },
       not_applied: {
         ...NEVER,
+        ...(name === "codex"
+          ? {
+              sandbox:
+                "codex runs in its agent-full-access mode: codex-acp's own sandbox has no network, which webhand needs",
+            }
+          : {}),
         ...others,
         ...(denies ? {} : { guard: guarded ? notDenied : "the task has no guard" }),
       },
@@ -67,7 +75,10 @@ function otherIsolation(name: AgentName): (guarded: boolean, full: boolean) => I
 
 const simple = (
   name: AgentName,
-  options: Pick<AgentAdapter, "defaultModel" | "confirmed" | "launch" | "skill" | "guardFiles" | "guardEnv">,
+  options: Pick<
+    AgentAdapter,
+    "defaultModel" | "confirmed" | "launch" | "skill" | "guardFiles" | "guardEnv" | "hostEnv"
+  >,
 ) => ({
   name,
   profile: () => "full" as const,
@@ -92,17 +103,19 @@ const ADAPTERS: Record<AgentName, AgentAdapter> = {
     skill: slash,
     isolation: claudeIsolation,
   },
-  // acpx names these two; their adapters are the ranges acpx 0.24.0 carries. Not run on the research machine (no login).
-  // `confirmed` is true only for a host a batch has run a task through: agy and opencode started under acpx in a probe.
+  // `confirmed` is true only for a host a batch has run a task through (claude and codex). Codex's adapter is named
+  // exactly; pi's is the range acpx 0.24.0 carries, and pi is not run on the research machine (no login).
   codex: simple("codex", {
     defaultModel: null,
-    confirmed: false,
+    confirmed: true,
     launch: () => ({
-      args: ["codex"],
-      adapter: "@agentclientprotocol/codex-acp@^1.1.5 (acpx's, unpinned)",
-      pinned: false,
+      args: ["--agent", `npx -y ${CODEX_ADAPTER}`],
+      adapter: CODEX_ADAPTER,
+      pinned: true,
       host: null,
     }),
+    guardFiles: codexGuardFiles,
+    hostEnv: async (dir, guarded, deps) => codexEnv(dir, guarded, guarded ? await deps.codexHookHash(dir) : null),
     skill: slash,
   }),
   pi: simple("pi", {

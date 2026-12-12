@@ -13,11 +13,12 @@
     "research/batch-sessions.ts",
     "research/batches.ts",
     "research/batch/guards/agy.ts",
+    "research/batch/guards/codex.ts",
     "research/batch/guards/pi.ts",
     "tasks/*.ts",
     "scripts/*.ts",
     "tests/**/*.test.ts"
   ],
   "project": ["src/**/*.ts", "tests/**/*.ts", "tasks/**/*.ts", "research/**/*.ts", "scripts/**/*.ts"],
-  "ignoreBinaries": ["uvx", "opencode"]
+  "ignoreBinaries": ["uvx", "opencode", "codex"]
 }

@@ -10,6 +10,7 @@ import {
   ACPX_VERSION,
   acpxArgs,
   CLAUDE_ADAPTER,
+  CODEX_ADAPTER,
   childEnv,
   claudeSettings,
   EXIT,
@@ -143,6 +144,7 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
     warm: (command) => warmed.push(command),
     which: (command) => `/opt/bin/${command}`,
     hostVersion: (command) => `${command} 1.2.3`,
+    codexHookHash: async () => "sha256:test",
     progress: () => "PROGRESS",
     sleep: async (ms) => {
       time += ms;
@@ -699,17 +701,8 @@ describe("research/batch.ts", () => {
     });
 
     it("says so, in the row and in a warning, when the host cannot be kept from a task's answer files", async () => {
-      const out = tmpPath();
-      const host = fake({});
-      await batch(["--webarena", "0", "--agent", "codex", "--out", out], host.deps);
-      const [row] = readEvents(join(out, "results.jsonl"));
-      expect(row.isolation.not_applied.guard).toContain("not denied");
-      expect(row.isolation.applied).not.toHaveProperty("guard");
-      expect(host.output).toContain(
-        "WARNING: codex cannot enforce the guard: 1 run(s) of tasks with expected answers can read them",
-      );
-      expect(host.calls[0].files).toEqual({});
-      for (const agent of ["claude", "agy", "opencode", "pi"]) {
+      // No host cannot now; the warning stays for a host that is added without a guard.
+      for (const agent of ["claude", "codex", "agy", "opencode", "pi"]) {
         const other = fake({});
         await batch(["--webarena", "0", "--agent", agent, "--out", tmpPath()], other.deps);
         expect(other.output.some((line) => line.startsWith(`WARNING: ${agent} cannot`))).toBe(false);
@@ -750,6 +743,35 @@ describe("research/batch.ts", () => {
           expect(new Set(Object.values(rules))).toEqual(new Set(["deny"]));
         }
         expect(row.isolation.applied.guard).toContain("opencode.json");
+      });
+
+      it("gives codex a trusted PreToolUse hook in CODEX_CONFIG that reads the rules from the run", async () => {
+        const { call, row } = await guarded("codex");
+        expect(call.env.INITIAL_AGENT_MODE).toBe("agent-full-access");
+        const { hooks } = JSON.parse(call.env.CODEX_CONFIG);
+        expect(hooks.PreToolUse[0].matcher).toBe(".*");
+        const [{ command }] = hooks.PreToolUse[0].hooks;
+        expect(command).toContain("guards/codex.ts");
+        expect(command).toMatch(/\/webhand-run-[^/]+\/\.webhand-guard\/rules\.json'$/);
+        expect(hooks.state["/<session-flags>/config.toml:pre_tool_use:0:0"]).toEqual({
+          trusted_hash: "sha256:test",
+        });
+        expect(JSON.parse(call.files[".webhand-guard/rules.json"]).patterns).toContain("eval_result\\.json");
+        expect(row.isolation.applied.guard).toContain("PreToolUse hook");
+        expect(row.isolation.not_applied).not.toHaveProperty("guard");
+      });
+
+      it("records a codex run as failed, not unguarded, when codex reports no hash for its hook", async () => {
+        const out = tmpPath();
+        const host = fake({});
+        await batch(["--webarena", "0", "--agent", "codex", "--out", out], {
+          ...host.deps,
+          codexHookHash: async () => null,
+        });
+        const [row] = readEvents(join(out, "results.jsonl"));
+        expect(row.end_reason).toBe("launch_failed");
+        expect(row.error).toContain("hash");
+        expect(host.calls).toHaveLength(0);
       });
 
       it("makes pi start through a script of the run that loads the guard extension", async () => {
@@ -798,15 +820,25 @@ describe("research/batch.ts", () => {
       expect(explicit.calls[0].args).not.toContain("opencode/big-pickle");
     });
 
-    it.each([
-      ["codex", ["codex"], undefined],
-      ["pi", ["pi"], "/skill:webhand-research hotel_filter (session: new)"],
-    ])("writes %s by acpx's name and marks it unconfirmed and unpinned", async (agent, before, prompt) => {
-      const { call, row } = await started(agent);
-      expect(call.args.slice(call.args.indexOf("--cwd") + 2, call.args.indexOf("exec"))).toEqual(before);
-      expect(row).toMatchObject({ agent, adapter_pinned: false, agent_confirmed: false, model: null });
+    it("writes pi by acpx's name and marks it unconfirmed and unpinned", async () => {
+      const { call, row } = await started("pi");
+      expect(call.args.slice(call.args.indexOf("--cwd") + 2, call.args.indexOf("exec"))).toEqual(["pi"]);
+      expect(row).toMatchObject({ agent: "pi", adapter_pinned: false, agent_confirmed: false, model: null });
       expect(row.adapter).toContain("unpinned");
-      if (prompt) expect(call.prompt).toBe(prompt);
+      expect(call.prompt).toBe("/skill:webhand-research hotel_filter (session: new)");
+    });
+
+    it("starts codex through its adapter at an exact version, in full access, with no hook for an unguarded task", async () => {
+      const { call, row } = await started("codex");
+      expect(call.args.slice(call.args.indexOf("--cwd") + 2, call.args.indexOf("exec"))).toEqual([
+        "--agent",
+        `npx -y ${CODEX_ADAPTER}`,
+      ]);
+      expect(row).toMatchObject({ agent: "codex", adapter: CODEX_ADAPTER, adapter_pinned: true, model: null });
+      expect(call.env.INITIAL_AGENT_MODE).toBe("agent-full-access");
+      expect(call.env).not.toHaveProperty("CODEX_CONFIG");
+      expect(call.files).toEqual({});
+      expect(row.isolation.not_applied.sandbox).toContain("agent-full-access");
     });
 
     it("records a host that cannot be launched as a failed run, not as a stop of the batch", async () => {

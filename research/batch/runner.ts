@@ -80,7 +80,10 @@ export async function runTask(
     const guard = task.guard?.(job, run, options.out);
     const settings = adapter.name === "claude" ? claudeSettings(run, guard, options.full) : null;
     dir = deps.runDir(settings, guard ? (adapter.guardFiles?.(guard) ?? []) : []);
-    const guardEnv = guard ? (adapter.guardEnv?.(dir.dir) ?? {}) : {};
+    const guardEnv = {
+      ...(guard ? (adapter.guardEnv?.(dir.dir) ?? {}) : {}),
+      ...(adapter.hostEnv ? await adapter.hostEnv(dir.dir, Boolean(guard), deps) : {}),
+    };
     const prompt = task.prompt(job, options.out, adapter.skill);
     // An earlier, interrupted run of a WebArena task leaves its log in the same folder.
     before = runEnds(job, task, home, options.out).length;

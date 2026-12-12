@@ -14,6 +14,9 @@ export const ACPX_VERSION = "0.24.0";
 /** acpx 0.24.0's own Claude adapter is `^0.95.0` and npx resolves the range at run time; the batch names it exactly. */
 export const CLAUDE_ADAPTER = "@agentclientprotocol/claude-agent-acp@0.95.0";
 
+/** Codex's adapter, named exactly: acpx 0.24.0's own is `^1.1.5`, which npx resolves at run time (1.13.1 on 2026-12-12). */
+export const CODEX_ADAPTER = "@agentclientprotocol/codex-acp@1.13.1";
+
 /** The time acpx waits for the host, in seconds; a batch kills a run that goes this long and a little more. */
 export const LIMIT_S = 20 * 60;
 export const KILL_GRACE_MS = 2 * 60_000;

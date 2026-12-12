@@ -107,6 +107,32 @@ describe("the agy hook", () => {
   });
 });
 
+describe("the codex hook", () => {
+  const dir = tmpPath();
+  const file = join(dir, "rules.json");
+  writeFileSync(file, JSON.stringify(rules satisfies DenyRules));
+  const script = join(import.meta.dirname, "..", "research", "batch", "guards", "codex.ts");
+  const run = (rulesFile: string, input: string) =>
+    spawnSync(process.execPath, [script, rulesFile], { cwd: dir, input, encoding: "utf8" });
+  const call = (command: string) => JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd: dir });
+
+  it("exits 2 with the reason for a command that names a guarded file, and 0 for the rest", () => {
+    const denied = run(file, call("cat /data/answers.json"));
+    expect(denied.status).toBe(2);
+    expect(denied.stderr).toContain(REASON);
+    expect(run(file, call("cat ./notes.txt")).status).toBe(0);
+    expect(run(file, call("cat ./notes.txt")).stdout).toBe("");
+    expect(run(file, call("ls /runs/a")).status).toBe(2);
+  });
+
+  it("blocks every call when it cannot read its rules or its input", () => {
+    expect(run(join(dir, "missing.json"), call("echo hi")).status).toBe(2);
+    const bad = run(file, "not json");
+    expect(bad.status).toBe(2);
+    expect(bad.stderr).toContain("could not run");
+  });
+});
+
 describe("the pi extension", () => {
   type Handler = (event: { toolName: string; input: unknown }) => { block: true; reason: string } | undefined;
   function load(env: string | undefined): Handler {

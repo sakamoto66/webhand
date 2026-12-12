@@ -130,6 +130,8 @@ export interface Deps {
   which(command: string): string | null;
   /** `<command> --version`, trimmed; null when it cannot be read. */
   hostVersion(command: string): string | null;
+  /** The hash codex reports for the guard hook of a run whose guard files are in `dir`; null if none. */
+  codexHookHash(dir: string): Promise<string | null>;
   /** The text of the machine's dashboard (research/progress.ts), printed in the batch's terminal. */
   progress(): string;
   sleep(ms: number): Promise<unknown>;
@@ -180,6 +182,11 @@ export interface AgentAdapter {
   guardFiles?(guard: TaskGuard): RunFile[];
   /** The environment those files need, given the working directory they were written to. */
   guardEnv?(dir: string): Record<string, string>;
+  /**
+   * The environment a host needs in every run, whether the task is guarded or not (codex's sandbox profile is one: its
+   * network and writable folders are named there). Absent for a host that needs none.
+   */
+  hostEnv?(dir: string, guarded: boolean, deps: Deps): Promise<Record<string, string>>;
   /** Which isolation items this host can apply, for the row's `isolation` and the docs. */
   isolation(guarded: boolean, full: boolean): Isolation;
 }

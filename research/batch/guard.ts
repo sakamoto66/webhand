@@ -72,5 +72,41 @@ export function piGuardFiles(guard: TaskGuard): RunFile[] {
   ];
 }
 
+const CODEX_MATCHER = ".*";
+const HOOK_KEY = "/<session-flags>/config.toml:pre_tool_use:0:0";
+
+/** The command of codex's PreToolUse hook for a run whose guard files are in `dir`. */
+const codexHookCommand = (dir: string) =>
+  `${quote(process.execPath)} ${quote(join(import.meta.dirname, "guards", "codex.ts"))} ${quote(join(dir, RULES))}`;
+
+/** The rules a codex run's hook reads. */
+export const codexGuardFiles = (guard: TaskGuard): RunFile[] => [
+  { path: RULES, text: JSON.stringify(denyRules(guard)) },
+];
+
+/**
+ * Codex's environment for every run. codex-acp starts each turn with a sandbox policy of its own whose network is off
+ * (and CODEX_CONFIG cannot change that), and webhand needs the network, so the run is in codex's `agent-full-access`
+ * mode. A guarded run's expected answers are then denied by a PreToolUse hook given in CODEX_CONFIG: an unguarded run
+ * has no hook. Codex runs a hook only when its hash is trusted (`hooks.state`); `hash` is what codex itself reports
+ * for this hook (`hooks/list`).
+ */
+export function codexEnv(dir: string, guarded: boolean, hash: string | null): Record<string, string> {
+  const env: Record<string, string> = { INITIAL_AGENT_MODE: "agent-full-access" };
+  if (!guarded) return env;
+  if (!hash) throw new Error("codex did not report the guard hook's hash");
+  const config = {
+    hooks: {
+      PreToolUse: [{ matcher: CODEX_MATCHER, hooks: [{ type: "command", command: codexHookCommand(dir) }] }],
+      state: { [HOOK_KEY]: { trusted_hash: hash } },
+    },
+  };
+  return { ...env, CODEX_CONFIG: JSON.stringify(config) };
+}
+
+/** The `-c` override with which `codex app-server` is asked for the hash of the guard hook. */
+export const codexHookOverride = (dir: string) =>
+  `hooks.PreToolUse=[{matcher=${JSON.stringify(CODEX_MATCHER)},hooks=[{type="command",command=${JSON.stringify(codexHookCommand(dir))}}]}]`;
+
 /** The environment of a pi run that has the guard's files in `dir`. */
 export const piGuardEnv = (dir: string): Record<string, string> => ({ PI_ACP_PI_COMMAND: join(dir, PI_COMMAND) });
