@@ -159,7 +159,7 @@ webhand memory show example.com                             # サイト記憶を
 webhand record --name svc/proc --url https://example.com    # 人の操作を手動で録画
 ```
 
-全 18 コマンド・全オプション・終了コード・環境変数の完全仕様は[リファレンス](reference.ja.md#コマンド)を参照してください。
+全 21 コマンド・全オプション・終了コード・環境変数の完全仕様は[リファレンス](reference.ja.md#コマンド)を参照してください。
 
 ---
 

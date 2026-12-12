@@ -187,9 +187,9 @@ For full capability comparison, setup, environment variables, and limits, see [B
 | [Usage guide](docs/usage.md) | Task-oriented workflows for all 6 skills, batch runs, sessions, and troubleshooting |
 | [Browser engines](docs/engines.md) | Engine choices, capability matrix, Docker/Cloudflare/local daemon setup, and limits |
 | [Starter runbooks](examples/services/README.md) | Copy-and-adapt `service.toml`, runbook templates (`allowed_domains`, `[person]` sign-in), and a sample CSV for batch runs |
-| [Reference](docs/reference.md) | Complete CLI spec (all 18 commands, exit codes, env vars), TOML schemas, engines, and logs |
+| [Reference](docs/reference.md) | Complete CLI spec (all 21 commands, exit codes, env vars), TOML schemas, engines, and logs |
 | [All docs](docs/README.md) | Full documentation index including design records (`docs/design/`) and research notes (`docs/research/`) |
-| [DEVELOPMENT.md](DEVELOPMENT.md) | For contributors: modular layout, rules, tests, release steps |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | For contributors: modular layout, rules, tests, release steps; running research is in [docs/research-tools.md](docs/research-tools.md) |
 
 ---
 

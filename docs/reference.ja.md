@@ -205,6 +205,8 @@ Docker CDP エンジンの詳しい仕様、接続モード、環境変数、制
 | `webhand check --saved service/name:ID [--param K=V] [--read] [--production] [--allow-draft]` | エージェント | `.webhand/services/<service>/checks/<name>.toml` に固定した期待で照合し、ログに `check_run` を残す |
 | `webhand check-last service/name` | エージェント | 保存確認ごとの最新判定と digest を実行ログから表示する |
 | `webhand extract KIND [--within R] [--columns A,B] [--table N] [--rows raw\|data] [--expect-count N] [--scroll --max-scrolls N --contains TEXT] [--format table\|json\|csv\|markdown] [--out PATH]` | エージェント | 決定的な読み取り専用 DOM 抽出（`table`, `list`, `link`, `fields`, `text`）。`extract text --scroll` はメイン文書をスクロールして可視テキストを読み、回数・文字数上限で停止する |
+| `webhand drilldown [--match CONDITION] [--link-text TEXT] [--fields A,B] [--max-items N] [--more CONTROL] [--format json\|table\|markdown] [--out PATH]` | エージェント | 読み取り専用の一覧→詳細スキャン。一覧の行を絞り込み（Jev が並列に分類）、各行の詳細リンク（`--link-text` を含む最初のリンク、なければ Jev が選ぶ。最大 `--max-items` ページ）を開き、詳細の項目を構造化データで返す。`--more` はページ送りのコントロールを押して行を増やす |
+| `webhand query --goal G --url U [--step S ...] [--value L=V ...] [--expect ...] [--answer-for QUERY] [--extract-kind KIND] [--drilldown-match CONDITION [--drilldown-link-text TEXT] [--fields A,B] [--max-items N]] [--more CONTROL] [--auth NAME]` | エージェント | 1回で終わる読み取り専用の実行。読み取り専用セッションを開始し、Jev が自律的に操作し、`GOAL_REPORTED` の後に簡潔な答えを取り出して（`--extract-kind` の構造化抽出、drilldown、または `--answer-for` に関係するページ本文のブロックだけ）自動で終了する。質問に合うブロックがなければ done ではなく blocked で終わる |
 | `webhand findings` | エージェント | `--explore` セッションで記録した異常候補を再現手順つきで表示する |
 | `webhand finish --status STATUS [--reason R]` | エージェント | 独立検証（設定時）、バッチ行の結果反映、HAR 書き出し、`run_end` 記録、ブラウザ終了 |
 | `webhand record --name NAME --url URL [--scope project\|user] [--session profile:NAME]` | 人 | Chrome で人の実演操作を記録する |
