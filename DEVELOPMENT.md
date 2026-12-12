@@ -184,7 +184,7 @@ For all user-facing environment variables (`TYPESAFE_API_KEY`, `TYPESAFE_MODEL`,
 
 - Branch from `main`. CI must pass.
 - Never commit `.env`, `runs/`, `state/` (holds saved profiles, logins, and batch states), or `.claude/settings.local.json`. These are already in `.gitignore`.
-- Keep English and Japanese pairs in sync: `README.md` / `README.ja.md`, `docs/usage.md` / `docs/usage.ja.md`, `docs/reference.md` / `docs/reference.ja.md`, and `DEVELOPMENT.md` / `DEVELOPMENT.ja.md`.
+- Keep English and Japanese pairs in sync: `README.md` / `README.ja.md`, `docs/usage.md` / `docs/usage.ja.md`, `docs/reference.md` / `docs/reference.ja.md`, `DEVELOPMENT.md` / `DEVELOPMENT.ja.md`, and `docs/research-tools.md` / `docs/research-tools.ja.md`.
 
 ## Releasing
 

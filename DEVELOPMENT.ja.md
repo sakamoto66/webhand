@@ -186,7 +186,7 @@ npm run verify:tasks     # 全タスクのモデルなしスモーク実行（`r
 
 - `main` からブランチを切り、CI を通します。
 - `.env`、`runs/`、`state/`（保存プロファイル・ログイン・バッチ状態を含む）、`.claude/settings.local.json` はコミットしません（`.gitignore` 済み）。
-- 日英ドキュメントは常に同期を保ちます：`README.md` / `README.ja.md`、`docs/usage.md` / `docs/usage.ja.md`、`docs/reference.md` / `docs/reference.ja.md`、`DEVELOPMENT.md` / `DEVELOPMENT.ja.md`。
+- 日英ドキュメントは常に同期を保ちます：`README.md` / `README.ja.md`、`docs/usage.md` / `docs/usage.ja.md`、`docs/reference.md` / `docs/reference.ja.md`、`DEVELOPMENT.md` / `DEVELOPMENT.ja.md`、`docs/research-tools.md` / `docs/research-tools.ja.md`。
 
 ## リリース
 

@@ -20,7 +20,11 @@ This page is for people who *run* research experiments: batches, the dashboard, 
 
 ## Serving task pages
 
+### Research task server
+
 - `node research/webhand.ts start --task NAME` serves repository-local task pages over loopback HTTP automatically, so engines that cannot open `file:` URLs can run the same task. The OS chooses a free port; `/` lists the HTML pages under `tasks/fixtures/` and `research/sites/`. The server stops after the last active task finishes. `research/batch.ts` also releases the server for sessions a run left without `finish`, after the run's acpx process has ended, and an automatically started server that gets no request for 30 minutes stops by itself even with a session still open (`WEBHAND_RESEARCH_WEB_IDLE_MS` shortens the limit for tests; batch runs do not get it). Use `npm run research-web up` / `npm run research-web down` to manage it manually; an already-running manual server is reused and left running.
+### Watcher for runs that never finish
+
 - A research run that never reaches `finish` does not keep its browser: `research/batch.ts` stops the browsers (and HAR recorders) of the sessions a run left, after the run's acpx process has ended, and every browser a research command opens (`start`, `query`) gets a watcher (`research/session-reaper.ts`) that stops the browser when the session and its log have not changed for 30 minutes and no command is running (`WEBHAND_RESEARCH_SESSION_IDLE_MS` shortens the limit for tests; batch runs do not get it). Session records and run logs stay. No HAR is saved for such a run: its path can be shared with another run's `network.har`. A `finish` after the watcher stopped the browser (a run left alone for over 30 minutes) records `verified=false`, because `verify()` cannot reach the page.
 
 ## Running tasks in a batch
