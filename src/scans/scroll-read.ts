@@ -4,7 +4,7 @@
  */
 
 import type { Actor } from "../agent/outcomes.ts";
-import type { Page } from "../core/types.ts";
+import type { Page, TextLine } from "../core/types.ts";
 import { MAX_SCROLLS, type ScanStop, scanList, scroll } from "./list-scanner.ts";
 
 export const MAX_SCROLL_READ_CHARS = 40_000;
@@ -13,6 +13,37 @@ interface ReadScreen {
   number: number;
   y: number;
   text: string;
+}
+
+type Screen = ReadScreen & { lines: TextLine[] | null };
+
+/**
+ * A screen's text without what `seen` already holds. Consecutive screens overlap and a fixed header or menu is on
+ * every one, so a line is the same line by its text node, never by its words alone: equal rows stay.
+ */
+function unseenText(screen: Screen, seen: Set<string>): string {
+  if (!screen.lines) return screen.text;
+  const kept: string[] = [];
+  let heading: string | null = null;
+  for (const [id, value] of screen.lines) {
+    if (!id) {
+      heading = value;
+      continue;
+    }
+    const key = `${id}\n${value}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (heading !== null) kept.push(heading);
+    heading = null;
+    kept.push(value);
+  }
+  // Frame text is appended to the page text in blocks, which carry no node ids.
+  for (const block of screen.text.split(/(?:^|\n)(?=\[frame \d+\] )/)) {
+    if (!/^\[frame \d+\] /.test(block) || seen.has(block)) continue;
+    seen.add(block);
+    kept.push(block);
+  }
+  return kept.join("\n").trim();
 }
 
 export interface ScrollReadResult {
@@ -26,7 +57,7 @@ export interface ScrollReadResult {
 }
 
 export async function scrollRead(
-  browser: Actor,
+  browser: Actor & { textLines?(): Promise<TextLine[] | null> },
   options: { maxScrolls?: number; maxChars?: number; contains?: string } = {},
 ): Promise<ScrollReadResult> {
   const maxScrolls = options.maxScrolls ?? MAX_SCROLLS;
@@ -42,24 +73,27 @@ export async function scrollRead(
 
   const screens: ReadScreen[] = [];
   const included = new Set<number>();
+  const seen = new Set<string>();
   let chars = 0;
-  let previous: ReadScreen | null = null;
+  let previous: Screen | null = null;
   let includeNext = false;
-  const addScreen = (screen: ReadScreen): boolean => {
+  const addScreen = (screen: Screen): boolean => {
     if (included.has(screen.number)) return true;
     const remaining = maxChars - chars;
     if (remaining <= 0) return false;
-    const text = screen.text.slice(0, remaining);
+    const whole = unseenText(screen, seen);
+    const text = whole.slice(0, remaining);
+    included.add(screen.number);
     if (text) {
-      screens.push({ ...screen, text });
-      included.add(screen.number);
+      screens.push({ number: screen.number, y: screen.y, text });
       chars += text.length;
     }
-    return text.length === screen.text.length;
+    return text.length === whole.length;
   };
   const scan = await scanList(browser, maxScrolls, async (page, round) => {
     const text = String(page.text ?? "").trim();
-    const screen = { number: round + 1, y: Math.round(page.scroll?.y ?? 0), text };
+    const lines = (await browser.textLines?.()) ?? null;
+    const screen = { number: round + 1, y: Math.round(page.scroll?.y ?? 0), text, lines };
     if (!contains) {
       previous = screen;
       return addScreen(screen);

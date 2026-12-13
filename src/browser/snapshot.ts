@@ -35,6 +35,8 @@ export interface ViewChoice {
   focus?: string[];
   skip?: string[];
   read?: string[];
+  /** Also return the page text line by line with each line's node id. */
+  lines?: boolean;
 }
 
 /** The snapshot expression for a view ({focus, skip} region patterns). The view never changes freshness. */

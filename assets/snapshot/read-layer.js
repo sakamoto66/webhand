@@ -28,7 +28,7 @@
       const region = regionOf(parent);
       region.text_chars += value.length;
       const rect = range.getBoundingClientRect();
-      lines.push({ value, region, parent, rect, inView: intersectsViewport(rect) });
+      lines.push({ node, value, region, parent, rect, inView: intersectsViewport(rect) });
     }
     return lines;
   };

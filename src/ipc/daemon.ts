@@ -71,6 +71,7 @@ const HANDLERS: Record<Method, RpcHandler> = {
   },
   rows: (b) => b.rows(),
   listEnd: (b) => b.listEnd(),
+  textLines: (b) => b.textLines(),
   check: (b) => b.check(),
   unseen: (b) => b.unseen(),
   sentRequest: (b) => b.sentRequest(),

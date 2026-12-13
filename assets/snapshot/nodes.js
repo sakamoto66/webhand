@@ -10,6 +10,16 @@
     return id;
   };
 
+  // Text nodes are numbered apart from elements, whose ids reach the actions.
+  const textId = (node) => {
+    state.textIds ??= new WeakMap();
+    if (!state.textIds.has(node)) {
+      state.nextText = (state.nextText ?? 0) + 1;
+      state.textIds.set(node, state.nextText);
+    }
+    return state.textIds.get(node);
+  };
+
   const forgetDisconnected = () => {
     for (const [id, element] of state.nodes) {
       if (!element.isConnected) state.nodes.delete(id);
@@ -17,5 +27,5 @@
   };
   forgetDisconnected();
 
-  return { state, nodeId, forgetDisconnected };
+  return { state, nodeId, textId, forgetDisconnected };
 };
