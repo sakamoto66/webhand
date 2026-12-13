@@ -119,7 +119,7 @@ export async function runTask(
   const said = readAcpxLog(acpxLog);
   const asked = said.stopReason === "end_turn" && endsWithQuestion(said.lastText);
   const reason = whyStopped(exit.code, exit.killed, Boolean(end), asked, error);
-  const answered = task.afterRun?.(job, options.out, said.lastText) ?? {};
+  const answered = task.afterRun?.(job, options.out, exit.said ?? said.lastText) ?? {};
   return {
     ...answered,
     verified: end?.verified ?? null,
