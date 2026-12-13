@@ -14,3 +14,13 @@ One line per task, with the change designed from its answer. No answers and no t
 | 2026-12-13 | 185 | 368 | none yet |
 | 2026-12-13 | 203 | 366 | none yet |
 | 2026-12-13 | 204 | 366 | none yet |
+| 2026-12-13 | 375 | 266 | none yet |
+| 2026-12-13 | 423 | 237 | none yet |
+
+## Left out of improvement targets
+
+A task whose grader looks impossible to satisfy through the browser. Do not pick it for runs that look for changes to make, and count it apart when reporting a score.
+
+| Date | Task | Reason |
+|---|---|---|
+| 2026-12-13 | 423 | the network check asks for a GET with a request body on the save URL, which a normal page action does not send (read from `eval_result.json` and the evaluator code; not tried by saving) |
