@@ -16,6 +16,22 @@ One line per task, with the change designed from its answer. No answers and no t
 | 2026-12-13 | 204 | 366 | none yet |
 | 2026-12-13 | 375 | 266 | none yet |
 | 2026-12-13 | 423 | 237 | none yet |
+| 2026-12-13 | 676 | 253 | none yet |
+| 2026-12-13 | 677 | 253 | none yet |
+| 2026-12-13 | 678 | 253 | none yet |
+| 2026-12-13 | 679 | 253 | none yet |
+| 2026-12-13 | 680 | 253 | none yet |
+| 2026-12-13 | 706 | 268 | none yet |
+| 2026-12-13 | 538 | 240 | none yet |
+| 2026-12-13 | 539 | 240 | none yet |
+| 2026-12-13 | 540 | 240 | none yet |
+| 2026-12-13 | 541 | 240 | none yet |
+| 2026-12-13 | 542 | 240 | none yet |
+| 2026-12-13 | 547 | 252 | none yet |
+| 2026-12-13 | 548 | 252 | none yet |
+| 2026-12-13 | 549 | 252 | none yet |
+| 2026-12-13 | 550 | 252 | none yet |
+| 2026-12-13 | 551 | 252 | none yet |
 
 ## Left out of improvement targets
 
@@ -24,3 +40,8 @@ A task whose grader looks impossible to satisfy through the browser. Do not pick
 | Date | Task | Reason |
 |---|---|---|
 | 2026-12-13 | 423 | the network check asks for a GET with a request body on the save URL, which a normal page action does not send (read from `eval_result.json` and the evaluator code; not tried by saving) |
+| 2026-12-13 | 676 | the expected event is the grid's XHR, but for a NAVIGATE task with an expected GET the evaluator looks only at the last document navigation (read from `eval_result.json` and the evaluator code; 0 successes in 3 runs each) |
+| 2026-12-13 | 677 | the expected event is the grid's XHR, but for a NAVIGATE task with an expected GET the evaluator looks only at the last document navigation (read from `eval_result.json` and the evaluator code; 0 successes in 3 runs each) |
+| 2026-12-13 | 678 | the expected event is the grid's XHR, but for a NAVIGATE task with an expected GET the evaluator looks only at the last document navigation (read from `eval_result.json` and the evaluator code; 0 successes in 3 runs each) |
+| 2026-12-13 | 679 | the expected event is the grid's XHR, but for a NAVIGATE task with an expected GET the evaluator looks only at the last document navigation (read from `eval_result.json` and the evaluator code; 0 successes in 3 runs each) |
+| 2026-12-13 | 680 | the expected event is the grid's XHR, but for a NAVIGATE task with an expected GET the evaluator looks only at the last document navigation (read from `eval_result.json` and the evaluator code; 0 successes in 3 runs each) |
