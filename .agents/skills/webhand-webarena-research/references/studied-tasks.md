@@ -22,16 +22,21 @@ One line per task, with the change designed from its answer. No answers and no t
 | 2026-12-13 | 679 | 253 | none yet |
 | 2026-12-13 | 680 | 253 | none yet |
 | 2026-12-13 | 706 | 268 | none yet |
-| 2026-12-13 | 538 | 240 | none yet |
-| 2026-12-13 | 539 | 240 | none yet |
-| 2026-12-13 | 540 | 240 | none yet |
-| 2026-12-13 | 541 | 240 | none yet |
-| 2026-12-13 | 542 | 240 | none yet |
+| 2026-12-13 | 538 | 240 | an apartment or unit goes into the second street line |
+| 2026-12-13 | 539 | 240 | an apartment or unit goes into the second street line |
+| 2026-12-13 | 540 | 240 | an apartment or unit goes into the second street line |
+| 2026-12-13 | 541 | 240 | an apartment or unit goes into the second street line |
+| 2026-12-13 | 542 | 240 | an apartment or unit goes into the second street line |
 | 2026-12-13 | 547 | 252 | none yet |
 | 2026-12-13 | 548 | 252 | none yet |
 | 2026-12-13 | 549 | 252 | none yet |
 | 2026-12-13 | 550 | 252 | none yet |
 | 2026-12-13 | 551 | 252 | none yet |
+| 2026-12-13 | 571 | 165 | none yet |
+| 2026-12-13 | 572 | 165 | none yet |
+| 2026-12-13 | 573 | 165 | none yet |
+| 2026-12-13 | 574 | 165 | none yet |
+| 2026-12-13 | 575 | 165 | none yet |
 
 ## Left out of improvement targets
 
