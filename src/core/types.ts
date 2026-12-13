@@ -182,3 +182,6 @@ export interface Policy {
     purpose?: string,
   ): Promise<Map<string, number>>;
 }
+
+/** One line of the page text: its text node's id (0 for a region heading) and what it says. */
+export type TextLine = [number, string];

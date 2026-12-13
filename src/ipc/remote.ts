@@ -10,7 +10,7 @@
 
 import { connect, type Socket } from "node:net";
 import type { PageCheck, ViewChoice } from "../browser/index.ts";
-import { type Action, MutationUncertain, type Page, StalePage } from "../core/types.ts";
+import { type Action, MutationUncertain, type Page, StalePage, type TextLine } from "../core/types.ts";
 import type { RowReader } from "../scans/collect.ts";
 import type { Reader } from "../scans/compare.ts";
 import type { StorageState } from "../storage/auth.ts";
@@ -41,6 +41,7 @@ const METHODS = [
   "goto",
   "rows",
   "listEnd",
+  "textLines",
   "check",
   "unseen",
   "ignoredWindows",
@@ -186,6 +187,10 @@ export class RemoteBrowser implements Driver {
 
   listEnd(): Promise<number | null> {
     return this.call("listEnd");
+  }
+
+  textLines(): Promise<TextLine[] | null> {
+    return this.call("textLines");
   }
 
   check(): Promise<PageCheck> {

@@ -9,7 +9,7 @@ import {
   type Page as PlaywrightPage,
 } from "playwright-core";
 import { sleep } from "../core/format.ts";
-import { type Action, type Page, StalePage } from "../core/types.ts";
+import { type Action, type Page, StalePage, type TextLine } from "../core/types.ts";
 import type { Finding } from "../explore.ts";
 import type { StorageState } from "../storage/auth.ts";
 import { dispatchAction } from "./actions/index.ts";
@@ -319,6 +319,11 @@ export class Browser {
   /** Opens a page a scan has already visited, to come back to an item on it. Navigation only. */
   async goto(url: string): Promise<void> {
     await this.page.goto(url, { waitUntil: "load" });
+  }
+
+  /** The main document's page text as [text node id, value] lines; a region heading has id 0. */
+  async textLines(): Promise<TextLine[] | null> {
+    return (await this.evaluate(readState({ ...this.view, lines: true })))?.lines ?? null;
   }
 
   /** The text of each list or table item in view, top to bottom of the document. */

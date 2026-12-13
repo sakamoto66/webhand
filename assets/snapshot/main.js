@@ -130,6 +130,10 @@
     w: innerWidth,
     h: innerHeight,
     text: shown.text,
+    // The same text line by line, each with its text node's id (0 for a region heading), for reads that scroll.
+    ...(view.lines
+      ? { lines: shown.taken.map((l) => [l.node ? nodes.textId(l.node) : 0, l.value.slice(0, l.shown)]) }
+      : {}),
     scroll: { y: scrollY, height },
     actions: chosen,
     marker,
