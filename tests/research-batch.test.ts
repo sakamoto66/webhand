@@ -1914,6 +1914,18 @@ describe("research/batch/acpx-run.ts", () => {
     expect((spawned[0] as unknown[])[2]).toMatchObject({ detached: true, cwd: "/", env: { A: "1" } });
   });
 
+  it("masks an address in the log and returns the last message as the host wrote it", async () => {
+    const child = fakeChild();
+    const file = join(tmpPath(), "log");
+    const done = runAcpx(["exec"], { cwd: "/", env: {}, log: file, limitMs: 60_000 }, (() => child) as never);
+    const update = { sessionUpdate: "agent_message_chunk", messageId: "m", content: { text: "a@example.com" } };
+    child.stdout.emit("data", Buffer.from(`${JSON.stringify({ params: { update } })}\n`));
+    child.emit("close", 0);
+    expect(await done).toEqual({ code: 0, killed: false, said: "a@example.com" });
+    expect(read(file)).toContain("[email]");
+    expect(read(file)).not.toContain("a@example.com");
+  });
+
   it("reports a process that did not start", async () => {
     const child = fakeChild();
     const done = runAcpx(

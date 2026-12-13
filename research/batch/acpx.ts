@@ -84,11 +84,25 @@ export interface AcpxLog {
   lastText: string;
 }
 
+/** Gathers the text of the host's last message from the protocol's messages, fed one at a time. */
+export function lastMessage(): { add(line: Json): void; text(): string } {
+  const parts = new Map<string, string>();
+  let last = "";
+  return {
+    add(line) {
+      const update = line?.params?.update;
+      if (update?.sessionUpdate !== "agent_message_chunk" || typeof update.content?.text !== "string") return;
+      last = String(update.messageId ?? "");
+      parts.set(last, (parts.get(last) ?? "") + update.content.text);
+    },
+    text: () => parts.get(last) ?? "",
+  };
+}
+
 /** Reads `--format json` output: NDJSON of the protocol's messages. */
 export function readAcpxLog(file: string): AcpxLog {
   const log: AcpxLog = { sessionId: null, stopReason: null, usage: null, error: null, lastText: "" };
-  const parts = new Map<string, string>();
-  let last = "";
+  const message = lastMessage();
   for (const line of jsonLines(file) as Json[]) {
     if (!line || typeof line !== "object") continue;
     if (typeof line.result?.sessionId === "string") log.sessionId = line.result.sessionId;
@@ -100,14 +114,9 @@ export function readAcpxLog(file: string): AcpxLog {
     if (line.error && typeof line.error.message === "string") {
       log.error = { code: line.error.data?.acpxCode ?? null, message: line.error.message };
     }
-    const update = line.params?.update;
-    if (update?.sessionUpdate === "agent_message_chunk" && typeof update.content?.text === "string") {
-      const id = String(update.messageId ?? "");
-      parts.set(id, (parts.get(id) ?? "") + update.content.text);
-      last = id;
-    }
+    message.add(line);
   }
-  log.lastText = parts.get(last) ?? "";
+  log.lastText = message.text();
   return log;
 }
 

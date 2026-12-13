@@ -3,20 +3,25 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
-import { ACPX_VERSION, redactLine, removeLiveRunDirs } from "./acpx.ts";
+import { ACPX_VERSION, lastMessage, redactLine, removeLiveRunDirs } from "./acpx.ts";
 import type { AcpxExit } from "./types.ts";
 
 const KILL_AFTER_MS = 10_000;
 
 /**
  * Writes what it is given as lines, through redactLine, to a new file (an earlier run's log is not kept). A chunk may
- * end inside a character or a line: the rest waits for the next chunk, and `end` writes the last line.
+ * end inside a character or a line: the rest waits for the next chunk, and `end` writes the last line. `seen` gets each
+ * line as it came, for what must be read before the masking; it is not to be stored.
  */
-export function redactedWriter(file: string): { write(chunk: Buffer | string): void; end(): Promise<void> } {
+export function redactedWriter(
+  file: string,
+  seen?: (line: string) => void,
+): { write(chunk: Buffer | string): void; end(): Promise<void> } {
   const stream = createWriteStream(file, { flags: "w", mode: 0o600 });
   const decoder = new StringDecoder("utf8");
   let rest = "";
   const emit = (line: string) => {
+    seen?.(line);
     const kept = redactLine(line);
     if (kept !== null) stream.write(`${kept}\n`);
   };
@@ -79,7 +84,15 @@ export interface AcpxRun {
 export function runAcpx(args: string[], run: AcpxRun, spawnFn: typeof spawn = spawn): Promise<AcpxExit> {
   installStopHandlers();
   return new Promise<AcpxExit>((done) => {
-    const out = redactedWriter(run.log);
+    // The answer is read from the message as the host wrote it: a masked address would be a wrong answer.
+    const message = lastMessage();
+    const out = redactedWriter(run.log, (line) => {
+      try {
+        message.add(JSON.parse(line));
+      } catch {
+        // Not a protocol message.
+      }
+    });
     const err = redactedWriter(`${run.log}.stderr`);
     // Its own group, so that the host and its tools stop with it.
     const child = spawnFn("npx", ["-y", `acpx@${ACPX_VERSION}`, ...args], {
@@ -105,7 +118,8 @@ export function runAcpx(args: string[], run: AcpxRun, spawnFn: typeof spawn = sp
       cancel();
       running.delete(child);
       await Promise.all([out.end(), err.end()]);
-      done({ code, killed, ...(error ? { error } : {}) });
+      const said = message.text();
+      done({ code, killed, ...(said ? { said } : {}), ...(error ? { error } : {}) });
     };
     child.on("error", (error) => void finish(null, error.message));
     child.on("close", (code) => void finish(code));
