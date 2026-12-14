@@ -24,21 +24,21 @@
 
 ### 研究用サーバ
 
-`node research/webhand.ts start --task NAME` はリポジトリ内のタスクページを loopback HTTP で自動配信するため、`file:` URL を開けないエンジンでも同じタスクを実行できます。
+`node research/webhand.ts do --task NAME`（`start` / `finish` も互換エイリアスとして、`session close` / `do --close` と同様に使えます）はリポジトリ内のタスクページを loopback HTTP で自動配信するため、`file:` URL を開けないエンジンでも同じタスクを実行できます。
 
 - ポートは OS が空きものを選び、`/` には `tasks/fixtures/` と `research/sites/` の HTML ページへのリンクを表示します。
-- 最後のアクティブなタスクが終わるとサーバも停止します。`research/batch.ts` は、`finish` されないまま残ったセッションの分も、その実行の acpx プロセスが終わった後に解放します。
-- 自動起動のサーバは30分間リクエストがなければ、未 finish のセッションがあっても自分で停止します（`WEBHAND_RESEARCH_WEB_IDLE_MS` はテストで上限を短くするためのもので、batch の実行には渡りません）。
+- 最後のアクティブなタスクが終わるとサーバも停止します。`research/batch.ts` は、`session close` / `finish` されないまま残ったセッションの分も、その実行の acpx プロセスが終わった後に解放します。
+- 自動起動のサーバは30分間リクエストがなければ、未終了のセッションがあっても自分で停止します（`WEBHAND_RESEARCH_WEB_IDLE_MS` はテストで上限を短くするためのもので、batch の実行には渡りません）。
 - 手動では `npm run research-web up` / `npm run research-web down` を使い、起動済みの手動サーバは再利用して終了時にも残します。
 
-### `finish` に到達しない実行の見張り
+### 終了に到達しない実行の見張り
 
-`finish` に到達しない研究の実行は、ブラウザを残しません。
+`session close`（または `finish` / `do --close`）に到達しない研究の実行は、ブラウザを残しません。
 
 - `research/batch.ts` は、実行の acpx プロセスが終わった後、残ったセッションのブラウザ（と HAR レコーダー）を停止します。
-- 研究のコマンドが開くブラウザ（`start`、`query`）にはすべて見張り（`research/session-reaper.ts`）が付き、セッションと実行ログが30分間更新されず、実行中のコマンドもなければブラウザを停止します（`WEBHAND_RESEARCH_SESSION_IDLE_MS` はテストで上限を短くするためのもので、batch の実行には渡りません）。セッションの記録と実行ログは残ります。
+- 研究のコマンドが開くブラウザ（`do`、`start`）にはすべて見張り（`research/session-reaper.ts`）が付き、セッションと実行ログが30分間更新されず、実行中のコマンドもなければブラウザを停止します（`WEBHAND_RESEARCH_SESSION_IDLE_MS` はテストで上限を短くするためのもので、batch の実行には渡りません）。セッションの記録と実行ログは残ります。
 - この場合 HAR は保存しません（出力先が別の実行の `network.har` と共有されることがあるため）。
-- 30分を超えて放置され、見張りがブラウザを止めた後の `finish` は、`verify()` がページに届かないので `verified=false` になります。
+- 30分を超えて放置され、見張りがブラウザを止めた後の `session close` / `finish` は、`verify()` がページに届かないので `verified=false` になります。
 
 ## タスクの一括実行
 
@@ -70,15 +70,15 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 
 - バージョンは `research/batch/acpx.ts` の定数 `ACPX_VERSION` で、`npx -y acpx@0.24.0` として実行します。何かを書く前に `npx -y acpx@0.24.0 --version` を実行して `ACPX 0.24.0` を出し、不一致や起動失敗なら停止します。
 - 起動コマンドは `acpx --approve-all --format json --timeout <秒> --cwd <dir> <agent> exec "<起動文>"` です（`exec` は保存セッションを作らない1ターンの実行）。
-- `tasks/` の実行の起動文は、普通の `/webhand` の依頼です（タスクの GOAL、開始 URL、「Use a new temporary session.」「I cannot answer questions or sign in while you work.」）。実行用ディレクトリのスキルは `webhand` と `webhand-extract` だけで、PATH の `webhand` は `WEBHAND_TASK` のタスクで `research/webhand.ts` を呼びます。`tasks/` と `research/` の読み取りは拒否します（`claude` のみ）。
-- WebArena の実行の起動文も普通の `/webhand` への依頼です。タスクの intent、開始 URL（ほかの URL があればそれも）、同じ2文、回答の形（`task_type`・`status`・`retrieved_data` を持つ JSON を1つ）を送ります。バッチはその JSON を `agent_response.json` に書きます。有効な JSON がない実行には回答ファイルがなく、失敗として採点されます（行の `answered`）。PATH の `webhand` は `research/webarena-webhand.ts` を呼び、`start` に `WEBHAND_WEBARENA_TASK` のタスクの GOAL・開始 URL・サインイン・HAR の出力先を渡します。`pi` ではスキルは `/skill:NAME` です。どの実行も `WEBHAND_HOME` は DIR 下の実行専用です。
+- `tasks/` の実行の起動文は、普通の `/webhand` の依頼です（タスクの GOAL、開始 URL、「Use a new temporary session.」「I cannot answer questions or sign in while you work.」）。実行用ディレクトリのスキルは `webhand` だけで、PATH の `webhand` は `WEBHAND_TASK` のタスクで `research/webhand.ts` を呼びます。`tasks/` と `research/` の読み取りは拒否します（`claude` のみ）。
+- WebArena の実行の起動文も普通の `/webhand` への依頼です。タスクの intent、開始 URL（ほかの URL があればそれも）、同じ2文、回答の形（`task_type`・`status`・`retrieved_data` を持つ JSON を1つ）を送ります。バッチはその JSON を `agent_response.json` に書きます。有効な JSON がない実行には回答ファイルがなく、失敗として採点されます（行の `answered`）。PATH の `webhand` は `research/webarena-webhand.ts` を呼び、`do`（および `start`）に `WEBHAND_WEBARENA_TASK` のタスクの GOAL・開始 URL・サインイン・HAR の出力先を渡します。`pi` ではスキルは `/skill:NAME` です。どの実行も `WEBHAND_HOME` は DIR 下の実行専用です。
 
 起動指定:
 
 | ホスト | 起動指定 | 備考 |
 | --- | --- | --- |
 | `claude` | `--agent "npx -y @agentclientprotocol/claude-agent-acp@0.95.0"` | アダプタを固定。行の `adapter_pinned=true` |
-| `codex` | `codex` | acpx 内蔵名。アダプタは範囲指定のまま（`adapter_pinned=false`） |
+| `codex` | `--agent "npx -y @agentclientprotocol/codex-acp@1.13.1"` | アダプタを固定。行の `adapter_pinned=true` |
 | `pi` | `pi` | acpx 内蔵名。アダプタは範囲指定のまま（`adapter_pinned=false`） |
 | `agy` | `--agent "agy acp"` | 版は本体の `--version` を `agent_version` に記録 |
 | `opencode` | `--agent "<which の結果> acp"` | 版は本体の `--version` を `agent_version` に記録 |
@@ -103,7 +103,7 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 
 作業コピー:
 
-- 各実行はチェックアウトのコピー（`AGENTS.md`・`CLAUDE.md`・`tests`・`docs`・`state`・`runs`・`.git` は含めず、`node_modules` はリンク。`tasks/` と `research/` はコピーされるので、`tasks/` のタスクでは各タスクの `verify()` を含むコピーが実行の cwd に残り、guard があるのは WebArena だけです）で動きます。claude がスラッシュコマンドとして読むスキルは cwd の `.claude/skills` だけで、cwd がシンボリックリンクだと `node research/webhand.ts` が動かないためです。
+- 各実行はチェックアウトのコピー（`AGENTS.md`・`CLAUDE.md`・`GEMINI.md`・`.mcp.json`・`mcp_config.json`・`tests`・`docs`・`state`・`runs`・`coverage`・`.git` は含めず、`node_modules` はリンク。`tasks/` と `research/` はコピーされるので、`tasks/` のタスクでは各タスクの `verify()` を含むコピーが実行の cwd に残り、guard があるのは WebArena だけです）で動きます。claude がスラッシュコマンドとして読むスキルは cwd の `.claude/skills` だけで、cwd がシンボリックリンクだと `node research/webhand.ts` が動かないためです。
 - 呼び出し側の `WEBHAND_SCREENSHOTS`（画面は実行ログの横の `<log>-screenshots/` に保存）は各セッションに渡します。
 
 ### 順番待ち
@@ -154,12 +154,12 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 
 廃止したフィールド: `blocked`・`tokens`・`auto_answers`・`session_id`・`restarts`・`claude_version`・`opencode_version`・`launch`。
 
-- `agent_confirmed` は、batch でタスクを実行したことのあるホスト（今のところ `claude`）だけ true です。
+- `agent_confirmed` は、batch でタスクを実行したことのあるホスト（`claude`・`codex`）だけ true です。
 - 過去の `results.jsonl`（2026-11 までの端末ペイン経由の実行）とは非互換なので、比較せず、新しい `--out` を使います。
 
 `sessions` と `MULTI_SESSION`:
 
-- `tasks/` の行には実行の `home` と、そのタスクの全セッション `sessions`（ログ、status、verified、操作数、`run_end` の有無。`run_end` のないセッションも含み、`webhand query` と `--task` なしの `start` が書く `adhoc.jsonl` は含まない）も記録します。`verified`・`status`・`attempts`・`log` の決め方は変わりません。
+- `tasks/` の行には実行の `home` と、そのタスクの全セッション `sessions`（ログ、status、verified、操作数、`run_end` の有無。`run_end` のないセッションも含み、`--task` なしの `do` 等が書く `do.jsonl` / `adhoc.jsonl` は含まない）も記録します。`verified`・`status`・`attempts`・`log` の決め方は変わりません。
 - バッチの終了時にすべての home を読み直して `sessions` を更新し、`MULTI_SESSION n/N` を表示します（N はセッションのログを1つ以上読めた実行、n はそのうちセッションが2つ以上の実行。読めない実行は `SESSIONS_UNCHECKED`）。
 - セッションはバッチの終了後に始まることもあるので、`npm run batch-sessions -- DIR [DIR...]` で後から読み直せます（読むだけで書き換えません）。バッチがエラーで途中停止した場合は終了時の読み直しがないので、これを使います。
 - セッションのログを読めない実行は `sessions` なしで記録し、未確認と数えます。

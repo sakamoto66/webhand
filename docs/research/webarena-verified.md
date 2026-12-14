@@ -92,15 +92,14 @@ npm run webarena -- list --sites gitlab --one-per-template
 # タスクの公開情報だけ確認（eval / expected は出力されない）
 npm run webarena -- info --task-id 108
 
-# セッション開始（network.har を自動記録）
-npm run webarena -- start --task-id 108 --out-dir runs/webarena/round1 --step "..."
+# セッション開始・Jev 実行（network.har を自動記録; start / finish もエイリアスとして対応）
+npm run webarena -- do --task-id 108 --out-dir runs/webarena/round1 --step "..."
 
-# Jev で実行・必要なら answer / replan / act
-npm run webarena -- run
+# 必要なら read / act / do --note で続行
 
 # 終了（network.har フラッシュ + agent_response.json 出力、--eval で即時採点も可）
 # --eval は既定で 1 行サマリーのみ出力。全文ログを見たい場合は --verbose を併用
-npm run webarena -- finish \
+npm run webarena -- session close \
   --status done \
   --task-type RETRIEVE \
   --wa-status SUCCESS \
@@ -109,7 +108,7 @@ npm run webarena -- finish \
   --eval
 ```
 
-複数タスクの実行は、1 件ごとの新しいセッションを acpx 経由のホストエージェント（`acpx --approve-all exec`、ホストの認証方式は AI ツール側に一任）で並列に実行します（端末に進捗の表、既定 3 並列）。claude 以外は実機での確認が限られ、データセット・設定の読み取り拒否（guard）は claude・agy・opencode・pi が強制し（pi は実モデルの実セッションでは未確認）、codex は強制できません（開始時に警告します）。質問には答えず、質問で止まった実行は `needs_input` として成功に数えません。前提と未確認項目は [一括検証の前提](batch-verification.md) を参照してください。研究用スキルに複数の ID やサイトを指定すると、これが使われます。サイトのデータを変えるタスクは `--serial` に指定し、他がすべて終わってから 1 件ずつ実行します。`--model` はユーザーがモデルを指定したときだけ付けます（省くと呼び出し元のエージェントに応じた既定を使い、OpenCode ではそのセッションで最後に選んだモデルを使います）。
+複数タスクの実行は、1 件ごとの新しいセッションを acpx 経由のホストエージェント（`acpx --approve-all exec`、ホストの認証方式は AI ツール側に一任）で並列に実行します（端末に進捗の表、既定 3 並列）。claude 以外は実機での確認が限られ、データセット・設定の読み取り拒否（guard）は claude・codex・agy・opencode・pi が強制します（codex は `CODEX_CONFIG` の PreToolUse フックによる拒否のため既知の穴があり、pi は実モデルの実セッションでは未確認）。質問には答えず、質問で止まった実行は `needs_input` として成功に数えません。前提と未確認項目は [一括検証の前提](batch-verification.md) を参照してください。研究用スキルに複数の ID やサイトを指定すると、これが使われます。サイトのデータを変えるタスクは `--serial` に指定し、他がすべて終わってから 1 件ずつ実行します。`--model` はユーザーがモデルを指定したときだけ付けます（省くと呼び出し元のエージェントに応じた既定を使い、OpenCode ではそのセッションで最後に選んだモデルを使います）。
 
 ```bash
 npm run batch -- --tasks webarena/0,webarena/11,webarena/423 --serial webarena/423 --out runs/webarena/round1

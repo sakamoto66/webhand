@@ -48,7 +48,7 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 | --- | --- | --- |
 | 版の固定 | `ACPX_VERSION`（0.24.0）を `npx -y acpx@0.24.0` で実行し、開始時に `--version` で照合。claude のアダプタは `--agent "npx -y @agentclientprotocol/claude-agent-acp@0.95.0"` で固定（`^0.95.0` の解決先は 0.95.0 のみ） | claude で実機確認 |
 | エージェントの起動 | `claude`（上記）、`codex`=`--agent "npx -y @agentclientprotocol/codex-acp@1.13.1"`、`pi`=`pi`（アダプタは acpx 内蔵の範囲指定）、`agy`=`--agent "agy acp"`、`opencode`=`--agent "<which の絶対パス> acp"`。`acpx antigravity`・`acpx opencode` は動かない | claude は batch 経由で実機確認。agy・opencode は probe で起動のみ、batch 経由は**未実行**。codex は batch 経由で tasks/ 1件と WebArena 1件を実機確認（2026-12-12）。pi は**未確認** |
-| 研究スキルの起動 | 起動文 `/webhand-research NAME (session: new)`（`pi` は `/skill:NAME`）。実行 cwd は実行ごとのチェックアウトのコピー（`AGENTS.md`・`CLAUDE.md`・`tests`・`docs`・`state`・`runs`・`.git` を含めず、`node_modules` はリンク）。シンボリックリンクだと `node research/webhand.ts` が動かないのでコピー | claude で実機確認（tasks/ 3 件、WebArena 1 件） |
+| 研究スキルの起動 | `tasks/` の起動文は `/webhand <GOAL> Start page: <url>`（`pi` は `/skill:webhand ...`）の汎用依頼。実行 cwd は実行ごとのチェックアウトのコピー（`AGENTS.md`・`CLAUDE.md`・`GEMINI.md`・`.mcp.json`・`mcp_config.json`・`tests`・`docs`・`state`・`runs`・`coverage`・`.git` を含めず、`node_modules` はリンク）。シンボリックリンクだと `node research/webhand.ts` が動かないのでコピー | claude で実機確認（tasks/ 3 件、WebArena 1 件） |
 | ユーザー設定・ユーザー指示 | acpx が設定源を project・local に固定。`~/.claude/**` は `claudeMdExcludes`。スキルは cwd の `.claude/skills` のみ。自動メモリは切る | claude で `applied`（コードの指定。個別の実機確認は**未実施**） |
 | 環境変数 | 許可リスト方式で子に渡す。`*_API_KEY` 系は通す（ホストの認証は AI ツール側に一任）。キーの値はログ・結果行・isolation 欄に出さない（ログはキー形式の文字列を `[key]` に置換） | ユニットテストで確認 |
 | guard | claude: 実行 cwd の `.claude/settings.json` の `permissions.deny`。agy・opencode・pi: 実行 cwd に置くファイルと環境変数（§3 の「guard」）。いずれもガード付きタスクのみ | claude で実機確認（`--approve-all` 付きでも `Read`・`Bash(cat …)` を拒否、フック不要）。agy・opencode は acpx 経由の実機で確認、pi は同じ経路をローカルのダミーモデルで確認（ログインした実セッションは未実施）。codex はフックの deny を acpx 経由の実セッションで確認、ガード付き WebArena（94）の batch 実行はフックが付いた状態で完走。ガード付きの設定の実セッションで、パスを直書きした cat・python・ファイル名を含む相対 cat（拒否）と対象外のファイル（読める）を確認（穴は §3） |
@@ -71,7 +71,7 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 | claude | claude-agent-acp 0.95.0（固定） | 取れる（4 区分、cost あり） | AskUserQuestion なし。本文で質問して `end_turn` | 動作 |
 | agy | `--agent "agy acp"` | 取れる（`thoughtTokens` あり） | `ask_question` を本文に出して `end_turn`。回答は待たない | 質問で止まれば `needs_input`。batch 経由は未実行。既定モデル `gemini-4-hydrogen`（下の注） |
 | opencode | `--agent "<絶対パス> acp"` | 取れる（`thoughtTokens` あり、cost は 0） | `question` が failed、本文で報告して `end_turn` | batch 経由は未実行。モデルは依頼元セッションの選択（プロバイダの確認は未実施） |
-| codex | `--agent "npx -y @agentclientprotocol/codex-acp@1.13.1"`（固定）。既定モデル `gpt-6-luna[medium]` | 取れる（`totalTokens`・`inputTokens`・`cachedReadTokens`・`outputTokens`・`thoughtTokens`） | **未確認**（質問を起こせていない） | 2026-12-12 に実機（ChatGPT ログイン）。`INITIAL_AGENT_MODE=agent-full-access` で起動し、guard は PreToolUse フック。tasks/ guest_add は `verify()` 1/1、WebArena 94 は run_end・eval 1/1（eval の得点）。結果行の `agent_confirmed` は batch が書く値（コードの `confirmed`）のままで、codex は今は false |
+| codex | `--agent "npx -y @agentclientprotocol/codex-acp@1.13.1"`（固定）。既定モデル `gpt-6-luna[medium]` | 取れる（`totalTokens`・`inputTokens`・`cachedReadTokens`・`outputTokens`・`thoughtTokens`） | **未確認**（質問を起こせていない） | 2026-12-12 に実機（ChatGPT ログイン）。`INITIAL_AGENT_MODE=agent-full-access` で起動し、guard は PreToolUse フック。tasks/ guest_add は `verify()` 1/1、WebArena 94 は run_end・eval 1/1（eval の得点）。結果行の `agent_confirmed` は true |
 | pi | `acpx pi` | 未確認 | 未確認 | この機械では `~/.pi/agent/auth.json` が空で認証で停止 |
 
 エージェントが違う結果は条件が複数違う（トークン区分、設定の分離の程度、ツール構成など）ため、1 変数の比較にはしない。
