@@ -15,13 +15,14 @@ Prefer the **`webhand` MCP server tools** (`browser_*`) if already connected. Ot
   `webhand do --url URL --goal GOAL [--value LABEL=VALUE]... [--step STEP]... [--compare CRITERION] [--collect CRITERION] [--more LABEL] [--note TEXT] [--restart] [--close]`
   - Always pass typed inputs via `--value LABEL=VALUE` (`values` in MCP).
   - For choosing the best/cheapest/highest item across paginated or long lists, pass `--compare CRITERION` and `--more "Next page"` (or `--collect CRITERION` to gather matching items).
-  - Pass `--close` for simple one-shot tasks. When `--close` is NOT passed (e.g. you need to verify a stepper/count/form result or continue after `stuck`), you **MUST** finish with `webhand session close --status done` (or `--status blocked`) before replying.
+  - Pass `--close` for simple one-shot tasks. When `--close` is NOT passed, you **MUST** end every run with `webhand session close --status done` (or `--status blocked`) before replying (`session close` ends the webhand session and records completion; it does **not** click any dialog close button on the page, so always run it even if the task says not to close a page dialog).
+  - If a multi-part request hits `needs_human` or a blocker on one part, still complete any other independent parts before running `webhand session close --status blocked`.
   - To continue an active session with guidance, call `webhand do --note "..."` (or `--restart --note "..."` to retry from the start URL).
 - **Read page** (`browser_read` / `webhand read`):
   `webhand read [summary|elements|extract|drilldown|visual] [--query KW] [--kind table|list|link|fields|text] [--question Q]`
 - **Direct action** (`browser_act` / `webhand act`):
   `webhand act click|fill|select|scroll|press|wait|upload|navigate|tab [TARGET] [--text T] [--direction up|down] [--key K] [--visual DESC] [--resume]`
-  - On `status: stuck` when an inner scroll box blocks a button (see `[scroll] SCROLL_AREA_*` in `elements`), run `webhand act scroll --resume` (or pass the area name as `TARGET`).
+  - On `status: stuck`, perform one minimal `webhand act ... --resume` to unblock (e.g. `webhand act scroll --resume` for `[scroll] SCROLL_AREA_*`, or `webhand act fill ... --resume` for a stuck date picker) and let Jev finish the remaining steps instead of acting one field at a time.
 - **Verify** (`browser_verify` / `webhand verify`):
   `webhand verify --check "text:..." [--check "field:Name=Val"] [--check "url:..."] [--check "visual:..."]`
 - **Inspect** (`browser_inspect` / `webhand inspect`):
