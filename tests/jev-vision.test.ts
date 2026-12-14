@@ -13,11 +13,23 @@ import { SiteMemory } from "../src/storage/memory.ts";
 
 function fakeFetch(responseBody: unknown): {
   fetch: Fetch;
-  captured: { headers: Record<string, string>; body: Record<string, unknown> }[];
+  captured: {
+    headers: Record<string, string>;
+    body: Record<string, unknown>;
+    multipart: boolean;
+    rawText: string;
+  }[];
 } {
-  const captured: { headers: Record<string, string>; body: Record<string, unknown> }[] = [];
+  const captured: {
+    headers: Record<string, string>;
+    body: Record<string, unknown>;
+    multipart: boolean;
+    rawText: string;
+  }[] = [];
   const fetch: Fetch = async (_url, init) => {
-    captured.push({ headers: init.headers, body: JSON.parse(init.body) });
+    const multipart = Boolean(init.rawBody);
+    const rawText = init.rawBody ? Buffer.from(init.rawBody).toString("latin1") : "";
+    captured.push({ headers: init.headers, body: JSON.parse(init.body), multipart, rawText });
     return { status: 200, json: async () => responseBody };
   };
   return { fetch, captured };
@@ -43,7 +55,7 @@ test("validateBox accepts normalized 0..1 bounds and rejects malformed boxes", (
   expect(() => validateBox({})).toThrow(PolicyError);
 });
 
-test("JevPolicy.locateBox sends TypeSafe-Danger-Zone-Images header with base64 JPEG asset", async () => {
+test("JevPolicy.locateBox sends TypeSafe-Danger-Zone-Images header with multipart JPEG asset", async () => {
   vi.stubEnv("TYPESAFE_API_KEY", "test-key");
   const { fetch, captured } = fakeFetch({
     model: "jev-1.14.0",
@@ -57,8 +69,14 @@ test("JevPolicy.locateBox sends TypeSafe-Danger-Zone-Images header with base64 J
   const res = await policy.locateBox("AAAA", "Click green seat B4", { goal: "Book B4" });
 
   expect(captured).toHaveLength(1);
+  expect(captured[0].multipart).toBe(true);
   expect(captured[0].headers["TypeSafe-Danger-Zone-Images"]).toBe("true");
-  expect(captured[0].body.assets).toEqual({ viewport: "data:image/jpeg;base64,AAAA" });
+  expect(captured[0].headers["Content-Type"]).toContain("multipart/form-data; boundary=");
+  expect(captured[0].rawText).toContain('name="request"');
+  expect(captured[0].rawText).toContain('name="viewport-jpeg"');
+  expect(captured[0].body.assets).toEqual({
+    "webhand-viewport-img": { type: "image", part: "viewport-jpeg" },
+  });
   expect(res).toEqual({
     visible: 0.92,
     box: { top: 0.2, bottom: 0.4, left: 0.3, right: 0.5 },

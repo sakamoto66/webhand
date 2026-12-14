@@ -12,8 +12,21 @@ const IMAGES_HEADER = "TypeSafe-Danger-Zone-Images";
 /** The subset of fetch that JevPolicy uses, so tests can answer without a network. */
 export type Fetch = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal },
+  init: {
+    method: string;
+    headers: Record<string, string>;
+    body: string;
+    rawBody?: Uint8Array;
+    signal: AbortSignal;
+  },
 ) => Promise<{ status: number; json(): Promise<unknown> }>;
+
+export interface BinaryPart {
+  name: string;
+  filename: string;
+  mime: string;
+  data: Buffer;
+}
 
 // biome-ignore lint/suspicious/noExplicitAny: Jev's response is validated field by field.
 export type Json = any;
@@ -27,26 +40,58 @@ async function errorBody(response: Awaited<ReturnType<Fetch>>): Promise<string |
   }
 }
 
-function hasAssets(body: unknown): boolean {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return false;
-  const assets = (body as { assets?: unknown }).assets;
-  return Boolean(assets && typeof assets === "object" && !Array.isArray(assets) && Object.keys(assets).length > 0);
-}
-
 export async function postJson(fetchJson: Fetch, key: string, body: unknown): Promise<Json> {
   const request = toJson(body);
   const headers: Record<string, string> = {
     Authorization: `Bearer ${key}`,
     "Content-Type": "application/json",
-    ...(hasAssets(body) ? { [IMAGES_HEADER]: "true" } : {}),
   };
+  return sendWithRetry(fetchJson, headers, request, request.length);
+}
+
+/** Sends a System One request with image binary parts over RFC-7578 multipart/form-data (`TypeSafe-Danger-Zone-Images: true`). */
+export async function postMultipart(fetchJson: Fetch, key: string, body: unknown, parts: BinaryPart[]): Promise<Json> {
+  const request = toJson(body);
+  const boundary = `----webhand${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  const chunks: Buffer[] = [
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="request"\r\nContent-Type: application/json\r\n\r\n${request}\r\n`,
+    ),
+  ];
+  for (const part of parts) {
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${part.name}"; filename="${part.filename}"\r\nContent-Type: ${part.mime}\r\n\r\n`,
+      ),
+      part.data,
+      Buffer.from("\r\n"),
+    );
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  const rawBody = new Uint8Array(Buffer.concat(chunks));
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${key}`,
+    "Content-Type": `multipart/form-data; boundary=${boundary}`,
+    [IMAGES_HEADER]: "true",
+  };
+  return sendWithRetry(fetchJson, headers, request, request.length, rawBody);
+}
+
+async function sendWithRetry(
+  fetchJson: Fetch,
+  headers: Record<string, string>,
+  body: string,
+  requestChars: number,
+  rawBody?: Uint8Array,
+): Promise<Json> {
   for (let attempt = 0; attempt < 3; attempt++) {
     let response: Awaited<ReturnType<Fetch>>;
     try {
       response = await fetchJson(URL, {
         method: "POST",
         headers,
-        body: request,
+        body,
+        ...(rawBody ? { rawBody } : {}),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch {
@@ -59,7 +104,7 @@ export async function postJson(fetchJson: Fetch, key: string, body: unknown): Pr
     if (response.status >= 400) {
       throw new PolicyError(`Jev returned HTTP ${response.status}; no action executed.`, {
         http_status: response.status,
-        request_chars: request.length,
+        request_chars: requestChars,
         error: await errorBody(response),
       });
     }
