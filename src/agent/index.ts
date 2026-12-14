@@ -15,6 +15,7 @@ import {
 } from "../core/types.ts";
 import type { SiteMemory } from "../storage/memory.ts";
 import { Attempt } from "./attempt.ts";
+import { DeadEnd } from "./dead-end.ts";
 import { Decline } from "./decline.ts";
 import { checkPage, execute, intoView, noteDropped, noteNotVisible, noteRefused, type OnChange } from "./execute.ts";
 import { executed, missingValue, stopReason } from "./guards.ts";
@@ -86,6 +87,7 @@ interface Loop {
   selfVerify: SelfVerify;
   values: ValueGuard;
   decline: Decline;
+  deadEnd: DeadEnd;
   noEffect: NoEffectClicks;
   vision: VisionFallback;
   options: RunOptions;
@@ -112,6 +114,7 @@ export async function runAgent(
     selfVerify: new SelfVerify(run),
     values: new ValueGuard(run),
     decline: new Decline(run),
+    deadEnd: new DeadEnd(run),
     noEffect: new NoEffectClicks(),
     vision: new VisionFallback(),
     options,
@@ -197,6 +200,7 @@ async function conclude(loop: Loop, decision: Decision): Promise<AgentResult | n
     return null;
   }
   if (decision.operation === "DONE" && (await loop.selfVerify.rejectsDone())) return null;
+  if (decision.operation === "BLOCKED" && (await loop.deadEnd.leaves())) return null;
   if (decision.operation === ESCALATE) {
     const declined = await loop.decline.choose();
     if (declined) return perform(loop, declined);

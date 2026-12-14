@@ -39,6 +39,8 @@ export class Budget {
 /** What the loop needs from a browser. */
 export interface Actor {
   observe(): Promise<Page>;
+  /** Opens an address: a read, never an input. */
+  goto?(url: string): Promise<void>;
   fresh(page: Page, action?: Page | null): Promise<boolean>;
   /** The names of the parts that differ from the observation, for the run log. */
   staleParts?(page: Page): Promise<string[]>;
