@@ -148,7 +148,7 @@ export function withoutGoalAndUrl(args: string[]): string[] {
   return rest;
 }
 
-/** `do` (or `start`): with --task, the task supplies the goal and start URL, over a research web server when one is wanted. */
+/** `do` (or `start`): with --task or WEBHAND_TASK, supplies the goal, start URL, and verify() hook (including for --close). */
 async function runStart(argv: string[], io: IO | undefined): Promise<number> {
   const args = argv.slice(1).filter((a) => a !== "--run");
   const [given, others] = takeTask(args);
@@ -160,8 +160,21 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
     throw new CliExit("A task supplies its own goal and start URL. Drop --goal and --url");
   }
   session.use(session.idFrom(rest));
-  if (session.load()) {
-    throw new CliExit("A session is active. Run: session close --status abandoned, or start another with --id");
+  const existing = session.load();
+  if (existing) {
+    // Explicit --task refuses duplicate starts; implicit WEBHAND_TASK on a follow-up `do` continues the active session.
+    if (given !== null || argv[0] === "start") {
+      throw new CliExit("A session is active. Run: session close --status abandoned, or start another with --id");
+    }
+    const researchWeb = existing.meta?.research_web as ResearchWebMeta | undefined;
+    const hooks: Hooks = existing.task
+      ? { verify: async (browser) => (await loadTask(existing.task)).verify(await withContext(browser)) }
+      : {};
+    try {
+      return await startWatched(["do", ...rest], io, hooks);
+    } finally {
+      if (researchWeb && !session.load()) await releaseResearchWeb(process.cwd(), researchWeb.pid);
+    }
   }
   const task = await load(name);
   const lease =
@@ -185,12 +198,13 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
         opened = true;
         output(io, `GOAL: ${task.GOAL}\n`);
       },
+      verify: async (browser) => task.verify(await withContext(browser)),
     });
-    if (lease && opened) remembered = rememberLease(name, rest, lease, io);
+    if (lease && opened && session.load()) remembered = rememberLease(name, rest, lease, io);
     return code;
   } finally {
     if (lease && !remembered) {
-      if (opened) remembered = rememberLease(name, rest, lease, io);
+      if (opened && session.load()) remembered = rememberLease(name, rest, lease, io);
       if (!remembered) await lease.release();
     }
   }

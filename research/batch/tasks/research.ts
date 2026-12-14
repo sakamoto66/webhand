@@ -45,7 +45,7 @@ export const researchSource: TaskSource = {
   },
   env: (job) => ({ WEBHAND_TASK: job.task }),
   workspace: () => ({
-    skills: ["webhand", "webhand-extract"],
+    skills: ["webhand"],
     command: "research/webhand.ts",
     web: true,
     // verify() must stay independent: the host is not to read the tasks or the pages' sources.
