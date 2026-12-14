@@ -1,13 +1,10 @@
 /**
- * Copies package.json's version into the plugin manifests, MCP configs, and skills.
+ * Copies package.json's version into the skills.
  * `npm version X.Y.Z --no-git-tag-version` runs it; `--check` only reports what differs.
  */
 
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-
-export const MANIFESTS = [".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", ".codex-plugin/plugin.json"];
-export const MCP_CONFIGS = [".mcp.json", "mcp_config.json"];
 
 function skillPages(): string[] {
   if (!existsSync("skills")) return [];
@@ -23,21 +20,10 @@ export function syncText(text: string, version: string): string {
   return text.replace(/\bwebhand@\d+\.\d+(\.\d+)?/g, (_, patch) => `webhand@${patch ? version : minor}`);
 }
 
-export function syncManifest(text: string, version: string): string {
-  const line = /^( {2}"version": )"[^"]*"/m;
-  if (!line.test(text)) throw new Error('no top-level "version" line');
-  return text.replace(line, `$1"${version}"`);
-}
-
 /** The files that differ from the version, with their new text. */
 export function outdated(version: string): Map<string, string> {
   const changes = new Map<string, string>();
-  const jobs = [
-    ...MANIFESTS.map((path) => [path, syncManifest] as const),
-    ...MCP_CONFIGS.filter((path) => existsSync(path)).map((path) => [path, syncText] as const),
-    ...skillPages().map((path) => [path, syncText] as const),
-  ];
-  for (const [path, sync] of jobs) {
+  for (const [path, sync] of skillPages().map((path) => [path, syncText] as const)) {
     const before = readFileSync(path, "utf8");
     const after = sync(before, version);
     if (after !== before) changes.set(path, after);

@@ -74,24 +74,60 @@ export async function runMcpStdioServer(): Promise<void> {
   const server = createMcpServer();
   const transport = new StdioServerTransport();
 
-  let closing = false;
-  const shutdown = async () => {
-    if (closing) return;
-    closing = true;
-    await stopAllActiveRecordings().catch(() => {});
-    await closeAllPersistentSessions().catch(() => {});
-    await server.close().catch(() => {});
+  let shutdownPromise: Promise<void> | null = null;
+  let resolveDone = () => {};
+  const done = new Promise<void>((resolve) => {
+    resolveDone = resolve;
+  });
+
+  const onSignal = () => {
+    void shutdown();
+  };
+  const onInputEnd = () => {
+    void shutdown();
   };
 
-  process.once("SIGINT", () => {
-    void shutdown().finally(() => process.exit(0));
-  });
-  process.once("SIGTERM", () => {
-    void shutdown().finally(() => process.exit(0));
-  });
-  process.stdin.once("end", () => {
-    void shutdown();
-  });
+  const cleanupListeners = () => {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+    process.stdin.off("end", onInputEnd);
+    process.stdin.off("close", onInputEnd);
+  };
 
-  await server.connect(transport);
+  const shutdown = (): Promise<void> => {
+    if (!shutdownPromise) {
+      cleanupListeners();
+      shutdownPromise = (async () => {
+        try {
+          await stopAllActiveRecordings().catch(() => {});
+          await closeAllPersistentSessions().catch(() => {});
+          await server.close().catch(() => {});
+        } finally {
+          resolveDone();
+        }
+      })();
+    }
+    return shutdownPromise;
+  };
+
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+  process.stdin.once("end", onInputEnd);
+  process.stdin.once("close", onInputEnd);
+  server.onclose = () => {
+    void shutdown();
+  };
+
+  try {
+    await server.connect(transport);
+  } catch (error) {
+    cleanupListeners();
+    throw error;
+  }
+
+  if (process.stdin.readableEnded || process.stdin.destroyed) {
+    void shutdown();
+  }
+
+  await done;
 }

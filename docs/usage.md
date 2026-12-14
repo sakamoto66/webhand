@@ -2,7 +2,7 @@
 
 English | [日本語](usage.ja.md)
 
-Task-oriented workflows for delegating browser work through your coding agent (**Claude Code**, **Antigravity**, **OpenAI Codex CLI**, or any MCP client).
+Task-oriented workflows for delegating browser work through your coding agent (**Claude Code**, **Antigravity**, **OpenAI Codex CLI**, **OpenCode**, **Pi**, or any MCP client).
 
 - First-time install & setup: [README.md](../README.md#quick-start)
 - Complete MCP tool, CLI, schema, engine, and environment-variable spec: [Reference](reference.md)
@@ -12,7 +12,7 @@ Task-oriented workflows for delegating browser work through your coding agent (*
 
 ## 1. Verify your setup first
 
-After installing the plugin (which registers `webhand mcp`) and exporting `TYPESAFE_API_KEY` (see [Quick start](../README.md#quick-start)), verify your environment:
+After adding `webhand` as an MCP server and exporting `TYPESAFE_API_KEY` (see [Quick start](../README.md#quick-start)), verify your environment:
 
 ```bash
 npx -y webhand@latest doctor           # checks Node.js >= 22, Chrome/WSL, headless-shell, TYPESAFE_API_KEY, workspace
@@ -58,7 +58,7 @@ What happens:
   webhand read visual --question "Is the chart showing an upward trend?" --choice yes --choice no
   ```
 
-For strict read-only workflows, start with `browser_do(mode: "read_only")` / `webhand do --mode read_only`. Non-GET form submits, file uploads, and buttons outside forms are refused unless you explicitly approve them via `allow_controls` / `--allow-control "Name"` (guarded by webhand's PreToolUse confirmation hook).
+For strict read-only workflows, start with `browser_do(mode: "read_only")` / `webhand do --mode read_only`. Non-GET form submits, file uploads, and buttons outside forms are refused unless you pass `allow_controls` / `--allow-control "Name"`, which requires explicit user approval.
 
 ---
 

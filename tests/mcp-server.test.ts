@@ -1,6 +1,7 @@
 /** Unit tests for the webhand MCP server (7 tools, schemas, compact formatting, JSON-RPC round-trip). */
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { expect, test } from "vitest";
 import { compactJson } from "../src/mcp/format.ts";
@@ -118,4 +119,43 @@ test("compactJson strips null, empty strings, empty arrays, and internal exit_co
     }),
   );
   expect(out).toEqual({ status: "done", nested: { keep: 1 } });
+});
+
+test("webhand mcp stays alive over stdio and handles initialize, listTools, and callTool", async () => {
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["src/bin.ts", "mcp"],
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: process.env.HOME ?? "",
+      WEBHAND_HOME: process.env.WEBHAND_HOME ?? "",
+      TYPESAFE_API_KEY: "",
+      CLOUDFLARE_API_TOKEN: "",
+      VITEST: "1",
+    },
+    stderr: "pipe",
+  });
+  const client = new Client({ name: "stdio-test-client", version: "1.0.0" });
+
+  await client.connect(transport);
+  try {
+    const listed = await client.listTools();
+    expect(listed.tools.map((t) => t.name)).toEqual([
+      "browser_do",
+      "browser_read",
+      "browser_act",
+      "browser_verify",
+      "browser_inspect",
+      "browser_playbook",
+      "browser_session",
+    ]);
+
+    const sessions = await client.callTool({
+      name: "browser_session",
+      arguments: { action: "list" },
+    });
+    expect(sessions.isError).not.toBe(true);
+  } finally {
+    await client.close();
+  }
 });

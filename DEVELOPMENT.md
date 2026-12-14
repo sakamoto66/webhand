@@ -4,7 +4,7 @@ English | [日本語](DEVELOPMENT.ja.md)
 
 This guide is for people changing webhand itself. For installing and using it, see [README.md](README.md) and [docs/usage.md](docs/usage.md). For the full CLI and file-format specification, see [docs/reference.md](docs/reference.md).
 
-webhand is two things at once: a multi-agent plugin/skill suite (for Claude Code, Antigravity, OpenAI Codex CLI, and other Agent Skills-compatible agents) whose CLI is distributed through npm, and a research platform. The research tests the hypothesis that an AI, like a person, operates a service more successfully the more it remembers about how that service works; success is judged only by independent verification, and failed runs are kept. Many rules below exist to keep experiments valid, not only to keep the code clean.
+webhand is two things at once: an MCP server and CLI distributed through npm (with optional Agent Skills for coding agents) and a research platform. The research tests the hypothesis that an AI, like a person, operates a service more successfully the more it remembers about how that service works; success is judged only by independent verification, and failed runs are kept. Many rules below exist to keep experiments valid, not only to keep the code clean.
 
 ## Setup
 
@@ -18,19 +18,19 @@ webhand doctor                 # verify Node, Chrome/WSL, TYPESAFE_API_KEY, and 
 
 The rest depends on your situation.
 
-### To try the skills from this checkout
+### To test local changes from an MCP client
 
-Load them in the agent you use:
+After `npm run build && npm link`, point your agent's MCP configuration at the linked `webhand mcp` command:
 
 ```bash
-claude --plugin-dir .          # Claude Code: load the skills from this checkout
-agy plugin validate .          # Antigravity: validate the plugin manifest, skills, and root hooks.json
-agy plugin install .           # Antigravity: install this checkout as a local plugin
-codex plugin marketplace add . # Codex CLI: add this directory as a local marketplace
+claude mcp add -s user webhand -- webhand mcp     # Claude Code
+agy mcp add webhand -- webhand mcp               # Antigravity (`agy`)
+codex mcp add webhand -- webhand mcp             # OpenAI Codex CLI
+opencode mcp add --global webhand -- webhand mcp # OpenCode
+pi mcp add webhand -- webhand mcp                # Pi
 ```
 
-- Codex loads the distributed skills (`skills/`, per `.codex-plugin/plugin.json`). `.agents/skills/` holds repository-only skills (research and refactoring), not the distributed ones.
-- `agy plugin validate . --strict` emits two expected warnings in this multi-agent repo: `AGENTS.md` at the root is contributor rules, not plugin rules, and `hooks/hooks.json` is for Claude Code while Antigravity loads root `hooks.json`.
+- `skills/` holds optional Agent Skills (also copied into benchmark runs by `research/batch.ts`). `.agents/skills/` holds repository-only skills (research and refactoring), not the distributed ones.
 
 ### If a skill's `npx` fails with `webhand: not found`
 
@@ -71,14 +71,9 @@ src/                 the CLI (shipped as dist/ after `npm run build`)
   service/           shared core verbs (`do.ts`, `do-session.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`) called by both MCP and CLI
   storage/           TOML playbooks & site profiles (`playbook.ts`, helpers in `playbook/`: `format.ts`, `distill.ts`, `migrate.ts`, `batch.ts`), saved logins (`auth.ts`), site memory (`memory.ts`, sanitizers in `memory-shape.ts`), session state (`session.ts`, paths in `session-paths.ts`, type in `state.ts`)
 assets/              page scripts injected into Chrome (`snapshot/`, `extract.js`, `recorder.js`)
-skills/              published Agent Skills (`webhand`, `webhand-teach`)
+skills/              optional Agent Skills (`webhand`, `webhand-teach`)
 examples/playbooks/  copy-and-adapt starter `draft` playbooks
-hooks.json           Antigravity native plugin PreToolUse hook (`--allow-control` / `allow_controls` confirmation)
-hooks/               Claude Code `hooks.json` and shared `ask-allow-control.mjs` script
-.claude-plugin/      Claude Code plugin and marketplace manifests
-.antigravity-plugin/ Antigravity native plugin manifest
-.codex-plugin/       Codex plugin manifest
-.agents/             Codex marketplace manifest and repository-only skills (research and refactoring; `.claude/skills/` symlinks here)
+.agents/             repository-only skills (research and refactoring; `.claude/skills/` symlinks here)
 .webhand/playbooks/  project-shared playbooks
 research/            research-only entry points (`webhand.ts`, `tasks.ts`, `batch.ts`, `batches.ts`, `batch-sessions.ts`, `smoke.ts`, `progress.ts`,
                      `web.ts`, `session-reaper.ts`, `webarena.ts`, `webarena/`, `batch/`, `sites/`); not shipped
@@ -220,9 +215,9 @@ Run it in a clean checkout with the dependencies installed (the release commit r
 
 **Then approve the `npm` environment right away.** From the merge until the publish, the skills on `main` ask for a version that npm does not have yet, so their `npx` can fail.
 
-`npm version` updates `package.json`, `package-lock.json`, the three `plugin.json` manifests, and the version the skills run (`scripts/sync-version.ts`). If you run `npm version` by hand, keep the flag; without it npm commits only `package.json` and the lock file. `node scripts/sync-version.ts --check` lists files that differ, and `tests/version.test.ts` fails on them. Other pages say `webhand@latest`.
+`npm version` updates `package.json`, `package-lock.json`, and the version the skills run (`scripts/sync-version.ts`). If you run `npm version` by hand, keep the flag; without it npm commits only `package.json` and the lock file. `node scripts/sync-version.ts --check` lists files that differ, and `tests/version.test.ts` fails on them. Other pages say `webhand@latest`.
 
-`release.yml` verifies that the tag matches all manifests and is on `main`, runs the checks and tests, and publishes to npm via trusted publishing (provenance attached; never publish locally). `prepublishOnly` runs `npm run check && npm run build && npm run check:package`. The npm tarball ships only `dist/`, `assets/`, the licenses, and the READMEs (`files` in `package.json`).
+`release.yml` verifies that the tag matches `package.json` and is on `main`, runs the checks and tests, and publishes to npm via trusted publishing (provenance attached; never publish locally). `prepublishOnly` runs `npm run check && npm run build && npm run check:package`. The npm tarball ships only `dist/`, `assets/`, the licenses, and the READMEs (`files` in `package.json`).
 
 ### If the release stops or fails
 

@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "webhand": {
-      "command": "npx",
-      "args": ["-y", "webhand@1.0.0", "mcp"]
-    }
-  }
-}

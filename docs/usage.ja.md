@@ -2,7 +2,7 @@
 
 [English](usage.md) | 日本語
 
-コーディングエージェント（**Claude Code**・**Antigravity**・**OpenAI Codex CLI** などの MCP クライアント）から webhand を使って日々の Web 作業を任せるための、目的別の実践ガイドです。
+コーディングエージェント（**Claude Code**・**Antigravity**・**OpenAI Codex CLI**・**OpenCode**・**Pi** などの MCP クライアント）から webhand を使って日々の Web 作業を任せるための、目的別の実践ガイドです。
 
 - 初回インストールとクイックスタート: [README.ja.md](../README.ja.md#クイックスタート)
 - 全 MCP ツール・CLI コマンド・終了コード・TOML 仕様・環境変数の完全仕様: [リファレンス](reference.ja.md)
@@ -12,7 +12,7 @@
 
 ## 1. 最初に環境を診断する
 
-プラグインの導入（`webhand mcp` が自動登録されます）と `TYPESAFE_API_KEY` の設定（[クイックスタート](../README.ja.md#クイックスタート)）が終わったら、まず環境を確認します：
+`webhand` を MCP サーバーとして追加し `TYPESAFE_API_KEY` を設定したら（[クイックスタート](../README.ja.md#クイックスタート)）、まず環境を確認します：
 
 ```bash
 npx -y webhand@latest doctor           # Node.js >= 22・Chrome/WSL・headless-shell・TYPESAFE_API_KEY・状態を一括診断
@@ -58,7 +58,7 @@ HOTEL PLANISPHERE で来月の第1土曜から2泊、2名で予約して
   webhand read visual --question "グラフは右肩上がりですか？" --choice yes --choice no
   ```
 
-厳格な読み取り専用にしたい場合は `browser_do(mode: "read_only")` / `webhand do --mode read_only` を使います。GET 以外のフォーム送信・ファイル添付・フォーム外のボタンは拒否され、必要なボタンだけ `allow_controls` / `--allow-control "名前"`（PreToolUse フックによるユーザー承認つき）で許可できます。
+厳格な読み取り専用にしたい場合は `browser_do(mode: "read_only")` / `webhand do --mode read_only` を使います。GET 以外のフォーム送信・ファイル添付・フォーム外のボタンは拒否され、必要なボタンだけユーザーの明示的な承認を得たうえで `allow_controls` / `--allow-control "名前"` で許可できます。
 
 ---
 
