@@ -15,7 +15,6 @@
     "automation",
     "mcp",
     "playbook",
-    "agent-skills",
     "claude-code",
     "antigravity",
     "codex"
@@ -47,7 +46,6 @@
     "test:browser": "vitest run --project browser",
     "test:coverage": "vitest run --coverage",
     "test:golden:update": "UPDATE_GOLDEN=1 vitest run tests/golden.test.ts",
-    "version": "node scripts/sync-version.ts",
     "batch": "node research/batch.ts",
     "batches": "node research/batches.ts",
     "batch-sessions": "node research/batch-sessions.ts",

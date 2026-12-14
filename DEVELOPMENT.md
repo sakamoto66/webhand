@@ -4,7 +4,7 @@ English | [日本語](DEVELOPMENT.ja.md)
 
 This guide is for people changing webhand itself. For installing and using it, see [README.md](README.md) and [docs/usage.md](docs/usage.md). For the full CLI and file-format specification, see [docs/reference.md](docs/reference.md).
 
-webhand is two things at once: an MCP server and CLI distributed through npm (with optional Agent Skills for coding agents) and a research platform. The research tests the hypothesis that an AI, like a person, operates a service more successfully the more it remembers about how that service works; success is judged only by independent verification, and failed runs are kept. Many rules below exist to keep experiments valid, not only to keep the code clean.
+webhand is two things at once: an MCP server and CLI distributed through npm for coding agents, and a research platform. The research tests the hypothesis that an AI, like a person, operates a service more successfully the more it remembers about how that service works; success is judged only by independent verification, and failed runs are kept. Many rules below exist to keep experiments valid, not only to keep the code clean.
 
 ## Setup
 
@@ -32,11 +32,7 @@ pi mcp add webhand -- webhand mcp                # Pi
 
 - **Switching an existing registration & project-local scope**: Claude Code refuses to overwrite an existing server name, so remove the published entry first (`claude mcp remove -s user webhand`) before adding the local one (and reverse the two commands to switch back to `npx -y webhand@latest mcp`). To keep your global configuration on the published release and use your working tree only inside this repository, omit `-s user` / `--global` or pass a project scope (`claude mcp add -s local ...`, `opencode mcp add ...`, `pi mcp add -l ...`).
 - **Applying edits (`src/`)**: Because `webhand mcp` is a long-lived stdio process, re-run `npm run build` after editing `src/` and reconnect (`/mcp`) or restart your coding agent. (On Node.js 24, pointing the MCP command at `node /absolute/path/to/repo/src/bin.ts mcp` skips `npm run build` between restarts.)
-- `skills/` holds optional Agent Skills (also copied into benchmark runs by `research/batch.ts`). `.agents/skills/` holds repository-only skills (research and refactoring), not the distributed ones.
-
-### If a skill's `npx` fails with `webhand: not found`
-
-Inside this repository, the skills' `npx -y webhand@<version>` fails this way when `<version>` matches this checkout: npm treats the repository itself (the version in `package.json`) as satisfying the spec and looks for the bin in the local `node_modules/.bin`. Use `npm link` (the skills then run `webhand` directly) or `npx -y webhand@latest`.
+- `.agents/skills/` holds repository-only skills (research and refactoring; symlinked from `.claude/skills/`), not distributed to end users.
 
 ### Optional: keep run logs in the repository
 
@@ -73,7 +69,6 @@ src/                 the CLI (shipped as dist/ after `npm run build`)
   service/           shared core verbs (`do.ts`, `do-session.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`) called by both MCP and CLI
   storage/           TOML playbooks & site profiles (`playbook.ts`, helpers in `playbook/`: `format.ts`, `distill.ts`, `migrate.ts`, `batch.ts`), saved logins (`auth.ts`), site memory (`memory.ts`, sanitizers in `memory-shape.ts`), session state (`session.ts`, paths in `session-paths.ts`, type in `state.ts`)
 assets/              page scripts injected into Chrome (`snapshot/`, `extract.js`, `recorder.js`)
-skills/              optional Agent Skills (`webhand`, `webhand-teach`)
 examples/playbooks/  copy-and-adapt starter `draft` playbooks
 .agents/             repository-only skills (research and refactoring; `.claude/skills/` symlinks here)
 .webhand/playbooks/  project-shared playbooks
@@ -81,7 +76,7 @@ research/            research-only entry points (`webhand.ts`, `tasks.ts`, `batc
                      `web.ts`, `session-reaper.ts`, `webarena.ts`, `webarena/`, `batch/`, `sites/`); not shipped
 tasks/               research tasks with independent `verify()` and local HTML fixtures; not shipped
 tests/               vitest unit tests (`tests/*.test.ts`), browser tests (`tests/browser/`), golden records (`tests/golden/`), test doubles (`tests/jev.ts`)
-scripts/             CI & packaging helpers (`check-package.ts`, `coverage-summary.ts`, `release.ts`, `sync-version.ts`)
+scripts/             CI & packaging helpers (`check-package.ts`, `coverage-summary.ts`, `release.ts`)
 docs/                documentation map (`README.md`), user docs (`usage*.md`, `reference*.md`),
                      media (`media/`), design records (`design/`), and research notes (`research/`)
 ```
@@ -103,7 +98,7 @@ These come from [AGENTS.md](AGENTS.md). Changes that weaken them are rejected.
 **Roles**
 
 - The host coding agent owns the GOAL, the plan, input values, checking, replanning, and the final judgment. Jev owns choosing each operation toward the GOAL. Do not go back to a design where one side does everything.
-- The planner role is played by the active coding agent session (Claude Code, Antigravity, Codex, etc.) running the skill. webhand's own code does not call provider SDKs or headless self-invocations such as `claude -p`, `codex exec`, or `agy -p`. The one exception is research verification: `research/batch.ts` may start the host agent through `acpx`; how the host authenticates (login or API key) is left to the AI tool, and webhand does not control, check or record it. The distributed CLI and skills never do this.
+- The planner role is played by the active coding agent session (Claude Code, Antigravity, Codex, etc.) via MCP/CLI. webhand's own code does not call provider SDKs or headless self-invocations such as `claude -p`, `codex exec`, or `agy -p`. The one exception is research verification: `research/batch.ts` may start the host agent through `acpx`; how the host authenticates (login or API key) is left to the AI tool, and webhand does not control, check or record it. The distributed CLI and MCP server never do this.
 
 **Execution**
 
@@ -131,8 +126,8 @@ These come from [AGENTS.md](AGENTS.md). Changes that weaken them are rejected.
 
 ### Adding things
 
-- **A CLI command or option**: define its `CommandDef` under `src/commands/` and register it in `src/commands/index.ts`, cover it with unit tests under `tests/` (or browser tests under `tests/browser/` when real Chrome is required), and update `docs/reference.md`, `docs/reference.ja.md`, `docs/usage.md`, `docs/usage.ja.md`, and any relevant skill under `skills/`.
-- **A research task**: add `tasks/<name>.ts` exporting `GOAL`, `startUrl(root)`, async `verify(browser)` returning `{ success, evidence }`, and `SCRIPT` (for `npm run smoke`). Keep fixtures local under `tasks/fixtures/`. Tasks run through Node's type stripping (Node 22.18+). Run a task with `/webhand-research NAME` (`.agents/skills/webhand-research`, symlinked from `.claude/skills/webhand-research`). The host of a batch run is given a plain `/webhand` request with the task's GOAL and start URL, so what is measured is the `webhand` skill itself. Neither `tasks/` nor `research/` is shipped to npm.
+- **A CLI command or option**: define its `CommandDef` under `src/commands/` and register it in `src/commands/index.ts`, cover it with unit tests under `tests/` (or browser tests under `tests/browser/` when real Chrome is required), and update MCP schemas/instructions under `src/mcp/` along with `docs/reference.md`, `docs/reference.ja.md`, `docs/usage.md`, and `docs/usage.ja.md`.
+- **A research task**: add `tasks/<name>.ts` exporting `GOAL`, `startUrl(root)`, async `verify(browser)` returning `{ success, evidence }`, and `SCRIPT` (for `npm run smoke`). Keep fixtures local under `tasks/fixtures/`. Tasks run through Node's type stripping (Node 22.18+). Run a task with `/webhand-research NAME` (`.agents/skills/webhand-research`, symlinked from `.claude/skills/webhand-research`). Batch runs connect the host only to the `webhand` MCP server and send a plain user request with the task's GOAL and start URL, measuring the standard MCP experience. Neither `tasks/` nor `research/` is shipped to npm.
 - **Running research**: batches (`npm run batch`), the dashboard (`npm run progress`), the latest OK and NG (`npm run batches`), and watching runs are documented in [Research tools](docs/research-tools.md).
 - **A project playbook or site profile**: put it in `.webhand/playbooks/` (`<site>/_site.toml` or `<site>/<name>.toml`, or adapt a starter template under `examples/playbooks/`). Start as `status = "draft"`; only the user approves it.
 - **A policy (arm)**: implement `Policy` from `src/core/types.ts` and reuse `actionSpace`, `modelState`, and `resolve` from `src/policies/base.ts`, so every arm sees the same action space and state.
@@ -216,9 +211,9 @@ Run it in a clean checkout with the dependencies installed (the release commit r
 2. Waits for every check (`check`, `package`, `test`, and `verify-tasks`, including the ones the ruleset does not require), asks once, and merges the checked head.
 3. Publishes the GitHub Release `vX.Y.Z` on the merge commit with generated notes. This starts `.github/workflows/release.yml`.
 
-**Then approve the `npm` environment right away.** From the merge until the publish, the skills on `main` ask for a version that npm does not have yet, so their `npx` can fail.
+**Then approve the `npm` environment** in GitHub Actions so `release.yml` publishes `webhand@X.Y.Z`.
 
-`npm version` updates `package.json`, `package-lock.json`, and the version the skills run (`scripts/sync-version.ts`). If you run `npm version` by hand, keep the flag; without it npm commits only `package.json` and the lock file. `node scripts/sync-version.ts --check` lists files that differ, and `tests/version.test.ts` fails on them. Other pages say `webhand@latest`.
+Docs always reference `webhand@latest` (enforced by `tests/version.test.ts`). If you run `npm version` by hand, keep `--no-git-tag-version`.
 
 `release.yml` verifies that the tag matches `package.json` and is on `main`, runs the checks and tests, and publishes to npm via trusted publishing (provenance attached; never publish locally). `prepublishOnly` runs `npm run check && npm run build && npm run check:package`. The npm tarball ships only `dist/`, `assets/`, the licenses, and the READMEs (`files` in `package.json`).
 

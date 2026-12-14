@@ -34,8 +34,8 @@ const POLL_MS = 15_000;
 const CHECK_POLLS = 120; // 30 minutes
 const MERGE_POLLS = 8;
 
-/** What `npm version` and its "version" script change. */
-const BUMPED = /^(package\.json|package-lock\.json|skills\/.+\.md)$/;
+/** What `npm version` changes. */
+const BUMPED = /^(package\.json|package-lock\.json)$/;
 
 interface Check {
   name?: string;
@@ -327,10 +327,7 @@ function leftBehind(version: string, stage: Stage): string {
       );
     case "merged":
     case "tagged":
-      return (
-        `main has the version ${version} (${stage.sha}) but it is not published. Run again soon: ` +
-        "the skills on main may already ask npm for it."
-      );
+      return `main has the version ${version} (${stage.sha}) but it is not published. Run again to finish the Release.`;
     case "released":
       return `the Release ${stage.url}.`;
   }
@@ -458,10 +455,7 @@ function finish(deps: Deps, version: string, url: string): void {
     return;
   }
   const workflow = url.replace(/\/releases\/tag\/.*$/, "/actions/workflows/release.yml");
-  deps.log(
-    `Approve the npm environment now: ${workflow}\n` +
-      `Until webhand@${version} is published, the skills on main may fail to run it with npx.`,
-  );
+  deps.log(`Approve the npm environment now: ${workflow}`);
 }
 
 const USAGE = "usage: node scripts/release.ts X.Y.Z [--dry-run]";

@@ -27,7 +27,7 @@ Instead of burning host LLM tokens on every click, scroll, and screenshot, **web
 - **Hybrid DOM + Jev Vision (`box` / `noul`):** Normal actions run on lightweight DOM observations; when DOM cannot see an element (Canvas, icon buttons, unlabeled inputs) or when you ask a visual question/assertion (`mode: "visual"`, `visual:...`, `visual_target`), Jev evaluates a compressed viewport JPEG directly — **0 image tokens sent to your host LLM**.
 - **2-layer experience memory (0 host tokens by default):**
   1. **Site Memory** (`~/.webhand/memory/<host>.json`): automatically records successful UI transitions, non-PII operational lessons, and visual landmarks per page shape, injected directly into Jev.
-  2. **Playbooks & Site Profiles** (`.webhand/playbooks/<id>.toml` and `<site>/_site.toml` in Git, `~/.webhand/playbooks/` personal): reusable workflows and site-wide facts/login/pages with `params` and built-in `checks` (with regression tracking), auto-matched by domain or local path. Teach new ones on demand with the `teach_playbook` MCP prompt (or optional `/webhand-teach` skill) from live recordings, logs, or source code.
+  2. **Playbooks & Site Profiles** (`.webhand/playbooks/<id>.toml` and `<site>/_site.toml` in Git, `~/.webhand/playbooks/` personal): reusable workflows and site-wide facts/login/pages with `params` and built-in `checks` (with regression tracking), auto-matched by domain or local path. Teach new ones on demand with `browser_playbook` (or the `teach_playbook` MCP prompt) from live recordings, logs, or source code.
 - **Built-in safety:** Throwaway isolated profiles by default; `draft` playbooks require explicit approval; `mode: "read_only"` and `allow_domains` are enforced in code; mutating actions are never blindly retried (`uncertain` stops immediately); credentials/2FA/CAPTCHA stay in Chrome with the human (`needs_human`).
 
 ---
@@ -96,8 +96,6 @@ echo 'export TYPESAFE_API_KEY=...' >> ~/.bashrc   # or ~/.zshrc
     }
   }
   ```
-
-> Optional (for CLI-only / Agent Skills usage without MCP): install the skills via `npx skills add sakamoto66/webhand`.
 
 ### 3. Verify environment
 

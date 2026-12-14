@@ -26,7 +26,7 @@ npx -y webhand@latest playbook list    # 保存済み Playbook とサイト記�
 
 ## 2. 仕事別の実践ワークフロー
 
-`webhand` MCP サーバーが接続されている場合は **7 つの MCP ツール**（`browser_do`・`browser_read`・`browser_act`・`browser_verify`・`browser_inspect`・`browser_playbook`・`browser_session`）を優先して使います。MCP 未設定時は `/webhand` スキルまたは 1 対 1 対応の `webhand` CLI コマンドで同じ操作を実行できます。
+`webhand` MCP サーバーが接続されている場合は **7 つの MCP ツール**（`browser_do`・`browser_read`・`browser_act`・`browser_verify`・`browser_inspect`・`browser_playbook`・`browser_session`）を使います。1 対 1 対応の `webhand` CLI コマンドでも同じ操作を実行できます。
 
 ### 作業を任せる（`browser_do` / `webhand do`）
 
@@ -111,7 +111,7 @@ flowchart LR
 ```
 
 - **サイトプロファイル（`<site>/_site.toml`）と手順 Playbook（`<site>/<name>.toml`）**: サイト共通の `base_url`・`domains`・`[login]`・`[[pages]]`・`viewport`・`facts` は `_site.toml`（`kind: "site"` / `--kind site`）に、個別手順の `start_url`・`steps`・`params`・`checks`・`focus`/`skip` は `<name>.toml` に分けます。[`examples/playbooks/`](../examples/playbooks/)（`hotel-planisphere/_site.toml`・`hotel-planisphere/reserve.toml`・`hotel-planisphere/guests.sample.csv`・`internal-form/submit.toml`）を `.webhand/playbooks/`（Git 共有）または `~/.webhand/playbooks/`（個人用）にコピーしてすぐ使えます。
-- **新しいサイトや手順を教える（`/webhand-teach` / MCP プロンプト `teach_playbook`）**:
+- **新しいサイトや手順を教える（`browser_playbook` / MCP プロンプト `teach_playbook`）**:
   - 実行中セッション（`--from-session`）または録画／実行ログ（`--from-log`、失敗ログも可）から `draft` を自動蒸留：
     ```bash
     webhand playbook save myservice/search --from-session
