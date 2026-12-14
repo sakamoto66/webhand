@@ -38,6 +38,7 @@ import { type ReadOnly, refusal } from "./readonly.ts";
 import { Recovery } from "./recovery.ts";
 import { NoEffectClicks } from "./repeat.ts";
 import { SelfVerify } from "./self-verify.ts";
+import { ValueGuard } from "./value-guard.ts";
 import { VisionFallback } from "./vision-fallback.ts";
 
 export {
@@ -82,6 +83,7 @@ interface Loop {
   run: Attempt;
   recovery: Recovery;
   selfVerify: SelfVerify;
+  values: ValueGuard;
   noEffect: NoEffectClicks;
   vision: VisionFallback;
   options: RunOptions;
@@ -106,6 +108,7 @@ export async function runAgent(
     run,
     recovery: new Recovery(run),
     selfVerify: new SelfVerify(run),
+    values: new ValueGuard(run),
     noEffect: new NoEffectClicks(),
     vision: new VisionFallback(),
     options,
@@ -194,7 +197,7 @@ async function conclude(loop: Loop, decision: Decision): Promise<AgentResult | n
   return run.finish(TERMINAL_OUTCOMES[decision.operation] ?? BLOCKED, `Jev chose ${decision.operation}`);
 }
 
-/** Runs the chosen action, unless the plan, the session, or an earlier click that did nothing forbids it. */
+/** Runs the chosen action, unless the plan, the session, its values, or an earlier click that did nothing forbids it. */
 async function perform(loop: Loop, chosenDecision: Decision): Promise<AgentResult | null> {
   const { run, noEffect, options } = loop;
   const { browser, policy, plan, recorder, history, number: attempt } = run;
@@ -211,6 +214,8 @@ async function perform(loop: Loop, chosenDecision: Decision): Promise<AgentResul
     recorder.event("repeat_refused", { attempt, target: action.label });
     return loop.recovery.stopOrRecover(STUCK, REPEATED_CLICK);
   }
+  const guarded = await loop.values.check(action);
+  if (guarded) return guarded === "refused" ? null : guarded;
   if (action.offscreen) {
     const moved = await intoView(browser, run.page, decision, recorder, attempt);
     run.page = moved.page;
