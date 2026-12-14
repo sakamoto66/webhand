@@ -26,7 +26,13 @@ test("MCP server exposes exactly 7 compact browser_* tools and concise instructi
       "browser_session",
     ]);
     expect(SERVER_INSTRUCTIONS.length).toBeLessThan(1500);
+    expect(SERVER_INSTRUCTIONS).toContain("resume: true");
+    expect(SERVER_INSTRUCTIONS).toContain("allow_draft");
     expect(JSON.stringify(MCP_TOOLS).length).toBeLessThan(10000);
+    const playbookDesc = listed.tools.find((t) => t.name === "browser_playbook")?.description ?? "";
+    expect(playbookDesc).toContain("record_start");
+    expect(playbookDesc).toContain("allow_draft");
+    expect(playbookDesc).toContain("approve");
     const doProps = listed.tools.find((t) => t.name === "browser_do")?.inputSchema.properties as Record<
       string,
       { type?: string }

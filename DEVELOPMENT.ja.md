@@ -4,7 +4,7 @@
 
 webhand 自体に変更を加える人向けのガイドです。インストールと使い方は [README.ja.md](README.ja.md) と [docs/usage.ja.md](docs/usage.ja.md)、完全な CLI・ファイル仕様は [docs/reference.ja.md](docs/reference.ja.md)を参照してください。
 
-webhand は、npm で配布するコーディングエージェント向け MCP サーバー＆CLI（任意の Agent Skills を含む）であると同時に、研究基盤でもあります。「人がサービスに慣れるように、使い方を覚えてから操作するほど成功する」という仮説を検証し、成功は独立検証（`verify()`）のみで判定し、失敗実行も除外しません。下の規則の多くは、コードの保守だけでなく実験の妥当性を守るためのものです。
+webhand は、npm で配布するコーディングエージェント向け MCP サーバー＆CLI であると同時に、研究基盤でもあります。「人がサービスに慣れるように、使い方を覚えてから操作するほど成功する」という仮説を検証し、成功は独立検証（`verify()`）のみで判定し、失敗実行も除外しません。下の規則の多くは、コードの保守だけでなく実験の妥当性を守るためのものです。
 
 ## セットアップ
 
@@ -32,11 +32,7 @@ pi mcp add webhand -- webhand mcp                # Pi
 
 - **既存設定の切り替えとリポジトリ限定スコープ**: Claude Code は同名登録を上書きできないため、先に公開版を削除（`claude mcp remove -s user webhand`）してからローカル版を追加します（公開版に戻すときも同様に削除して `npx -y webhand@latest mcp` を登録し直します）。グローバル設定は公開版のまま残し、このリポジトリ内だけ開発版を使いたい場合は、プロジェクト限定スコープ（`claude mcp add -s local ...`、`--global` を外した `opencode mcp add ...`、`pi mcp add -l ...`）を使えます。
 - **`src/` 変更の反映サイクル**: `webhand mcp` は常駐プロセスのため、`src/` を変更したあとは `npm run build` を実行し、クライアント側で MCP を再接続（`/mcp`）または再起動してください（Node.js 24 なら起動先を `node /absolute/path/to/repo/src/bin.ts mcp` にすると `npm run build` を省けます）。
-- `skills/` には任意の Agent Skills（`research/batch.ts` がベンチマーク実行ディレクトリへ複製する用途でも使用）が入っています。`.agents/skills/` にあるのは研究・リファクタリング用のリポジトリ限定スキルです。
-
-### スキルの `npx` が `webhand: not found` になるとき
-
-このリポジトリ内でスキルの `npx -y webhand@<版>` を実行すると、`<版>` がこのチェックアウトの版に合う場合にこうなります（npm が、`package.json` の版を持つこのリポジトリ自体で指定が満たされると判断し、ローカル `node_modules/.bin` を探すため）。`npm link`（スキルが `webhand` を直接呼ぶ）か `npx -y webhand@latest` を使ってください。
+- `.agents/skills/` にあるのは研究・リファクタリング用のリポジトリ限定スキル（`.claude/skills/` からシンボリックリンク）で、一般ユーザー向けには配布しません。
 
 ### 任意: 実行ログをリポジトリ内に置く
 
@@ -73,14 +69,13 @@ src/                 CLI 本体（`npm run build` で dist/ として配布）
   service/           MCP・CLI 共通のコア処理（`do.ts`, `do-session.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`）
   storage/           TOML Playbook とサイトプロファイル（`playbook.ts`、部品は `playbook/`: `format.ts`, `distill.ts`, `migrate.ts`, `batch.ts`）、保存ログイン（`auth.ts`）、サイト記憶（`memory.ts`、正規化は `memory-shape.ts`）、セッション状態（`session.ts`, パスは `session-paths.ts`, 型は `state.ts`）
 assets/              Chrome に注入するスクリプト（`snapshot/`, `extract.js`, `recorder.js`）
-skills/              任意の Agent Skills（`webhand`, `webhand-teach`）
 examples/playbooks/  コピーしてすぐ使えるスターター `draft` Playbook
 .agents/             リポジトリ専用スキル（研究とリファクタリング。`.claude/skills/` からシンボリックリンク）
 .webhand/playbooks/  プロジェクト共有 Playbook
 research/            研究専用エントリポイント（`webhand.ts`, `tasks.ts`, `batch.ts`, `batches.ts`, `batch-sessions.ts`, `smoke.ts`, `progress.ts`, `webarena.ts`, `web.ts`, `session-reaper.ts`, `webarena/`, `sites/`）。配布外
 tasks/               独立検証 `verify()` つき研究タスクとローカル HTML フィクスチャ。配布外
 tests/               vitest 単体テスト（`tests/*.test.ts`）、ブラウザテスト（`tests/browser/`）、golden 基準出力（`tests/golden/`）、テストダブル（`tests/jev.ts`）
-scripts/             CI・パッケージ検証・リリースのスクリプト（`check-package.ts`, `coverage-summary.ts`, `release.ts`, `sync-version.ts`）
+scripts/             CI・パッケージ検証・リリースのスクリプト（`check-package.ts`, `coverage-summary.ts`, `release.ts`）
 docs/                案内図（`README.md`）、ユーザー文書（`usage*.md`, `reference*.md`）、
                      メディア（`media/`）、設計記録（`design/`）、研究記録（`research/`）
 ```
@@ -102,7 +97,7 @@ docs/                案内図（`README.md`）、ユーザー文書（`usage*.m
 **役割**
 
 - GOAL と手順の計画、入力値、完了確認、計画の見直し、最終判断はホストエージェント、GOAL までの操作選択は Jev が担う。どちらか一方に集約する設計へ戻さない。
-- 計画側は作業中のコーディングエージェント（Claude Code・Antigravity・Codex 等）がスキル経由で担う。webhand 自身のコードは、各社 SDK や `claude -p`・`codex exec`・`agy -p` を直接呼ばない。例外は研究検証だけで、`research/batch.ts` がホストエージェントを `acpx` 経由で起動してよい（ホストの認証方式は AI ツール側に一任し、webhand は制御・検査・記録しない）。配布する CLI とスキルは使わない。
+- 計画側は作業中のコーディングエージェント（Claude Code・Antigravity・Codex 等）が MCP/CLI 経由で担う。webhand 自身のコードは、各社 SDK や `claude -p`・`codex exec`・`agy -p` を直接呼ばない。例外は研究検証だけで、`research/batch.ts` がホストエージェントを `acpx` 経由で起動してよい（ホストの認証方式は AI ツール側に一任し、webhand は制御・検査・記録しない）。配布する CLI・MCP サーバーは使わない。
 
 **実行**
 
@@ -130,8 +125,8 @@ docs/                案内図（`README.md`）、ユーザー文書（`usage*.m
 
 ### 追加するとき
 
-- **CLI コマンド・オプション**: `src/commands/` に `CommandDef` を定義して `src/commands/index.ts` に登録し、`tests/`（実 Chrome が必要な場合は `tests/browser/`）にテストを追加したうえで、`docs/reference.md`・`docs/reference.ja.md`・`docs/usage.md`・`docs/usage.ja.md` と対応する `skills/` を更新します。
-- **研究タスク**: `tasks/<name>.ts` を作り、`GOAL`・`startUrl(root)`・`{ success, evidence }` を返す `verify(browser)`・`SCRIPT`（`npm run smoke` 用）を export します。フィクスチャは `tasks/fixtures/` へ置き、Node 22.18+ の型ストリッピングで動く構文のみ使います。実行は `/webhand-research NAME`（`.agents/skills/webhand-research`、`.claude/skills/` へシンボリックリンク）。バッチのホストには、タスクの GOAL と開始 URL を書いた普通の `/webhand` の依頼を渡すので、測るのは `webhand` スキルそのものです。`tasks/` と `research/` は npm 配布物に含めません。
+- **CLI コマンド・オプション**: `src/commands/` に `CommandDef` を定義して `src/commands/index.ts` に登録し、`tests/`（実 Chrome が必要な場合は `tests/browser/`）にテストを追加したうえで、`src/mcp/` のスキーマ・instructions と `docs/reference.md`・`docs/reference.ja.md`・`docs/usage.md`・`docs/usage.ja.md` を更新します。
+- **研究タスク**: `tasks/<name>.ts` を作り、`GOAL`・`startUrl(root)`・`{ success, evidence }` を返す `verify(browser)`・`SCRIPT`（`npm run smoke` 用）を export します。フィクスチャは `tasks/fixtures/` へ置き、Node 22.18+ の型ストリッピングで動く構文のみ使います。実行は `/webhand-research NAME`（`.agents/skills/webhand-research`、`.claude/skills/` へシンボリックリンク）。バッチのホストには `webhand` MCP サーバーだけを接続し、タスクの GOAL と開始 URL を書いた普通の依頼を渡すので、測るのは標準の MCP 体験そのものです。`tasks/` と `research/` は npm 配布物に含めません。
 - **研究の実行**: タスクの一括実行（`npm run batch`）、進捗の表示（`npm run progress`）、直近の batch の OK/NG（`npm run batches`）は研究を動かす人向けです。使い方は [研究ツール](docs/research-tools.ja.md) にあります。
 - **プロジェクトの Playbook・サイトプロファイル**: `.webhand/playbooks/`（`<site>/_site.toml` または `<site>/<name>.toml`。スターター例は `examples/playbooks/`）に置きます。初期状態は `status = "draft"` とし、承認はユーザーのみが行います。
 - **ポリシー（実験アーム）**: `src/core/types.ts` の `Policy` を実装し、`src/policies/base.ts` の `actionSpace`・`modelState`・`resolve` を再利用して全アームが同じ行動空間と state を見るようにします。
@@ -216,9 +211,9 @@ node scripts/release.ts X.Y.Z
 2. すべてのチェック（ruleset で必須でないものを含む `check`・`package`・`test`・`verify-tasks`）の完了を待ち、1回だけ確認してから、検査した head をマージします。
 3. マージ commit に GitHub Release `vX.Y.Z` を自動生成のノート付きで公開します。これで `.github/workflows/release.yml` が起動します。
 
-**続けて、`npm` environment の承認をすぐ行ってください。** マージから公開までの間、`main` のスキルは npm にまだない版を指定するため、`npx` が失敗することがあります。
+**続けて、GitHub Actions で `npm` environment を承認してください。** `release.yml` が `webhand@X.Y.Z` を公開します。
 
-`npm version` は `package.json`、`package-lock.json`、スキルが実行する版をまとめて更新します（`scripts/sync-version.ts`）。`npm version` を手で実行するときはフラグを外さないでください。外すと npm は `package.json` と lock だけを commit します。`node scripts/sync-version.ts --check` で版がずれたファイルを確認でき、ずれがあれば `tests/version.test.ts` が失敗します。他のページは `webhand@latest` と書きます。
+ドキュメント内ではバージョン固定せず常に `webhand@latest` と書きます（`tests/version.test.ts` で検証）。`npm version` を手で実行するときは `--no-git-tag-version` を付けてください。
 
 `release.yml` はタグと `package.json` の一致・`main` ブランチであることを確認し、テスト実行後に npm trusted publishing で公開します（ローカルから `npm publish` しないでください）。`prepublishOnly` が `npm run check && npm run build && npm run check:package` を実行し、配布物が `dist/`・`assets/`・ライセンス・README だけであることを保証します。
 

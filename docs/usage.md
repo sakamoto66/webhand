@@ -26,7 +26,7 @@ If `doctor` prints `[FAIL]`, follow its `fix:` line before starting a run. (Inst
 
 ## 2. Workflows by job
 
-Prefer the **7 MCP tools** (`browser_do`, `browser_read`, `browser_act`, `browser_verify`, `browser_inspect`, `browser_playbook`, `browser_session`) when the `webhand` MCP server is connected. If MCP is not configured, `/webhand` or direct `webhand` CLI commands work identically with 1-to-1 options.
+Prefer the **7 MCP tools** (`browser_do`, `browser_read`, `browser_act`, `browser_verify`, `browser_inspect`, `browser_playbook`, `browser_session`) when the `webhand` MCP server is connected. Direct `webhand` CLI commands work identically with 1-to-1 options.
 
 ### Delegate a task (`browser_do` / `webhand do`)
 
@@ -111,7 +111,7 @@ flowchart LR
 ```
 
 - **Site profiles (`<site>/_site.toml`) & task playbooks (`<site>/<name>.toml`)**: Store shared site-level `base_url`, `domains`, `[login]`, `[[pages]]`, `viewport`, and `facts` in `_site.toml` (`kind: "site"` / `--kind site`), and procedure-specific `start_url`, `steps`, `params`, `checks`, `focus`/`skip` in `<name>.toml`. Copy starter templates from [`examples/playbooks/`](../examples/playbooks/) (`hotel-planisphere/_site.toml`, `hotel-planisphere/reserve.toml`, `hotel-planisphere/guests.sample.csv`, `internal-form/submit.toml`) into `.webhand/playbooks/` (Git) or `~/.webhand/playbooks/` (personal).
-- **Teach a new site or playbook (`/webhand-teach` / MCP prompt `teach_playbook`)**:
+- **Teach a new site or playbook (`browser_playbook` / MCP prompt `teach_playbook`)**:
   - From an active session (`from_session`) or any finished record/run JSONL log (`from_log` — works for failed runs too):
     ```bash
     webhand playbook save myservice/search --from-session

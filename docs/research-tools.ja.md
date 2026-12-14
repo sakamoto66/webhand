@@ -6,7 +6,7 @@
 
 ## 概要
 
-`tasks/`（独立検証 `verify()` つきの研究タスクとローカル HTML フィクスチャ）と `research/`（研究専用エントリポイント）は研究用リポジトリにだけ置き、npm の配布物に含めません。配布する CLI とスキルに `--task` を戻しません（[AGENTS.md](../AGENTS.md)）。研究の実行は `/webhand-research NAME` で行います。
+`tasks/`（独立検証 `verify()` つきの研究タスクとローカル HTML フィクスチャ）と `research/`（研究専用エントリポイント）は研究用リポジトリにだけ置き、npm の配布物に含めません。配布する CLI/MCP に `--task` を戻しません（[AGENTS.md](../AGENTS.md)）。研究の実行は `/webhand-research NAME` で行います。
 
 関連するコマンド:
 

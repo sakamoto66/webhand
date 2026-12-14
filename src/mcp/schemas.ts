@@ -206,7 +206,7 @@ export const MCP_TOOLS: Tool[] = [
   {
     name: "browser_playbook",
     description:
-      "Manage site profiles (_site.toml), playbooks (list/get/save/approve/record/record_start/record_stop/migrate), or site memory.",
+      "Manage site profiles (`kind: 'site'` -> `_site.toml`), playbooks, recordings, migration, or memory. Teaching flow: gather (`record_start`/`record_stop`, `from_session`, or `from_log`) -> save `draft` (no secrets/PII; use `params` & `[person]` steps) -> trial via `browser_do(allow_draft: true)` -> `approve` only after user confirmation.",
     inputSchema: {
       type: "object",
       required: ["action"],
@@ -257,7 +257,7 @@ export const MCP_TOOLS: Tool[] = [
   {
     name: "browser_session",
     description:
-      "Close an active session (confirming site memory and closing Chrome), list open sessions, or manage saved profiles and logins (`auth`).",
+      "Close an active webhand session (confirms site memory and closes Chrome; does not click page dialogs), list open sessions, or manage saved profiles and logins (`auth`).",
     inputSchema: {
       type: "object",
       required: ["action"],
