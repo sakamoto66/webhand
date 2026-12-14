@@ -177,7 +177,14 @@ function checkWorkspace(resolvedChrome: string | null): DoctorCheck {
   const approved = playbooks.filter((p) => p.status === "approved").length;
   const draft = playbooks.length - approved;
   const memoryHosts = new SiteMemory().hosts().length;
-  const profiles = resolvedChrome ? listProfiles(resolvedChrome).length : 0;
+  let profiles = 0;
+  if (resolvedChrome) {
+    try {
+      profiles = listProfiles(resolvedChrome).length;
+    } catch {
+      profiles = 0;
+    }
+  }
   const logins = auth.names().length;
   const sessions = session.active().length;
   const detail = [
