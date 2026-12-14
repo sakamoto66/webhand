@@ -16,9 +16,9 @@ function packageVersion(): string {
     const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
       version?: string;
     };
-    return pkg.version ?? "2.0.0";
+    return pkg.version ?? "1.0.0";
   } catch {
-    return "2.0.0";
+    return "1.0.0";
   }
 }
 

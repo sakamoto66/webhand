@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/media/icon.png" alt="webhand icon" width="132" />
   <h1>webhand</h1>
-  <p><strong>Token-efficient browser MCP server &amp; CLI for coding agents — Claude in Chrome ergonomics powered by Jev (DOM + Vision).</strong></p>
+  <p><strong>Token-efficient browser MCP server &amp; CLI for coding agents, powered by Jev (DOM + Vision) with reusable playbooks.</strong></p>
   <p>
     English | <a href="README.ja.md">日本語</a>
   </p>
@@ -12,22 +12,22 @@
   </p>
 </div>
 
-**webhand v2** connects your coding agent (**Claude Code**, **Antigravity**, **OpenAI Codex CLI**, or any MCP client) to an isolated Chrome browser through **7 compact MCP tools** (and a 1-to-1 **9-command CLI**).
+**webhand** connects your coding agent (**Claude Code**, **Antigravity**, **OpenAI Codex CLI**, or any MCP client) to an isolated browser through **7 compact MCP tools** (and a 1-to-1 **9-command CLI**).
 
-Instead of burning host LLM tokens on every click, scroll, and screenshot — or loading 30KB of procedural skill manuals — **webhand** delegates multi-step navigation, form filling, and visual grounding to **Jev (TypeSafe System One + Vision `box`/`noul`)**, while your coding agent keeps the goal, values, and final judgment.
+Instead of burning host LLM tokens on every click, scroll, and screenshot, **webhand** delegates multi-step navigation, form filling, and visual grounding to **Jev (TypeSafe System One + Vision `box`/`noul`)**, while your coding agent keeps the goal, values, and final judgment.
 
 > [!NOTE]
 > **Data sent externally:** The text, interactive elements, and (on visual fallback or visual Q&A/checks) viewport JPEG screenshots of pages operated by webhand are sent to **Jev (the TypeSafe API)**, including signed-in pages when using a saved `profile` or `auth`. See [Safety and privacy](#safety-and-privacy).
 
 ---
 
-## Why webhand v2?
+## Key features
 
-- **Claude in Chrome ergonomics, fraction of the tokens:** 7 typed MCP tools (`browser_do`, `browser_read`, `browser_act`, `browser_verify`, `browser_inspect`, `browser_playbook`, `browser_session`) with ~250 tokens of server instructions. Simple one-shot tasks finish in **1 host LLM turn** (`browser_do(..., close: true)`).
+- **Compact, token-efficient interface:** 7 typed MCP tools (`browser_do`, `browser_read`, `browser_act`, `browser_verify`, `browser_inspect`, `browser_playbook`, `browser_session`) with ~250 tokens of server instructions. Simple one-shot tasks finish in **1 host LLM turn** (`browser_do(..., close: true)`).
 - **Hybrid DOM + Jev Vision (`box` / `noul`):** Normal actions run on lightweight DOM observations; when DOM cannot see an element (Canvas, icon buttons, unlabeled inputs) or when you ask a visual question/assertion (`mode: "visual"`, `visual:...`, `visual_target`), Jev evaluates a compressed viewport JPEG directly — **0 image tokens sent to your host LLM**.
 - **2-layer experience memory (0 host tokens by default):**
-  1. **Site Memory v2** (`~/.webhand/memory/<host>.json`): automatically records successful UI transitions, non-PII operational lessons, and visual landmarks per page shape, injected directly into Jev.
-  2. **Playbooks** (`.webhand/playbooks/<id>.toml` in Git, `~/.webhand/playbooks/` personal): Claude in Chrome `shortcuts`-inspired reusable workflows with `facts`, `params`, `steps`, and built-in `checks` (with regression tracking), auto-matched by domain/goal.
+  1. **Site Memory** (`~/.webhand/memory/<host>.json`): automatically records successful UI transitions, non-PII operational lessons, and visual landmarks per page shape, injected directly into Jev.
+  2. **Playbooks** (`.webhand/playbooks/<id>.toml` in Git, `~/.webhand/playbooks/` personal): lightweight reusable workflows with `facts`, `params`, `steps`, and built-in `checks` (with regression tracking), auto-matched by domain/goal.
 - **Built-in safety:** Throwaway isolated profiles by default; `draft` playbooks require explicit approval; `mode: "read_only"` and `allow_domains` are enforced in code; mutating actions are never blindly retried (`uncertain` stops immediately); credentials/2FA/CAPTCHA stay in Chrome with the human (`needs_human`).
 
 ---
@@ -90,7 +90,7 @@ echo 'export TYPESAFE_API_KEY=...' >> ~/.bashrc   # or ~/.zshrc
 
 ```bash
 npx -y webhand@latest doctor          # check Node, Chrome, TYPESAFE_API_KEY, workspace
-npx -y webhand@latest doctor --vision # optional: verify Jev Vision box API with a 1x1 test image
+npx -y webhand@latest doctor --vision # optional: verify Jev Vision box API with a 320x320 test image
 ```
 
 ---

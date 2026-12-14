@@ -1,4 +1,4 @@
-/** Registry of webhand v2's 9 CLI commands. */
+/** Registry of webhand's 9 CLI commands. */
 
 import type { Args, CommandSpec } from "../args.ts";
 import { actCommand } from "./act.ts";

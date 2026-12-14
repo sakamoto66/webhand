@@ -1,5 +1,5 @@
 /**
- * `browser_playbook` / `webhand playbook`: unified experience management (Playbooks + Site Memory v2 + interactive recording).
+ * `browser_playbook` / `webhand playbook`: unified experience management (Playbooks + Site Memory + interactive recording).
  */
 
 import { CliExit } from "../commands/context.ts";

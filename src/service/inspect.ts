@@ -1,5 +1,5 @@
 /**
- * `browser_inspect` / `webhand inspect`: Claude in Chrome-style tabs, console, network, findings, and downloads.
+ * `browser_inspect` / `webhand inspect`: inspect and manage tabs, console, network, findings, and downloads.
  */
 
 import { Browser } from "../browser/index.ts";

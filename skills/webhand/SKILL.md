@@ -2,7 +2,7 @@
 name: webhand
 description: Delegate browser tasks, data extraction, QA verification, bug hunting, and reusable playbooks via webhand MCP tools (`browser_*`) or minimal CLI (`webhand do|read|act|verify|inspect|playbook|session`). Jev handles DOM + Vision execution so you save tokens.
 argument-hint: "what you want done on the web"
-allowed-tools: Bash(webhand:*), Bash(npx -y webhand@2.0:*), AskUserQuestion
+allowed-tools: Bash(webhand:*), Bash(npx -y webhand@1.0:*), AskUserQuestion
 ---
 
 # webhand

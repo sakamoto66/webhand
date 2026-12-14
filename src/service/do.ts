@@ -3,7 +3,7 @@
  *
  * Replaces `catalog` + `start` + `run` + `answer` + `replan` + `query` + `finish` with one compact verb:
  * - Auto-opens an isolated session if none is active
- * - Auto-matches approved Playbooks & injects Site Memory v2 directly into Jev (0 Host LLM tokens)
+ * - Auto-matches approved Playbooks & injects Site Memory directly into Jev (0 Host LLM tokens)
  * - Runs Jev's hybrid DOM + Vision loop with optional list compare/collect and self-verification
  * - Supports `close: true` for 1-turn one-shot completion
  */

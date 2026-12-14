@@ -1,6 +1,6 @@
 {
   "name": "webhand",
-  "version": "2.0.0",
+  "version": "1.0.0",
   "description": "Token-efficient browser MCP server & CLI for coding agents — Jev handles clicks, forms, and visual grounding while you keep planning and verification.",
   "author": {
     "name": "sakamoto66"

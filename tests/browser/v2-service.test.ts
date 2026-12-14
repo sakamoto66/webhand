@@ -136,7 +136,7 @@ test("read (summary, elements --query, extract), act (fill/clear/click/press), a
   const summary = JSON.parse((await cli("read", "summary")).out);
   expect(summary.text).toContain("Demo Shop");
 
-  // read elements with keyword query (Claude in Chrome `find` equivalent)
+  // read elements with keyword query
   const found = JSON.parse((await cli("read", "elements", "--query", "City")).out);
   expect(found.elements.length).toBe(1);
   expect(found.elements[0]).toContain('"City"');

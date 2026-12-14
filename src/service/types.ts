@@ -1,5 +1,5 @@
 /**
- * Shared typed contracts for webhand v2's 7 core verbs.
+ * Shared typed contracts for webhand's 7 core verbs.
  * Both the MCP server (`src/mcp/`) and the 9-command CLI (`src/commands/`) call directly into `src/service/`.
  */
 
@@ -89,7 +89,7 @@ export type ReadMode = "summary" | "elements" | "extract" | "drilldown" | "visua
 export interface ReadInput {
   session?: string;
   mode?: ReadMode;
-  /** Filter elements by keyword/role (mode="elements", Claude in Chrome `find` equivalent). */
+  /** Filter elements by keyword/role (mode="elements"). */
   query?: string;
   all?: boolean;
   read_kinds?: string[];

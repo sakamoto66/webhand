@@ -1,5 +1,5 @@
 /**
- * `webhand playbook`: manage Playbooks, Site Memory v2, interactive recording, and CSV/JSON batch runs
+ * `webhand playbook`: manage Playbooks, Site Memory, interactive recording, and CSV/JSON batch runs
  * (`webhand playbook run <id> --input data.csv`).
  */
 

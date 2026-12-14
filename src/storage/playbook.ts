@@ -1,8 +1,7 @@
 /**
- * Unified lightweight Playbook storage (Layer 2 of webhand v2 experience).
+ * Unified lightweight Playbook storage (Layer 2 of webhand experience).
  *
- * Replaces the separate `service.toml` + `runbooks/*.toml` + `checks/*.toml` + `batch` schemas with one
- * compact TOML format inspired by Claude in Chrome shortcuts:
+ * Stores reusable workflows (`facts`, `params`, `steps`, `checks`) in a single compact TOML format:
  *   - Project-shared (Git): `.webhand/playbooks/<id>.toml`
  *   - Personal (user):      `~/.webhand/playbooks/<id>.toml`
  * Project files win over user files with the same id.

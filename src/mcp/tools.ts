@@ -1,6 +1,6 @@
 /**
  * Compact MCP tool definitions (7 verbs) and concise server instructions (~250 tokens).
- * Inspired by Claude in Chrome's ergonomics, powered by Jev autonomous execution + Vision fallback.
+ * Powered by Jev autonomous execution + Vision fallback.
  */
 
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
@@ -23,7 +23,7 @@ import {
 
 export const SERVER_INSTRUCTIONS = [
   "webhand delegates browser actions to Jev (DOM + Vision fallback) so you keep planning and verification while saving tokens.",
-  'Workflow: use browser_do for multi-step goals (pass all typed values in `values`, set `close: true` for one-shot tasks); browser_read for data extraction, element search (`query`), or Jev visual Q&A (`mode: "visual"`); browser_act for a single surgical DOM or `visual_target` action; browser_verify for DOM + `visual:` assertions; browser_inspect for tabs/console/network/findings; browser_playbook for reusable shortcuts/memory; browser_session to close or manage auth/profiles.',
+  'Workflow: use browser_do for multi-step goals (pass all typed values in `values`, set `close: true` for one-shot tasks); browser_read for data extraction, element search (`query`), or Jev visual Q&A (`mode: "visual"`); browser_act for a single surgical DOM or `visual_target` action; browser_verify for DOM + `visual:` assertions; browser_inspect for tabs/console/network/findings; browser_playbook for reusable playbooks/memory; browser_session to close or manage auth/profiles.',
   "Safety rules:",
   "1. Confirm with the user before mutating real services (booking, buying, sending, deleting).",
   "2. Never ask for or pass passwords, 2FA codes, or card numbers: use `headed: true` and let the user enter them when `needs_human` occurs.",
