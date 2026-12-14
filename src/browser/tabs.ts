@@ -8,7 +8,7 @@ import { home as sessionHome, tabPath } from "../storage/session-paths.ts";
 
 const MAX_TAB_TITLE = 60;
 /** The longest an observation waits for a new tab that is not listed yet. Tests that only need such a tab shorten it. */
-export const newTabLimit = { ms: 5000 };
+const newTabLimit = { ms: 5000 };
 
 /** A tab's title as the model sees it: one line, clipped. Page text, so never instructions. */
 function tabTitle(title: string): string {

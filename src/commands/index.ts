@@ -1,51 +1,27 @@
-/** Registry of every CLI command. Each command file exports its own CommandDef. */
+/** Registry of webhand v2's 9 CLI commands. */
 
 import type { Args, CommandSpec } from "../args.ts";
 import { actCommand } from "./act.ts";
-import { answerCommand } from "./answer.ts";
-import { authCommand } from "./auth.ts";
-import { batchCommand } from "./batch.ts";
-import { catalogCommand } from "./catalog.ts";
-import { checkCommand } from "./check.ts";
-import { checkLastCommand } from "./checklast.ts";
+import { doCommand } from "./do.ts";
 import { doctorCommand } from "./doctor.ts";
-import { drilldownCommand } from "./drilldown.ts";
-import { extractCommand } from "./extract.ts";
-import { findingsCommand } from "./findings.ts";
-import { finishCommand } from "./finish.ts";
-import { memoryCommand } from "./memory.ts";
-import { observeCommand } from "./observe.ts";
-import { profileCommand } from "./profile.ts";
-import { queryCommand } from "./query.ts";
-import { recordCommand } from "./record.ts";
-import { replanCommand } from "./replan.ts";
-import { runCommand } from "./run.ts";
-import { runsCommand } from "./runs.ts";
-import { startCommand } from "./start.ts";
+import { inspectCommand } from "./inspect.ts";
+import { mcpCommand } from "./mcp.ts";
+import { playbookCommand } from "./playbook.ts";
+import { readCommand } from "./read.ts";
+import { sessionCommand } from "./session.ts";
 import type { CommandDef } from "./types.ts";
+import { verifyCommand } from "./verify.ts";
 
 const DEFINITIONS: CommandDef[] = [
-  catalogCommand,
-  doctorCommand,
-  startCommand,
-  runCommand,
-  answerCommand,
-  replanCommand,
+  mcpCommand,
+  doCommand,
+  readCommand,
   actCommand,
-  observeCommand,
-  checkCommand,
-  extractCommand,
-  drilldownCommand,
-  queryCommand,
-  findingsCommand,
-  checkLastCommand,
-  finishCommand,
-  recordCommand,
-  authCommand,
-  batchCommand,
-  memoryCommand,
-  runsCommand,
-  profileCommand,
+  verifyCommand,
+  inspectCommand,
+  playbookCommand,
+  sessionCommand,
+  doctorCommand,
 ];
 
 const BY_NAME = new Map<string, CommandDef>();

@@ -1,6 +1,6 @@
 /** Agent loop outcomes, budget, actor interface, and result types. */
 
-import type { PageCheck } from "../browser/index.ts";
+import type { PageCheck, PointInfo } from "../browser/index.ts";
 import type { Page } from "../core/types.ts";
 
 // Why the loop handed control back to Claude.
@@ -44,6 +44,8 @@ export interface Actor {
   staleParts?(page: Page): Promise<string[]>;
   act(action: Page, page: Page, text?: string | null): Promise<void>;
   screenshot?(): Promise<Buffer>;
+  screenshotJpeg?(quality?: number): Promise<string>;
+  inspectPoint?(x: number, y: number): Promise<PointInfo | null>;
   check?(): Promise<PageCheck>;
   /** Parts of the page webhand cannot see into, counted for the run log. */
   unseen?(): Promise<Record<string, number>>;

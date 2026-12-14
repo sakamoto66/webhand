@@ -14,7 +14,7 @@ import { tmpPath } from "./helpers.ts";
 /** [operation, element label, value label]. The value label picks one of Claude's values; null: none fits. */
 export type Move = [string, string | null, string | null];
 
-export function exactFields(wanted: string[], labels: LabelView[]): Map<string, FieldMatch> {
+function exactFields(wanted: string[], labels: LabelView[]): Map<string, FieldMatch> {
   return new Map(
     wanted.map((word) => {
       const found = labels.find((item) => item.label.toLowerCase() === word.toLowerCase());

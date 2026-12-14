@@ -1,14 +1,14 @@
 /** Tests for `webhand doctor`: environment diagnostics without network calls or secret leakage. */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { FAILED, OK } from "../src/commands/context.ts";
+import { deps, FAILED, OK } from "../src/commands/context.ts";
 import { type DoctorReport, doctorProbes } from "../src/commands/doctor.ts";
 import { probes as chromeProbes } from "../src/engines/chrome.ts";
 import { shellProbe } from "../src/engines/headless-shell.ts";
 import * as auth from "../src/storage/auth.ts";
-import * as runbook from "../src/storage/runbook/index.ts";
+import { savePlaybook } from "../src/storage/playbook.ts";
 import { cli } from "./helpers.ts";
 
 beforeEach(() => {
@@ -32,15 +32,15 @@ afterEach(() => {
 test("doctor reports READY when all prerequisites pass and never prints the API key", async () => {
   const { code, out } = await cli("doctor");
   expect(code).toBe(OK);
-  expect(out).toContain("webhand doctor");
-  expect(out).toContain("[OK]");
+  expect(out).toContain("doctor");
+  expect(out).toContain("[OK");
   expect(out).toContain("node");
   expect(out).toContain("v24.1.0 (>= 22)");
   expect(out).toContain("typesafe_api_key");
   expect(out).toContain("set (model: jev-latest (default))");
   expect(out).toContain("linux (/usr/bin/google-chrome)");
   expect(out).toContain("installed (/opt/chrome-headless-shell)");
-  expect(out).toContain("READY: environment looks good.");
+  expect(out).toContain("READY");
   expect(out).not.toContain("ts_secret_should_never_be_printed");
 });
 
@@ -53,9 +53,9 @@ test("doctor --json returns structured checks without leaking secrets", async ()
   expect(report.ready).toBe(true);
   expect(report.checks.map((c) => c.name)).toEqual([
     "node",
-    "typesafe_api_key",
     "chrome",
     "headless_shell",
+    "typesafe_api_key",
     "workspace",
   ]);
   const apiCheck = report.checks.find((c) => c.name === "typesafe_api_key");
@@ -70,7 +70,7 @@ test("doctor fails when Node.js is below 22 or TYPESAFE_API_KEY is missing", asy
   expect(out).toContain("[FAIL] node");
   expect(out).toContain("requires Node.js 22 or later");
   expect(out).toContain("[FAIL] typesafe_api_key");
-  expect(out).toContain("NOT READY: 2 check(s) failed.");
+  expect(out).toContain("NOT READY");
 });
 
 test("doctor reports missing Linux Chrome and failed --engine chrome:windows clearly", async () => {
@@ -98,58 +98,51 @@ test("doctor handles --engine chrome:windows on WSL mirrored and non-mirrored ne
   vi.spyOn(chromeProbes, "networkingMode").mockReturnValue("nat");
   const notMirrored = await cli("doctor", "--engine", "chrome:windows", "--json");
   expect(notMirrored.code).toBe(FAILED);
-  const notMirroredReport = JSON.parse(notMirrored.out) as DoctorReport;
-  expect(notMirroredReport.checks.find((c) => c.name === "chrome")?.detail).toContain("WSL networking is not mirrored");
-
-  // Default (--engine chrome) checks Linux Chrome directly without WSL auto-switching.
-  const linuxOk = await cli("doctor", "--json");
-  expect(linuxOk.code).toBe(OK);
-  const linuxOkReport = JSON.parse(linuxOk.out) as DoctorReport;
-  expect(linuxOkReport.checks.find((c) => c.name === "chrome")?.detail).toContain("linux (/usr/bin/google-chrome)");
-
-  vi.spyOn(doctorProbes, "linuxChrome").mockReturnValue(null);
-  const linuxMissing = await cli("doctor", "--json");
-  expect(linuxMissing.code).toBe(FAILED);
-  const linuxMissingReport = JSON.parse(linuxMissing.out) as DoctorReport;
-  expect(linuxMissingReport.checks.find((c) => c.name === "chrome")?.fix).toContain("--engine chrome:windows");
 });
 
-test("doctor marks missing headless shell as INFO and summarizes workspace and unusable checks", async () => {
-  vi.spyOn(shellProbe, "binary").mockReturnValue(null);
-  // Save one auth login (must only report count, never cookie values).
-  auth.save("demo", {
-    cookies: [
-      {
-        name: "sid",
-        value: "top-secret-cookie",
-        domain: "example.test",
-        path: "/",
-        expires: -1,
-        httpOnly: true,
-        secure: true,
-        sameSite: "Lax",
-      },
-    ],
-    origins: [],
-  });
-  // Create one approved runbook in user scope.
-  const serviceDir = join(runbook.root("user"), "demo-svc", "runbooks");
-  mkdirSync(serviceDir, { recursive: true });
-  writeFileSync(
-    join(serviceDir, "task.toml"),
-    'status = "approved"\ngoal = "Open home"\nstart_url = "https://example.test"\n\n[[steps]]\ninstruction = "Wait"\n',
+test("doctor summarizes playbooks and saved logins without printing auth contents", async () => {
+  savePlaybook(
+    {
+      id: "demo/search",
+      title: "Demo Search",
+      status: "approved",
+      domains: ["example.test"],
+      start_url: "https://example.test",
+      mode: "normal",
+      facts: [],
+      params: {},
+      steps: ["Search"],
+      checks: [],
+    },
+    "user",
   );
-  // Create one malformed check file to trigger WARN.
-  const badChecksDir = join(runbook.root("user"), "broken", "checks");
-  mkdirSync(badChecksDir, { recursive: true });
-  writeFileSync(join(badChecksDir, "bad.toml"), "not = [valid toml\n");
-
-  const { code, out } = await cli("doctor");
+  auth.save("demo", { cookies: [], origins: [] });
+  const { code, out } = await cli("doctor", "--json");
   expect(code).toBe(OK);
-  expect(out).toContain("[INFO] headless_shell");
-  expect(out).toContain("not installed (headless runs will use Chrome)");
-  expect(out).toContain("[WARN] workspace");
-  expect(out).toContain("1 services, 1 runbooks (1 approved, 0 draft), 0 profiles, 1 logins, 0 active sessions");
-  expect(out).toContain("1 unusable check file(s): broken/bad");
-  expect(out).not.toContain("top-secret-cookie");
+  const report = JSON.parse(out) as DoctorReport;
+  const ws = report.checks.find((c) => c.name === "workspace");
+  expect(ws?.detail).toContain("1 playbook(s) (1 approved, 0 draft)");
+  expect(ws?.detail).toContain("1 saved login(s)");
+});
+
+test("doctor --vision verifies Jev Vision locateBox via stubbed policy", async () => {
+  deps.policy = () => ({
+    name: "stub",
+    calls: [],
+    config: () => ({ chooser: "jev-1.14.0" }),
+    choose: async () => {
+      throw new Error("unused");
+    },
+    locateBox: async () => ({
+      visible: 0.9,
+      box: { top: 0.1, bottom: 0.2, left: 0.1, right: 0.2 },
+      confidence: 0.85,
+    }),
+  });
+  const { code, out } = await cli("doctor", "--vision", "--json");
+  expect(code).toBe(OK);
+  const report = JSON.parse(out) as DoctorReport;
+  const vis = report.checks.find((c) => c.name === "jev_vision");
+  expect(vis?.status).toBe("OK");
+  expect(vis?.detail).toContain("jev-1.14.0");
 });

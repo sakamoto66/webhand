@@ -38,9 +38,9 @@ import { SentTracker } from "./sent.ts";
 import { asset, READ_STATE, readState, type ViewChoice } from "./snapshot.ts";
 import { readStorageState, restoreStorageState } from "./storage.ts";
 import { TabManager } from "./tabs.ts";
-import { DEFAULT_VIEWPORT, formatViewport, resolveViewport, type Viewport } from "./viewport.ts";
+import { DEFAULT_VIEWPORT, resolveViewport, type Viewport } from "./viewport.ts";
 
-export { asset, DEFAULT_VIEWPORT, formatViewport, READ_STATE, resolveViewport, type ViewChoice, type Viewport };
+export { asset, DEFAULT_VIEWPORT, READ_STATE, resolveViewport, type ViewChoice, type Viewport };
 
 /** What a run log needs to tell a block from a page that did not load. */
 export interface PageCheck {
@@ -76,6 +76,29 @@ export interface OpenOptions {
   viewport?: Viewport | null;
 }
 
+export interface ConsoleEntry {
+  level: string;
+  text: string;
+  ts: number;
+}
+
+export interface NetworkEntry {
+  method: string;
+  url: string;
+  status: number | null;
+  error?: string;
+  ts: number;
+}
+
+export interface PointInfo {
+  tag: string;
+  role: string;
+  label: string;
+  change: "form" | "control" | null;
+}
+
+const MAX_LOG_ENTRIES = 100;
+
 export class Browser {
   view: ViewChoice | null;
   readonly attached: boolean;
@@ -89,6 +112,9 @@ export class Browser {
   private readonly sending = new SentTracker();
   private readonly pending = new PendingTracker();
   private readonly frameRegistry = new FrameRegistry();
+  private readonly consoleLog: ConsoleEntry[] = [];
+  private readonly networkLog: NetworkEntry[] = [];
+  private readonly watchedPages = new WeakSet<PlaywrightPage>();
   browser!: PlaywrightBrowser;
   context!: BrowserContext;
   page!: PlaywrightPage;
@@ -139,6 +165,7 @@ export class Browser {
     this.downloads.allow(this.context);
     this.sending.watch(this.context);
     this.pending.watch(this.context);
+    this.watchTelemetry();
     if (url) await this.page.goto(url, { waitUntil: "load" });
     await this.tabs.rememberTab(this.context, this.page, this.attached, this.keepsTab);
   }
@@ -163,7 +190,108 @@ export class Browser {
     this.downloads.allow(this.context);
     this.sending.watch(this.context);
     this.pending.watch(this.context);
+    this.watchTelemetry();
     if (url) await this.page.goto(url, { waitUntil: "load" });
+  }
+
+  private watchTelemetry(): void {
+    const attachPage = (p: PlaywrightPage) => {
+      if (this.watchedPages.has(p)) return;
+      this.watchedPages.add(p);
+      p.on("console", (msg) => {
+        if (this.consoleLog.length >= MAX_LOG_ENTRIES) this.consoleLog.shift();
+        this.consoleLog.push({ level: msg.type(), text: msg.text().slice(0, 300), ts: Date.now() });
+      });
+      p.on("pageerror", (err) => {
+        if (this.consoleLog.length >= MAX_LOG_ENTRIES) this.consoleLog.shift();
+        this.consoleLog.push({ level: "pageerror", text: String(err?.message ?? err).slice(0, 300), ts: Date.now() });
+      });
+      p.on("response", (res) => {
+        const status = res.status();
+        if (status >= 400 || this.networkLog.length < MAX_LOG_ENTRIES) {
+          if (this.networkLog.length >= MAX_LOG_ENTRIES) this.networkLog.shift();
+          this.networkLog.push({
+            method: res.request().method(),
+            url: res.url().slice(0, 300),
+            status,
+            ts: Date.now(),
+          });
+        }
+      });
+      p.on("requestfailed", (req) => {
+        if (this.networkLog.length >= MAX_LOG_ENTRIES) this.networkLog.shift();
+        this.networkLog.push({
+          method: req.method(),
+          url: req.url().slice(0, 300),
+          status: null,
+          error: req.failure()?.errorText ?? "failed",
+          ts: Date.now(),
+        });
+      });
+    };
+    for (const p of this.context.pages()) attachPage(p);
+    this.context.on("page", attachPage);
+  }
+
+  getConsoleMessages(filter?: string): ConsoleEntry[] {
+    if (!filter) return [...this.consoleLog];
+    const needle = filter.toLowerCase();
+    return this.consoleLog.filter(
+      (e) => e.level.toLowerCase().includes(needle) || e.text.toLowerCase().includes(needle),
+    );
+  }
+
+  getNetworkRequests(filter?: string): NetworkEntry[] {
+    if (!filter) return [...this.networkLog];
+    const needle = filter.toLowerCase();
+    return this.networkLog.filter(
+      (e) =>
+        e.url.toLowerCase().includes(needle) ||
+        e.method.toLowerCase().includes(needle) ||
+        String(e.status ?? "").includes(needle) ||
+        (e.error?.toLowerCase().includes(needle) ?? false),
+    );
+  }
+
+  /** Lists open tabs with 1-based index and marks the active tab. */
+  async listTabs(): Promise<{ index: number; active: boolean; url: string; title: string }[]> {
+    const pages = this.tabs.openTabs(this.context);
+    const out: { index: number; active: boolean; url: string; title: string }[] = [];
+    for (let i = 0; i < pages.length; i++) {
+      const p = pages[i];
+      out.push({
+        index: i + 1,
+        active: p === this.page,
+        url: p.url(),
+        title: await p.title().catch(() => ""),
+      });
+    }
+    return out;
+  }
+
+  /** Opens a new tab (optionally navigating to url) and switches to it. */
+  async openTab(url?: string): Promise<void> {
+    const next = await this.context.newPage();
+    if (url) await next.goto(url, { waitUntil: "load" });
+    this.page = next;
+    this.cdp = await this.context.newCDPSession(next);
+    await this.tabs.rememberTab(this.context, this.page, this.attached, this.keepsTab);
+  }
+
+  /** Closes the 1-based tab index (or active tab if omitted) when more than one tab is open. */
+  async closeTab(index?: number): Promise<boolean> {
+    const pages = this.tabs.openTabs(this.context);
+    if (pages.length <= 1) return false;
+    const target = index !== undefined ? pages[index - 1] : this.page;
+    if (!target) return false;
+    await target.close();
+    const remaining = this.tabs.openTabs(this.context);
+    if (target === this.page && remaining.length > 0) {
+      this.page = remaining[remaining.length - 1];
+      this.cdp = await this.context.newCDPSession(this.page);
+      await this.tabs.rememberTab(this.context, this.page, this.attached, this.keepsTab);
+    }
+    return true;
   }
 
   /** allowed_domains on an engine without a browser-wide CDP session (Lightpanda): the page is guarded. A later call replaces the hosts. */
@@ -394,6 +522,34 @@ export class Browser {
   async screenshot(): Promise<Buffer> {
     const response = await this.call("Page.captureScreenshot", { format: "png" });
     return Buffer.from(response.data, "base64");
+  }
+
+  /** A compact JPEG of the viewport for Jev Vision requests. Read-only. */
+  async screenshotJpeg(quality = 70): Promise<string> {
+    const response = await this.call("Page.captureScreenshot", { format: "jpeg", quality });
+    return String(response.data ?? "");
+  }
+
+  /** Inspects the element at viewport coordinates (x, y) to enforce read-only guards on visual box clicks. */
+  async inspectPoint(x: number, y: number): Promise<PointInfo | null> {
+    const expr = `(() => {
+      const el = document.elementFromPoint(${Math.round(x)}, ${Math.round(y)});
+      if (!el) return null;
+      const tag = (el.tagName || "").toLowerCase();
+      const role = (el.getAttribute && el.getAttribute("role")) || "";
+      const label = ((el.getAttribute && (el.getAttribute("aria-label") || el.getAttribute("title"))) || el.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 80);
+      const form = el.closest && el.closest("form");
+      const method = form ? String(form.getAttribute("method") || "get").toLowerCase() : "";
+      const type = String(el.getAttribute && el.getAttribute("type") || "").toLowerCase();
+      let change = null;
+      if (form && method !== "get" && (tag === "button" || (tag === "input" && (type === "submit" || type === "image")))) {
+        change = "form";
+      } else if (!form && (tag === "button" || role === "button")) {
+        change = "control";
+      }
+      return { tag, role, label, change };
+    })()`;
+    return (await this.evaluate(expr)) as PointInfo | null;
   }
 
   /**

@@ -1,11 +1,8 @@
 /** Model contracts with stubbed transports. Tests must never call a paid API. */
 
 import { expect, test, vi } from "vitest";
-import type { AgentResult } from "../src/agent/index.ts";
 import { refusal } from "../src/agent/readonly.ts";
 import { parse } from "../src/cli.ts";
-import { captured } from "../src/commands/context.ts";
-import { report } from "../src/commands/report.ts";
 import { summarize } from "../src/core/metrics.ts";
 import { type HistoryEntry, modelCall, type Page, type Plan, PolicyError } from "../src/core/types.ts";
 import {
@@ -600,13 +597,13 @@ test("render supports compact handoff modes: omitting elements, omitting offscre
   expect(sharedCompact).not.toContain(`  [4:${COMPACT_MAX_OPTIONS + 1}] Country ${COMPACT_MAX_OPTIONS + 1}`);
   expect(sharedCompact).toContain("  ... 3 more options (run observe --all to list all)");
 
-  // observe --all flag parses cleanly and full render() remains complete.
-  const obsDefault = parse(["observe"]);
-  if ("help" in obsDefault) throw new Error("unexpected help");
-  expect(obsDefault.args.all).toBe(false);
-  const obsAll = parse(["observe", "--all"]);
-  if ("help" in obsAll) throw new Error("unexpected help");
-  expect(obsAll.args.all).toBe(true);
+  // read --all flag parses cleanly and full render() remains complete.
+  const readDefault = parse(["read", "elements"]);
+  if ("help" in readDefault) throw new Error("unexpected help");
+  expect(readDefault.args.all).toBe(false);
+  const readAll = parse(["read", "elements", "--all"]);
+  if ("help" in readAll) throw new Error("unexpected help");
+  expect(readAll.args.all).toBe(true);
 
   const full = render(page);
   expect(full).toContain("Far row");
@@ -673,27 +670,13 @@ test("render compresses REGIONS to a one-line summary in compact mode unless fil
   expect(full).toContain("REGIONS (shown/all; change with replan --focus/--skip):");
   expect(full).toContain("footer [below]");
 
-  // 4. observe --regions flag parses cleanly.
-  const obsDefault = parse(["observe"]);
-  if ("help" in obsDefault) throw new Error("unexpected help");
-  expect(obsDefault.args.regions).toBe(false);
-  const obsRegions = parse(["observe", "--regions"]);
-  if ("help" in obsRegions) throw new Error("unexpected help");
-  expect(obsRegions.args.regions).toBe(true);
-
-  // 5. report() prints compact REGIONS when state.view has no focus/skip and full when focus/skip is active.
-  const baseState = {
-    plan: { goal: "Inspect", steps: [], values: [], attempt: 1 },
-    history: [],
-    max_attempts: 3,
-    page: makePage(),
-  };
-  const result = { outcome: "STUCK", detail: "no progress" } as unknown as AgentResult;
-  const plainReport = captured(() => report({ ...baseState, view: { focus: [], skip: [] } }, result));
-  expect(plainReport.text).toContain("REGIONS: 6 (main, sidebar, header, ...; run observe --regions to list all)");
-  const filteredReport = captured(() => report({ ...baseState, view: { focus: ["main"], skip: [] } }, result));
-  expect(filteredReport.text).toContain("REGIONS (shown/all; change with replan --focus/--skip):");
-  expect(filteredReport.text).toContain("footer [below]");
+  // 4. read elements --all flag parses cleanly.
+  const readDefault = parse(["read", "elements"]);
+  if ("help" in readDefault) throw new Error("unexpected help");
+  expect(readDefault.args.all).toBe(false);
+  const parsedRead = parse(["read", "elements", "--all"]);
+  if ("help" in parsedRead) throw new Error("unexpected help");
+  expect(parsedRead.args.all).toBe(true);
 });
 
 test("render omits unchanged PAGE TEXT, READ, and REGIONS on consecutive same-URL renders with safety valves", () => {
@@ -816,32 +799,6 @@ test("render omits unchanged PAGE TEXT, READ, and REGIONS on consecutive same-UR
   const reappeared = render(makePage(), { previous: readToggle.get(), onBaseline: readToggle.onBaseline });
   expect(reappeared).toContain(longRead);
   expect(reappeared).not.toContain(longText);
-});
-
-test("report tracks and persists render baseline on state.last_render across consecutive calls", () => {
-  const longText = "Order list body content that is definitely longer than the unchanged placeholder";
-  const page: Page = {
-    url: "http://local/orders",
-    title: "Orders",
-    text: longText,
-    actions: [{ id: "e1", kind: "click", node: 1, role: "button", label: "Next", value: "" }],
-  };
-  const state = {
-    plan: { goal: "Inspect orders", steps: [], values: [], attempt: 1 },
-    history: [],
-    max_attempts: 3,
-    page,
-  } as Record<string, unknown>;
-  const result = { outcome: "STUCK", detail: "no progress" } as unknown as AgentResult;
-
-  const first = captured(() => report(state, result));
-  expect(first.text).toContain(longText);
-  expect((state.last_render as RenderBaseline).sameUrlCount).toBe(0);
-
-  const second = captured(() => report(state, result));
-  expect(second.text).not.toContain(longText);
-  expect(second.text).toContain(UNCHANGED_RENDER_LINE);
-  expect((state.last_render as RenderBaseline).sameUrlCount).toBe(1);
 });
 
 test("buildQuestions keeps operation rules on operation and scopes target rules to target selection", () => {

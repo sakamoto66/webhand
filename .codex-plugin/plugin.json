@@ -1,7 +1,7 @@
 {
   "name": "webhand",
-  "version": "0.12.0",
-  "description": "Delegate everyday browser work to your coding agent — safely, verifiably, and with memory of how your services work. Your coding agent plans and verifies; Jev operates the browser.",
+  "version": "2.0.0",
+  "description": "Token-efficient browser MCP server & CLI for coding agents — Jev handles clicks, forms, and visual grounding while you keep planning and verification.",
   "author": {
     "name": "sakamoto66"
   },
@@ -11,7 +11,7 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "webhand",
-    "shortDescription": "Delegate browser work, extraction, and QA checks safely from your coding agent",
+    "shortDescription": "Token-efficient browser MCP tools & CLI powered by Jev (DOM + Vision)",
     "category": "Browser Automation",
     "capabilities": ["Interactive", "Read", "Write"]
   }

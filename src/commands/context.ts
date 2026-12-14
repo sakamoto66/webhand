@@ -68,25 +68,13 @@ export function print(text = ""): void {
   context.out.push(`${named(text)}\n`);
 }
 
-/** Commands Claude is told to run next carry the session's --id, so a second session is not mixed up with the first. */
-export function named(text: string): string {
+/** Commands carry the session's --id, so a second session is not mixed up with the first. */
+function named(text: string): string {
   const id = session.id();
   if (id === session.DEFAULT_ID) return text;
   return text
     .replace(/\b(finish|run) (?=--(?:status|human-done|value)\b)/g, `$1 --id ${id} `)
     .replace(/\bwebhand (start|run|replan|finish|act|observe)\b(?! --)/g, `webhand $1 --id ${id}`);
-}
-
-/** Runs fn and returns what it printed. For tests of the output Claude reads. */
-export function captured<T>(fn: () => T): { result: T; text: string } {
-  const saved = context;
-  context = { out: [], err: saved.err, log: null, hooks: {} };
-  try {
-    const result = fn();
-    return { result, text: context.out.join("") };
-  } finally {
-    context = saved;
-  }
 }
 
 /** The context of the command running now. Replaced for each call of main, and for captured(). */

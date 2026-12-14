@@ -9,7 +9,7 @@
  */
 
 import { connect, type Socket } from "node:net";
-import type { PageCheck, ViewChoice } from "../browser/index.ts";
+import type { PageCheck, PointInfo, ViewChoice } from "../browser/index.ts";
 import { type Action, MutationUncertain, type Page, StalePage, type TextLine } from "../core/types.ts";
 import type { RowReader } from "../scans/collect.ts";
 import type { Reader } from "../scans/compare.ts";
@@ -20,6 +20,8 @@ export interface Driver extends Reader, RowReader {
   view: ViewChoice | null;
   readonly version: string;
   screenshot(): Promise<Buffer>;
+  screenshotJpeg?(quality?: number): Promise<string>;
+  inspectPoint?(x: number, y: number): Promise<PointInfo | null>;
   check(): Promise<PageCheck>;
   /** Read-only evaluation in the page. */
   evaluate(expression: string, options?: { awaitPromise?: boolean }): Promise<unknown>;
@@ -47,6 +49,8 @@ const METHODS = [
   "ignoredWindows",
   "sentRequest",
   "screenshot",
+  "screenshotJpeg",
+  "inspectPoint",
   "evaluate",
   "frameUrls",
   "evaluateFrame",
@@ -211,6 +215,14 @@ export class RemoteBrowser implements Driver {
 
   async screenshot(): Promise<Buffer> {
     return Buffer.from((await this.call("screenshot")) as string, "base64");
+  }
+
+  async screenshotJpeg(quality = 70): Promise<string> {
+    return (await this.call("screenshotJpeg", quality)) as string;
+  }
+
+  inspectPoint(x: number, y: number): Promise<PointInfo | null> {
+    return this.call("inspectPoint", x, y);
   }
 
   /** Read-only evaluation, for a research task's independent verification. */

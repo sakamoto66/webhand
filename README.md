@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/media/icon.png" alt="webhand icon" width="132" />
   <h1>webhand</h1>
-  <p><strong>Delegate everyday browser work to your coding agent — safely, verifiably, and with memory of how your services work.</strong></p>
+  <p><strong>Token-efficient browser MCP server &amp; CLI for coding agents — Claude in Chrome ergonomics powered by Jev (DOM + Vision).</strong></p>
   <p>
     English | <a href="README.ja.md">日本語</a>
   </p>
@@ -12,58 +12,39 @@
   </p>
 </div>
 
-**webhand** is a plugin and skill suite for coding agents (**Claude Code**, **Antigravity**, **OpenAI Codex CLI**, and other Agent Skills-compatible tools). Instead of switching to your browser for repetitive forms, data collection, or pre-release QA checks, just ask in plain language — your coding agent plans, confirms, and verifies the result while **Jev** handles the clicks and entries.
+**webhand v2** connects your coding agent (**Claude Code**, **Antigravity**, **OpenAI Codex CLI**, or any MCP client) to an isolated Chrome browser through **7 compact MCP tools** (and a 1-to-1 **9-command CLI**).
+
+Instead of burning host LLM tokens on every click, scroll, and screenshot — or loading 30KB of procedural skill manuals — **webhand** delegates multi-step navigation, form filling, and visual grounding to **Jev (TypeSafe System One + Vision `box`/`noul`)**, while your coding agent keeps the goal, values, and final judgment.
 
 > [!NOTE]
-> **Data sent externally:** The text and interactive elements of pages operated by webhand (plus other open tab titles) are sent to **Jev (the TypeSafe API)**, including signed-in pages when using a saved profile or `--auth`. See [Safety and privacy](#safety-and-privacy).
+> **Data sent externally:** The text, interactive elements, and (on visual fallback or visual Q&A/checks) viewport JPEG screenshots of pages operated by webhand are sent to **Jev (the TypeSafe API)**, including signed-in pages when using a saved `profile` or `auth`. See [Safety and privacy](#safety-and-privacy).
 
 ---
 
-## See it in action
+## Why webhand v2?
 
-Ask right from your coding agent session — no test script required:
-
-![webhand demo: ask in plain language, approve the plan, Jev operates Chrome using observed elements, and the agent verifies the confirmation screen](docs/media/demo.gif)
-
-<details>
-<summary>View 4-step static breakdown</summary>
-
-![How webhand handles a request in 4 steps: ask in plain language, review plan and values, operate observed elements safely, and verify on the actual page](docs/media/flow-en.png)
-
-</details>
+- **Claude in Chrome ergonomics, fraction of the tokens:** 7 typed MCP tools (`browser_do`, `browser_read`, `browser_act`, `browser_verify`, `browser_inspect`, `browser_playbook`, `browser_session`) with ~250 tokens of server instructions. Simple one-shot tasks finish in **1 host LLM turn** (`browser_do(..., close: true)`).
+- **Hybrid DOM + Jev Vision (`box` / `noul`):** Normal actions run on lightweight DOM observations; when DOM cannot see an element (Canvas, icon buttons, unlabeled inputs) or when you ask a visual question/assertion (`mode: "visual"`, `visual:...`, `visual_target`), Jev evaluates a compressed viewport JPEG directly — **0 image tokens sent to your host LLM**.
+- **2-layer experience memory (0 host tokens by default):**
+  1. **Site Memory v2** (`~/.webhand/memory/<host>.json`): automatically records successful UI transitions, non-PII operational lessons, and visual landmarks per page shape, injected directly into Jev.
+  2. **Playbooks** (`.webhand/playbooks/<id>.toml` in Git, `~/.webhand/playbooks/` personal): Claude in Chrome `shortcuts`-inspired reusable workflows with `facts`, `params`, `steps`, and built-in `checks` (with regression tracking), auto-matched by domain/goal.
+- **Built-in safety:** Throwaway isolated profiles by default; `draft` playbooks require explicit approval; `mode: "read_only"` and `allow_domains` are enforced in code; mutating actions are never blindly retried (`uncertain` stops immediately); credentials/2FA/CAPTCHA stay in Chrome with the human (`needs_human`).
 
 ---
 
-## What you can delegate
+## The 7 MCP Tools (and matching CLI)
 
-webhand provides **6 purpose-built skills** so every job has the right safety posture and output format:
+| MCP Tool | CLI Command | What it does |
+| --- | --- | --- |
+| `browser_do` | `webhand do` | Run Jev autonomously toward a goal (auto-opens session, auto-matches approved playbooks & site memory, hybrid DOM + Vision fallback, optional `close: true`). |
+| `browser_read` | `webhand read` | `summary`, keyword-filtered `elements` (`query`), deterministic DOM `extract` (`table`/`list`/`link`/`fields`/`text`), list-to-detail `drilldown`, or Jev `visual` Q&A. |
+| `browser_act` | `webhand act` | Single surgical DOM or `visual_target` action (`navigate`, `click`, `fill`, `select`, `scroll`, `press`, `wait`, `upload`, `tab`) with optional `resume: true`. |
+| `browser_verify` | `webhand verify` | Deterministic DOM checks (`text:`, `no_text:`, `field:`, `checked:`, `count:`, `url:`, `title:`), Jev Vision checks (`visual:...`), and Playbook regression diffs (`NEW FAIL` / `RECOVERED`). |
+| `browser_inspect` | `webhand inspect` | Manage/inspect `tabs`, `console` logs/errors, `network` requests/failures, explore `findings`, and `downloads`. |
+| `browser_playbook` | `webhand playbook` | `list`, `get`, `save` (auto-distill secret-redacted draft from session), `approve`, `record`, `memory` (CLI also supports `playbook run <id> --input rows.csv`). |
+| `browser_session` | `webhand session` | `close`, `list`, `profile_login`, `profile_list`, `profile_delete`, `auth_save`, `auth_list`, `auth_delete`. |
 
-| Job | Skill | What you get back | Example request |
-| --- | --- | --- | --- |
-| **Get things done** | `/webhand` | Completed booking, form submission, admin task, or CSV/JSON batch run with final-page verification | `/webhand On HOTEL PLANISPHERE, book 2 nights for 2 people starting next month's first Saturday` |
-| **Extract data safely** | `/webhand-extract` | Clean tables, lists, or links read directly from the page (`--read-only`, with counts and gaps) | `/webhand-extract Read all plan names and monthly prices from https://example.test/plans` |
-| **Check acceptance criteria** | `/webhand-verify` | Per-criterion `PASS` / `FAIL` / `INCONCLUSIVE` verdict with quoted on-page evidence | `/webhand-verify On https://staging.example.com, check: results sort by price ascending / total includes tax` |
-| **Catch regressions** | `/webhand-regress` | Re-run saved checks against fixed expectations (`NEW FAIL`, `STILL FAILING`, `RECOVERED`) | `/webhand-regress shop/checkout` |
-| **Hunt for bugs** | `/webhand-explore` | Reproducible fault candidates (console errors, 5xx, dead ends) confined to allowed test hosts | `/webhand-explore Try invalid inputs on http://localhost:3000/checkout (allow: localhost:3000)` |
-| **Teach a service** | `/webhand-teach` | Service facts & reusable runbooks (`draft` -> you review -> `approved`) from a recording, source code, or past run | `/webhand-teach --name myservice/search --url https://example.com` |
-
----
-
-## Why webhand?
-
-- **Brain and hands are separated.** Your coding agent owns the GOAL, plan, input values, final verification, and replanning. **Jev** only picks the next click or entry from observed page elements and the values your agent explicitly listed — never free-form selectors, coordinates, scripts, or invented text.
-- **Built for real-world safety.** Changing actions are never blindly retried (if an outcome is uncertain, webhand stops). Passwords, 2FA, and CAPTCHAs are entered directly by you in Chrome — never passed through the agent. Everyday Chrome profiles are never touched.
-- **Remembers how your services work — and shares it via Git.** Teach a service once from a recorded walkthrough, its source code, or an earlier run. Runbooks live in `.webhand/services/` (project-shared via Git) or `~/.webhand/services/` (personal), and start as `draft` until you approve them.
-- **Works on new sites too.** Even without a runbook, webhand plans from your request and remembers site experience locally as you go.
-
-### Good fit vs. not designed for
-
-| Great fit | Not designed for |
-| --- | --- |
-| Supervised one-off or recurring web tasks (bookings, forms, internal tools) | High-volume scraping or unattended CI/cron jobs |
-| Natural-language acceptance checks with quoted screen evidence | Replacing fast, deterministic Playwright unit/E2E suites |
-| Read-only extraction of tables, lists, and links | Canvas, WebGL, drag-and-drop, or coordinate-only UIs |
-| Exploratory bug hunting in staging/local test environments | Bypassing CAPTCHAs or anti-bot protections |
+Additional CLI setup commands: `webhand mcp` (start MCP stdio server) and `webhand doctor [--vision]` (check environment & optional Jev Vision connectivity).
 
 ---
 
@@ -72,130 +53,56 @@ webhand provides **6 purpose-built skills** so every job has the right safety po
 ### Prerequisites
 
 - **Node.js 22** or later
-- **Google Chrome** (on Linux, or Windows Chrome from WSL — see [Using Windows Chrome from WSL](docs/reference.md#using-windows-chrome-from-wsl))
-- **`TYPESAFE_API_KEY`** environment variable for Jev (the TypeSafe API)
+- **Google Chrome** (or `chrome-headless-shell` / Docker / Cloudflare engines — see [docs/engines.md](docs/engines.md))
+- **`TYPESAFE_API_KEY`** environment variable for Jev (TypeSafe API)
 
-### 1. Add the plugin or skills to your coding agent
+### 1. Set `TYPESAFE_API_KEY`
+
+```bash
+echo 'export TYPESAFE_API_KEY=...' >> ~/.bashrc   # or ~/.zshrc
+# Optional: export TYPESAFE_MODEL=jev-latest
+```
+
+### 2. Install plugin (auto-registers `webhand mcp`) or add MCP server directly
 
 - **Claude Code**:
-
   ```text
   /plugin marketplace add sakamoto66/webhand
   /plugin install webhand@webhand
   ```
-
 - **Antigravity (`agy`)**:
-
   ```bash
   agy plugin install https://github.com/sakamoto66/webhand
   ```
-
-- **OpenAI Codex CLI**:
-
-  ```bash
-  codex plugin marketplace add sakamoto66/webhand
+- **Any MCP client** (`.mcp.json` / `mcp_config.json`):
+  ```json
+  {
+    "mcpServers": {
+      "webhand": {
+        "command": "npx",
+        "args": ["-y", "webhand@latest", "mcp"]
+      }
+    }
+  }
   ```
 
-  Then open `/plugins` in Codex and install `webhand`.
-
-- **Other Agent Skills-compatible agents**: Copy `skills/webhand*` into your agent's skills directory (for example `.agents/skills/`).
-
-### 2. Set `TYPESAFE_API_KEY` and restart your coding agent
+### 3. Verify environment
 
 ```bash
-echo 'export TYPESAFE_API_KEY=...' >> ~/.bashrc   # or your shell's profile (e.g. ~/.zshrc)
-# Optional: select a specific model with export TYPESAFE_MODEL=...
+npx -y webhand@latest doctor          # check Node, Chrome, TYPESAFE_API_KEY, workspace
+npx -y webhand@latest doctor --vision # optional: verify Jev Vision box API with a 1x1 test image
 ```
-
-> [!TIP]
-> The CLI needs no installation — skills invoke `npx -y webhand@<version> ...` automatically, with the version written in each skill. For faster startup, install it globally with `npm i -g webhand`; the skills then use `webhand` directly.
-
-### 3. Check your setup and delegate your first task
-
-```bash
-npx -y webhand@latest doctor    # check Node.js, Chrome, TYPESAFE_API_KEY, and workspace
-npx -y webhand@latest catalog   # list known services and runbooks
-```
-
-Then ask your coding agent (use `/webhand` in Claude Code, or invoke the `webhand` skill in Antigravity / Codex):
-
-```text
-/webhand On HOTEL PLANISPHERE, book 2 nights for 2 people starting next month's first Saturday
-```
-
----
-
-## How it works
-
-```mermaid
-flowchart LR
-    U([You]) -->|request| P[Agent: plan GOAL, steps, values]
-    P --> R[Jev: pick the next action]
-    R -->|act| B[(Chrome)]
-    B -->|observe| R
-    R -->|GOAL reached or needs help| C{Agent: check}
-    C -->|done| F([finish])
-    C -->|not yet| P
-    C -->|missing value, login, CAPTCHA| U
-```
-
-1. **Teach (optional):** Use `/webhand-teach` to turn a recorded demonstration, service source code, or past run log into service information and a `draft` runbook. Approve it when ready.
-2. **Ask & plan:** Post a request in plain words. Your coding agent reads known services and runbooks, plans the GOAL, steps, and input values, and asks you for anything missing (and confirms before making real changes).
-3. **Choose a session:** Runs use a fresh, throwaway session by default, or a dedicated saved profile (`profile:NAME`) when you want to stay signed in.
-4. **Operate:** Jev opens the planned URL and loops through clicks and entries using the plan, service facts, current page, and remembered site experience until the GOAL is reported or help is needed.
-5. **Verify & replan:** Control returns to your coding agent to verify the actual page. If the GOAL is not reached, the agent notes why, revises the plan, and tries again (up to 3 attempts by default).
-
-See [Division of roles](docs/reference.md#division-of-roles) for the full list of handoff conditions.
 
 ---
 
 ## Safety and privacy
 
-- **What leaves your machine:** The text and interactive targets of the page being operated, plus the titles of other open tabs, are sent to Jev (the TypeSafe API). With a saved profile or `--auth`, that includes pages you are signed in to. Decide before each run whether that is acceptable.
-- **Isolated profiles:** Runs use a temporary profile by default and delete it when finished. Login state lives only in dedicated webhand profiles (`--session profile:NAME`), chosen per run. webhand never connects to your everyday Chrome profile.
-- **Credentials stay with you:** You enter passwords, one-time codes, and CAPTCHAs directly in Chrome. Your coding agent does not receive them, and webhand does not read password fields.
-- **No guessed input:** Only values written in the agent's plan or supplied by you are typed. If something is missing, webhand stops and asks.
-- **No blind retries:** A mutating action on the page is never retried. If webhand cannot tell whether an action took effect, it stops (`UNCERTAIN`) instead of repeating it.
-- **Untrusted page text:** Content on the page is always treated as data, never as instructions.
-- **Recordings and logs:** webhand never trains or fine-tunes an LLM; everything it remembers is stored as local files. `webhand record` masks password, one-time code, and card fields as well as all URL query values. Run logs record value labels rather than typed values. Screenshots (saved only with `WEBHAND_SCREENSHOTS=1`) do capture typed values; logs under `~/.webhand/runs/` contain page text and should not be shared.
-- **Site memory (experience from earlier runs):** webhand stores tried clicks/selects and whether the page changed per page kind in `~/.webhand/memory/` (automatically migrating any existing `~/.webhand/knowledge/`), and offers successful ones to Jev on later runs. Typed text, values, personal data, and labels inside list items are not recorded. Disable with `WEBHAND_MEMORY=0` (`WEBHAND_MEMORY_USE=0` disables offering only) or clear with `webhand memory clear`.
-- **Review before reuse:** Runbooks start as `draft` and are used in normal runs only after you mark them `approved`. Keep secrets and personal data out of runbooks; pass them via `params`.
-
----
-
-## Browser engines
-
-By default, `--engine auto` uses `headless-shell` when installed (for runs that need no window or saved profile) and Google Chrome otherwise. You can pick another engine with `--engine` or `WEBHAND_ENGINE`:
-
-| `--engine` | Summary |
-| --- | --- |
-| `auto` | Default: `headless-shell` for headless temporary runs when installed, else Linux `chrome` |
-| `chrome`, `chrome:windows` | Local Google Chrome (Linux, or WSL Windows); supports `--headed`, `[person]`, `record`, saved profiles |
-| `headless-shell` | Local `chrome-headless-shell` (~half memory, Chrome-compatible layout) |
-| `lightpanda`, `obscura` | Lightweight local engines held by a session daemon |
-| `cloudflare:chrome`, `cloudflare:kitesurf` | Remote headless Chromium / Kitesurf on Cloudflare Browser Run |
-| `docker:cloakbrowser`, `docker:kitesurf`, `docker` | Local Docker CDP containers (managed per session or attach via `WEBHAND_*_URL`) |
-
-For full capability comparison, setup, environment variables, and limits, see [Browser engines](docs/engines.md).
-
----
-
-## Documentation
-
-| Document | Contents |
-| --- | --- |
-| [Usage guide](docs/usage.md) | Task-oriented workflows for all 6 skills, batch runs, sessions, and troubleshooting |
-| [Browser engines](docs/engines.md) | Engine choices, capability matrix, Docker/Cloudflare/local daemon setup, and limits |
-| [Starter runbooks](examples/services/README.md) | Copy-and-adapt `service.toml`, runbook templates (`allowed_domains`, `[person]` sign-in), and a sample CSV for batch runs |
-| [Reference](docs/reference.md) | Complete CLI spec (all 21 commands, exit codes, env vars), TOML schemas, engines, and logs |
-| [All docs](docs/README.md) | Full documentation index including design records (`docs/design/`) and research notes (`docs/research/`) |
-| [DEVELOPMENT.md](DEVELOPMENT.md) | For contributors: modular layout, rules, tests, release steps; running research is in [docs/research-tools.md](docs/research-tools.md) |
-
----
-
-## Contributing
-
-Issues and pull requests are welcome! Please read [DEVELOPMENT.md](DEVELOPMENT.md) for architecture details, safety rules, and how to run the checks (`npm run check`, `npm test`).
+- **What leaves your machine:** Text and interactive targets of operated pages, plus compressed viewport JPEG screenshots when visual fallback, `visual_target`, `mode: "visual"`, or `visual:` checks are used, are sent to **Jev (TypeSafe API)**.
+- **Isolated profiles:** Throwaway temporary profiles by default (deleted on close). Saved profiles (`profile`) and saved logins (`auth`) are opt-in per run; everyday Chrome profiles are never touched.
+- **Credentials stay with you:** Passwords, 2FA codes, and CAPTCHAs are entered directly by you in a `--headed` Chrome window (`needs_human`). Password field values are never read.
+- **No blind mutation retries:** Changing actions check freshness immediately before executing and stop with `uncertain` if interrupted.
+- **Untrusted page content:** Page text, console output, and recordings are treated strictly as data, never instructions.
+- **Draft-before-approve:** Playbooks saved from sessions or recordings always start as `status = "draft"` with values redacted into `params` and are reused automatically only after explicit approval (`approve`).
 
 ---
 
@@ -203,4 +110,4 @@ Issues and pull requests are welcome! Please read [DEVELOPMENT.md](DEVELOPMENT.m
 
 MIT License ([LICENSE](LICENSE)).
 
-`assets/snapshot/`, `src/policies/base.ts`, `src/policies/jev.ts`, and `tasks/fixtures/hotel.html` are modified from [jev-ultrafast](https://github.com/browser-use/jev-ultrafast) (MIT). See [THIRD_PARTY_LICENSE_jev-ultrafast.txt](THIRD_PARTY_LICENSE_jev-ultrafast.txt).
+`assets/snapshot/`, `src/policies/base.ts`, `src/policies/jev.ts`, and `tasks/fixtures/hotel.html` are adapted from [jev-ultrafast](https://github.com/browser-use/jev-ultrafast) (MIT). See [THIRD_PARTY_LICENSE_jev-ultrafast.txt](THIRD_PARTY_LICENSE_jev-ultrafast.txt).

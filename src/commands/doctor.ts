@@ -1,19 +1,26 @@
-/** Read-only environment diagnostic command (`webhand doctor`). Checks prerequisites without calling paid APIs or printing secrets. */
+/**
+ * Read-only environment diagnostic command (`webhand doctor`).
+ * Checks Node, Chrome, TYPESAFE_API_KEY, playbooks, and site memory without calling paid APIs unless `--vision` is passed.
+ */
 
 import type { Args } from "../args.ts";
 import { packageVersion } from "../core/fs.ts";
 import { checkWindowsChrome, probes as chromeProbes, listProfiles } from "../engines/chrome.ts";
 import { shellProbe } from "../engines/headless-shell.ts";
 import { which } from "../engines/process.ts";
+import { JevPolicy } from "../policies/jev.ts";
 import * as auth from "../storage/auth.ts";
-import * as checkfile from "../storage/checkfile.ts";
-import * as runbook from "../storage/runbook/index.ts";
+import { SiteMemory } from "../storage/memory.ts";
+import { listPlaybooks } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
-import { FAILED, OK, print } from "./context.ts";
+import { deps, FAILED, OK, print } from "./context.ts";
 import { chromeEngineOption } from "./options.ts";
 import type { CommandDef } from "./types.ts";
 
 const MIN_NODE_MAJOR = 22;
+/** Valid 1x1 white JPEG for opt-in `--vision` connectivity probe. */
+const TINY_JPEG_BASE64 =
+  "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=";
 
 type DoctorStatus = "OK" | "WARN" | "FAIL" | "INFO";
 
@@ -118,94 +125,88 @@ function checkHeadlessShell(): DoctorCheck {
 }
 
 function checkWorkspace(resolvedChrome: string | null): DoctorCheck {
-  const services = runbook.catalog();
-  const procedures = services.flatMap((entry) => entry.procedures);
-  const approved = procedures.filter((p) => p.status === "approved").length;
-  const draft = procedures.length - approved;
-
-  const checks = checkfile.catalog();
-  const unusableChecks = checks.filter((entry) => !entry.file);
-
-  let profiles = 0;
-  if (resolvedChrome) {
-    try {
-      profiles = listProfiles(resolvedChrome).length;
-    } catch {
-      profiles = 0;
-    }
-  }
+  const playbooks = listPlaybooks();
+  const approved = playbooks.filter((p) => p.status === "approved").length;
+  const draft = playbooks.length - approved;
+  const memoryHosts = new SiteMemory().hosts().length;
+  const profiles = resolvedChrome ? listProfiles(resolvedChrome).length : 0;
   const logins = auth.names().length;
-  const active = session.active().length;
+  const sessions = session.active().length;
+  const detail = [
+    `${playbooks.length} playbook(s) (${approved} approved, ${draft} draft)`,
+    `${memoryHosts} remembered site(s)`,
+    `${profiles} saved profile(s)`,
+    `${logins} saved login(s)`,
+    `${sessions} active session(s)`,
+  ].join(", ");
+  return { name: "workspace", status: "OK", detail };
+}
 
-  const runbookPart =
-    procedures.length > 0 ? `${procedures.length} runbooks (${approved} approved, ${draft} draft)` : "0 runbooks";
-  const parts = [
-    `${services.length} services`,
-    runbookPart,
-    `${profiles} profiles`,
-    `${logins} logins`,
-    `${active} active sessions`,
-  ];
-
-  if (unusableChecks.length > 0) {
-    const names = unusableChecks.map((entry) => entry.name).join(", ");
+async function checkVision(): Promise<DoctorCheck> {
+  const policy = deps.policy();
+  try {
+    if (!policy.locateBox) {
+      return { name: "jev_vision", status: "FAIL", detail: "policy does not implement locateBox" };
+    }
+    const res = await policy.locateBox(TINY_JPEG_BASE64, "Check whether a blank white square is visible");
     return {
-      name: "workspace",
-      status: "WARN",
-      detail: `${parts.join(", ")}; ${unusableChecks.length} unusable check file(s): ${names}`,
-      fix: "Run `webhand catalog` to inspect check file errors.",
+      name: "jev_vision",
+      status: "OK",
+      detail: `vision API responded (model: ${String(policy.config().chooser ?? "jev")}, visible=${res.visible.toFixed(2)})`,
     };
-  }
-  return { name: "workspace", status: "OK", detail: parts.join(", ") };
-}
-
-function runDoctor(engine: string): DoctorReport {
-  const node = checkNode();
-  const apiKey = checkApiKey();
-  const { check: chrome, resolved } = checkChrome(engine);
-  const shell = checkHeadlessShell();
-  const ws = checkWorkspace(resolved);
-  const checks = [node, apiKey, chrome, shell, ws];
-  const ready = checks.every((item) => item.status !== "FAIL");
-  return { version: packageVersion(), ready, checks };
-}
-
-function formatReport(report: DoctorReport): void {
-  print(`webhand doctor (v${report.version})`);
-  const nameWidth = Math.max(...report.checks.map((item) => item.name.length));
-  for (const item of report.checks) {
-    const tag = `[${item.status}]`.padEnd(6);
-    print(`${tag} ${item.name.padEnd(nameWidth)}  ${item.detail}`);
-    if (item.fix) print(`       fix: ${item.fix}`);
-  }
-  print();
-  if (report.ready) {
-    print("READY: environment looks good. Try: webhand catalog");
-  } else {
-    const failures = report.checks.filter((item) => item.status === "FAIL").length;
-    print(`NOT READY: ${failures} check(s) failed. Fix the [FAIL] item(s) above and re-run webhand doctor.`);
+  } catch (error) {
+    return {
+      name: "jev_vision",
+      status: "FAIL",
+      detail: error instanceof Error ? error.message : String(error),
+      fix: "Verify TYPESAFE_API_KEY and a vision-capable model (e.g. TYPESAFE_MODEL=jev-latest or jev-1.14.0).",
+    };
+  } finally {
+    if (policy instanceof JevPolicy) await policy.close();
+    else await policy.close?.();
   }
 }
 
-async function commandDoctor(args: Args): Promise<number> {
-  const report = runDoctor(args.engine);
-  if (args.json) {
-    print(JSON.stringify(report, null, 2));
-  } else {
-    formatReport(report);
-  }
-  return report.ready ? OK : FAILED;
+async function runDoctor(engine = "chrome", vision = false): Promise<DoctorReport> {
+  const chrome = checkChrome(engine);
+  const checks: DoctorCheck[] = [
+    checkNode(),
+    chrome.check,
+    checkHeadlessShell(),
+    checkApiKey(),
+    checkWorkspace(chrome.resolved),
+  ];
+  if (vision) checks.push(await checkVision());
+  return {
+    version: packageVersion(),
+    ready: checks.every((c) => c.status !== "FAIL"),
+    checks,
+  };
 }
 
 export const doctorCommand: CommandDef = {
   name: "doctor",
   session: "none",
   spec: () => ({
-    help: "Check Node.js, Chrome, TYPESAFE_API_KEY, and local workspace readiness",
+    help: "Check Node.js, Chrome, TYPESAFE_API_KEY, playbooks, and optional Jev Vision (--vision)",
     options: [
       chromeEngineOption(),
-      { name: "json", type: "boolean", default: false, help: "Print the report as JSON" },
+      { name: "vision", type: "boolean", default: false, help: "Send a 1x1 test image to verify Jev Vision box API" },
+      { name: "json", type: "boolean", default: false, help: "Output diagnostics as JSON" },
     ],
   }),
-  run: commandDoctor,
+  async run(args: Args) {
+    const report = await runDoctor(args.engine ?? "chrome", Boolean(args.vision));
+    if (args.json) {
+      print(JSON.stringify(report, null, 2));
+    } else {
+      print(`webhand ${report.version} doctor`);
+      for (const c of report.checks) {
+        print(`  [${c.status.padEnd(4)}] ${c.name}: ${c.detail}`);
+        if (c.fix) print(`         fix: ${c.fix}`);
+      }
+      print(report.ready ? "READY" : "NOT READY");
+    }
+    return report.ready ? OK : FAILED;
+  },
 };

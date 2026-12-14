@@ -15,17 +15,8 @@ import {
 } from "../core/types.ts";
 import type { SiteMemory } from "../storage/memory.ts";
 import { Attempt } from "./attempt.ts";
-import {
-  captureScreenshot,
-  checkPage,
-  execute,
-  intoView,
-  noteDropped,
-  noteNotVisible,
-  noteRefused,
-  type OnChange,
-} from "./execute.ts";
-import { actionsIn, executed, looping, missingValue, stopReason, unseenParts } from "./guards.ts";
+import { checkPage, execute, intoView, noteDropped, noteNotVisible, noteRefused, type OnChange } from "./execute.ts";
+import { executed, missingValue, stopReason } from "./guards.ts";
 import {
   type Actor,
   type AgentResult,
@@ -47,30 +38,26 @@ import { type ReadOnly, refusal } from "./readonly.ts";
 import { Recovery } from "./recovery.ts";
 import { NoEffectClicks } from "./repeat.ts";
 import { SelfVerify } from "./self-verify.ts";
+import { VisionFallback } from "./vision-fallback.ts";
 
 export {
   type Actor,
   type AgentResult,
   ATTEMPT_BUDGET,
-  actionsIn,
   BLOCKED,
   Budget,
   CHECKED_OUTCOMES,
-  captureScreenshot,
   checkPage,
   ESCALATE,
   execute,
   executed,
   GOAL_REPORTED,
   JEV_FAILED,
-  looping,
   NEEDS_HUMAN,
   NEEDS_VALUE,
   READ_ONLY,
-  REPEATED_CLICK,
   STUCK,
   UNCERTAIN,
-  unseenParts,
 };
 
 const TERMINAL_OUTCOMES: Record<string, string> = {
@@ -96,6 +83,7 @@ interface Loop {
   recovery: Recovery;
   selfVerify: SelfVerify;
   noEffect: NoEffectClicks;
+  vision: VisionFallback;
   options: RunOptions;
 }
 
@@ -119,12 +107,21 @@ export async function runAgent(
     recovery: new Recovery(run),
     selfVerify: new SelfVerify(run),
     noEffect: new NoEffectClicks(),
+    vision: new VisionFallback(),
     options,
   };
 
   while (true) {
     const stop = stopReason(history, run.page, run.number, budget, run.decisions);
     if (stop) {
+      if (stop[0] === STUCK && loop.vision.canTry(run)) {
+        const visual = await loop.vision.tryLocateAndAct(run, {
+          readOnly: options.readOnly,
+          memory: options.memory,
+        });
+        if (visual.result) return visual.result;
+        if (visual.handled) continue;
+      }
       const stopped = await loop.recovery.stopOrRecover(...stop);
       if (stopped) return stopped;
       continue;
@@ -156,12 +153,25 @@ async function step(loop: Loop): Promise<AgentResult | null> {
   run.decisions += 1;
   options.onDecision?.(run.decisions);
   const known = options.memory?.hints(run.page.url) ?? [];
+  const lessons = options.memory?.lessons(run.page.url) ?? [];
   if (known.length) recorder.event("known_offered", { attempt, count: known.length });
-  const shown = known.length ? { ...run.page, known } : run.page;
+  const shown =
+    known.length || lessons.length
+      ? { ...run.page, ...(known.length ? { known } : {}), ...(lessons.length ? { lessons } : {}) }
+      : run.page;
   const decision = await run.policy.choose(shown, run.activePlan(), history);
   run.decision = decision;
   run.flushCalls();
   if (decision.operation === "NOT_VISIBLE") {
+    if (loop.vision.canTry(run)) {
+      const visual = await loop.vision.tryLocateAndAct(run, {
+        readOnly: options.readOnly,
+        memory: options.memory,
+        wanted: decision.wanted,
+      });
+      if (visual.result) return visual.result;
+      if (visual.handled) return null;
+    }
     await noteNotVisible(browser, recorder, history, run.page, decision, attempt);
     run.page = await browser.observe();
     run.onChange(run.page);

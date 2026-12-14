@@ -29,7 +29,7 @@ export interface Finding {
 const HOST = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d+)?$/;
 
 /** Validates a list of hosts (no scheme, path, or wildcard), lower-cased and deduplicated. */
-export function parseHostList(values: string[], label: string): string[] {
+function parseHostList(values: string[], label: string): string[] {
   const hosts = values.map((value) => value.trim().toLowerCase());
   for (const host of hosts) {
     if (!HOST.test(host)) {

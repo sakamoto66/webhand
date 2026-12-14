@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="docs/media/icon.png" alt="webhand アイコン" width="132" />
+  <img src="docs/media/icon.png" alt="webhand icon" width="132" />
   <h1>webhand</h1>
-  <p><strong>コーディングエージェントに話しかけるだけで、あなたの代わりに Web 上の作業・確認・情報収集を安全に片付けるツール。</strong></p>
+  <p><strong>Claude in Chrome の使いやすさ × Jev（DOM + Vision）による省トークンブラウザ MCP サーバー＆CLI</strong></p>
   <p>
     <a href="README.md">English</a> | 日本語
   </p>
@@ -12,195 +12,54 @@
   </p>
 </div>
 
-**webhand** は、**Claude Code**・**Antigravity**・**OpenAI Codex CLI** などのコーディングエージェント（Agent Skills 対応ツール）で動くプラグイン／スキル群です。予約やフォーム入力、一覧データの取得、リリース前の受け入れ確認まで、普段ブラウザで行っている作業を言葉で頼むだけで、エージェントが計画・確認し、**Jev** がサービス情報・手順書・過去の経験をもとにブラウザを操作して片付けます。
+**webhand v2** は、コーディングエージェント（**Claude Code**・**Antigravity**・**OpenAI Codex CLI** ほか MCP クライアント）から分離 Chrome ブラウザを操作するための **7 つのコンパクトな MCP ツール**（および 1 対 1 の **9 コマンド CLI**）を提供します。
+
+1 クリックごとに高価なホスト LLM がスクリーンショットや巨大な A11y ツリーを読んで往復したり、巨大なスキル文書を読み込んだりする代わりに、**複数ステップの操作と視覚認識を Jev（TypeSafe System One + Vision `box`/`noul`）へ委譲**し、ホスト LLM は目的・入力値・最終判断だけに集中することでトークン消費を大幅に抑えます。
 
 > [!NOTE]
-> **外部に送られる情報について:** webhand が操作するページの本文・操作対象（および他に開いているタブのタイトル）は **Jev（TypeSafe の API）** に送られます。保存プロファイルや `--auth` を使う場合は、ログイン済みのページも含みます。詳しくは[安全とプライバシー](#安全とプライバシー)を確認してください。
+> **外部送信されるデータ:** webhand が操作するページのテキスト・要素情報、および視覚フォールバック／視覚質問／視覚検証時の viewport JPEG 画像は **Jev（TypeSafe API）** に送信されます（`profile` や `auth` でログイン済みのページも含みます）。
 
 ---
 
-## こんなふうに動きます
+## webhand v2 の特徴
 
-いつものコーディングエージェントの画面から、自然な言葉で頼むだけです（テストスクリプトを書く必要はありません）：
-
-![webhand デモ動画: 言葉で頼む → 計画を承認 → Jev が観測済み要素だけで Chrome を操作 → エージェントが完了画面を検証して報告](docs/media/demo.gif)
-
-<details>
-<summary>4 ステップの静止画図解で見る</summary>
-
-![webhand の動作フロー: 1.言葉で頼む 2.変更前に計画と入力値を確認 3.Jevが観測済み要素だけで操作 4.完了画面を確かめて報告](docs/media/flow-ja.png)
-
-</details>
+- **Claude in Chrome の操作感 × 圧倒的な省トークン**: 巨大な 6 スキルや 21 コマンドを廃止し、型安全な **7 つの MCP ツール** と ~250 トークンの最小 `instructions` に集約。単純なタスクは `browser_do(..., close: true)` の **1 ターン** で完結します。
+- **ハイブリッド DOM + Jev Vision（`box` / `noul`）**: 通常操作は軽量 DOM で高速・低コストに実行し、DOM で見えない要素（Canvas・アイコンボタン・ラベルなし入力欄）や視覚検証（`visual:` / `mode: "visual"` / `visual_target`）だけ Jev の画像認識を使用。**ホスト LLM へ画像は送信しないため画像トークンは 0** です。
+- **2 層の過去経験（ホストトークン 0 で自動活用）**:
+  1. **Site Memory v2**（`~/.webhand/memory/<host>.json`）: 成功遷移・非 PII レッスン・視覚ランドマークを自動学習し、Jev にだけ自動注入。
+  2. **Playbooks**（プロジェクト共有 `.webhand/playbooks/<id>.toml` / 個人用 `~/.webhand/playbooks/`）: Claude in Chrome の `shortcuts` 風の軽量手順書。ドメイン・目的から自動マッチし、組み込み `checks` で回帰差分（`NEW FAIL` / `RECOVERED`）も追跡。
+- **コードで担保する安全性**: 既定は使い捨て分離プロファイル。`draft` Playbook は承認まで通常実行拒否、`mode: "read_only"`・`allow_domains`・鮮度確認・`uncertain` リトライ禁止・人手ログイン（`needs_human`）をランタイムで強制します。
 
 ---
 
-## 頼める 6 つの仕事
+## 7 つの MCP ツール（と対応 CLI）
 
-webhand は目的に合わせた **6 つのスキル** を備えており、仕事ごとに適切な安全設計と成果物の形式で返します：
+| MCP ツール | CLI コマンド | 用途 |
+| --- | --- | --- |
+| `browser_do` | `webhand do` | Jev による目的単位の自律実行（セッション自動起動・Playbook/記憶自動適用・DOM+Vision フォールバック・`close: true` ワンショット対応）。 |
+| `browser_read` | `webhand read` | `summary`、キーワード絞込 `elements`（`query`）、決定的 DOM 抽出 `extract`、`drilldown`、Jev `visual` Q&A。 |
+| `browser_act` | `webhand act` | 単発の DOM または `visual_target` 操作（`navigate` / `click` / `fill` / `select` / `scroll` / `press` / `wait` / `upload` / `tab`、`resume: true` 対応）。 |
+| `browser_verify` | `webhand verify` | 決定的 DOM 検証（`text:` 等）＋ Jev Vision 検証（`visual:`）＋ Playbook 回帰差分。 |
+| `browser_inspect` | `webhand inspect` | `tabs` 操作、`console` ログ/エラー、`network` 失敗/5xx、`findings`、`downloads`。 |
+| `browser_playbook` | `webhand playbook` | `list` / `get` / `save`（セッションから値マスク済み draft 自動生成）/ `approve` / `record` / `memory`（CLI は `run <id> --input rows.csv` 一括実行対応）。 |
+| `browser_session` | `webhand session` | `close` / `list` / `profile_*` / `auth_*`。 |
 
-| 頼みたい仕事 | スキル | 返ってくる成果物 | 頼み方の例 |
-| --- | --- | --- | --- |
-| **作業を済ませる** | `/webhand` | 予約・申請・管理画面入力（CSV / JSON の複数行バッチ実行にも対応）と、確認済みの最終画面 | `/webhand HOTEL PLANISPHERE で来月の土曜から2泊、2名で予約して` |
-| **データを安全に集める** | `/webhand-extract` | ページ原文そのままの表・一覧・リンク（`--read-only`、件数と読めなかった部分つき） | `/webhand-extract https://example.test/plans から全プランのプラン名と月額を取って` |
-| **受け入れ条件を確かめる** | `/webhand-verify` | 条件ごとの `PASS` / `FAIL` / `INCONCLUSIVE` 判定と画面文言の引用証拠 | `/webhand-verify https://staging.example.com で次を確認して: 価格の昇順で並ぶ / 合計に税が含まれる` |
-| **壊れていないか見直す** | `/webhand-regress` | 保存した確認の固定期待値による再実行結果（`NEW FAIL` / `STILL FAILING` / `RECOVERED`） | `/webhand-regress shop/checkout` |
-| **テスト環境で不具合を探す** | `/webhand-explore` | 再現手順つきの異常候補（コンソールエラー・5xx・行き止まり）。許可ホスト外は遮断 | `/webhand-explore http://localhost:3000 の決済フォームに異常な入力を試して（許可ホスト: localhost:3000）` |
-| **サービスの使い方を教える** | `/webhand-teach` | 人の操作の記録・ソースコード・過去ログから作るサービス情報と手順書（`draft` -> 承認） | `/webhand-teach --name myservice/search --url https://example.com` |
-
----
-
-## なぜ webhand なのか
-
-- **「頭脳」と「手」を分けて確実に動かす。** GOAL の計画、入力値の決定、最終確認、計画の見直しはコーディングエージェントが担い、**Jev** は観測済みの要素番号とエージェントが明示した入力値から選ぶだけ。勝手なセレクタ・座標・コード・推測文は出力させません。
-- **実務の作業を任せられる安全ガードレール。** 変更操作はやみくもに再試行せず、結果が不確かなら即停止します。パスワード・2FA・CAPTCHA はユーザーが Chrome に直接入力し、エージェントには渡しません。普段使いの Chrome プロファイルにも一切接続しません。
-- **使い方を覚えて、チームで資産化できる。** 一度教えたサービス情報と手順書は `.webhand/services/`（プロジェクトで Git 共有）や `~/.webhand/services/`（個人用）に保存されます。下書き（`draft`）はユーザーが承認（`approved`）するまで通常実行に使いません。
-- **初めてのサイトでもそのまま使える。** 手順書がないサイトでも依頼内容から計画して操作し、よく使うサービスから少しずつ覚えさせていけます。
-
-### 得意なこと・あえてやらないこと
-
-| 得意なこと | あえてやらないこと（設計外） |
-| --- | --- |
-| 人が見守りながら任せる単発〜準定型の Web 作業（予約・申請・社内ツール） | 大量スクレイピングや、完全無人の CI / cron 定期実行 |
-| 自然言語の受け入れ条件を画面引用つきで確かめる QA 作業 | 高速・決定的な Playwright テストの置き換え |
-| 変更操作を遮断した読み取り専用のデータ抽出（表・一覧・リンク） | Canvas・WebGL・ドラッグ操作など座標前提の UI |
-| ステージング／ローカル環境での探索的な不具合チェック | CAPTCHA やボット対策の回避 |
+セットアップ・起動用コマンド: `webhand mcp`（MCP stdio サーバー起動）、`webhand doctor [--vision]`（環境・Vision 疎通診断）。
 
 ---
 
 ## クイックスタート
 
-### 前提条件
-
-- **Node.js 22** 以上
-- **Google Chrome**（Linux、または WSL から Windows 側。[WSL で Windows 側の Chrome を使う](docs/reference.ja.md#wsl-で-windows-側の-chrome-を使う)を参照）
-- Jev（TypeSafe の API）の環境変数 **`TYPESAFE_API_KEY`**
-
-### 1. コーディングエージェントにプラグインまたはスキルを入れる
-
-- **Claude Code**:
-
-  ```text
-  /plugin marketplace add sakamoto66/webhand
-  /plugin install webhand@webhand
-  ```
-
-- **Antigravity (`agy`)**:
-
-  ```bash
-  agy plugin install https://github.com/sakamoto66/webhand
-  ```
-
-- **OpenAI Codex CLI**:
-
-  ```bash
-  codex plugin marketplace add sakamoto66/webhand
-  ```
-
-  続けて Codex 内で `/plugins` を開き、`webhand` をインストールします。
-
-- **その他の Agent Skills 対応エージェント**: `skills/webhand*` を各エージェントのスキルディレクトリ（`.agents/skills/` など）に配置します。
-
-### 2. `TYPESAFE_API_KEY` を設定してエージェントを再起動する
-
 ```bash
-echo 'export TYPESAFE_API_KEY=...' >> ~/.bashrc   # 使っているシェルの設定ファイルに（~/.zshrc など）
-# 使うモデルを変える場合: export TYPESAFE_MODEL=...
+export TYPESAFE_API_KEY=...
+npx -y webhand@latest doctor
+npx -y webhand@latest doctor --vision   # 任意: 1x1 テスト画像で Jev Vision API を確認
 ```
 
-> [!TIP]
-> CLI 本体のインストールは不要です（スキルが `npx -y webhand@<版> ...` を自動実行します。`<版>` は各スキルに書かれた版です）。毎回の起動を速くしたい場合は `npm i -g webhand` でグローバル導入しておくと、スキルが `webhand` を直接使います。
-
-### 3. 環境を確認して、最初の用事を頼んでみる
-
-```bash
-npx -y webhand@latest doctor    # Node.js・Chrome・TYPESAFE_API_KEY・ワークスペースを一括診断
-npx -y webhand@latest catalog   # 登録済みサービス・手順書の一覧表示
-```
-
-あとはコーディングエージェントから頼むだけです（Claude Code では `/webhand`、Antigravity や Codex では `webhand` スキルを指定して依頼します）：
-
-```text
-/webhand HOTEL PLANISPHERE で来月の土曜から2泊、2名で予約して
-```
+各プラグイン（Claude Code: `/plugin install webhand@webhand`、Antigravity: `agy plugin install https://github.com/sakamoto66/webhand`）を導入すると `.mcp.json` / `mcp_config.json` により `webhand mcp` が自動登録されます。
 
 ---
 
-## しくみ
-
-```mermaid
-flowchart LR
-    U([ユーザー]) -->|依頼| P[エージェント: GOAL・手順・入力値を計画]
-    P --> R[Jev: 次の操作を選ぶ]
-    R -->|操作| B[(Chrome)]
-    B -->|観測| R
-    R -->|GOAL 到達 / 助けが必要| C{エージェント: 確認}
-    C -->|完了| F([finish])
-    C -->|未達| P
-    C -->|入力値の不足・ログイン・CAPTCHA| U
-```
-
-1. **使い方を教える（任意）**: `/webhand-teach` で、人の操作の記録・ソースコード・過去の実行ログからサービス情報と下書き手順書を作ります。確認して承認すると通常実行で使えます。
-2. **頼んで計画する**: 言葉で依頼すると、コーディングエージェントが覚えたサービス情報と手順書から GOAL・手順・入力値を計画します。足りない情報は質問し、実データを変える作業の前には同意を取ります。
-3. **セッションを選ぶ**: 既定は使い捨ての新規プロファイルです。ログイン状態を保ちたいときだけ、webhand 専用の保存プロファイル（`profile:NAME`）を選びます。
-4. **実行する**: 計画した URL を開き、Jev が計画・サービス情報・現在の画面・過去の操作経験をもとに GOAL までクリックと入力を進めます。
-5. **確認と見直し**: 制御がコーディングエージェントに戻り、実際の画面を見て確認します。届かなければ原因を書いて計画を見直し、再挑戦します（既定で最大 3 回）。
-
-制御がエージェントに戻る条件の一覧は[役割分担](docs/reference.ja.md#役割分担)を参照してください。
-
----
-
-## 安全とプライバシー
-
-- **外部に送られるもの**: 操作中のページの文字と操作対象、ほかの開いているタブのタイトルは Jev（TypeSafe の API）に送られます。保存プロファイルや `--auth` を使う場合は、ログインしたページも含みます。実行のたびに、送ってよい画面か判断してください。
-- **プロファイルの分離**: 既定では使い捨てのプロファイルを使い、実行が終わると削除します。ログイン状態は webhand 専用の保存プロファイル（`--session profile:NAME`）にだけ残し、実行ごとにユーザーが選びます。普段使いの Chrome プロファイルには接続しません。
-- **資格情報は人が直接入力**: パスワードや確認コード、CAPTCHA はユーザーが Chrome に直接入力します。コーディングエージェントは受け取らず、webhand は password 欄の値を読みません。
-- **推測で入力しない**: 入力されるのは、エージェントが計画で書いた値と、あなたが渡した値だけです。足りなければ尋ねます。
-- **やみくもに再試行しない**: ページへの変更操作はリトライしません。操作が効いたか分からないときは、繰り返さずに停止（`UNCERTAIN`）します。
-- **ページの本文は信頼しない**: ページの内容はデータとして扱い、指示としては扱いません。
-- **記録とログ**: モデルの再学習や重みの更新は行いません。覚える内容はすべて手元のファイル（手順書やサイトの記憶）として保存します。操作の記録（`webhand record`）では、パスワード、ワンタイムコード、カード番号などの欄と URL のクエリ値をすべて伏せます。実行ログには入力した値ではなく値のラベルを残します。`WEBHAND_SCREENSHOTS=1` のときだけ保存するスクリーンショットには入力した値も写ります。`~/.webhand/runs/` のログとスクリーンショットにはページの文字が残るため、共有しないでください。
-- **操作の経験（サイトの記憶）**: 既定の流れ（v2）は、試したクリックや選択とページが変わったかどうかを、ページの種類ごとにあなたのマシンの `~/.webhand/memory/` に記憶し、`done` で終わった実行の分をあとの実行で Jev に示します（旧 `~/.webhand/knowledge/` がある場合は自動で引き継ぎます）。入力した文、値、個人情報、リスト項目の中のラベルは記録しません。`WEBHAND_MEMORY=0` で止め（`WEBHAND_MEMORY_USE=0` は提示だけを止めます）、`webhand memory clear` で消せます。
-- **使う前に確認**: 手順書は `draft` で作られ、ユーザーが `approved` にするまで通常の実行には使いません。秘密情報や個人情報は手順書に書かず、`params` で渡します。
-
----
-
-## ブラウザエンジン
-
-既定の `--engine auto` は、ウィンドウも保存プロファイルも要らない実行で `headless-shell` が入っていればそれを使い、そうでなければ Google Chrome を使います。`--engine` または `WEBHAND_ENGINE` で他のエンジンも選べます。
-
-| `--engine` | 概要 |
-| --- | --- |
-| `auto` | 既定。窓・保存プロファイル不要で導入済みなら `headless-shell`、それ以外は Linux の `chrome` |
-| `chrome`, `chrome:windows` | ローカルの Google Chrome（Linux / WSL Windows）。`--headed`・`[person]`・`record`・保存プロファイル対応 |
-| `headless-shell` | ローカルの `chrome-headless-shell`（メモリ約半分、Chrome 互換レイアウト） |
-| `lightpanda`, `obscura` | 常駐プロセス経由の軽量ローカルエンジン |
-| `cloudflare:chrome`, `cloudflare:kitesurf` | Cloudflare Browser Run 上のリモート実行（Chromium / Kitesurf） |
-| `docker:cloakbrowser`, `docker:kitesurf`, `docker` | ローカル Docker CDP コンテナ（セッション自動管理、または `WEBHAND_*_URL` 接続） |
-
-各エンジンの比較表、環境変数、制約の詳細は [ブラウザエンジン](docs/engines.ja.md) を参照してください。
-
----
-
-## ドキュメント
-
-| 文書 | 内容 |
-| --- | --- |
-| [利用ガイド](docs/usage.ja.md) | 6 つのスキル・バッチ実行・ログイン選択・つまずき対処の実践ガイド |
-| [ブラウザエンジン](docs/engines.ja.md) | `--engine` の選択肢・機能比較表・Docker / Cloudflare / 常駐エンジンの設定と制約 |
-| [スターター手順書](examples/services/README.md) | コピーして使える `service.toml`（`allowed_domains` 付き）・手順書テンプレート・バッチ用サンプル CSV |
-| [リファレンス](docs/reference.ja.md) | 全 21 CLI コマンド・終了コード・環境変数・TOML 仕様・エンジン・ログの完全リファレンス |
-| [ドキュメント一覧](docs/README.md) | 設計記録（`docs/design/`）・研究記録（`docs/research/`）を含む全体の案内図 |
-| [DEVELOPMENT.ja.md](DEVELOPMENT.ja.md) | 開発に参加する人向け。モジュール構成、規則、テスト、リリース手順。研究の実行は [docs/research-tools.ja.md](docs/research-tools.ja.md) |
-
----
-
-## コントリビューション
-
-Issue や Pull Request を歓迎します！コード構成、安全・実験の規則、チェックの実行方法（`npm run check`、`npm test`）については [DEVELOPMENT.ja.md](DEVELOPMENT.ja.md) をご覧ください。
-
----
-
-## ライセンス・謝辞
+## ライセンス
 
 MIT License（[LICENSE](LICENSE)）。
-
-`assets/snapshot/`、`src/policies/base.ts`、`src/policies/jev.ts`、`tasks/fixtures/hotel.html` は [jev-ultrafast](https://github.com/browser-use/jev-ultrafast)（MIT）を改変したものです。[THIRD_PARTY_LICENSE_jev-ultrafast.txt](THIRD_PARTY_LICENSE_jev-ultrafast.txt) を参照してください。

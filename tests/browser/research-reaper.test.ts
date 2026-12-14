@@ -10,7 +10,7 @@ import { OK } from "../../src/commands/context.ts";
 import * as session from "../../src/storage/session.ts";
 import { file as sessionFile } from "../../src/storage/session-paths.ts";
 import { processAlive, processGone, ROOT, research, tmpPath, watchersOf } from "../helpers.ts";
-import { isolate } from "../jev.ts";
+import { isolate, ScriptedJev } from "../jev.ts";
 
 const IDLE_MS = 3_000;
 let cleanup: () => Promise<void>;
@@ -25,9 +25,10 @@ afterEach(async () => {
 
 async function startWithHar() {
   const har = join(tmpPath(), "network.har");
-  expect((await research("start", "--task", "hotel_filter", "--har", har)).code).toBe(OK);
+  ScriptedJev.moves = [["DONE", null, null]];
+  expect((await research("do", "--task", "hotel_filter", "--har", har)).code).toBe(OK);
   const state = session.load();
-  if (!state) throw new Error("start did not save a session");
+  if (!state) throw new Error("do did not save a session");
   const watchers = watchersOf(sessionFile("session", ".json"));
   expect(watchers).toHaveLength(1);
   return { state, har, watcher: watchers[0] };
@@ -92,11 +93,12 @@ test("the watcher leaves a browser alone while a command holds the session", asy
   expect(processAlive(state.pid)).toBe(false);
 });
 
-test("a query that ends without closing its browser is watched too", async () => {
+test("a do command that ends without closing its browser is watched too", async () => {
   vi.stubEnv("WEBHAND_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
   const url = pathToFileURL(join(ROOT, "tasks", "fixtures", "hotel.html")).href;
-  await expect(research("query", "--goal", "Find a stay", "--url", url)).rejects.toThrow("ran out of moves");
+  ScriptedJev.moves = [];
+  await expect(research("do", "--goal", "Find a stay", "--url", url)).rejects.toThrow("ran out of moves");
   const state = session.load();
-  if (!state) throw new Error("query did not leave a session");
+  if (!state) throw new Error("do did not leave a session");
   await processGone(state.pid);
 });

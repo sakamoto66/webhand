@@ -16,12 +16,15 @@ import {
   type Plan,
   type Policy,
   PolicyError,
+  type VisualClaimVerdict,
+  type VisualLocateResult,
+  type VisualQueryResult,
 } from "../core/types.ts";
 import type { Row } from "../scans/collect.ts";
 import type { Best, Candidate } from "../scans/compare.ts";
 import type { FieldMatch, LabelView, LinkView } from "../scans/drilldown.ts";
 import { fileChoices, modelState, valueChoices } from "./base.ts";
-import { type Fetch, type Json, postJson, validateChoice, validateNoul } from "./jev-client.ts";
+import { type Fetch, type Json, postJson, validateChoice } from "./jev-client.ts";
 import { estimateTokens, FIT_TRIES, fitChoose, OVER_LIMIT, requestSize, SHRINK, TOKEN_BUDGET } from "./jev-fit.ts";
 import { buildRecoveryQuestion, buildVerifyClaims, parseRecovery, parseVerifyClaims } from "./tasks/attempt.ts";
 import { ASK_WHOLE, chooseRequest, parseChoice, viewportSkipReason, visibleOnly } from "./tasks/choose.ts";
@@ -36,8 +39,16 @@ import {
   parseMore,
 } from "./tasks/list.ts";
 import { buildBlockSelect, buildNoulQuestions, parseNouls } from "./tasks/read.ts";
+import {
+  buildLocateBox,
+  buildVisualChecks,
+  buildVisualQuery,
+  parseLocateBox,
+  parseVisualChecks,
+  parseVisualQuery,
+} from "./tasks/vision.ts";
 
-export { type Fetch, validateChoice, validateNoul };
+export { type Fetch, validateChoice };
 
 export class JevPolicy implements Policy {
   name = "jev";
@@ -147,9 +158,43 @@ export class JevPolicy implements Policy {
     return parseNouls(answers, items);
   }
 
+  async locateBox(
+    jpegBase64: string,
+    instruction: string,
+    context: Record<string, unknown> = {},
+  ): Promise<VisualLocateResult> {
+    const { state, assets, questions } = buildLocateBox(jpegBase64, instruction, context);
+    const answers = await this.askWithAssets(state, assets, questions, "vision_box");
+    return parseLocateBox(answers);
+  }
+
+  async askVisual(jpegBase64: string, question: string, choices?: string[]): Promise<VisualQueryResult> {
+    const { state, assets, questions, choiceMap } = buildVisualQuery(jpegBase64, question, choices);
+    const answers = await this.askWithAssets(state, assets, questions, "vision_query");
+    return parseVisualQuery(answers, choiceMap);
+  }
+
+  async verifyVisualClaims(jpegBase64: string, claims: string[]): Promise<Map<string, VisualClaimVerdict>> {
+    if (!claims.length) return new Map();
+    const { state, assets, questions } = buildVisualChecks(jpegBase64, claims);
+    const answers = await this.askWithAssets(state, assets, questions, "vision_verify");
+    return parseVisualChecks(answers, claims);
+  }
+
   /** One request over a state, and its answers. */
   private async ask(state: unknown, questions: Record<string, unknown>, purpose: string): Promise<Json> {
     const body = { model: this.model, state, questions };
+    return (await this.post(body, purpose)).answers ?? {};
+  }
+
+  /** One request with image assets (automatically enables TypeSafe-Danger-Zone-Images header). */
+  private async askWithAssets(
+    state: unknown,
+    assets: Record<string, string>,
+    questions: Record<string, unknown>,
+    purpose: string,
+  ): Promise<Json> {
+    const body = { model: this.model, state, assets, questions };
     return (await this.post(body, purpose)).answers ?? {};
   }
 

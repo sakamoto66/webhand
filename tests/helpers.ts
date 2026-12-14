@@ -42,11 +42,8 @@ export const cli = (...argv: string[]) => capture(main, argv);
 /** Runs the shipped CLI and returns the message it stopped with. */
 export const cliExit = (...argv: string[]) => stopMessage(main, argv);
 
-/** Runs the research wrapper (research/webhand.ts), which adds --task to start and verify() to finish. */
+/** Runs the research wrapper (research/webhand.ts), which adds --task to do and verify() to session close. */
 export const research = (...argv: string[]) => capture(run, argv);
-
-/** Runs the research wrapper and returns the message it stopped with. */
-export const researchExit = (...argv: string[]) => stopMessage(run, argv);
 
 // biome-ignore lint/suspicious/noExplicitAny: log events are untyped JSON.
 export function readEvents(log: string): any[] {

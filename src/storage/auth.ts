@@ -24,7 +24,7 @@ export interface SavedLogin {
 const NAME = /^[\p{L}\p{N}_-]{1,40}$/u;
 
 /** A login name can be a file name. */
-export function checkName(name: string): string {
+function checkName(name: string): string {
   if (!NAME.test(name))
     throw new SessionError(`Expected a login name of letters, digits, - or _ (up to 40), got ${quote(name)}`);
   return name;
@@ -38,7 +38,7 @@ function path(name: string): string {
   return join(folder(), `${checkName(name)}.json`);
 }
 
-export function exists(name: string): boolean {
+function exists(name: string): boolean {
   return existsSync(path(name));
 }
 

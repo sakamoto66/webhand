@@ -77,6 +77,8 @@ const HANDLERS: Record<Method, RpcHandler> = {
   sentRequest: (b) => b.sentRequest(),
   ignoredWindows: (b) => b.ignoredWindows(),
   screenshot: async (b) => (await b.screenshot()).toString("base64"),
+  screenshotJpeg: (b, [quality]) => b.screenshotJpeg(quality),
+  inspectPoint: (b, [x, y]) => b.inspectPoint(x, y),
   evaluate: (b, [expression, options]) => b.evaluate(expression, options),
   frameUrls: (b) => b.frames().map((f) => f.url()),
   evaluateFrame: (b, [index, expression]) => b.frames()[index]?.evaluate(expression) ?? null,

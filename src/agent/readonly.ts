@@ -37,5 +37,11 @@ export function refusal(action: Action, readOnly: ReadOnly): string | null {
     if (allowed.includes(label)) return null;
     return `${name} is a button outside any form, so what it does is unknown; allow it with --allow-control only if it just shows more`;
   }
+  if (action.change === "visual") {
+    const allowed = readOnly.allow.map(normalize);
+    const label = normalize(String(action.label));
+    if (allowed.includes(label)) return null;
+    return `${name} is a visual coordinate click whose side effects are unknown in read-only mode`;
+  }
   return null;
 }

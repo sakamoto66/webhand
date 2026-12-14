@@ -1,0 +1,18 @@
+id = "internal-form/submit"
+title = "Submit an internal portal request"
+status = "draft"
+domains = ["portal.example.internal", "sso.example.internal"]
+start_url = "https://portal.example.internal/requests/new"
+facts = [
+  "Sign-in redirects through sso.example.internal",
+]
+steps = [
+  "[person] Sign in via SSO",
+  "Choose category={category} and fill title={title}, summary={summary}",
+  "Submit and stop when confirmation is shown",
+]
+
+[params]
+category = "Request category"
+title = "Short request title"
+summary = "Request details"

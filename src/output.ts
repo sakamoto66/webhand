@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
+import type { ViewChoice } from "./browser/index.ts";
 import { quote, show } from "./core/format.ts";
 import type { HistoryEntry, Page, Plan } from "./core/types.ts";
 import { actionSpace, offscreen, planText } from "./policies/base.ts";
 import { type Collected, MAX_COLLECTED } from "./scans/collect.ts";
 import { type Compared, MAX_PAGES, MAX_SCROLLS } from "./scans/compare.ts";
-import type * as runbook from "./storage/runbook/index.ts";
 
 const RECENT = 8; // Actions shown to Claude when an attempt stops.
 
@@ -198,7 +198,7 @@ function regionLine(region: Record<string, any>): string {
   return line + (region.view ? ` (${region.view})` : "");
 }
 
-export function headline(page: Page): string {
+function _headline(page: Page): string {
   const status = page.status as { kind: string; http_status?: number; signs?: string[] } | undefined;
   const detail = status ? [status.http_status ? `HTTP ${status.http_status}` : "", ...(status.signs ?? [])] : [];
   const line = status
@@ -250,7 +250,7 @@ export function collectedLine(collected: Collected): string {
   return lines.join("\n");
 }
 
-export function describePlan(plan: Plan, view: runbook.View | null = null): string {
+export function describePlan(plan: Plan, view: ViewChoice | null = null): string {
   const text = planText(plan);
   const lines = [`GOAL: ${plan.goal}`, "PLAN:", ...(text.length ? text : ["(goal only)"]).map((line) => `  ${line}`)];
   if (plan.values.length) lines.push(`VALUES: ${plan.values.map((value) => value.label).join(", ")}`);

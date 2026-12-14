@@ -1,0 +1,56 @@
+/** `webhand session`: close/list sessions and manage saved profiles and logins (`auth`). */
+
+import { compactJson } from "../mcp/format.ts";
+import { executeSession } from "../service/session.ts";
+import type { SessionAction } from "../service/types.ts";
+import { OK, print } from "./context.ts";
+import type { CommandDef } from "./types.ts";
+
+export const sessionCommand: CommandDef = {
+  name: "session",
+  session: (args) => args.action === "close" || args.action === "auth_save",
+  spec: () => ({
+    help: "Close/list sessions or manage saved profiles and logins",
+    positionals: [
+      {
+        name: "action",
+        choices: [
+          "close",
+          "list",
+          "profile_login",
+          "profile_list",
+          "profile_delete",
+          "auth_save",
+          "auth_list",
+          "auth_delete",
+        ],
+      },
+      { name: "name", optional: true },
+    ],
+    options: [
+      { name: "id", type: "string", default: "default", help: "Session id" },
+      {
+        name: "status",
+        type: "string",
+        choices: ["done", "blocked", "budget", "error", "abandoned"],
+        help: "Close status",
+      },
+      { name: "reason", type: "string", help: "Close reason/evidence" },
+      { name: "url", type: "string", help: "Login URL for profile_login" },
+      { name: "chrome", type: "string", choices: ["auto", "linux", "windows"], help: "Chrome host" },
+    ],
+  }),
+  async run(args) {
+    const result = await executeSession({
+      action: args.action as SessionAction,
+      session: args.id,
+      status: args.status,
+      reason: args.reason,
+      name: args.name,
+      url: args.url,
+      chrome: args.chrome,
+    });
+    print(compactJson(result));
+    return OK;
+  },
+};

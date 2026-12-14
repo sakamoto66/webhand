@@ -7,7 +7,7 @@ import { downResearchWeb } from "../../research/web.ts";
 import { OK } from "../../src/commands/context.ts";
 import * as session from "../../src/storage/session.ts";
 import { processGone, ROOT, research } from "../helpers.ts";
-import { isolate } from "../jev.ts";
+import { isolate, ScriptedJev } from "../jev.ts";
 
 let cleanup: () => Promise<void>;
 
@@ -21,11 +21,12 @@ afterEach(async () => {
   await downResearchWeb(ROOT);
 });
 
-test("start --task serves the fixture over HTTP and finish stops the automatic server", async () => {
-  const started = await research("start", "--task", "hotel_filter");
+test("do --task serves the fixture over HTTP and session close stops the automatic server", async () => {
+  ScriptedJev.moves = [["DONE", null, null]];
+  const started = await research("do", "--task", "hotel_filter");
   expect(started.code).toBe(OK);
   const state = session.load();
-  if (!state) throw new Error("start did not save a session");
+  if (!state) throw new Error("do did not save a session");
   expect(state.page.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/tasks\/fixtures\/hotel\.html/);
   expect(started.out).toContain("RESEARCH_WEB: http://127.0.0.1:");
   expect((await fetch(state.page.url)).ok).toBe(true);
@@ -35,7 +36,7 @@ test("start --task serves the fixture over HTTP and finish stops the automatic s
   const server = join(ROOT, "runs", "research-web", "server.json");
   const { pid } = JSON.parse(readFileSync(server, "utf8"));
 
-  expect((await research("finish", "--status", "abandoned")).code).toBe(OK);
+  expect((await research("session", "close", "--status", "abandoned")).code).toBe(OK);
   await processGone(pid);
   expect(session.load()).toBeNull();
   expect(existsSync(server)).toBe(false);

@@ -9,7 +9,6 @@ let cleanup: () => Promise<void>;
 
 beforeEach(() => {
   ({ cleanup } = isolate());
-  // A host whose Windows Chrome is usable, so that chrome:windows reaches the refusals on any machine.
   vi.spyOn(probes, "onWsl").mockReturnValue(true);
   vi.spyOn(probes, "windowsChrome").mockReturnValue("chrome.exe");
   vi.spyOn(probes, "networkingMode").mockReturnValue("mirrored");
@@ -19,7 +18,7 @@ afterEach(async () => {
   await cleanup();
 });
 
-const start = (...argv: string[]) => cliExit("start", "--goal", "g", "--url", "https://example.test/", ...argv);
+const runDo = (...argv: string[]) => cliExit("do", "--goal", "g", "--url", "https://example.test/", ...argv);
 
 test.each([
   [
@@ -34,7 +33,10 @@ test.each([
     ["--engine", "chrome:windows", "--download-dir", "."],
     "--download-dir needs Linux Chrome (--engine chrome or headless-shell): the Windows Chrome cannot save to its paths",
   ],
-  [["--engine", "lightpanda", "--explore"], "--explore needs a local Linux Chrome (--engine chrome or headless-shell)"],
-])("start %j says which engines to use", async (argv, message) => {
-  expect(await start(...argv)).toBe(message);
+  [
+    ["--engine", "lightpanda", "--mode", "explore", "--allow-domain", "example.test"],
+    "--mode explore needs a local Linux Chrome (--engine chrome or headless-shell)",
+  ],
+])("do %j says which engines to use", async (argv, message) => {
+  expect(await runDo(...argv)).toBe(message);
 });

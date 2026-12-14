@@ -1,0 +1,100 @@
+/** Real headless Chrome E2E tests for read_only guard, explore findings, and HAR recording in webhand v2. */
+
+import { existsSync, readFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { FINDINGS, OK } from "../../src/commands/context.ts";
+import { cli, tmpPath } from "../helpers.ts";
+import { isolate, ScriptedJev } from "../jev.ts";
+
+const PAGE_HTML = `<!doctype html>
+<html>
+<head><title>Safety Test</title></head>
+<body>
+  <button id="ext" type="button" onclick="document.getElementById('out').textContent='Clicked'">Show More</button>
+  <form method="post" action="/buy"><button type="submit">Buy Now</button></form>
+  <button id="err" type="button" onclick="console.error('explore-err')">Cause Error</button>
+  <p id="out">Initial</p>
+</body>
+</html>`;
+
+let server: Server;
+let baseUrl: string;
+let hostPort: string;
+let cleanup: () => Promise<void>;
+
+beforeAll(async () => {
+  server = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(PAGE_HTML);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  hostPort = `127.0.0.1:${port}`;
+  baseUrl = `http://${hostPort}/`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+});
+
+beforeEach(() => {
+  ({ cleanup } = isolate());
+});
+
+afterEach(async () => {
+  await cleanup();
+});
+
+test("mode=read_only refuses unapproved buttons and permits explicitly allowed controls", async () => {
+  ScriptedJev.moves = [
+    ["CLICK", "Show More", null],
+    ["DONE", null, null],
+  ];
+  const refused = JSON.parse((await cli("do", "--url", baseUrl, "--goal", "Show more", "--mode", "read_only")).out);
+  expect(refused.status).toBe("read_only");
+  expect(refused.text).toContain("Initial");
+
+  // Grant user-approved --allow-control "Show More" and continue
+  ScriptedJev.moves = [
+    ["CLICK", "Show More", null],
+    ["DONE", null, null],
+  ];
+  const allowed = JSON.parse((await cli("do", "--allow-control", "Show More", "--close")).out);
+  expect(allowed.status).toBe("done");
+  expect(allowed.text).toContain("Clicked");
+});
+
+test("mode=explore records findings and HAR recording writes valid HAR 1.2 on close", async () => {
+  const harPath = join(tmpPath(), "trace.har");
+  ScriptedJev.moves = [
+    ["CLICK", "Cause Error", null],
+    ["DONE", null, null],
+  ];
+  const ran = await cli(
+    "do",
+    "--url",
+    baseUrl,
+    "--goal",
+    "Click Cause Error",
+    "--mode",
+    "explore",
+    "--allow-domain",
+    hostPort,
+    "--har",
+    harPath,
+  );
+  expect(ran.code).toBe(OK);
+
+  const f = await cli("inspect", "findings");
+  expect(f.code).toBe(FINDINGS);
+  expect(JSON.parse(f.out).findings.some((x: { signal: string }) => x.signal === "console_error")).toBe(true);
+
+  expect((await cli("session", "close", "--status", "done")).code).toBe(OK);
+  expect(existsSync(harPath)).toBe(true);
+  const har = JSON.parse(readFileSync(harPath, "utf8"));
+  expect(har.log.version).toBe("1.2");
+  expect(har.log.entries.length).toBeGreaterThanOrEqual(1);
+});

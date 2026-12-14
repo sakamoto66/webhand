@@ -1,12 +1,13 @@
 /** HTTP transport, retry, and strict choice-probability validation for the Jev (TypeSafe) API. */
 
 import { sleep, toJson } from "../core/format.ts";
-import { PolicyError } from "../core/types.ts";
+import { type NormalizedBox, PolicyError } from "../core/types.ts";
 
 const URL = "https://api.typesafe.ai/v1/systemone";
 const TIMEOUT_MS = 25_000;
 /** The start of Jev's error body, for the run log. */
 const ERROR_CHARS = 500;
+const IMAGES_HEADER = "TypeSafe-Danger-Zone-Images";
 
 /** The subset of fetch that JevPolicy uses, so tests can answer without a network. */
 export type Fetch = (
@@ -26,14 +27,25 @@ async function errorBody(response: Awaited<ReturnType<Fetch>>): Promise<string |
   }
 }
 
+function hasAssets(body: unknown): boolean {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return false;
+  const assets = (body as { assets?: unknown }).assets;
+  return Boolean(assets && typeof assets === "object" && !Array.isArray(assets) && Object.keys(assets).length > 0);
+}
+
 export async function postJson(fetchJson: Fetch, key: string, body: unknown): Promise<Json> {
   const request = toJson(body);
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${key}`,
+    "Content-Type": "application/json",
+    ...(hasAssets(body) ? { [IMAGES_HEADER]: "true" } : {}),
+  };
   for (let attempt = 0; attempt < 3; attempt++) {
     let response: Awaited<ReturnType<Fetch>>;
     try {
       response = await fetchJson(URL, {
         method: "POST",
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        headers,
         body: request,
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
@@ -84,4 +96,25 @@ export function validateNoul(answer: Json): number {
   const n = answer && typeof answer === "object" && !Array.isArray(answer) ? answer.noul : null;
   if (!isProbability(n)) throw new PolicyError("Invalid Jev noul response; no action executed.");
   return n;
+}
+
+/** Validates a Jev Vision `box` answer: 0..1 normalized bounds with top < bottom, left < right, and confidence. */
+export function validateBox(answer: Json): { box: NormalizedBox; confidence: number } {
+  const b = answer && typeof answer === "object" && !Array.isArray(answer) ? answer.box : null;
+  if (!b || typeof b !== "object" || Array.isArray(b)) {
+    throw new PolicyError("Invalid Jev box response; no action executed.");
+  }
+  const { top, bottom, left, right } = b;
+  const validBounds =
+    [top, bottom, left, right].every(isProbability) &&
+    (top as number) < (bottom as number) &&
+    (left as number) < (right as number);
+  const confidence = answer.confidence;
+  if (!validBounds || !isProbability(confidence)) {
+    throw new PolicyError("Invalid Jev box bounds; no action executed.");
+  }
+  return {
+    box: { top: top as number, bottom: bottom as number, left: left as number, right: right as number },
+    confidence,
+  };
 }

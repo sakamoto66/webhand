@@ -731,17 +731,15 @@ describe("research/webarena CLI integration", () => {
     expect(info.out).toContain("Get top product name");
     expect(info.out).not.toContain("AgentResponseEvaluator");
 
-    const started = await wa("start", "--task-id", "44", "--config", configPath, "--out-dir", outDir);
-    expect(started.code).toBe(0);
-    expect(started.out).toContain("Admin Dashboard");
-    expect(started.out).toContain("AUTO_LOGIN: pre-authenticated shopping_admin");
-    expect(seenAuthPaths).toEqual(["/admin"]);
-
     ScriptedJev.moves = [
       ["CLICK", "Orders", null],
       ["DONE", null, null],
     ];
-    expect((await wa("run")).out).toContain("OUTCOME GOAL_REPORTED");
+    const started = await wa("do", "--task-id", "44", "--config", configPath, "--out-dir", outDir);
+    expect(started.code).toBe(0);
+    expect(started.out).toContain("AUTO_LOGIN: pre-authenticated shopping_admin");
+    expect(seenAuthPaths).toEqual(["/admin"]);
+    expect(started.out).toContain('"status":"done"');
 
     // Invalid FinalAgentResponse is rejected BEFORE closing the active session.
     const badFinish = await waExit("finish", "--status", "done", "--task-type", "RETRIEVE", "--wa-status", "SUCCESS");
@@ -815,46 +813,19 @@ describe("research/webarena CLI integration", () => {
 
     // Without the test's override the log goes to the task's folder, where the report looks for it.
     vi.stubEnv("WEBHAND_LOG", "");
-    const started = await wa(
-      "start",
-      "--task-id",
-      "44",
-      "--config",
-      configPath,
-      "--out-dir",
-      outDir,
-      "--stage",
-      "jev: Open the orders; done when the list is shown",
-      "--stage",
-      "agent: Count the orders; output: a number",
-      "--requirement",
-      "unit: order",
-    );
+    ScriptedJev.moves = [["DONE", null, null]];
+    const started = await wa("do", "--task-id", "44", "--config", configPath, "--out-dir", outDir);
     expect(started.code).toBe(0);
     // A run that never finishes is cleaned up by this watcher.
     expect(watchersOf(sessionFile("session", ".json"))).toHaveLength(1);
-    const logged = readFileSync(join(outDir, "44", "webhand.jsonl"), "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line))
-      .filter((x) => x.type === "host_plan");
-    expect(logged).toHaveLength(1);
-    expect(logged[0]).toMatchObject({
-      attempt: 1,
-      stages: [
-        { owner: "jev", what: "Open the orders", done_when: "the list is shown" },
-        { owner: "agent", what: "Count the orders", output: "a number" },
-      ],
-      requirements: ["unit: order"],
-    });
 
     // Starting another task on the same session id fails without creating an empty task directory.
-    const dup = await waExit("start", "--task-id", "45", "--config", configPath, "--out-dir", outDir);
+    const dup = await waExit("do", "--task-id", "45", "--config", configPath, "--out-dir", outDir);
     expect(dup).toContain("A session is active");
     expect(existsSync(join(outDir, "45"))).toBe(false);
 
     // Abandoning closes cleanly without requiring --task-type / --wa-status and skips agent_response.json.
-    const abandoned = await wa("finish", "--status", "abandoned");
+    const abandoned = await wa("session", "close", "--status", "abandoned");
     expect(abandoned.code).toBe(0);
     expect(session.load()).toBeNull();
     expect(existsSync(join(outDir, "44", "network.har"))).toBe(true);
@@ -863,8 +834,7 @@ describe("research/webarena CLI integration", () => {
     // The report reads what the CLI logged.
     await wa("html", "--output-dir", outDir, "--config", configPath);
     const html = readFileSync(join(outDir, "44", "44.html"), "utf8");
-    expect(html).toContain("<li>unit: order</li>");
-    expect(html).toContain("<td>Host LLM</td><td>Count the orders</td><td>Output: a number</td>");
+    expect(html).toContain("Task 44");
   });
 
   test("pre-authenticates shopping via local form login before HAR starts without leaking password, and fails fast on bad credentials", async () => {
@@ -917,7 +887,8 @@ describe("research/webarena CLI integration", () => {
     expect(bad).not.toContain("wrong");
     expect(session.load()).toBeNull();
 
-    const started = await wa("start", "--task-id", "47", "--config", configPath, "--out-dir", outDir);
+    ScriptedJev.moves = [["DONE", null, null]];
+    const started = await wa("do", "--task-id", "47", "--config", configPath, "--out-dir", outDir);
     expect(started.code).toBe(0);
     expect(started.out).toContain("My Account");
     expect(started.out).toContain("AUTO_LOGIN: pre-authenticated shopping (form)");

@@ -161,6 +161,31 @@ export type HistoryEntry = Record<string, any>;
 
 export type ClaimVerdict = "MET" | "NOT_MET" | "UNKNOWN";
 
+/** Normalized viewport bounding box returned by Jev Vision `box` questions (0..1 from top-left). */
+export interface NormalizedBox {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+export interface VisualLocateResult {
+  visible: number;
+  box: NormalizedBox | null;
+  confidence: number;
+}
+
+export interface VisualQueryResult {
+  noul?: number;
+  choice?: string;
+  confidence: number;
+}
+
+export interface VisualClaimVerdict {
+  verdict: ClaimVerdict;
+  confidence: number;
+}
+
 export interface Policy {
   name: string;
   /** Appended before validation, so rejected responses are still logged. */
@@ -181,6 +206,12 @@ export interface Policy {
     items: { key: string; instructions: unknown }[],
     purpose?: string,
   ): Promise<Map<string, number>>;
+  /** Locate a visual UI target in a JPEG viewport screenshot using Jev Vision `box` + `noul`. */
+  locateBox?(jpegBase64: string, instruction: string, context?: Record<string, unknown>): Promise<VisualLocateResult>;
+  /** Ask Jev Vision a boolean (`noul`) or classification (`choice`) question about a viewport screenshot. */
+  askVisual?(jpegBase64: string, question: string, choices?: string[]): Promise<VisualQueryResult>;
+  /** Parallel visual claim verification (`visual:...`) over a viewport screenshot. */
+  verifyVisualClaims?(jpegBase64: string, claims: string[]): Promise<Map<string, VisualClaimVerdict>>;
 }
 
 /** One line of the page text: its text node's id (0 for a region heading) and what it says. */

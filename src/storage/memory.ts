@@ -11,11 +11,15 @@
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "../core/fs.ts";
+import type { NormalizedBox } from "../core/types.ts";
 import { home } from "../core/workspace.ts";
 
 const MAX_PAGES = 200;
 const MAX_TRANSITIONS = 30;
+const MAX_LESSONS = 15;
+const MAX_LANDMARKS = 15;
 const MAX_LABEL = 60;
+const MAX_LESSON = 140;
 const RECORDED_KINDS = new Set(["click", "select", "hover"]);
 
 interface Transition {
@@ -29,9 +33,19 @@ interface Transition {
   to: Record<string, number>;
 }
 
+export interface VisualLandmark {
+  intent: string;
+  box: NormalizedBox;
+  hits: number;
+}
+
 interface PageMemory {
   seen: number;
   transitions: Record<string, Transition>;
+  /** Non-PII operational lessons learned from replans/failures on this page shape (e.g. date formats, quirks). */
+  lessons?: string[];
+  /** Visual bounding box hints recorded when Jev Vision fallback succeeded on this page shape. */
+  landmarks?: VisualLandmark[];
 }
 
 export interface HostMemory {
@@ -94,6 +108,15 @@ export function plainLabel(label: unknown): string | null {
   if (!text || text.length > MAX_LABEL) return null;
   if (/@|https?:|\d{5,}/.test(text)) return null;
   return text;
+}
+
+/** A short non-PII lesson safe to store in site memory. */
+function safeLesson(text: unknown): string | null {
+  if (typeof text !== "string") return null;
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean || clean.length > MAX_LESSON) return null;
+  if (/@|https?:|\d{5,}/.test(clean)) return null;
+  return clean;
 }
 
 const MAX_HINTS = 5;
@@ -161,6 +184,59 @@ export class SiteMemory {
     return true;
   }
 
+  /** Records a short non-PII lesson learned for a page shape (e.g. format quirk or obstacle). */
+  recordLesson(url: unknown, lesson: unknown): boolean {
+    const clean = safeLesson(lesson);
+    const from = pageShape(url);
+    if (!clean || !from) return false;
+    const memory = this.load(from.host);
+    if (!memory.pages[from.shape] && Object.keys(memory.pages).length >= MAX_PAGES) return false;
+    memory.pages[from.shape] ??= { seen: 0, transitions: {} };
+    const page = memory.pages[from.shape];
+    page.lessons ??= [];
+    if (page.lessons.includes(clean)) return false;
+    if (page.lessons.length >= MAX_LESSONS) page.lessons.shift();
+    page.lessons.push(clean);
+    this.save(from.host, memory);
+    return true;
+  }
+
+  /** Records a visual bounding box hit on a page shape so future Jev Vision fallbacks have prior hints. */
+  recordLandmark(url: unknown, intent: unknown, box: NormalizedBox): boolean {
+    const clean = plainLabel(intent);
+    const from = pageShape(url);
+    if (!clean || !from) return false;
+    const memory = this.load(from.host);
+    if (!memory.pages[from.shape] && Object.keys(memory.pages).length >= MAX_PAGES) return false;
+    memory.pages[from.shape] ??= { seen: 0, transitions: {} };
+    const page = memory.pages[from.shape];
+    page.landmarks ??= [];
+    const existing = page.landmarks.find((l) => l.intent.toLowerCase() === clean.toLowerCase());
+    if (existing) {
+      existing.box = box;
+      existing.hits += 1;
+    } else {
+      if (page.landmarks.length >= MAX_LANDMARKS) page.landmarks.shift();
+      page.landmarks.push({ intent: clean, box, hits: 1 });
+    }
+    this.save(from.host, memory);
+    return true;
+  }
+
+  /** Stored lessons for this page shape (fed only to Jev, never to host LLM by default). */
+  lessons(url: unknown): string[] {
+    const from = pageShape(url);
+    if (!this.use || !from) return [];
+    return [...(this.load(from.host).pages[from.shape]?.lessons ?? [])];
+  }
+
+  /** Stored visual landmarks for this page shape. */
+  landmarks(url: unknown): VisualLandmark[] {
+    const from = pageShape(url);
+    if (!this.use || !from) return [];
+    return [...(this.load(from.host).pages[from.shape]?.landmarks ?? [])];
+  }
+
   /**
    * A run finished as done: its click and select steps are marked as the way that worked, except the ones that led
    * nowhere. A step does not count when the run was stuck on the page it led to (the next entry is an answer to
@@ -213,6 +289,11 @@ export class SiteMemory {
         const goes = Object.entries(t.to).sort((a, b) => b[1] - a[1])[0]?.[0];
         return `  ${t.kind.toUpperCase()} "${t.label}": tried ${t.tried}, page changed ${t.changed}, worked ${t.ok ?? 0}${goes ? `, goes to ${goes}` : ""}`;
       }),
+      ...(page.lessons ?? []).map((l) => `  LESSON: ${l}`),
+      ...(page.landmarks ?? []).map(
+        (lm) =>
+          `  VISUAL "${lm.intent}": hits ${lm.hits} box=[${lm.box.left.toFixed(2)},${lm.box.top.toFixed(2)},${lm.box.right.toFixed(2)},${lm.box.bottom.toFixed(2)}]`,
+      ),
     ]);
   }
 
