@@ -3,6 +3,7 @@
  * Powered by Jev autonomous execution + Vision fallback.
  */
 
+import { CliExit, type Hooks } from "../commands/context.ts";
 import {
   type ActInput,
   type DoInput,
@@ -35,18 +36,47 @@ export const SERVER_INSTRUCTIONS = [
   "6. In `read_only` mode, pass `allow_controls` only after explicit user approval.",
 ].join("\n");
 
-const MCP_DISPATCH: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {
-  browser_do: (args) => executeDo(args as unknown as DoInput),
+interface McpToolCall {
+  args: Record<string, unknown>;
+  hooks?: Hooks;
+  after?: () => Promise<void> | void;
+}
+
+export interface McpToolHooks {
+  beforeTool?: (name: string, args: Record<string, unknown>) => Promise<McpToolCall> | McpToolCall;
+  onShutdown?: () => Promise<void> | void;
+}
+
+const MCP_DISPATCH: Record<string, (args: Record<string, unknown>, hooks?: Hooks) => Promise<unknown>> = {
+  browser_do: (args, hooks) => executeDo(args as unknown as DoInput, hooks),
   browser_read: (args) => executeRead(args as unknown as ReadInput),
   browser_act: (args) => executeAct(args as unknown as ActInput),
   browser_verify: (args) => executeVerify(args as unknown as VerifyInput),
   browser_inspect: (args) => executeInspect(args as unknown as InspectInput),
   browser_playbook: (args) => executePlaybook(args as unknown as PlaybookInput),
-  browser_session: (args) => executeSession(args as unknown as SessionInput),
+  browser_session: (args, hooks) => executeSession(args as unknown as SessionInput, hooks),
 };
 
-export async function dispatchMcpTool(name: string, args: Record<string, unknown> = {}): Promise<unknown> {
+export async function dispatchMcpTool(
+  name: string,
+  args: Record<string, unknown> = {},
+  toolHooks?: McpToolHooks,
+): Promise<unknown> {
   const fn = MCP_DISPATCH[name];
   if (!fn) throw new Error(`Unknown webhand MCP tool: ${name}`);
-  return await fn(args);
+  if (name === "browser_do") {
+    if (args.har !== undefined && typeof args.har !== "boolean") {
+      throw new CliExit("`har` must be a boolean (HAR is saved beside the run log).");
+    }
+    if (args.screenshots !== undefined && typeof args.screenshots !== "boolean") {
+      throw new CliExit("`screenshots` must be a boolean.");
+    }
+  }
+  if (!toolHooks?.beforeTool) return await fn(args);
+  const prepared = await toolHooks.beforeTool(name, args);
+  try {
+    return await fn(prepared.args, prepared.hooks);
+  } finally {
+    await prepared.after?.();
+  }
 }

@@ -43,10 +43,10 @@ export async function checkPage(
 }
 
 /**
- * Opt-in with WEBHAND_SCREENSHOTS=1: the harness, not a model, captures the page after each action so an
- * outside judge can check the run. Never sent to Jev. A failed capture is logged and never stops the run.
+ * Opt-in with `enabled` (or WEBHAND_SCREENSHOTS=1 when `enabled` is unset): the harness, not a model, captures
+ * the page after each step so an outside judge can check the run. Never sent to Jev. Failures never stop the run.
  */
-async function captureScreenshot(
+export async function captureScreenshot(
   browser: Actor,
   recorder: Recorder,
   step: number,
@@ -54,8 +54,10 @@ async function captureScreenshot(
   after: ScreenshotAfter,
   url: unknown,
   displayStep = step,
+  enabled?: boolean,
 ): Promise<void> {
-  if (process.env.WEBHAND_SCREENSHOTS !== "1" || !browser.screenshot) return;
+  const shouldCapture = enabled ?? process.env.WEBHAND_SCREENSHOTS === "1";
+  if (!shouldCapture || !browser.screenshot) return;
   try {
     recorder.screenshot(step, attempt, after, await browser.screenshot(), url, displayStep);
   } catch (error) {
@@ -92,7 +94,14 @@ export async function execute(
   decision: Decision,
   history: HistoryEntry[],
   recorder: Recorder,
-  options: { decidedBy: string; attempt: number; onChange?: OnChange; values?: Value[]; memory?: SiteMemory },
+  options: {
+    decidedBy: string;
+    attempt: number;
+    onChange?: OnChange;
+    values?: Value[];
+    memory?: SiteMemory;
+    screenshots?: boolean;
+  },
 ): Promise<Page> {
   const onChange = options.onChange ?? (() => {});
   const action = decision.action as Page;
@@ -138,6 +147,7 @@ export async function execute(
     "action",
     newPage.url,
     actionsIn(history, options.attempt).length,
+    options.screenshots,
   );
   onChange(newPage);
   return newPage;

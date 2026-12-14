@@ -141,7 +141,7 @@ async function watch(id: string, file: string, launched: State, idleMs: number):
   }
 }
 
-function spawnWatcher(launched: State): void {
+export function spawnWatcher(launched: State): void {
   // The id and file are those the command is working on: main() has chosen them.
   const child = spawn(
     process.execPath,

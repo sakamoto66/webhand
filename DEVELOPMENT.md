@@ -186,8 +186,9 @@ For all user-facing environment variables (`TYPESAFE_API_KEY`, `TYPESAFE_MODEL`,
 | Variable | Purpose |
 | --- | --- |
 | `TYPESAFE_API_KEY`, `CLOUDFLARE_API_TOKEN` | Cleared to `""` by `vitest.config.ts` so tokens in the parent shell never leak into tests (tests checking token handling stub them explicitly) |
-| `WEBHAND_LOG` | Log file path override (used by tests) |
-| `WEBHAND_SCREENSHOTS` | `1` captures PNGs at start, after each action, and after `replan --restart` into `<log>-screenshots/` (off by default; stdout and Jev input are unchanged). `tests/setup.ts` sets it to `""` for each test, since the person's shell may have it on; a test turns capture on itself |
+| `WEBHAND_LOG` | Log file path override (user-facing; see [Reference — Environment variables](docs/reference.md#environment-variables), also used by tests) |
+| `WEBHAND_SCREENSHOTS` | `1` (or `screenshots: true` / `--screenshots`) captures PNGs at start, after each action, and after `replan --restart` into `<log>-screenshots/` (off by default; stdout and Jev input are unchanged). `tests/setup.ts` sets it to `""` for each test, since the person's shell may have it on; a test turns capture on itself |
+| `WEBHAND_HAR` | `1` (or `har: true`) records `<log>.har` beside the run log on local Chrome engines. `tests/setup.ts` clears it to `""` for each test |
 | `WEBHAND_SETTLE_QUIET_MS` | Per-observation quiet window in ms (`vitest.config.ts` sets `40` so fixture observation waits stay short; product default is `150`). A test that exercises real settling stubs `150` itself |
 | `WEBHAND_STARTUP_MS` | Browser startup timeout in ms (`vitest.config.ts` sets `45000`; product default is `15000`) |
 | `WEBHAND_ENGINE` | `tests/setup.ts` sets `chrome` for each test, so output does not depend on which browsers the machine has |

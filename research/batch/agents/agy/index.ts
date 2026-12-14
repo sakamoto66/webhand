@@ -3,7 +3,7 @@
 import { join } from "node:path";
 import type { AgentAdapter, RunFile, TaskGuard } from "../../types.ts";
 import { denyRules } from "../rules.ts";
-import { guardScript, plainIsolation, quote, RULES, slash } from "../shared.ts";
+import { guardScript, plainIsolation, quote, RULES } from "../shared.ts";
 
 /**
  * Antigravity reads `<working directory>/.agents/hooks.json`; its PreToolUse hook runs from that folder and may deny a
@@ -31,6 +31,7 @@ export const agy: AgentAdapter = {
   name: "agy",
   defaultModel: "gemini-4-hydrogen",
   confirmed: false,
+  mcp: "acpx",
   profile: () => "full",
   launch: (deps) => ({
     args: ["--agent", "agy acp"],
@@ -38,8 +39,7 @@ export const agy: AgentAdapter = {
     pinned: false,
     host: deps.hostVersion("agy"),
   }),
-  skill: slash,
-  guardFiles,
+  runFiles: (_dir, guard) => (guard ? guardFiles(guard) : []),
   keepEnv: ["ANTIGRAVITY_APP_DATA_DIR"],
   detect: {
     env: (env) => Boolean(env.ANTIGRAVITY_SOURCE_METADATA),
@@ -49,5 +49,6 @@ export const agy: AgentAdapter = {
   isolation: plainIsolation(
     "agy",
     "a PreToolUse hook in the run's .agents/hooks.json denies the answer files and other runs' records",
+    "webhand MCP server is pinned to the run's research wrapper via acpx --mcp-config",
   ),
 };

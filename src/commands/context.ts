@@ -53,6 +53,8 @@ export interface Hooks {
   meta?: Record<string, unknown>;
   /** Checks the final page before Chrome closes. */
   verify?: (browser: Browser, state: session.State) => Promise<Verdict>;
+  /** When true, verify() still writes run_end.verified to the log, but verified is omitted from SessionResult. */
+  hideVerified?: boolean;
 }
 
 export interface Context {

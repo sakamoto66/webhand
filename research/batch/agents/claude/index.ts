@@ -3,7 +3,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AgentAdapter, TaskGuard } from "../../types.ts";
-import { ALWAYS, NEVER, slash } from "../shared.ts";
+import { ALWAYS, NEVER } from "../shared.ts";
 
 /** acpx 0.24.0's own Claude adapter is `^0.95.0` and npx resolves the range at run time; the batch names it exactly. */
 export const CLAUDE_ADAPTER = "@agentclientprotocol/claude-agent-acp@0.95.0";
@@ -38,6 +38,7 @@ export const claude: AgentAdapter = {
   name: "claude",
   defaultModel: "haiku",
   confirmed: true,
+  mcp: "acpx",
   profile: (full) => (full ? "full" : "lean"),
   launch: () => ({
     args: ["--agent", `npx -y ${CLAUDE_ADAPTER}`],
@@ -45,7 +46,6 @@ export const claude: AgentAdapter = {
     pinned: true,
     host: null,
   }),
-  skill: slash,
   settings: claudeSettings,
   keepEnv: ["CLAUDE_CONFIG_DIR"],
   detect: {
@@ -55,9 +55,10 @@ export const claude: AgentAdapter = {
   isolation: (guarded, full) => ({
     applied: {
       ...ALWAYS,
+      webhand_mcp: "webhand MCP server is pinned to the run's research wrapper via acpx --mcp-config",
       user_settings: "settingSources is project and local only: ~/.claude/settings.json is not read",
       user_instructions: "claudeMdExcludes names ~/.claude/**",
-      skills_scope: "only the run's .claude/skills are listed (user and plugin skills are not)",
+      skills_scope: "no skills are placed in the run's .claude/skills (MCP-only)",
       auto_memory: "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
       ...(guarded ? { guard: "permissions.deny in the run's .claude/settings.json" } : {}),
       ...(full ? {} : { bundled_skills: "disableBundledSkills in the run's .claude/settings.json" }),

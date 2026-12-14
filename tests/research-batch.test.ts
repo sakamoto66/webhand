@@ -21,15 +21,14 @@ import {
 } from "../research/batch/acpx.ts";
 import { redactedWriter, runAcpx, stopGroup } from "../research/batch/acpx-run.ts";
 import { CLAUDE_ADAPTER, claudeSettings } from "../research/batch/agents/claude/index.ts";
-import { CODEX_ADAPTER } from "../research/batch/agents/codex/index.ts";
+import { CODEX_ADAPTER, CODEX_MCP_ENV_VARS } from "../research/batch/agents/codex/index.ts";
 import { defaults } from "../research/batch/deps.ts";
 import { register } from "../research/batch/registry.ts";
 import { runCleanOf, taskVerifiedOf } from "../research/batch/sessions.ts";
-import type { Json } from "../research/batch/types.ts";
+import type { Json, RunFile } from "../research/batch/types.ts";
 import { batch, type Deps, detectCallerAgent } from "../research/batch.ts";
 import { batchSessions } from "../research/batch-sessions.ts";
 import { acquireResearchWeb, downResearchWeb } from "../research/web.ts";
-import { withoutGoalAndUrl } from "../research/webhand.ts";
 import { idleProcess, inDirectory, processAlive, processGone, readEvents, tmpPath } from "./helpers.ts";
 
 const write = (file: string, ...lines: unknown[]) => {
@@ -132,10 +131,11 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
       writeFileSync(run.log, `${acpxLog(how.text ?? "done").join("\n")}\n`);
       return { code: how.code === undefined ? 0 : how.code, killed: how.killed ?? false };
     },
-    runDir(settings, files = []) {
+    runDir(settings, files: RunFile[] | ((dir: string) => RunFile[]) = []) {
       const dir = mkdtempSync(join(tmpdir(), "webhand-run-"));
       dirs.push(dir);
-      dirFiles.set(dir, Object.fromEntries(files.map((file) => [file.path, file.text])));
+      const resolved = typeof files === "function" ? files(dir) : files;
+      dirFiles.set(dir, Object.fromEntries(resolved.map((file) => [file.path, file.text])));
       if (settings) write(join(dir, ".claude", "settings.json"), settings);
       return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
     },
@@ -203,12 +203,12 @@ describe("research/batch.ts", () => {
     expect(call.env.CLAUDE_ENV_FILE).toBe(`${call.cwd}/bin/env.sh`);
   });
 
-  it("offers only the workspace's skills, a webhand command and its deny rules in the run's directory", () => {
-    const workspace = { skills: ["webhand"], command: "research/webhand.ts", deny: ["Read(./tasks/**)"] };
+  it("leaves no skills in the run's directory when MCP-only, and writes a webhand command and deny rules", () => {
+    const workspace = { skills: [], command: "research/webhand.ts", deny: ["Read(./tasks/**)"] };
     const run = makeRunDir(process.cwd(), { permissions: { deny: ["Read(//x)"] } }, [], workspace);
     try {
-      expect(readdirSync(join(run.dir, ".claude", "skills"))).toEqual(["webhand"]);
-      expect(readdirSync(join(run.dir, ".agents", "skills"))).toEqual(["webhand"]);
+      expect(existsSync(join(run.dir, ".claude", "skills"))).toBe(false);
+      expect(existsSync(join(run.dir, ".agents", "skills"))).toBe(false);
       expect(existsSync(join(process.cwd(), ".agents", "skills", "webhand-research", "SKILL.md"))).toBe(true);
       const settings = JSON.parse(readFileSync(join(run.dir, ".claude", "settings.json"), "utf8"));
       expect(settings.permissions.deny).toEqual(["Read(//x)", "Read(./tasks/**)"]);
@@ -219,9 +219,25 @@ describe("research/batch.ts", () => {
     }
   });
 
-  it("drops a host's own --goal and --url when the environment names the task", () => {
-    const given = ["--goal", "g", "--url=http://x", "--session", "new", "--url", "http://y", "--run"];
-    expect(withoutGoalAndUrl(given)).toEqual(["--session", "new", "--run"]);
+  it("records via='mcp' and detects wrapper_bypassed with a WARNING when untracked do.jsonl is written", async () => {
+    const out = tmpPath();
+    const host = fake({}, (call) => {
+      write(
+        join(call.home, "runs", "20261215T000000-abcdef", "do.jsonl"),
+        { type: "run_start", task: null },
+        { type: "run_end", status: "done", verified: null },
+      );
+      return {};
+    });
+    await batch(args(out), host.deps);
+    const [row] = readEvents(join(out, "results.jsonl"));
+    expect(row.via).toBe("mcp");
+    expect(row.verified).toBeNull();
+    expect(row.end_reason).toBe("wrapper_bypassed");
+    expect(row.untracked_logs).toEqual([join(row.home, "runs", "20261215T000000-abcdef", "do.jsonl")]);
+    expect(
+      host.output.some((line) => line.includes("WARNING:") && line.includes("bypassed the research wrapper")),
+    ).toBe(true);
   });
 
   it("records one line per run: acpx's exit, stop reason and usage, and the versions that started the host", async () => {
@@ -234,6 +250,7 @@ describe("research/batch.ts", () => {
       [2, true, 2, "run_end", "lean"],
     ]);
     expect(rows[0]).toMatchObject({
+      via: "mcp",
       agent: "claude",
       commit: HEAD,
       acpx_version: ACPX_VERSION,
@@ -271,6 +288,8 @@ describe("research/batch.ts", () => {
       "json",
       "--timeout",
       "1200",
+      "--mcp-config",
+      join(call.cwd, ".webhand-mcp.json"),
       "--cwd",
       call.cwd,
       "--model",
@@ -278,7 +297,7 @@ describe("research/batch.ts", () => {
       "--agent",
       `npx -y ${CLAUDE_ADAPTER}`,
       "exec",
-      expect.stringMatching(/^\/webhand .+ Start page: \S+ Use a new temporary session\./),
+      expect.stringMatching(/^Use webhand\. .+ Start page: \S+ Use a new temporary session\./),
     ]);
     // The batch waits for acpx's own limit and then a while, so that exit 3 comes from acpx.
     expect(call.limitMs).toBeGreaterThan(1200 * 1000);
@@ -618,7 +637,9 @@ describe("research/batch.ts", () => {
     const host = fake({});
     await batch(["--webarena", "0", "--model", "m", "--out", out], host.deps);
     const [call] = host.calls;
-    expect(call.prompt).toMatch(/^\/webhand Intent of task 0 Start page: http:\/\/127\.0\.0\.1:7780\/admin Use a new/);
+    expect(call.prompt).toMatch(
+      /^Use webhand\. Intent of task 0 Start page: http:\/\/127\.0\.0\.1:7780\/admin Use a new/,
+    );
     expect(call.prompt).not.toMatch(/webarena|--task|--out-dir|session: new/);
     expect(call.env).toMatchObject({
       WEBHAND_WEBARENA_TASK: "0",
@@ -669,12 +690,15 @@ describe("research/batch.ts", () => {
     expect(calls).toEqual([]);
   });
 
-  it("passes the engine, screenshot and Obscura settings to each run only when the caller set them", async () => {
+  it("passes the engine, screenshot, HAR and Obscura settings to each run only when the caller set them", async () => {
     vi.stubEnv("WEBHAND_SCREENSHOTS", "");
+    vi.stubEnv("WEBHAND_HAR", "");
     const off = fake({ hotel_filter: true });
     await batch(args(tmpPath()), off.deps);
     expect(off.calls[0].env).not.toHaveProperty("WEBHAND_SCREENSHOTS");
+    expect(off.calls[0].env).not.toHaveProperty("WEBHAND_HAR");
     vi.stubEnv("WEBHAND_SCREENSHOTS", "1");
+    vi.stubEnv("WEBHAND_HAR", "1");
     vi.stubEnv("WEBHAND_ENGINE", "obscura");
     vi.stubEnv("WEBHAND_OBSCURA", "/opt/obscura");
     vi.stubEnv("WEBHAND_OBSCURA_ALLOW_PRIVATE", "1");
@@ -682,6 +706,7 @@ describe("research/batch.ts", () => {
     await batch(args(tmpPath()), on.deps);
     expect(on.calls[0].env).toMatchObject({
       WEBHAND_SCREENSHOTS: "1",
+      WEBHAND_HAR: "1",
       WEBHAND_ENGINE: "obscura",
       WEBHAND_OBSCURA: "/opt/obscura",
       WEBHAND_OBSCURA_ALLOW_PRIVATE: "1",
@@ -757,23 +782,35 @@ describe("research/batch.ts", () => {
       };
     }
 
-    it("starts claude through the adapter pinned to an exact version, with a default model", async () => {
-      const { before, row } = await started("claude");
+    it("starts claude through the adapter pinned to an exact version, with a default model and --mcp-config", async () => {
+      const { call, before, row } = await started("claude");
       expect(before).toEqual(["--model", "haiku", "--agent", `npx -y ${CLAUDE_ADAPTER}`]);
       expect(CLAUDE_ADAPTER).toMatch(/@\d+\.\d+\.\d+$/);
-      expect(row).toMatchObject({ model: "haiku", adapter_pinned: true, agent_confirmed: true });
+      expect(call.args).toContain("--mcp-config");
+      expect(JSON.parse(call.files[".webhand-mcp.json"])).toEqual({
+        mcpServers: [{ name: "webhand", command: join(call.cwd, "bin", "webhand"), args: ["mcp"], env: [] }],
+      });
+      expect(row).toMatchObject({ via: "mcp", model: "haiku", adapter_pinned: true, agent_confirmed: true });
+      expect(row.isolation.applied.webhand_mcp).toContain("--mcp-config");
+      expect(row.isolation.applied.skills_scope).toContain("MCP-only");
     });
 
-    it("starts agy by its own ACP command, which acpx's name for it cannot", async () => {
+    it("starts agy by its own ACP command, which acpx's name for it cannot, with --mcp-config", async () => {
       const { before, row, call } = await started("agy");
       expect(before).toEqual(["--model", "gemini-4-hydrogen", "--agent", "agy acp"]);
       expect(call.settings).toBeNull();
+      expect(call.args).toContain("--mcp-config");
+      expect(JSON.parse(call.files[".webhand-mcp.json"])).toEqual({
+        mcpServers: [{ name: "webhand", command: join(call.cwd, "bin", "webhand"), args: ["mcp"], env: [] }],
+      });
       expect(row).toMatchObject({
+        via: "mcp",
         agent: "agy",
         adapter_pinned: false,
         agent_version: "agy 1.2.3",
         agent_confirmed: false,
       });
+      expect(row.isolation.applied.webhand_mcp).toContain("--mcp-config");
       expect(row.isolation.not_applied.guard).toBe("the task has no guard");
     });
 
@@ -808,9 +845,10 @@ describe("research/batch.ts", () => {
         expect(row.isolation.not_applied).not.toHaveProperty("guard");
       });
 
-      it("gives opencode deny rules for reading, shell commands and searching the guard's folders", async () => {
+      it("gives opencode deny rules and MCP server pinning in opencode.json without --mcp-config", async () => {
         const { call, row, out } = await guarded("opencode");
-        const { permission } = JSON.parse(call.files["opencode.json"]);
+        expect(call.args).not.toContain("--mcp-config");
+        const { permission, mcp } = JSON.parse(call.files["opencode.json"]);
         expect(permission.read[`${out}/*`]).toBe("deny");
         expect(permission.read["*eval_result.json"]).toBe("deny");
         expect(permission.bash["*eval_result.json*"]).toBe("deny");
@@ -819,13 +857,20 @@ describe("research/batch.ts", () => {
         for (const rules of Object.values<Record<string, string>>(permission)) {
           expect(new Set(Object.values(rules))).toEqual(new Set(["deny"]));
         }
+        expect(mcp).toEqual({
+          servers: {
+            webhand: { type: "local", command: [join(call.cwd, "bin", "webhand"), "mcp"] },
+          },
+        });
         expect(row.isolation.applied.guard).toContain("opencode.json");
+        expect(row.isolation.applied.webhand_mcp).toContain("opencode.json");
       });
 
-      it("gives codex a trusted PreToolUse hook in CODEX_CONFIG that reads the rules from the run", async () => {
+      it("gives codex a trusted PreToolUse hook and MCP server in CODEX_CONFIG without --mcp-config", async () => {
         const { call, row } = await guarded("codex");
+        expect(call.args).not.toContain("--mcp-config");
         expect(call.env.INITIAL_AGENT_MODE).toBe("agent-full-access");
-        const { hooks } = JSON.parse(call.env.CODEX_CONFIG);
+        const { hooks, mcp_servers } = JSON.parse(call.env.CODEX_CONFIG);
         expect(hooks.PreToolUse[0].matcher).toBe(".*");
         const [{ command }] = hooks.PreToolUse[0].hooks;
         expect(command).toContain("agents/codex/guard.ts");
@@ -833,8 +878,14 @@ describe("research/batch.ts", () => {
         expect(hooks.state["/<session-flags>/config.toml:pre_tool_use:0:0"]).toEqual({
           trusted_hash: "sha256:test",
         });
+        expect(mcp_servers.webhand).toEqual({
+          command: join(call.cwd, "bin", "webhand"),
+          args: ["mcp"],
+          env_vars: CODEX_MCP_ENV_VARS,
+        });
         expect(JSON.parse(call.files[".webhand-guard/rules.json"]).patterns).toContain("eval_result\\.json");
         expect(row.isolation.applied.guard).toContain("PreToolUse hook");
+        expect(row.isolation.applied.webhand_mcp).toContain("CODEX_CONFIG");
         expect(row.isolation.not_applied).not.toHaveProperty("guard");
       });
 
@@ -859,15 +910,24 @@ describe("research/batch.ts", () => {
         expect(row.isolation.applied.guard).toContain("PI_ACP_PI_COMMAND");
       });
 
-      it("writes nothing for a task with no guard, and leaves claude's guard to its settings", async () => {
-        for (const agent of ["agy", "opencode", "pi"]) {
+      it("writes no guard files for an unguarded task while keeping MCP pinning, and leaves claude's guard to its settings", async () => {
+        for (const agent of ["agy", "pi"]) {
           const { call, row } = await started(agent);
-          expect(call.files).toEqual({});
+          expect(Object.keys(call.files)).toEqual([".webhand-mcp.json"]);
           expect(call.env).not.toHaveProperty("PI_ACP_PI_COMMAND");
           expect(row.isolation.not_applied.guard).toBe("the task has no guard");
         }
+        const oc = await started("opencode");
+        const ocConfig = JSON.parse(oc.call.files["opencode.json"]);
+        expect(ocConfig.permission).toBeUndefined();
+        expect(ocConfig.mcp.servers.webhand).toEqual({
+          type: "local",
+          command: [join(oc.call.cwd, "bin", "webhand"), "mcp"],
+        });
+        expect(oc.row.isolation.not_applied.guard).toBe("the task has no guard");
+
         const { call } = await guarded("claude");
-        expect(call.files).toEqual({});
+        expect(Object.keys(call.files)).toEqual([".webhand-mcp.json"]);
         expect(call.settings?.permissions.deny.length).toBeGreaterThan(0);
       });
     });
@@ -897,24 +957,38 @@ describe("research/batch.ts", () => {
       expect(explicit.calls[0].args).not.toContain("opencode/big-pickle");
     });
 
-    it("writes pi by acpx's name and marks it unconfirmed and unpinned", async () => {
+    it("writes pi by acpx's name with --mcp-config and marks it unconfirmed and unpinned", async () => {
       const { call, row } = await started("pi");
       expect(call.args.slice(call.args.indexOf("--cwd") + 2, call.args.indexOf("exec"))).toEqual(["pi"]);
+      expect(call.args).toContain("--mcp-config");
+      expect(JSON.parse(call.files[".webhand-mcp.json"])).toEqual({
+        mcpServers: [{ name: "webhand", command: join(call.cwd, "bin", "webhand"), args: ["mcp"], env: [] }],
+      });
       expect(row).toMatchObject({ agent: "pi", adapter_pinned: false, agent_confirmed: false, model: null });
       expect(row.adapter).toContain("unpinned");
-      expect(call.prompt).toMatch(/^\/skill:webhand /);
+      expect(call.prompt).toMatch(/^Use webhand\. /);
     });
 
-    it("starts codex through its adapter at an exact version, in full access, with no hook for an unguarded task", async () => {
+    it("starts codex through its adapter at an exact version, in full access, with MCP pinning and no hook for an unguarded task", async () => {
+      vi.stubEnv("TYPESAFE_API_KEY", "secret-jev-key-never-in-config");
       const { call, row } = await started("codex");
       expect(call.args.slice(call.args.indexOf("--cwd") + 2, call.args.indexOf("exec"))).toEqual([
         "--agent",
         `npx -y ${CODEX_ADAPTER}`,
       ]);
+      expect(call.args).not.toContain("--mcp-config");
       expect(row).toMatchObject({ agent: "codex", adapter: CODEX_ADAPTER, adapter_pinned: true, model: null });
       expect(call.env.INITIAL_AGENT_MODE).toBe("agent-full-access");
-      expect(call.env).not.toHaveProperty("CODEX_CONFIG");
+      expect(call.env.CODEX_CONFIG).not.toContain("secret-jev-key");
+      const cfg = JSON.parse(call.env.CODEX_CONFIG);
+      expect(cfg.hooks).toBeUndefined();
+      expect(cfg.mcp_servers.webhand).toEqual({
+        command: join(call.cwd, "bin", "webhand"),
+        args: ["mcp"],
+        env_vars: CODEX_MCP_ENV_VARS,
+      });
       expect(call.files).toEqual({});
+      expect(row.isolation.applied.webhand_mcp).toContain("CODEX_CONFIG");
       expect(row.isolation.not_applied.sandbox).toContain("agent-full-access");
     });
 

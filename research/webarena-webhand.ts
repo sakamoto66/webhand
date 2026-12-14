@@ -6,18 +6,65 @@
 
 import { UsageError } from "../src/args.ts";
 import type { IO } from "../src/cli.ts";
-import { CliExit } from "../src/commands/context.ts";
+import { CliExit, OK } from "../src/commands/context.ts";
+import { runMcpStdioServer } from "../src/mcp/server.ts";
+import type { McpToolHooks } from "../src/mcp/tools.ts";
 import * as session from "../src/storage/session.ts";
-import { startWatched } from "./session-reaper.ts";
-import { COMMANDS } from "./webarena/commands.ts";
+import { spawnWatcher, startWatched } from "./session-reaper.ts";
+import { COMMANDS, prepareWebArenaSession } from "./webarena/commands.ts";
 import { WebArenaError } from "./webarena/sites.ts";
 
 /** The lines `do --task-id` adds, which would tell the host of the benchmark. */
 const ABOUT_TASK = /^(WARNING: ignored |WEBARENA_TASK:|START_URLS:|AUTO_LOGIN:|RESET_BOOKMARKS )/;
 
+const quietMcpIO: IO = {
+  // Never write anything to stdout under MCP stdio transport.
+  out: () => {},
+  err: (text) => {
+    if (!ABOUT_TASK.test(text)) process.stderr.write(text);
+  },
+};
+
+/**
+ * MCP tool hooks for WebArena batch runs: keeps the host's `goal` and `url` while attaching
+ * HAR recording, `webhand.jsonl` logging, pre-authentication, and idle-browser watching.
+ */
+export function createWebArenaMcpHooks(taskIdRaw?: string, outDirRaw?: string): McpToolHooks {
+  return {
+    async beforeTool(name, args) {
+      if (name !== "browser_do") return { args };
+      const sid = typeof args.session === "string" && args.session.trim() ? args.session.trim() : session.DEFAULT_ID;
+      session.use(sid);
+      if (session.load() || !taskIdRaw || !outDirRaw) {
+        return {
+          args,
+          hooks: {
+            beforeStart: async (chromeState) => {
+              spawnWatcher(chromeState);
+            },
+          },
+        };
+      }
+      const prepared = prepareWebArenaSession(taskIdRaw, outDirRaw, {
+        explicitAuth: Boolean(args.auth),
+        io: quietMcpIO,
+        watch: true,
+      });
+      return {
+        args: { ...args, har: prepared.harPath },
+        hooks: prepared.hooks,
+      };
+    },
+  };
+}
+
 export async function run(argv: string[], io?: IO): Promise<number> {
   const id = process.env.WEBHAND_WEBARENA_TASK;
   const out = process.env.WEBHAND_WEBARENA_OUT;
+  if (argv[0] === "mcp") {
+    await runMcpStdioServer({ toolHooks: createWebArenaMcpHooks(id, out) });
+    return OK;
+  }
   const isEntry = argv[0] === "do" || argv[0] === "start";
   if (!isEntry || !id || !out || argv.includes("--help")) return startWatched(argv, io);
   session.use(session.idFrom(argv.slice(1)));

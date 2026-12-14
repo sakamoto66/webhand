@@ -180,6 +180,8 @@ export interface SessionResult {
   status?: string;
   attempts?: number;
   log?: string;
+  har?: string;
+  screenshots?: string;
   verified?: unknown;
   sessions?: Array<{ id: string; url: string; goal: string; attempt: number }>;
   profiles?: string[];

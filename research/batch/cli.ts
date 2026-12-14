@@ -255,6 +255,10 @@ async function runQueued(
   const row = { ...key, commit, ...launch, serial, ...run, home, ...(sessions ? { sessions } : {}) };
   appendFileSync(results, `${JSON.stringify(row)}\n`);
   deps.out(`  ${job.task} #${key.n} ${source.resultLine(row)} end_reason=${row.end_reason} exit=${row.exit_code}`);
+  if (row.end_reason === "wrapper_bypassed") {
+    const logs = Array.isArray(row.untracked_logs) ? row.untracked_logs.join(", ") : "";
+    deps.out(`WARNING: ${job.task} #${key.n} bypassed the research wrapper (wrote untracked log: ${logs})`);
+  }
   rows.push(row);
   batch.made.push({ job, row });
   batch.unscored.push(job);

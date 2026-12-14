@@ -15,7 +15,7 @@ import {
 import { closeAllPersistentSessions, enablePersistentMode, stopAllActiveRecordings } from "../service/index.ts";
 import { compactJson } from "./format.ts";
 import { getMcpPrompt, MCP_PROMPTS } from "./prompts.ts";
-import { dispatchMcpTool, MCP_TOOLS, SERVER_INSTRUCTIONS } from "./tools.ts";
+import { dispatchMcpTool, MCP_TOOLS, type McpToolHooks, SERVER_INSTRUCTIONS } from "./tools.ts";
 
 function packageVersion(): string {
   try {
@@ -28,7 +28,7 @@ function packageVersion(): string {
   }
 }
 
-export function createMcpServer(): Server {
+export function createMcpServer(options?: { toolHooks?: McpToolHooks }): Server {
   const server = new Server(
     { name: "webhand", version: packageVersion() },
     {
@@ -53,7 +53,7 @@ export function createMcpServer(): Server {
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: rawArgs } = request.params;
     try {
-      const result = await dispatchMcpTool(name, (rawArgs ?? {}) as Record<string, unknown>);
+      const result = await dispatchMcpTool(name, (rawArgs ?? {}) as Record<string, unknown>, options?.toolHooks);
       return {
         content: [{ type: "text", text: compactJson(result) }],
       };
@@ -69,9 +69,9 @@ export function createMcpServer(): Server {
   return server;
 }
 
-export async function runMcpStdioServer(): Promise<void> {
+export async function runMcpStdioServer(options?: { toolHooks?: McpToolHooks }): Promise<void> {
   enablePersistentMode(true);
-  const server = createMcpServer();
+  const server = createMcpServer(options);
   const transport = new StdioServerTransport();
 
   let shutdownPromise: Promise<void> | null = null;
@@ -101,6 +101,7 @@ export async function runMcpStdioServer(): Promise<void> {
         try {
           await stopAllActiveRecordings().catch(() => {});
           await closeAllPersistentSessions().catch(() => {});
+          await Promise.resolve(options?.toolHooks?.onShutdown?.()).catch(() => {});
           await server.close().catch(() => {});
         } finally {
           resolveDone();

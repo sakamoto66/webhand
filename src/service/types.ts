@@ -49,7 +49,8 @@ export interface DoInput {
   max_actions?: number;
   max_total_actions?: number;
   download_dir?: string;
-  har?: string;
+  har?: string | boolean;
+  screenshots?: boolean;
   session?: string;
   profile?: string;
   auth?: string;
@@ -95,6 +96,8 @@ export interface DoResult {
   signals_count?: number;
   closed?: boolean;
   log?: string;
+  har?: string;
+  screenshots?: string;
   exit_code?: number;
 }
 

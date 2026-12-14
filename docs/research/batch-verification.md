@@ -8,7 +8,7 @@
 
 | 前提 | 現状 |
 | --- | --- |
-| 成功は `verify()` のみ（`DONE`・`status` は申告） | 満たす。`VERIFIED` は記録されたタスクセッションのいずれかで `verify()` が成功した run を数える。`RUN_CLEAN` はすべてのセッションが `done` かつ `verify()` 成功の場合だけ数える |
+| 成功は `verify()` のみ（`DONE`・`status` は申告） | 満たす。`VERIFIED` は記録されたタスクセッションのいずれかで `verify()` が成功した run を数える。`RUN_CLEAN` はすべてのセッションが `done` かつ `verify()` 成功の場合だけ数える。なお `batch` 実行時の `WEBHAND_TASK` では、ホストへの `browser_session(close)` 応答から `verified` を隠し、ログの `run_end` にだけ記録する |
 | 1 タスク 1 新規セッション | **複数セッションを記録する**。タスク達成とセッション全体の健全性を分け、追加セッションの成功で最初の結果行を上書きしない。並列数は `--parallel`（既定 3、上限 3、子プロセス）、`--serial` のタスクは最後に 1 件ずつ。batch はマシンで起動順に1つずつ実行する（限界は DEVELOPMENT.ja.md）。並列数は行にないので、比較する回ではそろえる |
 | `session: new`（使い捨てプロファイル） | 起動文で指定。実際の値（ログの `run_start.session`）は batch が照合しない。acpx は `exec`（保存セッションを作らない1ターン）で起動する |
 | 質問・権限確認の扱い | 権限は `--approve-all` で全許可。質問に答える仕組みはない（固定文を送る追加ターンも実装しない）。`run_end` がなく、`end_turn` で止まり、最後の発言が `?` か `？` で終わる実行は `needs_input`（コードの判定。実機で質問を起こしていない）とし、成功に数えない。判定は `run_end` の有無で足り、最終判断は `verify()` |
@@ -28,13 +28,13 @@
 | 結果 | `verified`、`attempts`（`run_end` がなければ null） |
 | 時間 | `duration_ms`。acpx の起動から終了まで。順番待ちは含まない。上限は acpx の `--timeout` 20 分で、batch は 2 分後に kill する |
 | ホストのトークン | `usage`（acpx の `--format json` の終端 `result.usage` をそのまま。取れなければ null。`USAGE` 行に合計と取れなかった run 数）。claude は `inputTokens`・`outputTokens`・`cachedReadTokens`・`cachedWriteTokens`、agy と opencode は `inputTokens`・`outputTokens`・`thoughtTokens`（cache は 0 固定に見える）。区分がエージェントで違うので比較しない。codex・pi は未確認。Jev の分は実行ログの `run_end.providers` |
-| 構成・モデル | `agent`（`claude` / `codex` / `agy` / `opencode` / `pi`）、`profile`、`model`。`model` は `[--model MODEL]` の指定値で、実際に応答したモデルではない |
+| 構成・モデル | `via`（`"mcp"`）、`agent`（`claude` / `codex` / `agy` / `opencode` / `pi`）、`profile`、`model`。`model` は `[--model MODEL]` の指定値で、実際に応答したモデルではない |
 | acpx | `acpx_version`（`research/batch/acpx.ts` の `ACPX_VERSION`＝0.24.0、開始時に `--version` で照合）、`adapter`・`adapter_pinned`（claude は 0.95.0、codex は `@agentclientprotocol/codex-acp@1.13.1` に固定、pi は範囲指定のまま。codex の固定は `--agent "npx -y …@1.13.1"` で実機確認）、`agent_launch`、`agent_version`（agy・opencode のみ）、`agent_confirmed`（batch でタスクを実行した実績があるホストだけ true）、`exit_code`（0・1・2・3=時間切れ・5=権限拒否・130）、`stop_reason`、`acp_session_id`、`acpx_log`（`DIR/acpx/TASK-N.ndjson`）、`acpx_error` |
 | 分離 | `isolation` = `{applied, not_applied}`（§2）。エージェントごとに異なる |
 | commit | `commit`（HEAD）。起動直前は未コミット変更なし。実行中の変更は行になく、ログの `run_start.git.dirty` |
 | 版 | Chrome の版は行になく、ログの `run_start.chrome`。`batch_node_version` は batch プロセスの Node |
 | Jev のモデル | 行になく、ログの `call` の `model`（応答にあればその値）。既定の指定は `jev-latest` で固定されない |
-| 終了理由 | `end_reason`（`run_end`・`timeout`・`interrupted`・`permission_denied`・`acpx_error`・`needs_input`・`no_run_end`・`launch_failed`）、`error`。`run_end` があれば終了コードが非 0 でも `run_end` |
+| 終了理由 | `end_reason`（`run_end`・`timeout`・`interrupted`・`permission_denied`・`acpx_error`・`wrapper_bypassed`・`needs_input`・`no_run_end`・`launch_failed`）、`untracked_logs`（ラッパー未経由の `.jsonl` がある場合）、`error`。`run_end` があれば終了コードが非 0 でも `run_end` |
 
 起動前に失敗した行や `run_end` がない行は `log` が null で、ログ側の項目は取れないことがある。`blocked`・`tokens`・`auto_answers`・`session_id`・`restarts`・`claude_version`・`opencode_version`・`launch` は廃止した（権限は全許可、質問は `needs_input`）。
 
@@ -48,7 +48,7 @@ acpx の `--format json` の出力には、claude のアカウントのメール
 | --- | --- | --- |
 | 版の固定 | `ACPX_VERSION`（0.24.0）を `npx -y acpx@0.24.0` で実行し、開始時に `--version` で照合。claude のアダプタは `--agent "npx -y @agentclientprotocol/claude-agent-acp@0.95.0"` で固定（`^0.95.0` の解決先は 0.95.0 のみ） | claude で実機確認 |
 | エージェントの起動 | `claude`（上記）、`codex`=`--agent "npx -y @agentclientprotocol/codex-acp@1.13.1"`、`pi`=`pi`（アダプタは acpx 内蔵の範囲指定）、`agy`=`--agent "agy acp"`、`opencode`=`--agent "<which の絶対パス> acp"`。`acpx antigravity`・`acpx opencode` は動かない | claude は batch 経由で実機確認。agy・opencode は probe で起動のみ、batch 経由は**未実行**。codex は batch 経由で tasks/ 1件と WebArena 1件を実機確認（2026-12-12）。pi は**未確認** |
-| 研究スキルの起動 | `tasks/` の起動文は `/webhand <GOAL> Start page: <url>`（`pi` は `/skill:webhand ...`）の汎用依頼。実行 cwd は実行ごとのチェックアウトのコピー（`AGENTS.md`・`CLAUDE.md`・`GEMINI.md`・`.mcp.json`・`mcp_config.json`・`tests`・`docs`・`state`・`runs`・`coverage`・`.git` を含めず、`node_modules` はリンク）。シンボリックリンクだと `node research/webhand.ts` が動かないのでコピー | claude で実機確認（tasks/ 3 件、WebArena 1 件） |
+| 研究スキルの起動（MCP のみ） | `tasks/`・WebArena の起動文は MCP のみの汎用依頼（`Use webhand. ...`）とし、実行用ディレクトリの `.claude/skills` / `.agents/skills` にスキルは置かない。`webhand` MCP サーバはホストごとに研究ラッパー（`research/webhand.ts mcp` / `research/webarena-webhand.ts mcp`）へ固定する（`claude`・`agy`・`pi` は `acpx --mcp-config .webhand-mcp.json`、`opencode` は `opencode.json` の `mcp.servers.webhand`、`codex` は `CODEX_CONFIG` の `mcp_servers.webhand` + `env_vars`）。ホストが渡す `goal` と `url` は上書きせず保持する。実行 cwd はチェックアウトのコピー（`AGENTS.md`・`CLAUDE.md`・`GEMINI.md`・`.mcp.json`・`mcp_config.json`・`tests`・`docs`・`state`・`runs`・`coverage`・`.git` を含めず、`node_modules` はリンク）。シンボリックリンクだと `node research/webhand.ts` が動かないのでコピー | claude・opencode・codex・agy の ACP `session/new` で MCP 起動・環境変数継承・二重起動有無を検証済み（batch 全体の再実測は次段） |
 | ユーザー設定・ユーザー指示 | acpx が設定源を project・local に固定。`~/.claude/**` は `claudeMdExcludes`。スキルは cwd の `.claude/skills` のみ。自動メモリは切る | claude で `applied`（コードの指定。個別の実機確認は**未実施**） |
 | 環境変数 | 許可リスト方式で子に渡す。`*_API_KEY` 系は通す（ホストの認証は AI ツール側に一任）。キーの値はログ・結果行・isolation 欄に出さない（ログはキー形式の文字列を `[key]` に置換） | ユニットテストで確認 |
 | guard | claude: 実行 cwd の `.claude/settings.json` の `permissions.deny`。agy・opencode・pi: 実行 cwd に置くファイルと環境変数（§3 の「guard」）。いずれもガード付きタスクのみ | claude で実機確認（`--approve-all` 付きでも `Read`・`Bash(cat …)` を拒否、フック不要）。agy・opencode は acpx 経由の実機で確認、pi は同じ経路をローカルのダミーモデルで確認（ログインした実セッションは未実施）。codex はフックの deny を acpx 経由の実セッションで確認、ガード付き WebArena（94）の batch 実行はフックが付いた状態で完走。ガード付きの設定の実セッションで、パスを直書きした cat・python・ファイル名を含む相対 cat（拒否）と対象外のファイル（読める）を確認（穴は §3） |

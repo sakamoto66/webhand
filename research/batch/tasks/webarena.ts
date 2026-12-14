@@ -89,13 +89,13 @@ export const webarenaSource: TaskSource = {
   async load(job, deps) {
     loaded.set(idOf(job), deps.webarenaTask(idOf(job)));
   },
-  // What a user of the webhand skill would ask: no task ID, no research instructions.
-  prompt(job, _out, skill) {
+  // What an MCP-only user of webhand would ask: no task ID, no research instructions.
+  prompt(job) {
     const { intent, startUrls } = taskOf(job);
     const [first, ...others] = startUrls;
     const more = others.length ? `Other pages for this task: ${others.join(" ")} ` : "";
     return (
-      `${skill("webhand")} ${intent} Start page: ${first} ${more}` +
+      `Use webhand. ${intent} Start page: ${first} ${more}` +
       `Use a new temporary session. I cannot answer questions or sign in while you work. ${ANSWER_FORMAT}`
     );
   },
@@ -109,7 +109,7 @@ export const webarenaSource: TaskSource = {
     };
   },
   workspace: () => ({
-    skills: ["webhand"],
+    skills: [],
     command: "research/webarena-webhand.ts",
     deny: ["Read(./tasks/**)", "Read(./research/**)"],
   }),

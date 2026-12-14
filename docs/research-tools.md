@@ -46,9 +46,13 @@ This page is for people who *run* research experiments: batches, the dashboard, 
 
 ### How a run is started (acpx)
 
-- Each run starts the host agent through **acpx** (an Agent Client Protocol client; its version is the constant `ACPX_VERSION` in `research/batch/acpx.ts`, run as `npx -y acpx@0.24.0`; before anything is written the batch runs `npx -y acpx@0.24.0 --version`, prints `ACPX 0.24.0`, and stops on a mismatch or a failed start) with `acpx --approve-all --format json --timeout <seconds> --cwd <dir> <agent> exec "<start text>"` (`exec` is a one-turn run that saves no session).
-- The start text of a `tasks/` run is a plain `/webhand` request: the task's GOAL, its start URL, "Use a new temporary session." and "I cannot answer questions or sign in while you work." The run's directory lists only the `webhand` skill, its PATH holds a `webhand` command that runs `research/webhand.ts` with the task named in `WEBHAND_TASK`, and reading `tasks/` and `research/` is denied (`claude` only).
-- The start text of a WebArena run is a plain `/webhand` request too: the task's intent, its start URL (and its other URLs), the same two sentences, and the shape of the answer (one JSON object with `task_type`, `status`, `retrieved_data`), which the batch writes to `agent_response.json`; a run without a valid one has none and scores as failed (row field `answered`). The `webhand` command runs `research/webarena-webhand.ts`, which intercepts `do` (and `start`) with the task named in `WEBHAND_WEBARENA_TASK`: its goal, start URL, sign-in and HAR path. For `pi` a skill is called `/skill:NAME`. Every run has its own `WEBHAND_HOME` under DIR.
+- Each run starts the host agent through **acpx** (an Agent Client Protocol client; its version is the constant `ACPX_VERSION` in `research/batch/acpx.ts`, run as `npx -y acpx@0.24.0`; before anything is written the batch runs `npx -y acpx@0.24.0 --version`, prints `ACPX 0.24.0`, and stops on a mismatch or a failed start) with `acpx --approve-all --format json --timeout <seconds> [--mcp-config <file>] --cwd <dir> <agent> exec "<start text>"` (`exec` is a one-turn run that saves no session).
+- Runs are **MCP-only** (no skills are placed in the run's `.claude/skills` or `.agents/skills`, matching the standard MCP setup in README). The start text of a `tasks/` run is `Use webhand. <GOAL> Start page: <url> Use a new temporary session. I cannot answer questions or sign in while you work.` The `webhand` MCP server is pinned per host to `research/webhand.ts mcp` (`WEBHAND_TASK` names the task), preserving the host's `goal` and `url`, running `verify()` on close, recording `<task>.jsonl`, and hiding `verified` from host tool responses. Reading `tasks/` and `research/` is denied (`claude` only).
+- The start text of a WebArena run is a plain MCP-only request too: `Use webhand. <intent> Start page: <url> ...` plus the shape of the answer (one JSON object with `task_type`, `status`, `retrieved_data`), which the batch writes to `agent_response.json`; a run without a valid one has none and scores as failed (row field `answered`). The `webhand` MCP server is pinned to `research/webarena-webhand.ts mcp`, which intercepts `browser_do` with the task named in `WEBHAND_WEBARENA_TASK` to attach pre-authentication, HAR recording, and `webhand.jsonl` while preserving the host's `goal` and `url`. Every run has its own `WEBHAND_HOME` under DIR.
+- Per-host MCP server pinning:
+  - `claude`, `agy`, `pi`: `acpx --mcp-config <runDir>/.webhand-mcp.json` (passes `{ "mcpServers": [{ "name": "webhand", "command": "<runDir>/bin/webhand", "args": ["mcp"], "env": [] }] }` with empty `env` so no keys appear in `acpx` logs; process environment inherits normally).
+  - `opencode`: `<runDir>/opencode.json` sets `mcp.servers.webhand` (without `--mcp-config`, avoiding duplicate server spawns).
+  - `codex`: `CODEX_CONFIG` sets `mcp_servers.webhand` with `env_vars` variable-name forwarding (without `--mcp-config`, because `codex-acp` strips `TYPESAFE_API_KEY` and `WEBHAND_*` from ACP `session/new.mcpServers`).
 - Start specs:
 
   | Host | Start spec |
@@ -60,11 +64,11 @@ This page is for people who *run* research experiments: batches, the dashboard, 
   | `opencode` | `--agent "<path from which> acp"` |
 
   The version of `agy` and `opencode` is the host's `--version` in `agent_version`; `acpx antigravity` and `acpx opencode` do not start on this machine.
-- The child gets an allow-listed environment: no license keys, tokens or the caller's session markers. How a host signs in (a login or an API key) is left to its tool; webhand does not control, check or record it, so `*_API_KEY` variables are passed (`TYPESAFE_API_KEY`, `CLAUDE_CONFIG_DIR`, `ANTIGRAVITY_APP_DATA_DIR`, `PI_CODING_AGENT_DIR`, `HTTP(S)_PROXY`, `NO_PROXY`, `SSL_CERT_*`, `NODE_EXTRA_CA_CERTS` and system variables pass). Everything else is dropped, so `CODEX_HOME`, `OPENCODE_*`, `GEMINI_CLI_HOME`, `npm_config_*` and `CLOUDFLARE_*` (the browser-run engines) do not reach a run; of the caller's `WEBHAND_*` only `SCREENSHOTS`, `ENGINE`, `OBSCURA*`, `CLOAKBROWSER_*` and `STARTUP_MS` are passed on.
+- The child gets an allow-listed environment: no license keys, tokens or the caller's session markers. How a host signs in (a login or an API key) is left to its tool; webhand does not control, check or record it, so `*_API_KEY` variables are passed (`TYPESAFE_API_KEY`, `CLAUDE_CONFIG_DIR`, `ANTIGRAVITY_APP_DATA_DIR`, `PI_CODING_AGENT_DIR`, `HTTP(S)_PROXY`, `NO_PROXY`, `SSL_CERT_*`, `NODE_EXTRA_CA_CERTS` and system variables pass). Everything else is dropped, so `CODEX_HOME`, `OPENCODE_*`, `GEMINI_CLI_HOME`, `npm_config_*` and `CLOUDFLARE_*` (the browser-run engines) do not reach a run; of the caller's `WEBHAND_*` only `SCREENSHOTS`, `HAR`, `ENGINE`, `OBSCURA*`, `CLOAKBROWSER_*` and `STARTUP_MS` are passed on.
 - In the stored acpx logs the `_auth/status_update` lines (which carry the account's email address and organization name) are dropped and any other email is masked as `[email]`; that the organization name appears in no other line is not verified.
 - Parallel runs are child processes; each run's `acpx exec` output goes to a log file of its own under `--out`, and the batch prints the dashboard table (`research/progress.ts`, see [Dashboard](#dashboard)) in its own terminal after each run. It does not open a dashboard; run `npm run progress` in another terminal for a standing one.
 - Each run works in a copy of the checkout (without `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.mcp.json`, `mcp_config.json`, `tests`, `docs`, `state`, `runs`, `coverage`, and `.git`; `node_modules` is linked; `tasks/` and `research/` are copied, so for `tasks/` runs the copy in the run's cwd holds each task's `verify()`, and only WebArena tasks have a guard), because Claude reads slash-command skills only from the cwd's `.claude/skills`, and a symlinked cwd breaks `node research/webhand.ts`.
-- The caller's `WEBHAND_SCREENSHOTS` (images go to `<log>-screenshots/` beside the run log) is passed to each session.
+- The caller's `WEBHAND_SCREENSHOTS` (images go to `<log>-screenshots/` beside the run log) and `WEBHAND_HAR` (CDP HAR goes to `<log>.har` beside the run log) are passed to each session.
 
 ### The queue
 
@@ -91,8 +95,9 @@ This page is for people who *run* research experiments: batches, the dashboard, 
   - `interrupted` (130)
   - `permission_denied` (5)
   - `acpx_error` (other non-zero)
+  - `wrapper_bypassed` (exit 0 without expected `run_end`, yet untracked `.jsonl` files such as `do.jsonl` were written under `WEBHAND_HOME/runs/` — prints a `WARNING:` line and records `untracked_logs`)
   - `needs_input`
-  - `no_run_end` (exit 0 without `run_end`)
+  - `no_run_end` (exit 0 without `run_end` or untracked logs)
   - `launch_failed`
 
   A `run_end` wins over a non-zero exit code.
@@ -101,7 +106,7 @@ This page is for people who *run* research experiments: batches, the dashboard, 
 ### Results (`results.jsonl`)
 
 - One line per run goes to `DIR/results.jsonl` (success of a `tasks/` run is `verified` only; a WebArena row's `verified` is null and its score is a separate measure); rerunning skips runs that have a line.
-- Besides `verified`, `status`, `attempts`, `duration_ms`, `home` and `sessions`, a line records `acpx_version`, `adapter`, `adapter_pinned`, `agent_launch`, `agent_version` (agy and opencode only), `agent_confirmed`, `batch_node_version`, `exit_code`, `stop_reason`, `usage` (acpx's `result.usage` as is; null when it cannot be read), `acp_session_id`, `acpx_log` (`DIR/acpx/TASK-N.ndjson`), `acpx_error`, `end_reason` and `isolation`.
+- Besides `via` (`"mcp"`), `verified`, `status`, `attempts`, `duration_ms`, `home` and `sessions`, a line records `acpx_version`, `adapter`, `adapter_pinned`, `agent_launch`, `agent_version` (agy and opencode only), `agent_confirmed`, `batch_node_version`, `exit_code`, `stop_reason`, `usage` (acpx's `result.usage` as is; null when it cannot be read), `acp_session_id`, `acpx_log` (`DIR/acpx/TASK-N.ndjson`), `acpx_error`, `end_reason`, `untracked_logs` (when any) and `isolation`.
 - `blocked`, `tokens`, `auto_answers`, `session_id`, `restarts`, `claude_version`, `opencode_version` and `launch` are gone.
 - `agent_confirmed` is true only for a host a batch has run a task through (`claude` and `codex`).
 - Old `results.jsonl` files (runs of the earlier terminal-pane launcher) are not compatible: do not compare with them, and use a new `--out`.
@@ -115,9 +120,9 @@ This page is for people who *run* research experiments: batches, the dashboard, 
 
 - A line's `isolation` is `{applied, not_applied}`, each key with a sentence.
 - For `claude`:
-  - `applied`: `api_keys`, `cwd`, `user_settings` (acpx fixes the setting sources to project and local), `user_instructions` (`claudeMdExcludes` for `~/.claude/**`), `skills_scope` (the cwd's `.claude/skills` only), `auto_memory`, `guard` (guarded tasks only: `permissions.deny` in the run cwd's `.claude/settings.json`, which held against `Read` and `Bash(cat …)` even with `--approve-all`; no hook is needed) and `bundled_skills` (lean only); of these, `user_settings`, `user_instructions` and `auto_memory` have not been checked one by one on a real run (the setting sources and `claudeMdExcludes` are what the code passes).
-  - `not_applied`: `tools` (acpx cannot pass `--tools`), `permission_mode` (`--approve-all`, not the host's auto), `ask_user_question` and `mcp` (no equivalent of `--strict-mcp-config`).
-- For `codex`, `agy`, `opencode` and `pi` only `api_keys` and `cwd` apply, and `not_applied` also lists `user_settings`, `user_instructions`, `guard`, `skills_scope`, `tools`, `permission_mode`, `ask_user_question` and `mcp`; except that on a guarded task (WebArena) `agy`, `opencode`, `pi` and `codex` apply `guard` too, from files in the run's cwd that this batch writes:
+  - `applied`: `env`, `cwd`, `webhand_mcp` (pinned via `acpx --mcp-config`), `user_settings` (acpx fixes the setting sources to project and local), `user_instructions` (`claudeMdExcludes` for `~/.claude/**`), `skills_scope` (no skills in `.claude/skills`, MCP-only), `auto_memory`, `guard` (guarded tasks only: `permissions.deny` in the run cwd's `.claude/settings.json`, which held against `Read` and `Bash(cat …)` even with `--approve-all`; no hook is needed) and `bundled_skills` (lean only); of these, `user_settings`, `user_instructions` and `auto_memory` have not been checked one by one on a real run (the setting sources and `claudeMdExcludes` are what the code passes).
+  - `not_applied`: `tools` (acpx cannot pass `--tools`), `permission_mode` (`--approve-all`, not the host's auto), `ask_user_question` and `mcp` (other user MCP servers are not cut off; no `--strict-mcp-config`).
+- For `codex`, `agy`, `opencode` and `pi`, `env`, `cwd`, and `webhand_mcp` (pinned via `acpx --mcp-config`, `opencode.json`, or `CODEX_CONFIG`) apply, and `not_applied` lists `user_settings`, `user_instructions`, `guard`, `skills_scope`, `tools`, `permission_mode`, `ask_user_question` and `mcp`; except that on a guarded task (WebArena) `agy`, `opencode`, `pi` and `codex` apply `guard` too, from files/config in the run's cwd/env that this batch writes:
 
   | Host | Guard |
   | --- | --- |

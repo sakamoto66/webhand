@@ -172,11 +172,11 @@ webhand は **7 つの MCP ツール**（`webhand mcp`）と 1 対 1 対応の *
 | *(診断)* | `webhand doctor` | 読み取り専用の環境診断（`--engine`・`--vision`・`--json`） |
 
 - `steps` / `--step` の先頭に `[person] ` を付けると人の操作ステップになります（`--headed` 必須）。
-- `do --har PATH`（Chrome または `headless-shell` のみ）はセッション全体を監視する独立 CDP HAR 1.2 レコーダーを起動し、`session close` / `do --close` 時に権限 `0600` で原子的保存します。HAR には Cookie・クエリ・本文が含まれるため共有・コミット厳禁です。
+- `do --har PATH`（または `WEBHAND_HAR=1` / MCP `har: true`、Chrome または `headless-shell` のみ）はセッション全体を監視する独立 CDP HAR 1.2 レコーダーを起動し、`session close` / `do --close` 時に権限 `0600` で原子的保存します（`WEBHAND_HAR=1`・`har: true` 時はログ横の `<log>.har` に保存）。HAR には Cookie・クエリ・本文が含まれるため共有・コミット厳禁です。
 
 ### コマンド別の主なオプション
 
-- **`do`**: `--id`, `--goal`, `--url`, `--step`, `--value LABEL=VALUE`, `--file LABEL=PATH`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--mode normal|read_only|explore`, `--allow-domain HOST`, `--allow-control LABEL`, `--expect SPEC`, `--compare CRITERION`, `--collect CRITERION`, `--more LABEL`, `--focus REGION`, `--skip REGION`, `--read KIND`, `--note TEXT`, `--restart`, `--human-done`, `--profile NAME`, `--auth NAME`, `--headed`, `--engine ENGINE`, `--chrome auto|linux|windows`, `--har PATH`, `--download-dir DIR`, `--max-actions N`, `--max-total-actions N`, `--recover`, `--close`.
+- **`do`**: `--id`, `--goal`, `--url`, `--step`, `--value LABEL=VALUE`, `--file LABEL=PATH`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--mode normal|read_only|explore`, `--allow-domain HOST`, `--allow-control LABEL`, `--expect SPEC`, `--compare CRITERION`, `--collect CRITERION`, `--more LABEL`, `--focus REGION`, `--skip REGION`, `--read KIND`, `--note TEXT`, `--restart`, `--human-done`, `--profile NAME`, `--auth NAME`, `--headed`, `--engine ENGINE`, `--chrome auto|linux|windows`, `--har PATH`, `--screenshots`, `--download-dir DIR`, `--max-actions N`, `--max-total-actions N`, `--recover`, `--close`.
 - **`read [summary|elements|extract|drilldown|visual]`**: `--id`, `--query KW`, `--all`, `--read KIND`, `--kind table|list|link|fields|text`, `--within REGION`, `--columns A,B`, `--table N`, `--rows raw|data`, `--expect-count N`, `--format json|table|csv|markdown`, `--out PATH`, `--match COND`, `--link-text TEXT`, `--fields A,B`, `--max-items N`, `--more LABEL`, `--question Q`, `--choice OPT`.
 - **`act <navigate|click|fill|select|scroll|press|wait|upload|tab> [TARGET]`**: `--id`, `--visual DESC`, `--text STR`, `--url URL`, `--direction down|up`, `--key NAME`, `--file PATH`, `--tab N`, `--resume`.
 - **`verify`**: `--id`, `--check SPEC`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--production`, `--read-whole`.
@@ -206,12 +206,14 @@ webhand は **7 つの MCP ツール**（`webhand mcp`）と 1 対 1 対応の *
 | `TYPESAFE_API_KEY` | *(do / read visual / act --visual / verify visual: / doctor --vision で必須)* | Jev（TypeSafe API）のキー。環境変数のみから読み、`.env` からは読まない |
 | `TYPESAFE_MODEL` | `jev-latest` | TypeSafe API に送るモデル名 |
 | `WEBHAND_HOME` | `~/.webhand` | ユーザーデータ保存先（`playbooks/`, `playbooks-state/`, `memory/`, `runs/`, `state/`） |
+| `WEBHAND_LOG` | `~/.webhand/runs/<stamp>/<name>.jsonl` | 実行ログ（JSONL）の出力先ファイルパスを上書き（既定は `runs/` 配下に実行ごとのフォルダを作成） |
 | `WEBHAND_RUNS_KEEP_DAYS` | `30` | 新規 `do` 時にこの日数より古いログフォルダを 1 日 1 回自動削除（`0` で無期限保持） |
 | `WEBHAND_ENGINE` | `auto` | `--engine` の既定値（`auto`, `chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:chrome`, `cloudflare:kitesurf`, `docker:cloakbrowser`, `docker:kitesurf`, `docker`） |
 | `WEBHAND_VIEWPORT` | `1280x720` | ビューポート指定 `WIDTHxHEIGHT`（`200..8192`。Playbook の `viewport` が優先） |
 | `WEBHAND_MEMORY` | `1` | `0` でサイト記憶の記録・提示を無効化（旧名互換: `WEBHAND_KNOWLEDGE`） |
 | `WEBHAND_MEMORY_USE` | `1` | `0` で記録のみ続け Jev への提示を停止（旧名互換: `WEBHAND_KNOWLEDGE_USE`） |
-| `WEBHAND_SCREENSHOTS` | *(無効)* | `1` で実行ログ横に PNG スクリーンショットを保存（`<log>-screenshots/`、Jev には送らない） |
+| `WEBHAND_SCREENSHOTS` | *(無効)* | `1`（または `screenshots: true` / `--screenshots`）で実行ログ横に PNG スクリーンショットを保存（`<log>-screenshots/`、Jev には送らない） |
+| `WEBHAND_HAR` | *(無効)* | `1`（または MCP の `har: true` / CLI の `--har PATH`）で実行ログ横に CDP HAR 1.2 を記録（`<log>.har`、ローカル Chrome 系のみ。共有・コミット厳禁） |
 | `WEBHAND_HEADLESS_SHELL` | *(自動検出)* | `chrome-headless-shell` バイナリの明示パス |
 | `WEBHAND_OBSCURA` | *(PATH)* | `obscura` バイナリの明示パス |
 | `WEBHAND_OBSCURA_ALLOW_PRIVATE` | *(無効)* | `1` で Obscura にループバック／プライベートアドレスを許可（ローカルテスト専用） |
@@ -330,7 +332,7 @@ nav#2
 | `window_ignored` | 単一タブエンジンで無視されたポップアップ URL |
 | `compare_round` / `compare_end` / `collect_round` / `collect_end` / `more` | 一覧走査の経過とページ送り操作 |
 | `drilldown_link` / `drilldown_fields` / `drilldown_end` | 一覧→詳細巡回の判定とサマリ |
-| `screenshot` / `screenshot_failed` | `WEBHAND_SCREENSHOTS=1` 時のみ `<log>-screenshots/` への PNG 保存とマスク済み URL |
+| `screenshot` / `screenshot_failed` | `WEBHAND_SCREENSHOTS=1`・`--screenshots`・MCP `screenshots: true` 時のみ `<log>-screenshots/` への PNG 保存とマスク済み URL |
 | `page_check` / `page_check_failed` | HTTP ステータス、タイトル（先頭 120 文字）、ボット検知マーカー（`cloudflare` 等）、可視テキスト長 |
 | `jev_failed` / `error` | Jev 診断または実行時エラー |
 | `run_end` | 最終 `status`、`reason`、`attempts`、`actions`、`decisions`、`verified`（研究ラッパー以外は `null`） |

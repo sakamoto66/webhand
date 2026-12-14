@@ -172,11 +172,11 @@ webhand exposes **7 MCP tools** (`webhand mcp`) and a 1-to-1 **9-command CLI**. 
 | *(setup)* | `webhand doctor` | Read-only environment diagnostic (`--engine`, `--vision`, `--json`) |
 
 - Prefix any step in `steps` / `--step` with `[person] ` to mark a human-executed step (requires `--headed`).
-- `--har PATH` on `do` (Chrome or `headless-shell` only) runs a detached CDP HAR 1.2 recorder across commands and writes the HAR file atomically (mode `0600`) when `session close` / `do --close` runs. HAR files contain cookies, query strings, and payloads: never commit or share them.
+- `--har PATH` (or `WEBHAND_HAR=1` / MCP `har: true`) on `do` (Chrome or `headless-shell` only) runs a detached CDP HAR 1.2 recorder across commands and writes the HAR file atomically (mode `0600`) when `session close` / `do --close` runs (defaulting to `<log>.har` beside the log when `WEBHAND_HAR=1` or `har: true`). HAR files contain cookies, query strings, and payloads: never commit or share them.
 
 ### Key options per command
 
-- **`do`**: `--id`, `--goal`, `--url`, `--step`, `--value LABEL=VALUE`, `--file LABEL=PATH`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--mode normal|read_only|explore`, `--allow-domain HOST`, `--allow-control LABEL`, `--expect SPEC`, `--compare CRITERION`, `--collect CRITERION`, `--more LABEL`, `--focus REGION`, `--skip REGION`, `--read KIND`, `--note TEXT`, `--restart`, `--human-done`, `--profile NAME`, `--auth NAME`, `--headed`, `--engine ENGINE`, `--chrome auto|linux|windows`, `--har PATH`, `--download-dir DIR`, `--max-actions N`, `--max-total-actions N`, `--recover`, `--close`.
+- **`do`**: `--id`, `--goal`, `--url`, `--step`, `--value LABEL=VALUE`, `--file LABEL=PATH`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--mode normal|read_only|explore`, `--allow-domain HOST`, `--allow-control LABEL`, `--expect SPEC`, `--compare CRITERION`, `--collect CRITERION`, `--more LABEL`, `--focus REGION`, `--skip REGION`, `--read KIND`, `--note TEXT`, `--restart`, `--human-done`, `--profile NAME`, `--auth NAME`, `--headed`, `--engine ENGINE`, `--chrome auto|linux|windows`, `--har PATH`, `--screenshots`, `--download-dir DIR`, `--max-actions N`, `--max-total-actions N`, `--recover`, `--close`.
 - **`read [summary|elements|extract|drilldown|visual]`**: `--id`, `--query KW`, `--all`, `--read KIND`, `--kind table|list|link|fields|text`, `--within REGION`, `--columns A,B`, `--table N`, `--rows raw|data`, `--expect-count N`, `--format json|table|csv|markdown`, `--out PATH`, `--match COND`, `--link-text TEXT`, `--fields A,B`, `--max-items N`, `--more LABEL`, `--question Q`, `--choice OPT`.
 - **`act <navigate|click|fill|select|scroll|press|wait|upload|tab> [TARGET]`**: `--id`, `--visual DESC`, `--text STR`, `--url URL`, `--direction down|up`, `--key NAME`, `--file PATH`, `--tab N`, `--resume`.
 - **`verify`**: `--id`, `--check SPEC`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--production`, `--read-whole`.
@@ -206,12 +206,14 @@ webhand exposes **7 MCP tools** (`webhand mcp`) and a 1-to-1 **9-command CLI**. 
 | `TYPESAFE_API_KEY` | *(required for `do` / `read visual` / `act --visual` / `verify visual:` / `doctor --vision`)* | Jev (TypeSafe API) key. Read only from the environment, never from `.env` |
 | `TYPESAFE_MODEL` | `jev-latest` | Model name sent to the TypeSafe API |
 | `WEBHAND_HOME` | `~/.webhand` | User data root (`playbooks/`, `playbooks-state/`, `memory/`, `runs/`, `state/`) |
+| `WEBHAND_LOG` | `~/.webhand/runs/<stamp>/<name>.jsonl` | Override the JSONL run log file path (default creates a timestamped folder under `runs/`) |
 | `WEBHAND_RUNS_KEEP_DAYS` | `30` | New `do` sessions remove run folders older than this many days (at most once a day; `0` keeps all) |
 | `WEBHAND_ENGINE` | `auto` | Default for `--engine` (`auto`, `chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:chrome`, `cloudflare:kitesurf`, `docker:cloakbrowser`, `docker:kitesurf`, `docker`) |
 | `WEBHAND_VIEWPORT` | `1280x720` | Viewport override `WIDTHxHEIGHT` (`200..8192`; overridden by Playbook `viewport`) |
 | `WEBHAND_MEMORY` | `1` | Set `0` to disable site-memory recording and offering (legacy: `WEBHAND_KNOWLEDGE`) |
 | `WEBHAND_MEMORY_USE` | `1` | Set `0` to keep recording but stop offering site memory to Jev (legacy: `WEBHAND_KNOWLEDGE_USE`) |
-| `WEBHAND_SCREENSHOTS` | *(off)* | Set `1` to save PNG screenshots alongside the run log (`<log>-screenshots/`, not sent to Jev) |
+| `WEBHAND_SCREENSHOTS` | *(off)* | Set `1` (or pass `screenshots: true` / `--screenshots`) to save PNG screenshots alongside the run log (`<log>-screenshots/`, not sent to Jev) |
+| `WEBHAND_HAR` | *(off)* | Set `1` (or pass `har: true` in MCP / `--har PATH` in CLI) to record a CDP HAR 1.2 file beside the run log (`<log>.har`, local Chrome engines only; never share/commit) |
 | `WEBHAND_HEADLESS_SHELL` | *(auto-detect)* | Explicit path to the `chrome-headless-shell` binary |
 | `WEBHAND_OBSCURA` | *(PATH)* | Explicit path to the `obscura` binary |
 | `WEBHAND_OBSCURA_ALLOW_PRIVATE` | *(off)* | Set `1` to allow Obscura to open loopback/private addresses (local test pages only) |
@@ -334,7 +336,7 @@ Logs are written as append-only JSONL under `~/.webhand/runs/<stamp>-<hex>/` (mo
 | `window_ignored` | Blocked popup URLs on single-tab engines |
 | `compare_round` / `compare_end` / `collect_round` / `collect_end` / `more` | List scan progress and pagination presses |
 | `drilldown_link` / `drilldown_fields` / `drilldown_end` | List-to-detail scan decisions and summary |
-| `screenshot` / `screenshot_failed` | Only with `WEBHAND_SCREENSHOTS=1`: PNG file in `<log>-screenshots/` and masked URL |
+| `screenshot` / `screenshot_failed` | Only with `WEBHAND_SCREENSHOTS=1`, `--screenshots`, or MCP `screenshots: true`: PNG file in `<log>-screenshots/` and masked URL |
 | `page_check` / `page_check_failed` | Document HTTP status, clipped title, bot-check markers (`cloudflare`, `recaptcha`, `hcaptcha`, etc.), visible text length |
 | `jev_failed` / `error` | Jev diagnostic or runtime error |
 | `run_end` | Final `status`, `reason`, `attempts`, `actions`, `decisions`, `verified` (`null` outside research wrappers) |

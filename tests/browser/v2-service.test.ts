@@ -1,12 +1,15 @@
 /** Real headless Chrome E2E tests for webhand v2's 7 core verbs (CLI & service layer). No paid API calls. */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { CHECK_FAIL, deps, OK } from "../../src/commands/context.ts";
 import { Decision, type Page, type Plan } from "../../src/core/types.ts";
+import { createMcpServer } from "../../src/mcp/server.ts";
 import {
   closeAllPersistentSessions,
   enablePersistentMode,
@@ -353,4 +356,84 @@ test("read drilldown, act (navigate/select/scroll/press/resume), and verify (REC
   expect((await cli("inspect", "downloads")).code).toBe(OK);
   expect(JSON.parse((await cli("session", "list")).out).sessions.length).toBeGreaterThanOrEqual(1);
   expect((await cli("session", "close", "--status", "done")).code).toBe(OK);
+});
+
+test("MCP browser_do captures screenshots and HAR beside log when screenshots/har args are true", async () => {
+  ScriptedJev.moves = [
+    ["TYPE_TEXT", "City", "City"],
+    ["CLICK", "Search", null],
+    ["DONE", null, null],
+  ];
+  const server = createMcpServer();
+  const client = new Client({ name: "v2-test", version: "1.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const res = await client.callTool({
+      name: "browser_do",
+      arguments: {
+        url: baseUrl,
+        goal: "Search Sapporo with artifacts",
+        values: { City: "Sapporo" },
+        screenshots: true,
+        har: true,
+        close: true,
+      },
+    });
+    expect(res.isError).not.toBe(true);
+    const payload = JSON.parse((res.content as { text: string }[])[0].text) as {
+      status: string;
+      closed?: boolean;
+      log: string;
+      har?: string;
+      screenshots?: string;
+    };
+    expect(payload.status).toBe("done");
+    expect(payload.closed).toBe(true);
+    expect(payload.har).toMatch(/\.har$/);
+    expect(payload.screenshots).toMatch(/-screenshots$/);
+    expect(existsSync(payload.har as string)).toBe(true);
+    const har = JSON.parse(readFileSync(payload.har as string, "utf8")) as {
+      log: { version: string; entries: Array<{ request: { url: string } }> };
+    };
+    expect(har.log.version).toBe("1.2");
+    expect(har.log.entries.some((e) => e.request.url.startsWith(baseUrl))).toBe(true);
+    const pngs = readdirSync(payload.screenshots as string).filter((f) => f.endsWith(".png"));
+    expect(pngs.length).toBeGreaterThanOrEqual(2);
+    const events = readFileSync(payload.log, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { type: string; after?: string });
+    expect(events.some((e) => e.type === "screenshot" && e.after === "start")).toBe(true);
+    expect(events.some((e) => e.type === "screenshot" && e.after === "action")).toBe(true);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+test("WEBHAND_HAR=1 and WEBHAND_SCREENSHOTS=1 save beside custom WEBHAND_LOG path", async () => {
+  const customDir = join(tmpPath(), "custom-artifacts");
+  const customLog = join(customDir, "custom-run.jsonl");
+  vi.stubEnv("WEBHAND_LOG", customLog);
+  vi.stubEnv("WEBHAND_HAR", "1");
+  vi.stubEnv("WEBHAND_SCREENSHOTS", "1");
+  try {
+    ScriptedJev.moves = [["DONE", null, null]];
+    const { code, out } = await cli("do", "--url", baseUrl, "--goal", "Inspect start page", "--close");
+    expect(code).toBe(OK);
+    const res = JSON.parse(out) as { log: string; har?: string; screenshots?: string };
+    expect(res.log).toBe(customLog);
+    expect(res.har).toBe(join(customDir, "custom-run.har"));
+    expect(res.screenshots).toBe(join(customDir, "custom-run-screenshots"));
+    expect(existsSync(customLog)).toBe(true);
+    expect(existsSync(res.har as string)).toBe(true);
+    expect(existsSync(join(res.screenshots as string, "step-0000-attempt-1.png"))).toBe(true);
+    const har = JSON.parse(readFileSync(res.har as string, "utf8")) as { log: { version: string } };
+    expect(har.log.version).toBe("1.2");
+  } finally {
+    vi.stubEnv("WEBHAND_LOG", "");
+    vi.stubEnv("WEBHAND_HAR", "");
+    vi.stubEnv("WEBHAND_SCREENSHOTS", "");
+  }
 });

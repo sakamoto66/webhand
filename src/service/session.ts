@@ -18,6 +18,7 @@ import {
   getHooks,
   requireActiveSession,
   resolveEngine,
+  sessionArtifacts,
   useSession,
 } from "./runtime.ts";
 import type { SessionAction, SessionInput, SessionResult } from "./types.ts";
@@ -91,7 +92,8 @@ async function handleClose(input: SessionInput, hooks: Hooks): Promise<SessionRe
     status,
     attempts: state.plan?.attempt ?? 1,
     log: state.log,
-    ...(verified !== null ? { verified } : {}),
+    ...sessionArtifacts(state),
+    ...(verified !== null && !hooks.hideVerified ? { verified } : {}),
   };
 }
 

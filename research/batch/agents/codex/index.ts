@@ -5,9 +5,9 @@
 
 import { spawn } from "node:child_process";
 import { join } from "node:path";
-import type { AgentAdapter, RunFile, TaskGuard } from "../../types.ts";
+import type { AgentAdapter, McpServerSpec, RunFile, TaskGuard } from "../../types.ts";
 import { denyRules } from "../rules.ts";
-import { guardScript, plainIsolation, quote, RULES, slash } from "../shared.ts";
+import { guardScript, plainIsolation, quote, RULES } from "../shared.ts";
 
 /** Codex's adapter, named exactly: acpx 0.24.0's own is `^1.1.5`, which npx resolves at run time (1.13.1 on 2026-12-12). */
 export const CODEX_ADAPTER = "@agentclientprotocol/codex-acp@1.13.1";
@@ -20,26 +20,71 @@ const HASH_TIMEOUT_MS = 20_000;
 const hookCommand = (dir: string) =>
   `${quote(process.execPath)} ${quote(guardScript("codex"))} ${quote(join(dir, RULES))}`;
 
+/** Environment variable names forwarded into Codex's MCP server process (names only, never values). */
+export const CODEX_MCP_ENV_VARS = [
+  "TYPESAFE_API_KEY",
+  "TYPESAFE_MODEL",
+  "WEBHAND_HOME",
+  "WEBHAND_TASK",
+  "WEBHAND_RESEARCH_BASE_URL",
+  "WEBHAND_RESEARCH_WEB",
+  "WEBHAND_SCREENSHOTS",
+  "WEBHAND_HAR",
+  "WEBHAND_ENGINE",
+  "WEBHAND_OBSCURA",
+  "WEBHAND_OBSCURA_ALLOW_PRIVATE",
+  "WEBHAND_CLOAKBROWSER_URL",
+  "WEBHAND_CLOAKBROWSER_IMAGE",
+  "WEBHAND_CLOAKBROWSER_ARGS",
+  "WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS",
+  "WEBHAND_STARTUP_MS",
+  "WEBHAND_WEBARENA_TASK",
+  "WEBHAND_WEBARENA_OUT",
+  "WEBARENA_DATASET",
+  "WEBARENA_CONFIG",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "no_proxy",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  "NODE_EXTRA_CA_CERTS",
+];
+
 /** The rules a codex run's hook reads. */
-const guardFiles = (guard: TaskGuard): RunFile[] => [{ path: RULES, text: JSON.stringify(denyRules(guard)) }];
+const runFiles = (_dir: string, guard: TaskGuard | null): RunFile[] =>
+  guard ? [{ path: RULES, text: JSON.stringify(denyRules(guard)) }] : [];
 
 /**
  * Codex's environment for every run. codex-acp starts each turn with a sandbox policy of its own whose network is off
  * (and CODEX_CONFIG cannot change that), and webhand needs the network, so the run is in codex's `agent-full-access`
- * mode. A guarded run's expected answers are then denied by a PreToolUse hook given in CODEX_CONFIG: an unguarded run
- * has no hook. Codex runs a hook only when its hash is trusted (`hooks.state`); `hash` is what codex itself reports
- * for this hook (`hooks/list`).
+ * mode. `codex-acp` strips inherited env vars from ACP `session/new.mcpServers`, so `mcp_servers` with `env_vars` is
+ * passed through `CODEX_CONFIG` (names only). A guarded run's expected answers are denied by a trusted PreToolUse
+ * hook in `CODEX_CONFIG`; `hash` is what codex itself reports for this hook (`hooks/list`).
  */
-function codexEnv(dir: string, guarded: boolean, hash: string | null): Record<string, string> {
+function codexEnv(
+  dir: string,
+  guarded: boolean,
+  hash: string | null,
+  mcp: McpServerSpec | null,
+): Record<string, string> {
   const env: Record<string, string> = { INITIAL_AGENT_MODE: "agent-full-access" };
-  if (!guarded) return env;
-  if (!hash) throw new Error("codex did not report the guard hook's hash");
-  const config = {
-    hooks: {
+  if (!guarded && !mcp) return env;
+  const config: Record<string, unknown> = {};
+  if (mcp) {
+    config.mcp_servers = {
+      [mcp.name]: { command: mcp.command, args: mcp.args, env_vars: CODEX_MCP_ENV_VARS },
+    };
+  }
+  if (guarded) {
+    if (!hash) throw new Error("codex did not report the guard hook's hash");
+    config.hooks = {
       PreToolUse: [{ matcher: MATCHER, hooks: [{ type: "command", command: hookCommand(dir) }] }],
       state: { [HOOK_KEY]: { trusted_hash: hash } },
-    },
-  };
+    };
+  }
   return { ...env, CODEX_CONFIG: JSON.stringify(config) };
 }
 
@@ -90,6 +135,7 @@ export const codex: AgentAdapter = {
   name: "codex",
   defaultModel: null,
   confirmed: true,
+  mcp: "host",
   profile: () => "full",
   launch: () => ({
     args: ["--agent", `npx -y ${CODEX_ADAPTER}`],
@@ -97,12 +143,13 @@ export const codex: AgentAdapter = {
     pinned: true,
     host: null,
   }),
-  skill: slash,
-  guardFiles,
-  hostEnv: async (dir, guarded, deps) => codexEnv(dir, guarded, guarded ? await deps.codexHookHash(dir) : null),
+  runFiles,
+  hostEnv: async (dir, guarded, deps, mcp) =>
+    codexEnv(dir, guarded, guarded ? await deps.codexHookHash(dir) : null, mcp),
   isolation: plainIsolation(
     "codex",
     "a PreToolUse hook in CODEX_CONFIG (trusted by its hash) blocks the tool calls that name the answer files or other runs' records",
+    "webhand MCP server is pinned to the run's research wrapper in CODEX_CONFIG (with env_vars forwarding)",
     {
       sandbox: "codex runs in its agent-full-access mode: codex-acp's own sandbox has no network, which webhand needs",
     },

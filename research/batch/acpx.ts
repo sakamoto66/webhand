@@ -43,6 +43,7 @@ export function runEnv(job: Job, home: string, options: Options, task: TaskSourc
   // A run's child does not get the caller's environment, so what the caller set is named here.
   for (const name of [
     "WEBHAND_SCREENSHOTS",
+    "WEBHAND_HAR",
     "WEBHAND_ENGINE",
     "WEBHAND_OBSCURA",
     "WEBHAND_OBSCURA_ALLOW_PRIVATE",
@@ -187,13 +188,14 @@ export interface RunDir {
 export function makeRunDir(
   repo: string,
   settings: Record<string, unknown> | null,
-  files: RunFile[] = [],
+  files: RunFile[] | ((dir: string) => RunFile[]) = [],
   workspace?: Workspace,
 ): RunDir {
   const dir = mkdtempSync(join(tmpdir(), "webhand-run-"));
   liveDirs.add(dir);
   try {
-    fill(repo, dir, workspace ? withDeny(settings, workspace.deny) : settings, files);
+    const resolvedFiles = typeof files === "function" ? files(dir) : files;
+    fill(repo, dir, workspace ? withDeny(settings, workspace.deny) : settings, resolvedFiles);
     if (workspace) offer(repo, dir, workspace);
   } catch (error) {
     removeRunDir(dir);
@@ -257,13 +259,20 @@ function offer(repo: string, dir: string, workspace: Workspace): void {
 }
 
 /** The arguments after `acpx`, for one run. `launch` names the host (see AgentAdapter.launch). */
-export function acpxArgs(launch: string[], model: string | null, prompt: string, cwd: string): string[] {
+export function acpxArgs(
+  launch: string[],
+  model: string | null,
+  prompt: string,
+  cwd: string,
+  mcpConfig?: string | null,
+): string[] {
   return [
     "--approve-all",
     "--format",
     "json",
     "--timeout",
     String(LIMIT_S),
+    ...(mcpConfig ? ["--mcp-config", mcpConfig] : []),
     "--cwd",
     cwd,
     ...(model ? ["--model", model] : []),

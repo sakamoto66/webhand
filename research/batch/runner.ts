@@ -1,7 +1,7 @@
 /** One run through acpx, and the small guards around it. */
 
 import { existsSync, mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   acpxArgs,
   childEnv,
@@ -13,8 +13,32 @@ import {
   runEnv,
   workspaceEnv,
 } from "./acpx.ts";
-import { jsonLines } from "./shared.ts";
-import type { AcpxExit, AgentAdapter, Deps, Job, Json, Options, TaskSource } from "./types.ts";
+import { jsonLines, list } from "./shared.ts";
+import type { AcpxExit, AgentAdapter, Deps, Job, Json, McpServerSpec, Options, RunFile, TaskSource } from "./types.ts";
+
+const ACPX_MCP_FILE = ".webhand-mcp.json";
+
+const mcpSpecFor = (dir: string): McpServerSpec => ({
+  name: "webhand",
+  command: join(dir, "bin", "webhand"),
+  args: ["mcp"],
+});
+
+/** Any JSONL logs written in `home/runs` that are not expected by `task.logs()` (e.g., plain `do.jsonl`). */
+function untrackedLogs(job: Job, task: TaskSource, home: string, out: string): string[] {
+  const expected = new Set(task.logs(job, home, out).map((path) => resolve(path)));
+  const found: string[] = [];
+  const runsDir = join(home, "runs");
+  for (const stamp of list(runsDir).sort()) {
+    const dir = join(runsDir, stamp);
+    for (const file of list(dir).sort()) {
+      if (!file.endsWith(".jsonl")) continue;
+      const full = join(dir, file);
+      if (!expected.has(resolve(full))) found.push(full);
+    }
+  }
+  return found;
+}
 
 /** The run_end lines of a run's logs; the task source knows where its host writes them. */
 function runEnds(job: Job, task: TaskSource, home: string, out: string): Json[] {
@@ -43,14 +67,22 @@ async function startManagedBrowser(job: Job, task: TaskSource, env: Record<strin
   return browser;
 }
 
-/** Why a run with no run_end stopped, from how acpx ended and what the host said last. */
-function whyStopped(code: number | null, killed: boolean, ended: boolean, asked: boolean, error?: string): string {
+/** Why a run with no run_end stopped, from how acpx ended, untracked logs, and what the host said last. */
+function whyStopped(
+  code: number | null,
+  killed: boolean,
+  ended: boolean,
+  asked: boolean,
+  error?: string,
+  bypassed = false,
+): string {
   if (ended) return "run_end";
   if (error) return "launch_failed";
   if (killed || code === EXIT.timeout) return "timeout";
   if (code === EXIT.interrupted) return "interrupted";
   if (code === EXIT.denied) return "permission_denied";
   if (code !== EXIT.ok) return "acpx_error";
+  if (bypassed) return "wrapper_bypassed";
   return asked ? "needs_input" : "no_run_end";
 }
 
@@ -90,17 +122,30 @@ export async function runTask(
     const base = web?.base ?? process.env.WEBHAND_RESEARCH_BASE_URL;
     if (workspace && base && !run.WEBHAND_RESEARCH_BASE_URL) run.WEBHAND_RESEARCH_BASE_URL = base;
     const launch = adapter.launch(deps);
-    const guard = task.guard?.(job, run, options.out);
+    const guard = task.guard?.(job, run, options.out) ?? null;
     const settings = adapter.settings?.(run, guard, options.full) ?? null;
-    dir = deps.runDir(settings, guard ? (adapter.guardFiles?.(guard) ?? []) : [], workspace);
+    const files = (runDir: string): RunFile[] => {
+      const mcp = workspace ? mcpSpecFor(runDir) : null;
+      const adapterFiles = [...(adapter.runFiles?.(runDir, guard, mcp) ?? [])];
+      if (mcp && adapter.mcp === "acpx") {
+        adapterFiles.push({
+          path: ACPX_MCP_FILE,
+          text: JSON.stringify({ mcpServers: [{ name: mcp.name, command: mcp.command, args: mcp.args, env: [] }] }),
+        });
+      }
+      return adapterFiles;
+    };
+    dir = deps.runDir(settings, files, workspace);
+    const mcp = workspace ? mcpSpecFor(dir.dir) : null;
     const guardEnv = {
       ...(guard ? (adapter.guardEnv?.(dir.dir) ?? {}) : {}),
-      ...(adapter.hostEnv ? await adapter.hostEnv(dir.dir, Boolean(guard), deps) : {}),
+      ...(adapter.hostEnv ? await adapter.hostEnv(dir.dir, Boolean(guard), deps, mcp) : {}),
     };
-    prompt = task.prompt(job, options.out, adapter.skill, run);
+    const mcpConfig = workspace && adapter.mcp === "acpx" ? join(dir.dir, ACPX_MCP_FILE) : null;
+    prompt = task.prompt(job, options.out, run);
     // An earlier, interrupted run of a WebArena task leaves its log in the same folder.
     before = runEnds(job, task, home, options.out).length;
-    exit = await deps.acpx(acpxArgs(launch.args, options.model, prompt, dir.dir), {
+    exit = await deps.acpx(acpxArgs(launch.args, options.model, prompt, dir.dir, mcpConfig), {
       cwd: dir.dir,
       env: childEnv(process.env, { ...run, ...guardEnv, ...(workspace ? workspaceEnv(dir.dir) : {}) }),
       log: acpxLog,
@@ -116,12 +161,14 @@ export async function runTask(
     await web?.release();
   }
   const end = runEnds(job, task, home, options.out)[before] ?? null;
+  const untracked = end ? [] : untrackedLogs(job, task, home, options.out);
   const said = readAcpxLog(acpxLog);
   const asked = said.stopReason === "end_turn" && endsWithQuestion(said.lastText);
-  const reason = whyStopped(exit.code, exit.killed, Boolean(end), asked, error);
+  const reason = whyStopped(exit.code, exit.killed, Boolean(end), asked, error, untracked.length > 0);
   const answered = task.afterRun?.(job, options.out, exit.said ?? said.lastText) ?? {};
   return {
     ...answered,
+    via: "mcp",
     verified: end?.verified ?? null,
     status: end?.status ?? null,
     attempts: end?.attempts ?? null,
@@ -134,6 +181,7 @@ export async function runTask(
     acp_session_id: said.sessionId,
     acpx_log: existsSync(acpxLog) ? acpxLog : null,
     log: end?.log ?? null,
+    ...(untracked.length > 0 ? { untracked_logs: untracked } : {}),
     ...(said.error ? { acpx_error: said.error } : {}),
     ...(error ? { error } : {}),
   };
