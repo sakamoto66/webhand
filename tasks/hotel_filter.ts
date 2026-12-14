@@ -6,9 +6,11 @@ import type { Browser } from "../src/browser/index.ts";
 import type { Verdict } from "../src/core/types.ts";
 import type { ScriptStep } from "../src/policies/scripted.ts";
 
+// verify() reads the filters the page was opened with, so the GOAL asks for them: a stay named in the GOAL can
+// otherwise be opened from the first screen with every word of it met.
 export const GOAL =
-  "Find a stay in Lisbon in the Design category with free cancellation, " +
-  "then open the page for Casa Flora. Stop on that page.";
+  "Search for Lisbon, set the category to Design and turn on Free cancellation, " +
+  "then open Casa Flora from the filtered results. Stop on that page.";
 
 export const SCRIPT: ScriptStep[] = [
   { operation: "TYPE_TEXT", label: "Destination", text: "Lisbon" },
