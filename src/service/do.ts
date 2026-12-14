@@ -162,7 +162,12 @@ async function openNewSession(
     throw new CliExit("`goal` is required (or specify a playbook).");
   }
 
-  const engine = resolveEngine({ engine: input.engine, chrome: input.chrome });
+  const engine = resolveEngine({
+    engine: input.engine,
+    chrome: input.chrome,
+    headed: Boolean(input.headed),
+    profile: input.profile ?? null,
+  });
   const engineDef = engineFor(engine);
   const effectiveAllowed = [...new Set([...(input.allow_domains ?? []), ...allowedDomains])];
   if (input.mode === "explore" && !engineDef.capabilities.explore) {

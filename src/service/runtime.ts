@@ -13,7 +13,7 @@ import { isDir } from "../core/fs.ts";
 import { logOnce, type Recorder } from "../core/metrics.ts";
 import { type Page, PolicyError, type Value } from "../core/types.ts";
 import * as workspace from "../core/workspace.ts";
-import { engineFor } from "../engines/index.ts";
+import { chooseEngine, engineFor } from "../engines/index.ts";
 import { dedupe, type Finding, isDeadEnd, plainUrl } from "../explore.ts";
 import type { Driver } from "../ipc/remote.ts";
 import { actionSpace } from "../policies/base.ts";
@@ -62,11 +62,17 @@ export function jevDiagnostic(error: Error): { jev?: Record<string, unknown> } {
   return error instanceof PolicyError && error.diagnostic ? { jev: error.diagnostic } : {};
 }
 
-export function resolveEngine(options: { engine?: string; chrome?: string } = {}): string {
-  if (options.engine) return options.engine;
-  if (options.chrome === "windows") return "chrome:windows";
-  if (options.chrome === "linux") return "chrome";
-  return process.env.WEBHAND_ENGINE || "auto";
+export function resolveEngine(
+  options: { engine?: string; chrome?: string; headed?: boolean; profile?: string | null } = {},
+): string {
+  const raw =
+    options.engine ||
+    (options.chrome === "windows"
+      ? "chrome:windows"
+      : options.chrome === "linux"
+        ? "chrome"
+        : process.env.WEBHAND_ENGINE || "auto");
+  return chooseEngine(raw, { headed: Boolean(options.headed), profile: options.profile ?? null });
 }
 
 export async function attachDriver(
@@ -150,7 +156,7 @@ export function compactElements(
   page: Page,
   options: { all?: boolean; query?: string; maxOptions?: number } = {},
 ): { items: string[]; total: number } {
-  const [elements] = actionSpace(page.actions ?? []);
+  const [elements, , controls] = actionSpace(page.actions ?? []);
   const all = options.all ?? false;
   const maxOptions = options.maxOptions ?? 8;
   const needle = options.query?.trim().toLowerCase() ?? "";
@@ -178,6 +184,12 @@ export function compactElements(
     if (Array.isArray(el.operations) && el.operations.length) parts.push(`(${el.operations.join("/")})`);
     return parts.join(" ");
   });
+  for (const [op, ctrl] of controls) {
+    if (!/^SCROLL_AREA_\d+_(UP|DOWN)$/.test(op)) continue;
+    const label = String(ctrl.label ?? op);
+    if (needle && !needle.split(/\s+/).every((tok) => `${op} ${label}`.toLowerCase().includes(tok))) continue;
+    items.push(`[scroll] ${op} ${JSON.stringify(label)}`);
+  }
   return { items, total: elements.length };
 }
 

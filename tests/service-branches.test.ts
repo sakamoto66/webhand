@@ -13,6 +13,7 @@ import { executeDo } from "../src/service/do.ts";
 import { executeInspect } from "../src/service/inspect.ts";
 import { executePlaybook } from "../src/service/playbook.ts";
 import { executeRead } from "../src/service/read.ts";
+import { compactElements, resolveEngine } from "../src/service/runtime.ts";
 import { executeSession } from "../src/service/session.ts";
 import { executeVerify } from "../src/service/verify.ts";
 import { savePlaybook } from "../src/storage/playbook.ts";
@@ -265,4 +266,58 @@ test("executeRead, executeVerify, executeInspect, executePlaybook, and executeSe
 
   const readFlags = await cli("read", "elements", "--id", "flags", "--all", "--read", "text");
   expect(readFlags.code).toBe(OK);
+});
+
+test("resolveEngine resolves auto, compactElements surfaces scroll areas, act scroll uses area fallback, and close unwraps Verdict", async () => {
+  // resolveEngine never returns unresolved "auto"
+  const eng = resolveEngine({});
+  expect(eng).not.toBe("auto");
+  expect(() => engines.engineFor(eng)).not.toThrow();
+  expect(resolveEngine({ headed: true })).toBe("chrome");
+
+  // Scroll area surfacing + fallback when page cannot scroll directly
+  const pageWithArea = {
+    url: "https://demo.test/terms",
+    title: "Terms",
+    text: "Terms of sale",
+    w: 1280,
+    h: 720,
+    actions: [
+      { id: "e1", kind: "click", node: 1, role: "button", label: "Print", value: "" },
+      { id: "scroll_area_2_down", kind: "scroll_element", label: "Scroll area 2 down" },
+    ],
+  };
+  expect(compactElements(pageWithArea).items.some((i) => i.includes("SCROLL_AREA_2_DOWN"))).toBe(true);
+
+  const ranOps: string[] = [];
+  seedFakeSession("area", { page: pageWithArea });
+  mockAttach({
+    observe: async () => pageWithArea,
+    fresh: async () => true,
+    act: async (action: { id?: string }) => {
+      ranOps.push(String(action.id ?? ""));
+      return { page_changed: true };
+    },
+  });
+  const scrollRes = await executeAct({ session: "area", action: "scroll", direction: "down" });
+  expect(scrollRes.ok).toBe(true);
+  expect(scrollRes.action_summary).toBe("SCROLL_AREA_2_DOWN");
+  expect(ranOps).toEqual(["scroll_area_2_down"]);
+
+  // session close unwraps { success, evidence } into boolean verified in run_end
+  const state = seedFakeSession("verdict");
+  mockAttach({ observe: async () => state.page });
+  const closed = await executeSession(
+    { action: "close", session: "verdict", status: "done", reason: "ok" },
+    { verify: async () => ({ success: true, evidence: { placed: "yes" } }) as never },
+  );
+  expect(closed.verified).toBe(true);
+  const { readFileSync } = await import("node:fs");
+  const lines = readFileSync(state.log, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  const end = lines.find((l) => l.type === "run_end");
+  expect(end?.verified).toBe(true);
+  expect(end?.evidence).toEqual({ placed: "yes" });
 });

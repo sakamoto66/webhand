@@ -95,7 +95,27 @@ export async function executeAct(input: ActInput): Promise<ActResult> {
           else await policy.close?.();
         }
       } else if (input.action === "scroll") {
-        const op = input.direction === "up" ? "SCROLL_UP" : "SCROLL_DOWN";
+        const dir = input.direction === "up" ? "UP" : "DOWN";
+        const defaultOp = `SCROLL_${dir}`;
+        const [, , controls] = actionSpace(state.page.actions ?? []);
+        let op = defaultOp;
+        if (input.target) {
+          const raw = String(input.target).trim().toUpperCase();
+          if (controls.has(raw)) {
+            op = raw;
+          } else {
+            const areaNum = raw.replace(/^SCROLL_AREA_/, "").replace(/_(UP|DOWN)$/, "");
+            const areaOp = `SCROLL_AREA_${areaNum}_${dir}`;
+            op = controls.has(areaOp) ? areaOp : raw;
+          }
+        } else if (!controls.has(defaultOp)) {
+          const areaOps = [...controls.keys()].filter((k) => /^SCROLL_AREA_\d+_/.test(k) && k.endsWith(`_${dir}`));
+          if (areaOps.length === 1) {
+            op = areaOps[0];
+          } else if (areaOps.length > 1) {
+            throw new CliExit(`Page cannot scroll directly; pass target area (${areaOps.join(", ")}).`);
+          }
+        }
         decision = resolveDomAction(state.page, op, null);
         summary = op;
       } else if (input.action === "wait") {

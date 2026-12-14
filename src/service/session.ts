@@ -3,6 +3,7 @@
  */
 
 import { existsSync } from "node:fs";
+import * as agent from "../agent/index.ts";
 import type { Browser } from "../browser/index.ts";
 import { CliExit, deps, type Hooks } from "../commands/context.ts";
 import { Recorder } from "../core/metrics.ts";
@@ -42,12 +43,22 @@ export async function executeSession(input: SessionInput, hooksOverride?: Hooks)
     }
     const status = input.status ?? "done";
     const reason = input.reason ?? (status === "done" ? "Completed" : status);
-    let verified: unknown = null;
+    let verified: boolean | null = null;
+    let evidence: unknown;
 
     if (hooks.verify && state.page) {
       const { driver, release } = await attachDriver(state, null, state.view);
       try {
-        verified = await hooks.verify(driver as unknown as Browser, state);
+        const raw = await hooks.verify(driver as unknown as Browser, state);
+        if (raw && typeof raw === "object" && "success" in raw) {
+          verified = raw.success as boolean | null;
+          evidence = (raw as { evidence?: unknown }).evidence;
+        } else if (typeof raw === "boolean") {
+          verified = raw;
+        }
+      } catch (error) {
+        verified = false;
+        evidence = error instanceof Error ? error.message : String(error);
       } finally {
         await release();
       }
@@ -67,7 +78,10 @@ export async function executeSession(input: SessionInput, hooksOverride?: Hooks)
         status,
         reason,
         attempts: state.plan?.attempt ?? 1,
+        actions: agent.executed(state.history ?? []).length,
+        decisions: state.decisions ?? 0,
         verified,
+        ...(evidence !== undefined ? { evidence } : {}),
       });
     } finally {
       recorder.close();
@@ -106,7 +120,7 @@ export async function executeSession(input: SessionInput, hooksOverride?: Hooks)
     const chromeState = await deps.startChrome({
       headed: true,
       profile: input.name,
-      engine: resolveEngine({ chrome: input.chrome }),
+      engine: resolveEngine({ chrome: input.chrome, headed: true, profile: input.name }),
     });
     if (input.url) {
       const { Browser: LocalBrowser } = await import("../browser/index.ts");

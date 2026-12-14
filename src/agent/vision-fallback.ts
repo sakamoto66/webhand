@@ -19,9 +19,18 @@ const MAX_FALLBACKS_PER_URL = 2;
 
 export class VisionFallback {
   private readonly usedPerUrl = new Map<string, number>();
+  private readonly missedStates = new Set<string>();
+
+  private stateKey(run: Attempt): string {
+    const url = String(run.page.url ?? "");
+    const textLen = typeof run.page.text === "string" ? run.page.text.length : 0;
+    const actionCount = Array.isArray(run.page.actions) ? run.page.actions.length : 0;
+    return `${url}|${textLen}|${actionCount}`;
+  }
 
   canTry(run: Attempt): boolean {
     if (!run.policy.locateBox || !run.browser.screenshotJpeg) return false;
+    if (this.missedStates.has(this.stateKey(run))) return false;
     const key = String(run.page.url ?? "");
     return (this.usedPerUrl.get(key) ?? 0) < MAX_FALLBACKS_PER_URL;
   }
@@ -66,6 +75,7 @@ export class VisionFallback {
     });
 
     if (located.visible < MIN_VISIBLE_CONFIDENCE || !located.box || located.confidence < MIN_BOX_CONFIDENCE) {
+      this.missedStates.add(this.stateKey(run));
       return { handled: false };
     }
 
