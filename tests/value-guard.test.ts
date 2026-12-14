@@ -6,6 +6,7 @@ import { type Actor, runAgent } from "../src/agent/index.ts";
 import { mismatch } from "../src/agent/value-guard.ts";
 import { Recorder } from "../src/core/metrics.ts";
 import { Decision, type ModelCall, type Page, type Plan } from "../src/core/types.ts";
+import { chooseQuestions, parseChoice } from "../src/policies/tasks/choose.ts";
 import { tmpPath } from "./helpers.ts";
 
 const ORDER = { id: "c", kind: "click", label: "Place order", node: 2 };
@@ -35,10 +36,10 @@ test("text, dates, phone numbers, and labels the page does not show are not judg
   expect(mismatch(page, values("Copies", "3"))).toBeNull();
 });
 
-/** Presses Place order every time; the guard's question is answered with `score`. */
+/** Presses Place order every time; Jev's answer to whether it finalizes is `score`. */
 async function run(score: number, shown = "1") {
   const acts: string[] = [];
-  let asked = 0;
+  const marked: boolean[] = [];
   const page = (): Page => ({
     url: "u",
     title: "t",
@@ -53,41 +54,61 @@ async function run(score: number, shown = "1") {
       acts.push(action.label);
     },
   };
-  const decisions = [1, 2, 3].map(() => new Decision("CLICK", ORDER));
+  let left = 3;
   const policy = {
     name: "jev",
     calls: [] as ModelCall[],
     config: () => ({}),
-    choose: async () => decisions.shift() ?? new Decision("DONE"),
-    scoreNoul: async () => {
-      asked += 1;
-      return new Map([["finalizes", score]]);
+    choose: async (seen: Page) => {
+      marked.push(Boolean(seen.ask_finalizes));
+      if (left-- <= 0) return new Decision("DONE");
+      const decision = new Decision("CLICK", ORDER);
+      if (seen.ask_finalizes) decision.finalizes = score;
+      return decision;
     },
   };
   const plan: Plan = { goal: "g", steps: [], values: values("Quantity", "3") };
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
   const result = await runAgent(browser, policy, plan, recorder);
   recorder.close();
-  return { result, acts, asked };
+  return { result, acts, marked };
 }
 
 test("a finalizing press with another number is not made, and the third one goes to the host", async () => {
-  const { result, acts, asked } = await run(0.9);
-  expect(asked).toBe(1);
+  const { result, acts } = await run(0.9);
   expect(acts).toEqual([]);
   expect(result.outcome).toBe("ESCALATE");
   expect(result.detail).toContain('"Quantity" shows 1');
 });
 
 test("a press that does not finalize is made", async () => {
-  const { result, acts, asked } = await run(0.1);
-  expect(asked).toBe(1);
+  const { result, acts } = await run(0.1);
   expect(acts).toHaveLength(3);
   expect(result.outcome).toBe("GOAL_REPORTED");
 });
 
 test("nothing is asked when the numbers agree", async () => {
-  const { acts, asked } = await run(0.9, "3");
+  const { acts, marked } = await run(0.9, "3");
   expect(acts).toHaveLength(3);
-  expect(asked).toBe(0);
+  expect(marked).not.toContain(true);
+});
+
+test("the choose request asks about each click only on a marked page, and reads the chosen one's answer", () => {
+  const targets = new Map([["CLICK", new Map([["2", ORDER]])]]);
+  const plan: Plan = { goal: "g", steps: [], values: [] };
+  expect(Object.keys(chooseQuestions(plan, targets, new Map(), new Map())[0])).not.toContain("finalizes_2");
+  const [questions, operations] = chooseQuestions(plan, targets, new Map(), new Map(), { finalizes: true });
+  expect(Object.keys(questions)).toContain("finalizes_2");
+  const sure = (choice: string, keys: string[]) => ({
+    choice,
+    confidence: 1,
+    probabilities: Object.fromEntries(keys.map((key) => [key, key === choice ? 1 : 0])),
+  });
+  const answers = {
+    operation: sure("CLICK", Object.keys(operations)),
+    click_target: sure("2", ["2", "NOT_VISIBLE"]),
+    finalizes_2: { noul: 0.9, confidence: 1 },
+  };
+  const page: Page = { actions: [FIELD, ORDER] };
+  expect(parseChoice(answers, { page, targets, operations }, new Map(), new Map()).finalizes).toBe(0.9);
 });

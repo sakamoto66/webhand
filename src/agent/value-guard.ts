@@ -1,12 +1,11 @@
 /**
  * A press that would finalize a number other than Claude's is not made. The numbers are read and compared here;
- * Jev is asked only whether the control finalizes, and only when a number differs.
+ * Jev is asked only whether the control finalizes, in the same request that chooses it.
  */
 
 import { quote } from "../core/format.ts";
-import type { Action, Page, Value } from "../core/types.ts";
+import type { Action, Decision, Page, Value } from "../core/types.ts";
 import { actionSpace } from "../policies/base.ts";
-import { FINALIZES } from "../policies/prompts.ts";
 import type { Attempt } from "./attempt.ts";
 import { type AgentResult, ESCALATE } from "./outcomes.ts";
 
@@ -73,45 +72,35 @@ export function mismatch(page: Page, values: Value[]): Mismatch | null {
   return null;
 }
 
+/** The page as Jev is asked about it: with a number that differs, each click is also asked whether it finalizes. */
+export function markForGuard(page: Page, values: Value[]): Page {
+  return mismatch(page, values) ? { ...page, ask_finalizes: true } : page;
+}
+
 export class ValueGuard {
   private refusals = 0;
-  /** Jev's answer for each control asked about, by URL and label. */
-  private readonly scores = new Map<string, number>();
   private readonly run: Attempt;
 
   constructor(run: Attempt) {
     this.run = run;
   }
 
-  /** How likely pressing the control finalizes. Asked once per control. */
-  private async finalizes(control: string): Promise<number> {
-    const run = this.run;
-    const key = JSON.stringify([run.page.url, control]);
-    let score = this.scores.get(key);
-    if (score === undefined) {
-      const answers = await run.policy.scoreNoul?.(
-        { page: { url: run.page.url, title: run.page.title, text: run.page.text }, control },
-        [{ key: "finalizes", ...FINALIZES }],
-        "value_guard",
-      );
-      run.flushCalls();
-      score = answers?.get("finalizes") ?? 0;
-      this.scores.set(key, score);
-    }
-    return score;
-  }
-
   /** null: press it. "refused": not pressed, Jev is told why. A result: the attempt is handed to Claude. */
-  async check(action: Action): Promise<AgentResult | "refused" | null> {
+  check(decision: Decision): AgentResult | "refused" | null {
     const run = this.run;
-    const { plan, policy } = run;
-    if (action.kind !== "click" || !policy.scoreNoul) return null;
-    const found = mismatch(run.page, plan.values ?? []);
+    const action = decision.action as Action;
+    if (action.kind !== "click" || decision.finalizes === null) return null;
+    const found = mismatch(run.page, run.plan.values ?? []);
     if (!found) return null;
     const control = String(action.label);
-    const score = await this.finalizes(control);
-    const refused = score >= 0.5;
-    run.recorder.event("value_guard", { attempt: run.number, label: found.label, target: control, score, refused });
+    const refused = decision.finalizes >= 0.5;
+    run.recorder.event("value_guard", {
+      attempt: run.number,
+      label: found.label,
+      target: control,
+      score: decision.finalizes,
+      refused,
+    });
     if (!refused) return null;
     const detail = `${quote(found.label)} shows ${found.shown}, but the plan's value is ${found.wanted}`;
     if (this.refusals >= MAX_REFUSALS) return run.finish(ESCALATE, `${quote(control)} was not pressed: ${detail}`);

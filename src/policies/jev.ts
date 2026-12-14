@@ -153,7 +153,7 @@ export class JevPolicy implements Policy {
 
   async scoreNoul(
     state: Record<string, unknown>,
-    items: { key: string; instructions: unknown; criteria?: unknown }[],
+    items: { key: string; instructions: unknown }[],
     purpose = "noul",
   ): Promise<Map<string, number>> {
     if (!items.length) return new Map();
