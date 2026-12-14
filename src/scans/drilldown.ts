@@ -17,9 +17,7 @@ import { listLinksExpression } from "./drilldown/list-links.ts";
 import type { Detail, DrilldownItem, DrilldownResult, FieldJudge, LinkChooser, ListRow } from "./drilldown/types.ts";
 import { type LoadMore, MAX_PAGES } from "./list-scanner.ts";
 
-export { formatDrilldown } from "./drilldown/format.ts";
 export type { DrilldownResult, FieldJudge, FieldMatch, LabelView, LinkChooser, LinkView } from "./drilldown/types.ts";
-export { textBlocks } from "./text-blocks.ts";
 
 const BATCH = 40;
 export const DEFAULT_MAX_ITEMS = 20;
@@ -38,7 +36,7 @@ interface DrilldownOptions {
 }
 
 /** Validates that a detail href stays within the same origin (or configured allowed_domains) and safe schemes. */
-export function isAllowedDetailUrl(href: string, listUrl: string, allowedDomains?: string[] | null): boolean {
+function isAllowedDetailUrl(href: string, listUrl: string, allowedDomains?: string[] | null): boolean {
   let target: URL;
   let base: URL;
   try {

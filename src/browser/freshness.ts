@@ -78,6 +78,10 @@ export async function staleParts(ctx: FreshnessEvaluator, page: Page, action: Ac
   // Scrolling and waiting change nothing on the page, and waiting is for the page to change.
   if (action !== null && UNCHANGING.has(action.kind)) return [];
   if (action === null) return parts.filter((part) => !IGNORED_PAGE.has(part));
+  // Coordinate-based visual actions depend on exact scroll and viewport geometry.
+  if (action.kind === "click_box" || action.kind === "fill_box") {
+    return parts.filter((part) => part !== "scope_text");
+  }
   const item = page.guards?.[String(action.node)]?.[14] === "item";
   return parts.filter((part) => !IGNORED.has(part) && (item || part !== "scope_text"));
 }

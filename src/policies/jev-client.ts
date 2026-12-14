@@ -1,18 +1,32 @@
 /** HTTP transport, retry, and strict choice-probability validation for the Jev (TypeSafe) API. */
 
 import { sleep, toJson } from "../core/format.ts";
-import { PolicyError } from "../core/types.ts";
+import { type NormalizedBox, PolicyError } from "../core/types.ts";
 
 const URL = "https://api.typesafe.ai/v1/systemone";
 const TIMEOUT_MS = 25_000;
 /** The start of Jev's error body, for the run log. */
 const ERROR_CHARS = 500;
+const IMAGES_HEADER = "TypeSafe-Danger-Zone-Images";
 
 /** The subset of fetch that JevPolicy uses, so tests can answer without a network. */
 export type Fetch = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal },
+  init: {
+    method: string;
+    headers: Record<string, string>;
+    body: string;
+    rawBody?: Uint8Array;
+    signal: AbortSignal;
+  },
 ) => Promise<{ status: number; json(): Promise<unknown> }>;
+
+export interface BinaryPart {
+  name: string;
+  filename: string;
+  mime: string;
+  data: Buffer;
+}
 
 // biome-ignore lint/suspicious/noExplicitAny: Jev's response is validated field by field.
 export type Json = any;
@@ -28,13 +42,56 @@ async function errorBody(response: Awaited<ReturnType<Fetch>>): Promise<string |
 
 export async function postJson(fetchJson: Fetch, key: string, body: unknown): Promise<Json> {
   const request = toJson(body);
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${key}`,
+    "Content-Type": "application/json",
+  };
+  return sendWithRetry(fetchJson, headers, request, request.length);
+}
+
+/** Sends a System One request with image binary parts over RFC-7578 multipart/form-data (`TypeSafe-Danger-Zone-Images: true`). */
+export async function postMultipart(fetchJson: Fetch, key: string, body: unknown, parts: BinaryPart[]): Promise<Json> {
+  const request = toJson(body);
+  const boundary = `----webhand${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  const chunks: Buffer[] = [
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="request"\r\nContent-Type: application/json\r\n\r\n${request}\r\n`,
+    ),
+  ];
+  for (const part of parts) {
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${part.name}"; filename="${part.filename}"\r\nContent-Type: ${part.mime}\r\n\r\n`,
+      ),
+      part.data,
+      Buffer.from("\r\n"),
+    );
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  const rawBody = new Uint8Array(Buffer.concat(chunks));
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${key}`,
+    "Content-Type": `multipart/form-data; boundary=${boundary}`,
+    [IMAGES_HEADER]: "true",
+  };
+  return sendWithRetry(fetchJson, headers, request, request.length, rawBody);
+}
+
+async function sendWithRetry(
+  fetchJson: Fetch,
+  headers: Record<string, string>,
+  body: string,
+  requestChars: number,
+  rawBody?: Uint8Array,
+): Promise<Json> {
   for (let attempt = 0; attempt < 3; attempt++) {
     let response: Awaited<ReturnType<Fetch>>;
     try {
       response = await fetchJson(URL, {
         method: "POST",
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body: request,
+        headers,
+        body,
+        ...(rawBody ? { rawBody } : {}),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch {
@@ -47,7 +104,7 @@ export async function postJson(fetchJson: Fetch, key: string, body: unknown): Pr
     if (response.status >= 400) {
       throw new PolicyError(`Jev returned HTTP ${response.status}; no action executed.`, {
         http_status: response.status,
-        request_chars: request.length,
+        request_chars: requestChars,
         error: await errorBody(response),
       });
     }
@@ -84,4 +141,25 @@ export function validateNoul(answer: Json): number {
   const n = answer && typeof answer === "object" && !Array.isArray(answer) ? answer.noul : null;
   if (!isProbability(n)) throw new PolicyError("Invalid Jev noul response; no action executed.");
   return n;
+}
+
+/** Validates a Jev Vision `box` answer: 0..1 normalized bounds with top < bottom, left < right, and confidence. */
+export function validateBox(answer: Json): { box: NormalizedBox; confidence: number } {
+  const b = answer && typeof answer === "object" && !Array.isArray(answer) ? answer.box : null;
+  if (!b || typeof b !== "object" || Array.isArray(b)) {
+    throw new PolicyError("Invalid Jev box response; no action executed.");
+  }
+  const { top, bottom, left, right } = b;
+  const validBounds =
+    [top, bottom, left, right].every(isProbability) &&
+    (top as number) < (bottom as number) &&
+    (left as number) < (right as number);
+  const confidence = answer.confidence;
+  if (!validBounds || !isProbability(confidence)) {
+    throw new PolicyError("Invalid Jev box bounds; no action executed.");
+  }
+  return {
+    box: { top: top as number, bottom: bottom as number, left: left as number, right: right as number },
+    confidence,
+  };
 }

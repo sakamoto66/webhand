@@ -1,0 +1,89 @@
+/** Always-on bounded console and network telemetry ring buffers for local Chromium sessions. */
+
+import type { BrowserContext, Page as PlaywrightPage } from "playwright-core";
+
+export interface ConsoleEntry {
+  level: string;
+  text: string;
+  ts: number;
+}
+
+export interface NetworkEntry {
+  method: string;
+  url: string;
+  status: number | null;
+  error?: string;
+  ts: number;
+}
+
+const MAX_LOG_ENTRIES = 100;
+
+function pushRing<T>(buf: T[], entry: T): void {
+  if (buf.length >= MAX_LOG_ENTRIES) buf.shift();
+  buf.push(entry);
+}
+
+export class TelemetryTracker {
+  private readonly consoleLog: ConsoleEntry[] = [];
+  private readonly networkLog: NetworkEntry[] = [];
+  private readonly watchedPages = new WeakSet<PlaywrightPage>();
+
+  watch(context: BrowserContext): void {
+    const attachPage = (p: PlaywrightPage) => {
+      if (this.watchedPages.has(p)) return;
+      this.watchedPages.add(p);
+      p.on("console", (msg) => {
+        pushRing(this.consoleLog, { level: msg.type(), text: msg.text().slice(0, 300), ts: Date.now() });
+      });
+      p.on("pageerror", (err) => {
+        pushRing(this.consoleLog, {
+          level: "pageerror",
+          text: String(err?.message ?? err).slice(0, 300),
+          ts: Date.now(),
+        });
+      });
+      p.on("response", (res) => {
+        const status = res.status();
+        if (status >= 400 || this.networkLog.length < MAX_LOG_ENTRIES) {
+          pushRing(this.networkLog, {
+            method: res.request().method(),
+            url: res.url().slice(0, 300),
+            status,
+            ts: Date.now(),
+          });
+        }
+      });
+      p.on("requestfailed", (req) => {
+        pushRing(this.networkLog, {
+          method: req.method(),
+          url: req.url().slice(0, 300),
+          status: null,
+          error: req.failure()?.errorText ?? "failed",
+          ts: Date.now(),
+        });
+      });
+    };
+    for (const p of context.pages()) attachPage(p);
+    context.on("page", attachPage);
+  }
+
+  consoleMessages(filter?: string): ConsoleEntry[] {
+    if (!filter) return [...this.consoleLog];
+    const needle = filter.toLowerCase();
+    return this.consoleLog.filter(
+      (e) => e.level.toLowerCase().includes(needle) || e.text.toLowerCase().includes(needle),
+    );
+  }
+
+  networkRequests(filter?: string): NetworkEntry[] {
+    if (!filter) return [...this.networkLog];
+    const needle = filter.toLowerCase();
+    return this.networkLog.filter(
+      (e) =>
+        e.url.toLowerCase().includes(needle) ||
+        e.method.toLowerCase().includes(needle) ||
+        String(e.status ?? "").includes(needle) ||
+        (e.error?.toLowerCase().includes(needle) ?? false),
+    );
+  }
+}

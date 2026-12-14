@@ -6,11 +6,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { afterAll, expect, test, vi } from "vitest";
-import type { AgentResult } from "../src/agent/index.ts";
-import { captured } from "../src/commands/context.ts";
-import { report } from "../src/commands/report.ts";
 import { toJson } from "../src/core/format.ts";
 import { type Page, type Plan, PolicyError } from "../src/core/types.ts";
 import { collectedLine, comparedLine, describePlan, recentActions, render } from "../src/output.ts";
@@ -25,7 +21,6 @@ import {
   buildQuestions,
   compareState,
 } from "../src/policies/jev-questions.ts";
-import * as runbook from "../src/storage/runbook/index.ts";
 import { ROOT } from "./helpers.ts";
 
 const GOLDEN = join(ROOT, "tests", "golden");
@@ -265,33 +260,6 @@ test("plans and recent actions print as recorded", () => {
   golden(describePlan(plan, { focus: [], skip: ["nav"], read: ["table", "list"] }), "describe_plan_read");
   golden(recentActions(state), "recent_actions");
   golden(recentActions({ ...state, history: [] }), "recent_actions_empty");
-});
-
-test.each(Object.keys(cases.report))("the %s report prints as recorded", (outcome) => {
-  const state = { plan, history, max_attempts: 3, page: pages.tricky };
-  const result = {
-    outcome,
-    detail: "detail 'x'",
-    field: { label: "Name's", role: "textbox", value: null },
-  } as unknown as AgentResult;
-  const { result: code, text } = captured(() => report(state, result));
-  golden({ code, text }, "report", outcome);
-});
-
-test("the repository's runbooks load and list as recorded", () => {
-  const loaded = runbook.load("hotel/filter", { city: "Lisbon", category: "Design", stay: "Casa Flora" });
-  loaded.start_url = loaded.start_url.replace(pathToFileURL(ROOT).href, "ROOT");
-  golden(JSON.parse(JSON.stringify(loaded)), "runbook_load");
-  const hotel = runbook.catalog().filter((entry) => entry.service.startsWith("hotel"));
-  golden(JSON.parse(JSON.stringify(hotel)), "catalog");
-});
-
-test("region layers combine as recorded", () => {
-  const view = runbook.view({ focus: ["main"], skip: ["footer", "nav"] }, null, {
-    focus: ["nav", "form"],
-    skip: ["main"],
-  });
-  golden(toJson(view), "view");
 });
 
 test("v2: the whole page Jev is given and asked about is as recorded", () => {

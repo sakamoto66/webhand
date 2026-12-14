@@ -1,19 +1,73 @@
-/** Read-only environment diagnostic command (`webhand doctor`). Checks prerequisites without calling paid APIs or printing secrets. */
+/**
+ * Read-only environment diagnostic command (`webhand doctor`).
+ * Checks Node, Chrome, TYPESAFE_API_KEY, playbooks, and site memory without calling paid APIs unless `--vision` is passed.
+ */
 
+import { deflateSync } from "node:zlib";
 import type { Args } from "../args.ts";
 import { packageVersion } from "../core/fs.ts";
+import { PolicyError } from "../core/types.ts";
 import { checkWindowsChrome, probes as chromeProbes, listProfiles } from "../engines/chrome.ts";
 import { shellProbe } from "../engines/headless-shell.ts";
 import { which } from "../engines/process.ts";
 import * as auth from "../storage/auth.ts";
-import * as checkfile from "../storage/checkfile.ts";
-import * as runbook from "../storage/runbook/index.ts";
+import { SiteMemory } from "../storage/memory.ts";
+import { listPlaybooks } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
-import { FAILED, OK, print } from "./context.ts";
+import { deps, FAILED, OK, print } from "./context.ts";
 import { chromeEngineOption } from "./options.ts";
 import type { CommandDef } from "./types.ts";
 
 const MIN_NODE_MAJOR = 22;
+
+/** Builds a valid 320x320 PNG (Jev requires 280..1568px per side) with a centered blue square for `--vision`. */
+function makeProbePngDataUri(): string {
+  const w = 320;
+  const h = 320;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    const rowStart = y * (w * 3 + 1);
+    raw[rowStart] = 0; // filter: none
+    for (let x = 0; x < w; x++) {
+      const inSquare = x >= 110 && x < 210 && y >= 110 && y < 210;
+      const off = rowStart + 1 + x * 3;
+      raw[off] = inSquare ? 37 : 255;
+      raw[off + 1] = inSquare ? 99 : 255;
+      raw[off + 2] = inSquare ? 235 : 255;
+    }
+  }
+  const crcTable = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    crcTable[n] = c >>> 0;
+  }
+  const crc32 = (buf: Buffer): number => {
+    let c = 0xffffffff;
+    for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    const kind = Buffer.from(type, "ascii");
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([kind, data])), 0);
+    return Buffer.concat([len, kind, data, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const png = Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+  return `data:image/png;base64,${png.toString("base64")}`;
+}
 
 type DoctorStatus = "OK" | "WARN" | "FAIL" | "INFO";
 
@@ -118,14 +172,10 @@ function checkHeadlessShell(): DoctorCheck {
 }
 
 function checkWorkspace(resolvedChrome: string | null): DoctorCheck {
-  const services = runbook.catalog();
-  const procedures = services.flatMap((entry) => entry.procedures);
-  const approved = procedures.filter((p) => p.status === "approved").length;
-  const draft = procedures.length - approved;
-
-  const checks = checkfile.catalog();
-  const unusableChecks = checks.filter((entry) => !entry.file);
-
+  const playbooks = listPlaybooks();
+  const approved = playbooks.filter((p) => p.status === "approved").length;
+  const draft = playbooks.length - approved;
+  const memoryHosts = new SiteMemory().hosts().length;
   let profiles = 0;
   if (resolvedChrome) {
     try {
@@ -135,77 +185,82 @@ function checkWorkspace(resolvedChrome: string | null): DoctorCheck {
     }
   }
   const logins = auth.names().length;
-  const active = session.active().length;
+  const sessions = session.active().length;
+  const detail = [
+    `${playbooks.length} playbook(s) (${approved} approved, ${draft} draft)`,
+    `${memoryHosts} remembered site(s)`,
+    `${profiles} saved profile(s)`,
+    `${logins} saved login(s)`,
+    `${sessions} active session(s)`,
+  ].join(", ");
+  return { name: "workspace", status: "OK", detail };
+}
 
-  const runbookPart =
-    procedures.length > 0 ? `${procedures.length} runbooks (${approved} approved, ${draft} draft)` : "0 runbooks";
-  const parts = [
-    `${services.length} services`,
-    runbookPart,
-    `${profiles} profiles`,
-    `${logins} logins`,
-    `${active} active sessions`,
-  ];
-
-  if (unusableChecks.length > 0) {
-    const names = unusableChecks.map((entry) => entry.name).join(", ");
+async function checkVision(): Promise<DoctorCheck> {
+  const policy = deps.policy();
+  try {
+    if (!policy.locateBox) {
+      return { name: "jev_vision", status: "FAIL", detail: "policy does not implement locateBox" };
+    }
+    const res = await policy.locateBox(makeProbePngDataUri(), "Locate the blue square");
     return {
-      name: "workspace",
-      status: "WARN",
-      detail: `${parts.join(", ")}; ${unusableChecks.length} unusable check file(s): ${names}`,
-      fix: "Run `webhand catalog` to inspect check file errors.",
+      name: "jev_vision",
+      status: "OK",
+      detail: `vision API responded (model: ${String(policy.config().chooser ?? "jev")}, visible=${res.visible.toFixed(2)}${res.box ? `, box=[${res.box.left.toFixed(2)},${res.box.top.toFixed(2)},${res.box.right.toFixed(2)},${res.box.bottom.toFixed(2)}]` : ""})`,
     };
-  }
-  return { name: "workspace", status: "OK", detail: parts.join(", ") };
-}
-
-function runDoctor(engine: string): DoctorReport {
-  const node = checkNode();
-  const apiKey = checkApiKey();
-  const { check: chrome, resolved } = checkChrome(engine);
-  const shell = checkHeadlessShell();
-  const ws = checkWorkspace(resolved);
-  const checks = [node, apiKey, chrome, shell, ws];
-  const ready = checks.every((item) => item.status !== "FAIL");
-  return { version: packageVersion(), ready, checks };
-}
-
-function formatReport(report: DoctorReport): void {
-  print(`webhand doctor (v${report.version})`);
-  const nameWidth = Math.max(...report.checks.map((item) => item.name.length));
-  for (const item of report.checks) {
-    const tag = `[${item.status}]`.padEnd(6);
-    print(`${tag} ${item.name.padEnd(nameWidth)}  ${item.detail}`);
-    if (item.fix) print(`       fix: ${item.fix}`);
-  }
-  print();
-  if (report.ready) {
-    print("READY: environment looks good. Try: webhand catalog");
-  } else {
-    const failures = report.checks.filter((item) => item.status === "FAIL").length;
-    print(`NOT READY: ${failures} check(s) failed. Fix the [FAIL] item(s) above and re-run webhand doctor.`);
+  } catch (error) {
+    const diag = error instanceof PolicyError && error.diagnostic?.error ? ` — ${String(error.diagnostic.error)}` : "";
+    return {
+      name: "jev_vision",
+      status: "FAIL",
+      detail: `${error instanceof Error ? error.message : String(error)}${diag}`,
+      fix: "Verify TYPESAFE_API_KEY and a vision-capable model (e.g. TYPESAFE_MODEL=jev-latest or jev-1.14.0).",
+    };
+  } finally {
+    await policy.close?.();
   }
 }
 
-async function commandDoctor(args: Args): Promise<number> {
-  const report = runDoctor(args.engine);
-  if (args.json) {
-    print(JSON.stringify(report, null, 2));
-  } else {
-    formatReport(report);
-  }
-  return report.ready ? OK : FAILED;
+async function runDoctor(engine = "chrome", vision = false): Promise<DoctorReport> {
+  const chrome = checkChrome(engine);
+  const checks: DoctorCheck[] = [
+    checkNode(),
+    chrome.check,
+    checkHeadlessShell(),
+    checkApiKey(),
+    checkWorkspace(chrome.resolved),
+  ];
+  if (vision) checks.push(await checkVision());
+  return {
+    version: packageVersion(),
+    ready: checks.every((c) => c.status !== "FAIL"),
+    checks,
+  };
 }
 
 export const doctorCommand: CommandDef = {
   name: "doctor",
   session: "none",
   spec: () => ({
-    help: "Check Node.js, Chrome, TYPESAFE_API_KEY, and local workspace readiness",
+    help: "Check Node.js, Chrome, TYPESAFE_API_KEY, playbooks, and optional Jev Vision (--vision)",
     options: [
       chromeEngineOption(),
-      { name: "json", type: "boolean", default: false, help: "Print the report as JSON" },
+      { name: "vision", type: "boolean", default: false, help: "Send a 1x1 test image to verify Jev Vision box API" },
+      { name: "json", type: "boolean", default: false, help: "Output diagnostics as JSON" },
     ],
   }),
-  run: commandDoctor,
+  async run(args: Args) {
+    const report = await runDoctor(args.engine ?? "chrome", Boolean(args.vision));
+    if (args.json) {
+      print(JSON.stringify(report, null, 2));
+    } else {
+      print(`webhand ${report.version} doctor`);
+      for (const c of report.checks) {
+        print(`  [${c.status.padEnd(4)}] ${c.name}: ${c.detail}`);
+        if (c.fix) print(`         fix: ${c.fix}`);
+      }
+      print(report.ready ? "READY" : "NOT READY");
+    }
+    return report.ready ? OK : FAILED;
+  },
 };

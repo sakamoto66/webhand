@@ -2,14 +2,14 @@ import { mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import * as workspace from "../src/core/workspace.ts";
-import * as runbook from "../src/storage/runbook/index.ts";
+import { userPlaybooksDir } from "../src/storage/playbook.ts";
 import * as session from "../src/storage/session.ts";
 import { inDirectory, tmpPath } from "./helpers.ts";
 
 test("everything of the user lives under the workspace", () => {
   const dir = tmpPath();
   vi.stubEnv("WEBHAND_HOME", dir);
-  expect(runbook.root("user")).toBe(join(dir, "services"));
+  expect(userPlaybooksDir()).toBe(join(dir, "playbooks"));
   expect(session.home()).toBe(join(dir, "state"));
 });
 

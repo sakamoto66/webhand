@@ -16,11 +16,6 @@ export class RunbookError extends WebhandError {
   override name = "RunbookError";
 }
 
-/** A saved check file (.webhand/services/<service>/checks) cannot be used as written. */
-export class CheckFileError extends WebhandError {
-  override name = "CheckFileError";
-}
-
 /** An expectation string given to `check` is malformed. */
 export class ExpectationError extends WebhandError {
   override name = "ExpectationError";

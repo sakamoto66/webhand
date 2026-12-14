@@ -6,7 +6,7 @@ import { type Browser, chromium, errors } from "playwright-core";
  * How long the first connection attempt may take, which is also how long a tab may take to load before it can be
  * closed, and how long the attempt made after closing may take. Tests shorten them.
  */
-export const connectLimit = { ms: 30_000, retryMs: 30_000 };
+const connectLimit = { ms: 30_000, retryMs: 30_000 };
 const ENDPOINT_MS = 5000;
 
 /**

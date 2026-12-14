@@ -46,7 +46,7 @@ export async function checkPage(
  * Opt-in with WEBHAND_SCREENSHOTS=1: the harness, not a model, captures the page after each action so an
  * outside judge can check the run. Never sent to Jev. A failed capture is logged and never stops the run.
  */
-export async function captureScreenshot(
+async function captureScreenshot(
   browser: Actor,
   recorder: Recorder,
   step: number,

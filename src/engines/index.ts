@@ -32,7 +32,7 @@ const BY_ID = new Map(ENGINES.map((engine) => [engine.id, engine]));
 export const ENGINE_CHOICES = ["auto", ...BY_ID.keys()];
 
 /** "a or b", "a, b or c", or with serial "a, b, or c": the engines with a capability, for a refusal's advice. */
-export function engineList(
+function engineList(
   capability: keyof Engine["capabilities"],
   options: { serial?: boolean; except?: string } = {},
 ): string {
@@ -44,7 +44,7 @@ export function engineList(
 }
 
 /** What a refusal over allowed_domains tells Claude to do instead. */
-export function enforcingAdvice(): string {
+function enforcingAdvice(): string {
   return `Use --engine ${engineList("allowedDomains")}`;
 }
 

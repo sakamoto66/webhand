@@ -1,15 +1,13 @@
 /** Shared data shapes and vocabularies for `webhand extract`. */
 
-export const KINDS = ["table", "list", "link", "fields", "text"] as const;
+const KINDS = ["table", "list", "link", "fields", "text"] as const;
 export type Kind = (typeof KINDS)[number];
 
-export const FORMATS = ["table", "json", "csv", "markdown"] as const;
+const FORMATS = ["table", "json", "csv", "markdown"] as const;
 export type Format = (typeof FORMATS)[number];
 
-export const ROWS = ["raw", "data"] as const;
+const ROWS = ["raw", "data"] as const;
 export type Rows = (typeof ROWS)[number];
-
-export const WITHIN = ["main", "nav", "header", "footer", "aside", "form", "dialog", "search", "table"] as const;
 
 export interface RawItem {
   kind: Kind;

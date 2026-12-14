@@ -1,0 +1,285 @@
+/** Session creation, engine capability validation, and in-place plan updates for `executeDo`. */
+
+import { resolve } from "node:path";
+import * as agent from "../agent/index.ts";
+import { resolveViewport, type ViewChoice } from "../browser/index.ts";
+import { parseViewport } from "../browser/viewport.ts";
+import { CliExit, deps, type Hooks } from "../commands/context.ts";
+import { pageEvent, Recorder, safeUrl } from "../core/metrics.ts";
+import type { Plan, Step, Value } from "../core/types.ts";
+import { engineFor } from "../engines/index.ts";
+import { startHarRecorder, stopHarRecorder } from "../har/session.ts";
+import * as authStore from "../storage/auth.ts";
+import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
+import { fillParams, type Playbook } from "../storage/playbook.ts";
+import { autoPrune } from "../storage/runs.ts";
+import * as session from "../storage/session.ts";
+import { attachDriver, createPolicy, defaultLog, resolveEngine, validateUploadPath } from "./runtime.ts";
+import type { DoInput, SessionMode } from "./types.ts";
+
+const DEFAULT_MAX_ATTEMPTS = 3;
+const DEFAULT_EXPLORE_MAX_TOTAL = 30;
+
+function valuesFromRecord(record?: Record<string, string>): Value[] {
+  if (!record) return [];
+  return Object.entries(record).map(([label, value]) => ({ label, value: String(value) }));
+}
+
+function mergeValues(existing: Value[], incoming: Value[]): Value[] {
+  const map = new Map<string, Value>();
+  for (const v of existing) map.set(v.label, v);
+  for (const v of incoming) map.set(v.label, v);
+  return [...map.values()];
+}
+
+function parseStepStrings(steps?: string[]): Step[] {
+  return (steps ?? []).map((raw) => {
+    const trimmed = raw.trim();
+    if (/^\[person\]\s+/i.test(trimmed)) {
+      return { actor: "human", instruction: trimmed.replace(/^\[person\]\s+/i, "") };
+    }
+    return { instruction: trimmed };
+  });
+}
+
+function buildView(input: DoInput): ViewChoice | null {
+  const view: ViewChoice = {};
+  if (input.focus?.length) view.focus = input.focus;
+  if (input.skip?.length) view.skip = input.skip;
+  if (input.read?.length && !input.read.includes("none")) view.read = input.read;
+  return Object.keys(view).length ? view : null;
+}
+
+function resolveSessionSpec(input: DoInput, matchedPb: Playbook | null, domainFacts: string[]) {
+  let startUrl = input.url?.trim() || "";
+  let goal = input.goal?.trim() || "";
+  let steps = parseStepStrings(input.steps);
+  let values = valuesFromRecord(input.values);
+  const facts = [...domainFacts];
+  let mode: SessionMode = input.mode ?? "normal";
+
+  if (matchedPb) {
+    const params = input.params ?? {};
+    if (!startUrl && matchedPb.start_url) startUrl = fillParams(matchedPb.start_url, params);
+    if (!goal) goal = fillParams(matchedPb.title, params);
+    if (!steps.length && matchedPb.steps.length) {
+      steps = parseStepStrings(matchedPb.steps.map((s) => fillParams(s, params)));
+    }
+    const paramValues: Value[] = Object.entries(params).map(([k, v]) => ({ label: k, value: v }));
+    values = mergeValues(paramValues, values);
+    for (const f of matchedPb.facts) {
+      if (!facts.includes(f)) facts.push(f);
+    }
+    if (matchedPb.mode === "read_only" && !input.mode) mode = "read_only";
+  }
+
+  if (!startUrl) {
+    throw new CliExit("`url` is required when starting a new session (or specify a playbook with `start_url`).");
+  }
+  if (!goal) throw new CliExit("`goal` is required (or specify a playbook).");
+  return { startUrl, goal, steps, values, facts, mode };
+}
+
+function assertEngineCapabilities(input: DoInput, engine: string, effectiveAllowed: string[]): void {
+  const engineDef = engineFor(engine);
+  if (input.mode === "explore" && !engineDef.capabilities.explore) {
+    throw new CliExit("--mode explore needs a local Linux Chrome (--engine chrome or headless-shell)");
+  }
+  if (input.har && !engineDef.capabilities.har) {
+    throw new CliExit("--har needs Chrome or headless-shell (--engine chrome, chrome:windows, or headless-shell)");
+  }
+  const wantsFiles = Boolean(input.download_dir || (input.files && Object.keys(input.files).length > 0));
+  if (wantsFiles && !engineDef.capabilities.localFiles) {
+    throw new CliExit(
+      "--file and --download-dir need a local Chrome (--engine chrome, chrome:windows, or headless-shell)",
+    );
+  }
+  if (input.download_dir && engineDef.id === "chrome:windows") {
+    throw new CliExit(
+      "--download-dir needs Linux Chrome (--engine chrome or headless-shell): the Windows Chrome cannot save to its paths",
+    );
+  }
+  if (effectiveAllowed.length > 0 && !engineDef.capabilities.allowedDomains) {
+    throw new CliExit(`Engine ${engineDef.label} does not support allowed_domains enforcement.`);
+  }
+}
+
+export async function openNewSession(
+  input: DoInput,
+  hooks: Hooks,
+  matchedPb: Playbook | null,
+  domainFacts: string[],
+  allowedDomains: string[],
+): Promise<session.State> {
+  if (input.auth && input.profile) throw new CliExit("Cannot use both `auth` and `profile` on the same session.");
+  if (input.mode === "explore" && input.profile) {
+    throw new CliExit("Explore mode refuses saved profiles; use a throwaway session or test-account `auth`.");
+  }
+  if (input.mode === "explore" && !input.allow_domains?.length) {
+    throw new CliExit("Explore mode requires `allow_domains`.");
+  }
+
+  const { startUrl, goal, steps, values, facts, mode } = resolveSessionSpec(input, matchedPb, domainFacts);
+  const engine = resolveEngine({
+    engine: input.engine,
+    chrome: input.chrome,
+    headed: Boolean(input.headed),
+    profile: input.profile ?? null,
+  });
+  const effectiveAllowed = [...new Set([...(input.allow_domains ?? []), ...allowedDomains])];
+  assertEngineCapabilities(input, engine, effectiveAllowed);
+
+  if (!process.env.TYPESAFE_API_KEY?.trim()) {
+    throw new CliExit(
+      "TYPESAFE_API_KEY is not set. Export TYPESAFE_API_KEY in your shell profile and restart your coding agent.",
+    );
+  }
+  const precheck = createPolicy();
+  await precheck.close?.();
+
+  const viewport = matchedPb?.viewport ? parseViewport(matchedPb.viewport, "playbook.viewport") : resolveViewport();
+  const chromeState = await deps.startChrome({
+    headed: Boolean(input.headed),
+    profile: input.profile ?? null,
+    engine,
+    viewport,
+  });
+  if (hooks.beforeStart) await hooks.beforeStart(chromeState);
+
+  let harState = null;
+  if (input.har) {
+    if (typeof chromeState.port !== "number") {
+      throw new CliExit("`har` recording requires a local Chrome engine with a debugging port.");
+    }
+    harState = await startHarRecorder(chromeState.port, resolve(input.har));
+  }
+
+  const log = hooks.log ?? defaultLog(hooks.task ?? matchedPb?.id.replace(/\//g, "-") ?? "do");
+  autoPrune();
+  const files = valuesFromRecord(input.files).map((f) => ({ label: f.label, value: validateUploadPath(f.value) }));
+
+  const plan: Plan = {
+    goal,
+    steps,
+    values,
+    ...(files.length ? { files } : {}),
+    notes: [],
+    attempt: 1,
+    ...(facts.length ? { service: { description: matchedPb?.title ?? "", facts } } : {}),
+    ...(input.list_mode?.kind === "compare" ? { compare: input.list_mode.criterion } : {}),
+    ...(input.list_mode?.kind === "collect" ? { collect: input.list_mode.criterion } : {}),
+    ...(input.list_mode?.more ? { more: input.list_mode.more } : {}),
+    ...(input.expect?.length ? { expects: input.expect } : {}),
+    ...(input.recover ? { recover: true } : {}),
+  };
+
+  const state: session.State = {
+    ...chromeState,
+    engine,
+    log,
+    task: hooks.task ?? null,
+    meta: hooks.meta ?? null,
+    har: harState,
+    start_url: startUrl,
+    playbook: matchedPb?.id ?? null,
+    plan,
+    view: buildView(input),
+    history: [],
+    decisions: 0,
+    ran: false,
+    max_attempts: DEFAULT_MAX_ATTEMPTS,
+    max_actions: input.max_actions ?? agent.Budget.MAX_ACTIONS,
+    max_decisions: agent.Budget.MAX_DECISIONS,
+    download_dir: input.download_dir ? resolve(input.download_dir) : null,
+    allowed_domains: effectiveAllowed.length ? effectiveAllowed : null,
+    read_only: mode === "read_only" ? { allow: input.allow_controls ?? [] } : null,
+    explore:
+      mode === "explore"
+        ? {
+            allow: input.allow_domains ?? [],
+            max_total: input.max_total_actions ?? DEFAULT_EXPLORE_MAX_TOTAL,
+            findings: [],
+          }
+        : null,
+    page: null,
+  };
+
+  const { driver, release } = await attachDriver(state, input.auth ? null : startUrl, state.view);
+  try {
+    if (input.auth) await driver.restore(authStore.load(input.auth).state, startUrl);
+    state.page = await driver.observe();
+    const recorder = new Recorder(state.log);
+    try {
+      recorder.event("run_start", {
+        goal: plan.goal,
+        url: safeUrl(startUrl),
+        task: state.task,
+        playbook: state.playbook,
+        mode,
+      });
+      recorder.event("page", pageEvent(state.page, 1));
+      await agent.checkPage(driver, recorder, "start", 1, state.page.url);
+    } finally {
+      recorder.close();
+    }
+  } catch (error) {
+    await release();
+    if (harState) await stopHarRecorder(harState).catch(() => {});
+    await session.stopChrome(state).catch(() => {});
+    throw error;
+  }
+  await release();
+  session.save(state);
+  return state;
+}
+
+export function applySessionUpdates(state: session.State, input: DoInput): void {
+  const plan: Plan = state.plan;
+  if (input.values) plan.values = mergeValues(plan.values ?? [], valuesFromRecord(input.values));
+  if (input.files) {
+    const incoming = valuesFromRecord(input.files).map((f) => ({ label: f.label, value: validateUploadPath(f.value) }));
+    plan.files = mergeValues(plan.files ?? [], incoming);
+  }
+  if (input.goal && input.goal.trim() !== plan.goal) plan.goal = input.goal.trim();
+  if (input.steps?.length) plan.steps = parseStepStrings(input.steps);
+  if (input.expect?.length) plan.expects = input.expect;
+  if (input.allow_controls?.length && state.read_only) {
+    state.read_only.allow = [...new Set([...state.read_only.allow, ...input.allow_controls])];
+  }
+  if (input.list_mode) {
+    if (input.list_mode.kind === "compare") {
+      plan.compare = input.list_mode.criterion;
+      plan.compared = null;
+    } else {
+      plan.collect = input.list_mode.criterion;
+      plan.collected = null;
+    }
+    if (input.list_mode.more) plan.more = input.list_mode.more;
+  }
+  if (input.note) {
+    plan.instructions = [...(plan.instructions ?? []), input.note];
+    if (!input.restart && (!input.url || input.url === state.page?.url) && state.page?.url) {
+      plan.whole_urls = [...new Set([...(plan.whole_urls ?? []), String(state.page.url)])];
+    }
+    if (memoryEnabled() && state.page?.url) {
+      new SiteMemory(undefined, memoryUseEnabled()).recordLesson(state.page.url, input.note);
+    }
+  }
+  if (input.restart) {
+    const nextAttempt = (plan.attempt ?? 1) + 1;
+    if (nextAttempt > state.max_attempts) {
+      throw new CliExit(`Attempt limit (${state.max_attempts}) reached. Close session as blocked.`);
+    }
+    plan.attempt = nextAttempt;
+    if (input.note) plan.notes = [...(plan.notes ?? []), input.note];
+    state.decisions = 0;
+  }
+  if (input.human_done) {
+    plan.instructions = [
+      ...(plan.instructions ?? []),
+      "The user completed the manual step in the browser. Continue from the current page.",
+    ];
+  }
+  const newView = buildView(input);
+  if (newView) state.view = newView;
+}

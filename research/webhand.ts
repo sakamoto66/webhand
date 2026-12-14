@@ -148,16 +148,33 @@ export function withoutGoalAndUrl(args: string[]): string[] {
   return rest;
 }
 
-/** `start`: with --task, the task supplies the goal and start URL, over a research web server when one is wanted. */
+/** `do` (or `start`): with --task or WEBHAND_TASK, supplies the goal, start URL, and verify() hook (including for --close). */
 async function runStart(argv: string[], io: IO | undefined): Promise<number> {
-  const args = argv.slice(1);
+  const args = argv.slice(1).filter((a) => a !== "--run");
   const [given, others] = takeTask(args);
   const fromEnv = given === null ? process.env.WEBHAND_TASK || null : null;
   const name = given ?? fromEnv;
   const rest = fromEnv === null ? others : withoutGoalAndUrl(others);
-  if (name === null) return startWatched(argv, io);
+  if (name === null) return startWatched(["do", ...args], io);
   if (rest.some((arg) => /^--(goal|url)(=|$)/.test(arg))) {
     throw new CliExit("A task supplies its own goal and start URL. Drop --goal and --url");
+  }
+  session.use(session.idFrom(rest));
+  const existing = session.load();
+  if (existing) {
+    // Explicit --task refuses duplicate starts; implicit WEBHAND_TASK on a follow-up `do` continues the active session.
+    if (given !== null || argv[0] === "start") {
+      throw new CliExit("A session is active. Run: session close --status abandoned, or start another with --id");
+    }
+    const researchWeb = existing.meta?.research_web as ResearchWebMeta | undefined;
+    const hooks: Hooks = existing.task
+      ? { verify: async (browser) => (await loadTask(existing.task)).verify(await withContext(browser)) }
+      : {};
+    try {
+      return await startWatched(["do", ...rest], io, hooks);
+    } finally {
+      if (researchWeb && !session.load()) await releaseResearchWeb(process.cwd(), researchWeb.pid);
+    }
   }
   const task = await load(name);
   const lease =
@@ -168,7 +185,7 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
   let remembered = false;
   try {
     const argv2 = [
-      "start",
+      "do",
       "--goal",
       task.GOAL,
       "--url",
@@ -179,23 +196,24 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
       task: name,
       beforeStart: async () => {
         opened = true;
-        const goal = taskGoalLine(rest, task.GOAL);
-        if (goal) output(io, goal);
+        output(io, `GOAL: ${task.GOAL}\n`);
       },
+      verify: async (browser) => task.verify(await withContext(browser)),
     });
-    if (lease && opened) remembered = rememberLease(name, rest, lease, io);
+    if (lease && opened && session.load()) remembered = rememberLease(name, rest, lease, io);
     return code;
   } finally {
     if (lease && !remembered) {
-      if (opened) remembered = rememberLease(name, rest, lease, io);
+      if (opened && session.load()) remembered = rememberLease(name, rest, lease, io);
       if (!remembered) await lease.release();
     }
   }
 }
 
-/** `finish`: runs the session's task verify() and releases its research web server. */
+/** `session close` (or `finish`): runs the session's task verify() and releases its research web server. */
 async function runFinish(argv: string[], io: IO | undefined): Promise<number> {
-  const args = argv.slice(1);
+  const isSessionClose = argv[0] === "session" && argv[1] === "close";
+  const args = isSessionClose ? argv.slice(2) : argv.slice(1);
   session.use(session.idFrom(args));
   const state = session.load();
   const name = state?.task;
@@ -204,9 +222,9 @@ async function runFinish(argv: string[], io: IO | undefined): Promise<number> {
     ? { verify: async (browser) => (await loadTask(name)).verify(await withContext(browser)) }
     : {};
   try {
-    return await main(argv, io, hooks);
+    return await main(["session", "close", ...args], io, hooks);
   } finally {
-    // Invalid finish arguments leave the session active; only release after finish actually closed it.
+    // Invalid close arguments leave the session active; only release after close actually ended it.
     if (researchWeb && !session.load()) await releaseResearchWeb(process.cwd(), researchWeb.pid);
   }
 }
@@ -215,9 +233,9 @@ async function runFinish(argv: string[], io: IO | undefined): Promise<number> {
 export async function run(argv: string[], io?: IO): Promise<number> {
   const [command, ...args] = argv;
   if (command === "tasks") return runTasks(args, io);
-  if (command === "start") return runStart(argv, io);
-  if (command === "finish") return runFinish(argv, io);
-  return startWatched(argv, io); // `query` also opens a browser; for the other commands this is main().
+  if (command === "do" || command === "start") return runStart(argv, io);
+  if (command === "finish" || (command === "session" && args[0] === "close")) return runFinish(argv, io);
+  return startWatched(argv, io);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

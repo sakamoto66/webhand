@@ -201,9 +201,29 @@ test("runAgent flushes policy.events (context_visible) into the recorder log", a
   });
 });
 
-test("replan on the same URL records state.page.url in plan.whole_urls, while --restart and --url do not", async () => {
+test("do --note on the same URL records state.page.url in plan.whole_urls, while --restart and --url do not", async () => {
   const home = tmpPath();
   vi.stubEnv("WEBHAND_HOME", home);
+  vi.stubEnv("TYPESAFE_API_KEY", "test");
+  const { deps } = await import("../src/commands/context.ts");
+  deps.policy = () =>
+    ({
+      name: "stub",
+      calls: [],
+      config: () => ({ chooser: "stub" }),
+      choose: async () => new Decision("DONE"),
+    }) as never;
+
+  const realChrome = engines.engineFor("chrome");
+  vi.spyOn(engines, "engineFor").mockReturnValue({
+    ...realChrome,
+    attach: async (_state, url) =>
+      ({
+        observe: async () => ({ url: url ?? "http://local/items", title: "Page", text: "Page", actions: [] }),
+        fresh: async () => true,
+        close: async () => {},
+      }) as never,
+  });
 
   const seedSession = (id: string, pageUrl: string): string => {
     const logPath = join(home, `${id}.jsonl`);
@@ -213,17 +233,11 @@ test("replan on the same URL records state.page.url in plan.whole_urls, while --
       start_url: "http://local/start",
       page: { url: pageUrl, title: "Current", text: "Current", actions: [] },
       plan: { goal: "g", steps: [{ actor: "jev", instruction: "Do it" }], values: [], notes: [], attempt: 1 },
-      service: null,
       history: [],
       decisions: 1,
-      attempt_decisions: 1,
-      attempt_unused: false,
-      outcome: "STUCK",
-      outcomes: [],
       max_attempts: 5,
       max_actions: 30,
       max_decisions: 60,
-      started: 0,
       log: logPath,
     };
     session.use(id);
@@ -231,41 +245,22 @@ test("replan on the same URL records state.page.url in plan.whole_urls, while --
     return id;
   };
 
-  // 1. Same-URL replan (no --url, no --restart) adds state.page.url to plan.whole_urls.
+  // 1. Same-URL note (no --url, no --restart) adds state.page.url to plan.whole_urls.
   const sameId = seedSession("same", "http://local/items");
-  const sameRes = await cli("replan", "--id", sameId, "--reason", "chose wrong item in view");
+  const sameRes = await cli("do", "--id", sameId, "--note", "chose wrong item in view");
   expect(sameRes.code).toBe(OK);
   session.use(sameId);
   expect(session.load()?.plan.whole_urls).toEqual(["http://local/items"]);
 
-  // Replanning again on the same URL deduplicates plan.whole_urls.
-  const s = session.load() as session.State;
-  s.attempt_unused = false;
-  s.outcome = "STUCK";
-  session.save(s);
-  expect((await cli("replan", "--id", sameId, "--reason", "second retry")).code).toBe(OK);
-  session.use(sameId);
-  expect(session.load()?.plan.whole_urls).toEqual(["http://local/items"]);
-
-  // 2. replan --restart and replan --url navigate away, so they do not add state.page.url to plan.whole_urls.
-  const realChrome = engines.engineFor("chrome");
-  vi.spyOn(engines, "engineFor").mockReturnValue({
-    ...realChrome,
-    attach: async (_state, url) =>
-      ({
-        observe: async () => ({ url: url ?? "http://local/start", title: "Nav", text: "Nav", actions: [] }),
-        close: async () => {},
-      }) as never,
-  });
-
+  // 2. --restart and --url navigate away, so they do not add state.page.url to plan.whole_urls.
   const restartId = seedSession("restart", "http://local/items");
-  const restartRes = await cli("replan", "--id", restartId, "--reason", "start over", "--restart");
+  const restartRes = await cli("do", "--id", restartId, "--note", "start over", "--restart");
   expect(restartRes.code).toBe(OK);
   session.use(restartId);
   expect(session.load()?.plan.whole_urls).toBeUndefined();
 
   const urlId = seedSession("navurl", "http://local/items");
-  const urlRes = await cli("replan", "--id", urlId, "--reason", "other route", "--url", "http://local/other");
+  const urlRes = await cli("do", "--id", urlId, "--note", "other route", "--url", "http://local/other");
   expect(urlRes.code).toBe(OK);
   session.use(urlId);
   expect(session.load()?.plan.whole_urls).toBeUndefined();

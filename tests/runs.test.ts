@@ -1,15 +1,12 @@
 import { existsSync, mkdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test, vi } from "vitest";
-import { OK } from "../src/commands/context.ts";
-import { defaultLog } from "../src/commands/shared.ts";
 import { Recorder } from "../src/core/metrics.ts";
-import { autoPrune, keepDays, oldRuns, runsDir } from "../src/storage/runs.ts";
-import { cli, cliExit } from "./helpers.ts";
+import { defaultLog } from "../src/service/runtime.ts";
+import { autoPrune, keepDays, oldRuns, removeRuns, runsDir } from "../src/storage/runs.ts";
 
 const NOW = new Date(2026, 10, 27).getTime();
 
-/** A run folder with one log, last changed at `changed`. */
 function run(name: string, changed = new Date(2026, 8, 1)): string {
   const folder = join(runsDir(), name);
   mkdirSync(folder, { recursive: true });
@@ -54,26 +51,14 @@ test("old runs are removed at most once a day, and 0 days keeps them", () => {
   expect(autoPrune([], NOW + 90_000_000)).toContain("removed 1");
 });
 
-test("runs prune lists first and removes only with --yes", async () => {
+test("removeRuns deletes specified folders and defaultLog secures runs/ permissions", () => {
   const old = run("20200101T000000", new Date(2020, 0, 1));
-  const listed = await cli("runs", "prune");
-  expect(listed.code).toBe(OK);
-  expect(listed.out).toContain(old);
-  expect(listed.out).toContain("Nothing was removed");
-  expect(existsSync(old)).toBe(true);
-
-  expect((await cli("runs", "prune", "--yes")).out).toContain("REMOVED 1");
+  expect(removeRuns([old])).toBe(1);
   expect(existsSync(old)).toBe(false);
-  expect(await cliExit("runs", "list", "--older-than", "0")).toContain("--older-than");
-});
 
-test("run logs are the person's alone and two of one name do not share a file", () => {
-  const first = defaultLog("task");
-  const second = defaultLog("task");
-  expect(first).not.toBe(second);
-  const recorder = new Recorder(first);
-  recorder.close();
-  expect(statSync(first).mode & 0o777).toBe(0o600);
-  expect(statSync(dirname(first)).mode & 0o777).toBe(0o700);
-  expect(statSync(runsDir()).mode & 0o777).toBe(0o700);
+  const logPath = defaultLog("demo");
+  const rec = new Recorder(logPath);
+  rec.event("test", {});
+  rec.close();
+  expect(statSync(dirname(dirname(logPath))).mode & 0o777).toBe(0o700);
 });

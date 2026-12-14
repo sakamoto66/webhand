@@ -44,7 +44,7 @@ codex plugin marketplace add . # Codex CLI: このディレクトリをローカ
 { "env": { "WEBHAND_HOME": "/absolute/path/to/this/repository" } }
 ```
 
-この設定では、ユーザー側の手順書も `~/.webhand/services/` ではなくリポジトリ内の `services/`（git 管理外）から読まれます。
+この設定では、ユーザー側の Playbook も `~/.webhand/playbooks/` ではなくリポジトリ内の `playbooks/`（git 管理外）から読まれます。
 
 ## リポジトリ構成
 
@@ -56,32 +56,30 @@ src/                 CLI 本体（`npm run build` で dist/ として配布）
   output.ts          エージェント向けの画面・計画・操作履歴の整形
   explore.ts         ホスト許可リスト（parseHostList/parseAllow/hostAllowed）と探索 findings
   record.ts          人の実演操作の録画
-  agent/             Jev ループ（観測→選択→実行）。結果コードのみ返し、成功を主張しない
-  browser/           Playwright + CDP セッション（観測、操作、鮮度確認、DL、タブ、探索監視）
-  check/             決定的な受け入れ照合（`webhand check`）
-  commands/          各 CLI コマンド定義（`catalog`, `doctor`, `start`, `run`, `answer`, `replan`,
-                     `act`, `observe`, `check`, `extract`, `findings`, `checklast`, `finish`, `record`,
-                     `auth`, `batch`, `memory`, `profile`, `drilldown`, `query`, `runs`）。`commands/index.ts` に登録
+  agent/             Jev ループ（観測→選択→実行、Vision フォールバック `vision-fallback.ts`）。結果コードのみ返し、成功を主張しない
+  browser/           Playwright + CDP セッション（観測、操作、鮮度確認、DL、タブ `tabs.ts`、テレメトリ `telemetry.ts`、座標検査 `point.ts`、待機 `settle.ts`、起動接続 `open.ts`、探索監視）
+  check/             決定的な受け入れ照合（`webhand verify`）
+  commands/          各 CLI コマンド定義（`mcp`, `do`, `read`, `act`, `verify`, `inspect`, `playbook`, `session`, `doctor`）。`commands/index.ts` に登録
   core/              共通エラー、型、整形、原子的ファイル書込、JSONL メトリクス、ワークスペース解決
-  engines/           ブラウザエンジン（`chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:*`, `docker:*`）
+  engines/           ブラウザエンジン（`chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:*`, `docker:*`・`docker-args.ts`）
   extract/           決定的な DOM 抽出器（`table`, `list`, `link`, `fields`, `text`）と出力形式（`table`, `json`, `csv`, `markdown`）
   har/               セッション単位の常駐 CDP HAR 1.2 記録（`--har`）
   ipc/               ステートレスエンジン（Lightpanda・Obscura）向けの常駐デーモン＋Unix ソケット
-  policies/          行動空間・モデル state（`base.ts`）、Jev クライアント（`jev*.ts`）、用途ごとの質問と回答の読み取り（`tasks/`）、テスト用ダブル
+  mcp/               stdio MCP サーバー（`server.ts`）、7 ツールのスキーマ（`schemas.ts`）、ディスパッチ・instructions（`tools.ts`）、出力整形（`format.ts`）
+  policies/          行動空間・モデル state（`base.ts`）、Jev クライアント（`jev*.ts`）、用途ごとの質問と回答の読み取り（`tasks/`、`vision.ts` 含む）、テスト用ダブル
   scans/             一覧全体のスキャン（`--compare`, `--collect`, `--more`）、ドリルダウン（`drilldown.ts`、部品は `drilldown/`）
-  storage/           TOML 手順書（`runbook/`）、保存チェック（`checkfile.ts`）、バッチキュー（`batch.ts`）、
-                     保存ログイン（`auth.ts`）、サイト記憶（`memory.ts`）、セッション状態（`session.ts`、パスは `session-paths.ts`、型は `state.ts`）
+  service/           MCP・CLI 共通のコア処理（`do.ts`, `do-session.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`）
+  storage/           TOML Playbook（`playbook.ts`、部品は `playbook/`）、保存ログイン（`auth.ts`）、サイト記憶（`memory.ts`、正規化は `memory-shape.ts`）、セッション状態（`session.ts`、パスは `session-paths.ts`、型は `state.ts`）
 assets/              Chrome に注入するスクリプト（`snapshot/`, `extract.js`, `recorder.js`）
-skills/              配布スキル（`webhand`, `webhand-teach`, `webhand-extract`,
-                     `webhand-explore`, `webhand-verify`, `webhand-regress`）
-examples/services/   コピーしてすぐ使えるスターター `service.toml`・`draft` 手順書・サンプル CSV
-hooks.json           Antigravity ネイティブプラグインの PreToolUse フック（`--allow-control` 確認）
+skills/              配布フォールバック用スキル（`webhand`）
+examples/playbooks/  コピーしてすぐ使えるスターター `draft` Playbook
+hooks.json           Antigravity ネイティブプラグインの PreToolUse フック（`--allow-control` / `allow_controls` 確認）
 hooks/               Claude Code の `hooks.json` と共通スクリプト `ask-allow-control.mjs`
 .claude-plugin/      Claude Code プラグイン／マーケットプレイス設定
 .antigravity-plugin/ Antigravity ネイティブプラグイン設定
 .codex-plugin/       Codex プラグイン設定
 .agents/             Codex マーケットプレイス設定とリポジトリ専用スキル（研究とリファクタリング。`.claude/skills/` からシンボリックリンク）
-.webhand/services/   このリポジトリ自身の手順書
+.webhand/playbooks/  プロジェクト共有 Playbook
 research/            研究専用エントリポイント（`webhand.ts`, `tasks.ts`, `batch.ts`, `batches.ts`, `batch-sessions.ts`, `smoke.ts`, `progress.ts`, `webarena.ts`, `web.ts`, `session-reaper.ts`, `webarena/`, `sites/`）。配布外
 tasks/               独立検証 `verify()` つき研究タスクとローカル HTML フィクスチャ。配布外
 tests/               vitest 単体テスト（`tests/*.test.ts`）、ブラウザテスト（`tests/browser/`）、golden 基準出力（`tests/golden/`）、テストダブル（`tests/jev.ts`）
@@ -94,10 +92,9 @@ docs/                案内図（`README.md`）、ユーザー文書（`usage*.m
 
 各 CLI 呼び出しは 1 回ごとに終わる短いプロセスです。コマンド間で保つ状態（Chrome のデバッグ接続先、計画、操作履歴、試行回数、現在のタブ。`--id` ごとに独立）はユーザーフォルダの `state/` に保存します。
 
-1. `start` が計画（`--runbook`・`--batch`・`--service`・`allowed_domains` の解決を含む）を保存し、`session.startChrome` でブラウザを開きます。
-2. `run` がそのブラウザに接続し、`agent.runAgent` が `Browser.observe` → `Policy.choose` → `agent.execute` → `Browser.act` を回します。
-3. ループはいずれかの結果（`GOAL_REPORTED`, `NEEDS_VALUE`, `NEEDS_HUMAN`, `ESCALATE`, `BLOCKED`, `STUCK`, `ATTEMPT_BUDGET`, `JEV_FAILED`, `UNCERTAIN`）を返し、`commands/report.ts` がエージェント向けに出力します。
-4. エージェントは `answer`、`replan`、`act`、`observe`、`check`、`extract`、`findings`、`run --value`、`run --human-done`、または `finish` を呼びます。`finish` は（研究ラッパーが `verify()` を渡したとき）独立検証を走らせ、紐づくバッチ行を更新し、HAR をフラッシュして `run_end` を記録し、ブラウザを閉じます。
+1. `browser_do` / `webhand do` がセッションを自動起動（承認済み Playbook・サイト記憶・`allowed_domains` を解決）して `session.startChrome` でブラウザを開き、`agent.runAgent`（`Browser.observe` → `Policy.choose` → 必要時 `VisionFallback` → `agent.execute` → `Browser.act`）を実行します。
+2. ループはいずれかの結果（`done`, `needs_value`, `needs_human`, `escalate`, `blocked`, `stuck`, `read_only`, `budget`, `jev_failed`, `uncertain`）をコンパクトな JSON で返します。`close: true` / `--close` 指定時は `done` で即座にセッションを閉じます。
+3. 複数ターンの場合は `do`（`--note` / `--value` / `--restart` / `--human-done`）・`read`・`act`・`verify`・`inspect`・`playbook`・`session close` を呼びます。`session close` は（研究ラッパーが `verify()` を渡したとき）独立検証を走らせ、サイト記憶を確定し、HAR をフラッシュして `run_end` を記録し、ブラウザを閉じます。
 
 終了コード（`src/commands/context.ts`）: `0` 正常、`1` 失敗 / `CliExit`、`2` 引数エラー、`3` 鮮度切れ（`STALE`）、`4` 変更結果不明（`UNCERTAIN`）、`5` 予算上限（`BUDGET`）、`6` チェック失敗 / 件数不一致、`7` 判定不能（`INCONCLUSIVE`）、`8` 部分抽出（`EXTRACT_PARTIAL`）、`9` 探索候補あり（`FINDINGS`）。
 

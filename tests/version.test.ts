@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { outdated, syncManifest, syncText } from "../scripts/sync-version.ts";
 
@@ -11,7 +11,7 @@ test("the manifests and the skills carry package.json's version", () => {
 test("only the skills pin a version; other pages say webhand@latest or a placeholder", () => {
   const pages = execFileSync("git", ["ls-files", "-z", "--", "*.md", ":!skills/"], { encoding: "utf8" })
     .split("\0")
-    .filter(Boolean);
+    .filter((p) => Boolean(p) && existsSync(p));
   expect(pages).toContain("README.md");
   const pinned = pages.flatMap((path) =>
     readFileSync(path, "utf8")

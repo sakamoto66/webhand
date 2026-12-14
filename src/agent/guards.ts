@@ -33,7 +33,7 @@ function sinceAnswer(history: HistoryEntry[], attempt: number): HistoryEntry[] {
 }
 
 /** v2: back and forth scrolling (three round trips) with nothing else done between. Each scroll changes the page, so stuck() never sees it. */
-export function looping(history: HistoryEntry[], attempt = 1): boolean {
+function looping(history: HistoryEntry[], attempt = 1): boolean {
   const recent = sinceAnswer(history, attempt).slice(-6);
   const scrolls = recent.map((entry) => {
     if (entry.kind === "scroll") {
@@ -86,7 +86,7 @@ function repeatedNoEffect(history: HistoryEntry[], attempt = 1): boolean {
 }
 
 /** How many frames, canvases, and plugin objects the page has: parts webhand cannot see into. */
-export function unseenParts(page: Page): number {
+function unseenParts(page: Page): number {
   const unseen = (page.status?.unseen ?? {}) as Record<string, number>;
   return (unseen.frames ?? 0) + (unseen.canvases ?? 0) + (unseen.objects ?? 0);
 }

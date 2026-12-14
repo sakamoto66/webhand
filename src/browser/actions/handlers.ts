@@ -151,7 +151,55 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
       await replaceText(ctx, text);
     },
   },
+  click_box: {
+    mutates: true,
+    async afterRun(ctx) {
+      await ctx.downloads.collect();
+    },
+    async run(ctx, action, page) {
+      const { x, y } = resolveBoxCenter(action, page);
+      await click(ctx, x, y);
+    },
+  },
+  fill_box: {
+    mutates: true,
+    async run(ctx, action, page, text) {
+      const { x, y } = resolveBoxCenter(action, page);
+      await click(ctx, x, y);
+      await sleep(50);
+      await replaceText(ctx, text);
+    },
+  },
+  press: {
+    mutates: true,
+    async run(ctx, action) {
+      const key = String(action.key ?? "Enter");
+      await ctx.page.keyboard.press(key);
+    },
+  },
 };
+
+function resolveBoxCenter(action: Action, page: Page): { x: number; y: number } {
+  if (typeof action.x === "number" && typeof action.y === "number") {
+    return { x: Math.round(action.x), y: Math.round(action.y) };
+  }
+  const box = action.box as { top?: number; bottom?: number; left?: number; right?: number } | undefined;
+  if (
+    !box ||
+    typeof box.top !== "number" ||
+    typeof box.bottom !== "number" ||
+    typeof box.left !== "number" ||
+    typeof box.right !== "number"
+  ) {
+    throw new PolicyError("click_box/fill_box requires valid normalized box or pixel coordinates");
+  }
+  const w = typeof page.w === "number" && page.w > 0 ? page.w : 1280;
+  const h = typeof page.h === "number" && page.h > 0 ? page.h : 720;
+  return {
+    x: Math.round(((box.left + box.right) / 2) * w),
+    y: Math.round(((box.top + box.bottom) / 2) * h),
+  };
+}
 
 export async function dispatchAction(
   ctx: ActionContext,

@@ -44,7 +44,7 @@ Without this, webhand uses `~/.webhand`. To keep run logs inside the repository,
 { "env": { "WEBHAND_HOME": "/absolute/path/to/this/repository" } }
 ```
 
-User-scope runbooks are then read from the repository's `services/` (ignored by git) instead of `~/.webhand/services/`.
+User-scope playbooks are then read from the repository's `playbooks/` (ignored by git) instead of `~/.webhand/playbooks/`.
 
 ## Repository layout
 
@@ -56,32 +56,30 @@ src/                 the CLI (shipped as dist/ after `npm run build`)
   output.ts          formatting for what the agent reads (pages, plans, actions)
   explore.ts         host allowlists (parseHostList/parseAllow/hostAllowed) and explore findings
   record.ts          recording a person's demonstration
-  agent/             Jev loop: observe, choose, execute; returns an outcome, never claims success
-  browser/           Playwright + CDP session: observation, actions, freshness, downloads, tabs, explore watcher
-  check/             deterministic acceptance checks (`webhand check`)
-  commands/          one file per CLI command (`catalog`, `doctor`, `start`, `run`, `answer`, `replan`,
-                     `act`, `observe`, `check`, `extract`, `findings`, `checklast`, `finish`, `record`,
-                     `auth`, `batch`, `memory`, `profile`, `drilldown`, `query`, `runs`), registered in `commands/index.ts`
+  agent/             Jev loop: observe, choose, execute, vision fallback (`vision-fallback.ts`); returns an outcome, never claims success
+  browser/           Playwright + CDP session: observation, actions, freshness, downloads, tabs (`tabs.ts`), telemetry (`telemetry.ts`), point inspection (`point.ts`), settle (`settle.ts`), launch/attach (`open.ts`), explore watcher
+  check/             deterministic acceptance checks (`webhand verify`)
+  commands/          one file per CLI command (`mcp`, `do`, `read`, `act`, `verify`, `inspect`, `playbook`, `session`, `doctor`), registered in `commands/index.ts`
   core/              shared errors, types, formatting, atomic fs, JSONL metrics, workspace paths
-  engines/           browser engines (`chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:*`, `docker:*`)
+  engines/           browser engines (`chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:*`, `docker:*` with `docker-args.ts`)
   extract/           deterministic DOM extractors (`table`, `list`, `link`, `fields`, `text`) and formatters (`table`, `json`, `csv`, `markdown`)
   har/               detached CDP HAR 1.2 recorder for sessions (`--har`)
   ipc/               daemon + unix-socket remote driver for stateless engines (Lightpanda, Obscura)
-  policies/          action space, model state (`base.ts`), Jev client (`jev*.ts`), questions and answer parsing per task (`tasks/`), scripted test double
+  mcp/               stdio MCP server (`server.ts`), 7 tool schemas (`schemas.ts`), dispatch & instructions (`tools.ts`), compact formatting (`format.ts`)
+  policies/          action space, model state (`base.ts`), Jev client (`jev*.ts`), questions and answer parsing per task (`tasks/`, including `vision.ts`), scripted test double
   scans/             whole-list scans (`--compare`, `--collect`, `--more`) and drill-down (`drilldown.ts`, parts in `drilldown/`)
-  storage/           TOML runbooks (`runbook/`), saved checks (`checkfile.ts`), batch queues (`batch.ts`),
-                     saved logins (`auth.ts`), site memory (`memory.ts`), session state (`session.ts`, paths in `session-paths.ts`, type in `state.ts`)
+  service/           shared core verbs (`do.ts`, `do-session.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`) called by both MCP and CLI
+  storage/           TOML playbooks (`playbook.ts`, helpers in `playbook/`), saved logins (`auth.ts`), site memory (`memory.ts`, sanitizers in `memory-shape.ts`), session state (`session.ts`, paths in `session-paths.ts`, type in `state.ts`)
 assets/              page scripts injected into Chrome (`snapshot/`, `extract.js`, `recorder.js`)
-skills/              published Agent Skills (`webhand`, `webhand-teach`, `webhand-extract`,
-                     `webhand-explore`, `webhand-verify`, `webhand-regress`)
-examples/services/   copy-and-adapt starter `service.toml`, `draft` runbooks, and sample batch CSV
-hooks.json           Antigravity native plugin PreToolUse hook (`--allow-control` confirmation)
+skills/              published fallback Agent Skill (`webhand`)
+examples/playbooks/  copy-and-adapt starter `draft` playbooks
+hooks.json           Antigravity native plugin PreToolUse hook (`--allow-control` / `allow_controls` confirmation)
 hooks/               Claude Code `hooks.json` and shared `ask-allow-control.mjs` script
 .claude-plugin/      Claude Code plugin and marketplace manifests
 .antigravity-plugin/ Antigravity native plugin manifest
 .codex-plugin/       Codex plugin manifest
 .agents/             Codex marketplace manifest and repository-only skills (research and refactoring; `.claude/skills/` symlinks here)
-.webhand/services/   this repository's own runbooks
+.webhand/playbooks/  project-shared playbooks
 research/            research-only entry points (`webhand.ts`, `tasks.ts`, `batch.ts`, `batches.ts`, `batch-sessions.ts`, `smoke.ts`, `progress.ts`,
                      `web.ts`, `session-reaper.ts`, `webarena.ts`, `webarena/`, `batch/`, `sites/`); not shipped
 tasks/               research tasks with independent `verify()` and local HTML fixtures; not shipped
@@ -95,10 +93,9 @@ docs/                documentation map (`README.md`), user docs (`usage*.md`, `r
 
 Each CLI call is one short process. State that must survive between calls (the Chrome debugging endpoint, the plan, history, attempt count, the tab the run is on; one set of files per `--id`) lives in `state/` under the user folder.
 
-1. `start` saves the plan (resolving any `--runbook`, `--batch`, `--service`, and `allowed_domains`) and opens the browser through `session.startChrome`.
-2. `run` attaches to that browser, then `agent.runAgent` loops: `Browser.observe` → `Policy.choose` → `agent.execute` → `Browser.act`.
-3. The loop returns one outcome (`GOAL_REPORTED`, `NEEDS_VALUE`, `NEEDS_HUMAN`, `ESCALATE`, `BLOCKED`, `STUCK`, `ATTEMPT_BUDGET`, `JEV_FAILED`, `UNCERTAIN`) and `commands/report.ts` prints it for the agent.
-4. The agent calls `answer`, `replan`, `act`, `observe`, `check`, `extract`, `findings`, `run --value`, `run --human-done`, or `finish`. `finish` runs independent verification (when the research wrapper supplies a task's `verify()`), updates any linked batch row, flushes HAR if enabled, writes `run_end`, and closes the browser.
+1. `browser_do` / `webhand do` auto-opens a session (resolving any matching approved playbook, site memory, and `allowed_domains`), launches the browser through `session.startChrome`, and runs `agent.runAgent` (`Browser.observe` → `Policy.choose` → optional `VisionFallback` → `agent.execute` → `Browser.act`).
+2. The loop returns one outcome (`done`, `needs_value`, `needs_human`, `escalate`, `blocked`, `stuck`, `read_only`, `budget`, `jev_failed`, `uncertain`) as compact JSON. With `close: true` / `--close`, a `done` run closes immediately in one turn.
+3. For multi-turn workflows, the agent calls `do` (with `--note` / `--value` / `--restart` / `--human-done`), `read`, `act`, `verify`, `inspect`, `playbook`, or `session close`. `session close` runs independent verification (when the research wrapper supplies a task's `verify()`), confirms site memory, flushes HAR if enabled, writes `run_end`, and closes the browser.
 
 Exit codes (defined in `src/commands/context.ts`): `0` OK, `1` failed / `CliExit`, `2` usage error, `3` stale page, `4` mutation uncertain, `5` budget, `6` check fail / count mismatch, `7` check or extract inconclusive, `8` extract partial, `9` explore findings noted.
 

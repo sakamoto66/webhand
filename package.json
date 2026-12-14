@@ -1,7 +1,7 @@
 {
   "name": "webhand",
-  "version": "0.12.0",
-  "description": "Delegate everyday browser work to your coding agent — safely, verifiably, and with saved runbooks.",
+  "version": "1.0.0",
+  "description": "Token-efficient browser MCP server & CLI for coding agents, powered by Jev (DOM + Vision) with reusable playbooks.",
   "license": "MIT",
   "author": "sakamoto66",
   "homepage": "https://github.com/sakamoto66/webhand",
@@ -13,7 +13,8 @@
     "browser",
     "agent",
     "automation",
-    "runbook",
+    "mcp",
+    "playbook",
     "agent-skills",
     "claude-code",
     "antigravity",
@@ -59,6 +60,7 @@
     "prepublishOnly": "npm run check && npm run build && npm run check:package"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "playwright-core": "~1.65.0",
     "smol-toml": "^1.9.1",
     "undici": "^8.12.3"

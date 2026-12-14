@@ -1,14 +1,16 @@
 /**
- * Copies package.json's version into the plugin manifests and the skills, which pin the CLI they run.
+ * Copies package.json's version into the plugin manifests, MCP configs, and skills.
  * `npm version X.Y.Z --no-git-tag-version` runs it; `--check` only reports what differs.
  */
 
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export const MANIFESTS = [".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", ".codex-plugin/plugin.json"];
+export const MCP_CONFIGS = [".mcp.json", "mcp_config.json"];
 
 function skillPages(): string[] {
+  if (!existsSync("skills")) return [];
   return readdirSync("skills", { recursive: true, encoding: "utf8" })
     .map((path) => `skills/${path.replaceAll("\\", "/")}`)
     .filter((path) => path.endsWith(".md"))
@@ -32,6 +34,7 @@ export function outdated(version: string): Map<string, string> {
   const changes = new Map<string, string>();
   const jobs = [
     ...MANIFESTS.map((path) => [path, syncManifest] as const),
+    ...MCP_CONFIGS.filter((path) => existsSync(path)).map((path) => [path, syncText] as const),
     ...skillPages().map((path) => [path, syncText] as const),
   ];
   for (const [path, sync] of jobs) {

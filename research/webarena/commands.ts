@@ -308,15 +308,16 @@ export function stripTaskSuppliedStartOptions(args: string[]): { args: string[];
 }
 
 async function commandStart(args: string[], io: IO): Promise<number> {
-  const { values, rest } = takeOptions(args, ["task-id", "out-dir", "dataset", "config"]);
-  if (values["task-id"] === null) return startWatched(["start", ...args], io);
+  const cleaned = args.filter((a) => a !== "--run");
+  const { values, rest } = takeOptions(cleaned, ["task-id", "out-dir", "dataset", "config"]);
+  if (values["task-id"] === null) return startWatched(["do", ...cleaned], io);
   const { args: forwarded, ignored } = stripTaskSuppliedStartOptions(rest);
   if (ignored.length) {
     io.err(`WARNING: ignored ${ignored.join(", ")} (WebArena task supplies its own goal, start URL, and HAR path)\n`);
   }
   session.use(session.idFrom(forwarded));
   if (session.load()) {
-    throw new CliExit("A session is active. Run: finish --status abandoned, or start another with --id");
+    throw new CliExit("A session is active. Run: session close --status abandoned, or start another with --id");
   }
   const taskId = parseTaskId(values["task-id"]);
   const { config, path: configPath } = loadConfig(values.config);
@@ -353,7 +354,7 @@ async function commandStart(args: string[], io: IO): Promise<number> {
   maybeResetShoppingAdminBookmarks(task.sites, io);
 
   const code = await startWatched(
-    ["start", "--goal", task.intent, "--url", task.start_urls[0], "--har", harPath, ...forwarded],
+    ["do", "--goal", task.intent, "--url", task.start_urls[0], "--har", harPath, ...forwarded],
     io,
     hooks,
   );
@@ -407,14 +408,14 @@ async function commandFinish(args: string[], io: IO): Promise<number> {
 
   if (!meta) {
     if (hasWaOptions) {
-      throw new CliExit("Current session was not started with `research/webarena.ts start --task-id`");
+      throw new CliExit("Current session was not started with `research/webarena.ts do --task-id`");
     }
-    return main(["finish", ...rest], io);
+    return main(["session", "close", ...rest], io);
   }
 
   // Allow abandoning an interrupted WebArena session cleanly without requiring a FinalAgentResponse.
   if (statusOption(rest) === "abandoned" && !hasWaOptions) {
-    return main(["finish", ...rest], io);
+    return main(["session", "close", ...rest], io);
   }
 
   // Validate agent_response.json BEFORE closing Chrome so a malformed answer never loses the session.
@@ -425,7 +426,7 @@ async function commandFinish(args: string[], io: IO): Promise<number> {
     errorDetails: values["error-details"],
   });
 
-  const code = await main(["finish", ...rest], io);
+  const code = await main(["session", "close", ...rest], io);
   if (code !== OK) return code;
 
   // The reason for an error goes to the log, not the response: webarena-verified 1.2.3 never compares its value, yet
@@ -669,8 +670,11 @@ export const COMMANDS: Record<string, (args: string[], io: IO) => Promise<number
   doctor: commandDoctor,
   report: commandReport,
   html: commandHtml,
+  do: commandStart,
   start: commandStart,
   finish: commandFinish,
+  session: async (args: string[], io: IO) =>
+    args[0] === "close" ? commandFinish(args.slice(1), io) : main(["session", ...args], io),
   eval: commandEval,
   "reset-bookmarks": commandResetBookmarks,
   "reset-site": commandResetSite,

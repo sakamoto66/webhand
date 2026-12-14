@@ -8,7 +8,7 @@ import { home as sessionHome, tabPath } from "../storage/session-paths.ts";
 
 const MAX_TAB_TITLE = 60;
 /** The longest an observation waits for a new tab that is not listed yet. Tests that only need such a tab shorten it. */
-export const newTabLimit = { ms: 5000 };
+const newTabLimit = { ms: 5000 };
 
 /** A tab's title as the model sees it: one line, clipped. Page text, so never instructions. */
 function tabTitle(title: string): string {
@@ -182,5 +182,56 @@ export class TabManager {
     const nextCdp = await context.newCDPSession(nextPage);
     await this.rememberTab(context, nextPage, attached, keepsTab);
     return { page: nextPage, cdp: nextCdp };
+  }
+
+  /** Lists open tabs with 1-based index and marks the active tab. */
+  async listTabs(
+    context: BrowserContext,
+    currentPage: PlaywrightPage,
+  ): Promise<{ index: number; active: boolean; url: string; title: string }[]> {
+    const pages = this.openTabs(context);
+    const out: { index: number; active: boolean; url: string; title: string }[] = [];
+    for (let i = 0; i < pages.length; i++) {
+      const p = pages[i];
+      out.push({ index: i + 1, active: p === currentPage, url: p.url(), title: await p.title().catch(() => "") });
+    }
+    return out;
+  }
+
+  /** Opens a new tab (optionally navigating to url) and switches to it. */
+  async openTab(
+    context: BrowserContext,
+    attached: boolean,
+    keepsTab: boolean,
+    url?: string,
+  ): Promise<{ page: PlaywrightPage; cdp: CDPSession }> {
+    const next = await context.newPage();
+    if (url) await next.goto(url, { waitUntil: "load" });
+    const cdp = await context.newCDPSession(next);
+    await this.rememberTab(context, next, attached, keepsTab);
+    return { page: next, cdp };
+  }
+
+  /** Closes the 1-based tab index (or active tab if omitted) when more than one tab is open. */
+  async closeTab(
+    context: BrowserContext,
+    currentPage: PlaywrightPage,
+    attached: boolean,
+    keepsTab: boolean,
+    index?: number,
+  ): Promise<{ closed: boolean; next?: { page: PlaywrightPage; cdp: CDPSession } }> {
+    const pages = this.openTabs(context);
+    if (pages.length <= 1) return { closed: false };
+    const target = index !== undefined ? pages[index - 1] : currentPage;
+    if (!target) return { closed: false };
+    await target.close();
+    const remaining = this.openTabs(context);
+    if (target === currentPage && remaining.length > 0) {
+      const page = remaining[remaining.length - 1];
+      const cdp = await context.newCDPSession(page);
+      await this.rememberTab(context, page, attached, keepsTab);
+      return { closed: true, next: { page, cdp } };
+    }
+    return { closed: true };
   }
 }

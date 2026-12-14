@@ -109,7 +109,7 @@ export const webarenaSource: TaskSource = {
     };
   },
   workspace: () => ({
-    skills: ["webhand", "webhand-extract"],
+    skills: ["webhand"],
     command: "research/webarena-webhand.ts",
     deny: ["Read(./tasks/**)", "Read(./research/**)"],
   }),

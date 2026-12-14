@@ -1,0 +1,192 @@
+/**
+ * Shared typed contracts for webhand's 7 core verbs.
+ * Both the MCP server (`src/mcp/`) and the 9-command CLI (`src/commands/`) call directly into `src/service/`.
+ */
+
+import type { Format as ExtractFormat, Kind as ExtractKind, Rows as ExtractRows } from "../extract/index.ts";
+
+export type {
+  CheckItemResult,
+  InspectInput,
+  InspectResult,
+  InspectWhat,
+  PlaybookAction,
+  PlaybookInput,
+  PlaybookResult,
+  SessionAction,
+  SessionInput,
+  SessionResult,
+  VerifyInput,
+  VerifyResult,
+} from "./types-ops.ts";
+
+export type SessionMode = "normal" | "read_only" | "explore";
+
+interface ListModeSpec {
+  kind: "compare" | "collect";
+  criterion: string;
+  more?: string;
+}
+
+export interface DoInput {
+  goal?: string;
+  url?: string;
+  values?: Record<string, string>;
+  files?: Record<string, string>;
+  steps?: string[];
+  playbook?: string;
+  params?: Record<string, string>;
+  allow_draft?: boolean;
+  mode?: SessionMode;
+  allow_domains?: string[];
+  allow_controls?: string[];
+  expect?: string[];
+  list_mode?: ListModeSpec;
+  focus?: string[];
+  skip?: string[];
+  read?: string[];
+  recover?: boolean;
+  max_actions?: number;
+  max_total_actions?: number;
+  download_dir?: string;
+  har?: string;
+  session?: string;
+  profile?: string;
+  auth?: string;
+  headed?: boolean;
+  engine?: string;
+  chrome?: string;
+  note?: string;
+  restart?: boolean;
+  human_done?: boolean;
+  close?: boolean;
+}
+
+export type DoStatus =
+  | "done"
+  | "needs_value"
+  | "needs_human"
+  | "escalate"
+  | "stuck"
+  | "blocked"
+  | "read_only"
+  | "uncertain"
+  | "budget"
+  | "jev_failed"
+  | "error";
+
+export interface DoResult {
+  status: DoStatus;
+  session: string;
+  url: string;
+  title: string;
+  attempt: number;
+  actions: string[];
+  text?: string;
+  elements?: string[];
+  needs?: {
+    why?: string;
+    field?: Record<string, unknown>;
+  };
+  compared?: Record<string, unknown>;
+  collected?: Record<string, unknown>;
+  matched_playbook?: string;
+  signals_count?: number;
+  closed?: boolean;
+  log?: string;
+  exit_code?: number;
+}
+
+export type ReadMode = "summary" | "elements" | "extract" | "drilldown" | "visual";
+
+export interface ReadInput {
+  session?: string;
+  mode?: ReadMode;
+  /** Filter elements by keyword/role (mode="elements"). */
+  query?: string;
+  all?: boolean;
+  read_kinds?: string[];
+  /** mode="extract" options */
+  kind?: ExtractKind;
+  within?: string;
+  columns?: string[];
+  table?: number;
+  rows?: ExtractRows;
+  expect_count?: number;
+  format?: ExtractFormat;
+  out?: string;
+  /** mode="drilldown" options */
+  match?: string;
+  link_text?: string;
+  fields?: string[];
+  max_items?: number;
+  more?: string;
+  /** mode="visual" options */
+  question?: string;
+  choices?: string[];
+}
+
+export interface ReadResult {
+  session: string;
+  url: string;
+  title: string;
+  mode: ReadMode;
+  text?: string;
+  regions?: string[];
+  elements?: string[];
+  total_elements?: number;
+  extraction?: {
+    result: string;
+    count: number;
+    columns: string[];
+    missing_columns: string[];
+    notes: string[];
+    formatted?: string;
+    records?: Record<string, string>[];
+    out?: string;
+  };
+  drilldown?: {
+    matched: number;
+    visited: number;
+    items: unknown[];
+    notes: string[];
+  };
+  visual?: {
+    answer: boolean | string;
+    confidence: number;
+    noul?: number;
+  };
+  exit_code?: number;
+}
+
+export type ActKind = "navigate" | "click" | "fill" | "select" | "scroll" | "press" | "wait" | "upload" | "tab";
+
+export interface ActInput {
+  session?: string;
+  action: ActKind;
+  target?: string;
+  /** Locate and act via Jev Vision `box` instead of DOM index. */
+  visual_target?: string;
+  text?: string;
+  url?: string;
+  direction?: "down" | "up";
+  key?: string;
+  file?: string;
+  tab?: number;
+  /** Hand control straight back to Jev (`browser_do`) after this action. */
+  resume?: boolean;
+}
+
+export interface ActResult {
+  session: string;
+  ok: boolean;
+  stale?: boolean;
+  uncertain?: boolean;
+  action_summary: string;
+  url: string;
+  title: string;
+  text?: string;
+  elements?: string[];
+  resumed?: DoResult;
+  exit_code?: number;
+}

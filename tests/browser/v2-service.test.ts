@@ -1,0 +1,356 @@
+/** Real headless Chrome E2E tests for webhand v2's 7 core verbs (CLI & service layer). No paid API calls. */
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { CHECK_FAIL, deps, OK } from "../../src/commands/context.ts";
+import { Decision, type Page, type Plan } from "../../src/core/types.ts";
+import {
+  closeAllPersistentSessions,
+  enablePersistentMode,
+  executeDo,
+  executeInspect,
+  executeRead,
+  executeSession,
+} from "../../src/service/index.ts";
+import { cli, tmpPath } from "../helpers.ts";
+import { isolate, ScriptedJev } from "../jev.ts";
+
+const APP_HTML = `<!doctype html>
+<html>
+<head><title>Demo Shop</title></head>
+<body>
+  <main>
+    <h1>Demo Shop</h1>
+    <form id="search-form" method="get">
+      <label for="city">City</label>
+      <input id="city" name="city" type="text" value="">
+      <label for="tier">Tier</label>
+      <select id="tier"><option value="std">Standard</option><option value="vip">VIP</option></select>
+      <button id="go" type="button" onclick="applySearch()">Search</button>
+    </form>
+    <p id="status">Ready</p>
+    <table id="plans">
+      <thead><tr><th>Plan</th><th>Price</th></tr></thead>
+      <tbody>
+        <tr><td>Standard</td><td>$100</td><td><a href="/detail/1">Details</a></td></tr>
+        <tr><td>Deluxe</td><td>$200</td><td><a href="/detail/2">Details</a></td></tr>
+      </tbody>
+    </table>
+    <button id="log-btn" type="button" onclick="console.error('boom-error'); fetch('/fail-500');">Trigger Error</button>
+    <button id="cookie-btn" type="button" onclick="document.cookie='demo_auth=yes; path=/'; localStorage.setItem('u','alice'); document.getElementById('status').textContent='SignedIn';">Sign In</button>
+    <div style="height:1200px"></div>
+  </main>
+  <script>
+    function applySearch() {
+      const c = document.getElementById('city').value || 'All';
+      document.getElementById('status').textContent = 'Results for ' + c;
+    }
+    if (document.cookie.includes('demo_auth=yes')) {
+      document.getElementById('status').textContent = 'SignedIn';
+    }
+  </script>
+</body>
+</html>`;
+
+const DETAIL_HTML = (id: string) => `<!doctype html>
+<html>
+<head><title>Plan ${id}</title></head>
+<body>
+  <main>
+    <h1>Plan ${id}</h1>
+    <dl>
+      <dt>SKU</dt><dd>SKU-${id}</dd>
+      <dt>Rating</dt><dd>${id === "1" ? "4.5" : "4.9"}</dd>
+    </dl>
+  </main>
+</body>
+</html>`;
+
+let server: Server;
+let baseUrl: string;
+let cleanup: () => Promise<void>;
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    if (req.url === "/fail-500") {
+      res.writeHead(500, { "content-type": "text/plain" });
+      res.end("server error");
+      return;
+    }
+    if (req.url?.startsWith("/detail/")) {
+      const id = req.url.slice("/detail/".length);
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(DETAIL_HTML(id));
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(APP_HTML);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  baseUrl = `http://127.0.0.1:${port}/`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+});
+
+beforeEach(() => {
+  ({ cleanup } = isolate());
+});
+
+afterEach(async () => {
+  enablePersistentMode(false);
+  await closeAllPersistentSessions();
+  await cleanup();
+});
+
+test("do --close completes a goal in a single turn and confirms SiteMemory", async () => {
+  ScriptedJev.moves = [
+    ["TYPE_TEXT", "City", "City"],
+    ["CLICK", "Search", null],
+    ["DONE", null, null],
+  ];
+  const { code, out } = await cli("do", "--url", baseUrl, "--goal", "Search Kyoto", "--value", "City=Kyoto", "--close");
+  expect(code).toBe(OK);
+  const res = JSON.parse(out);
+  expect(res.status).toBe("done");
+  expect(res.closed).toBe(true);
+  expect(res.text).toContain("Results for Kyoto");
+
+  // SiteMemory confirmed the click on Search
+  const mem = JSON.parse((await cli("playbook", "memory")).out);
+  expect(mem.memory.hosts.length).toBeGreaterThanOrEqual(1);
+  expect(mem.memory.hosts[0].worked).toBeGreaterThanOrEqual(1);
+});
+
+test("read (summary, elements --query, extract), act (fill/clear/click/press), and verify (DOM + Playbook regression)", async () => {
+  ScriptedJev.moves = [["DONE", null, null]];
+  const started = await cli("do", "--url", baseUrl, "--goal", "Open shop");
+  expect(started.code).toBe(OK);
+
+  // read summary
+  const summary = JSON.parse((await cli("read", "summary")).out);
+  expect(summary.text).toContain("Demo Shop");
+
+  // read elements with keyword query
+  const found = JSON.parse((await cli("read", "elements", "--query", "City")).out);
+  expect(found.elements.length).toBe(1);
+  expect(found.elements[0]).toContain('"City"');
+  const cityIndex = /^\[(\d+)\]/.exec(found.elements[0])?.[1] as string;
+
+  // read extract table + write CSV file
+  const csvOut = join(tmpPath(), "plans.csv");
+  const extracted = JSON.parse(
+    (await cli("read", "extract", "--kind", "table", "--format", "csv", "--out", csvOut)).out,
+  );
+  expect(extracted.extraction.result).toBe("COMPLETE");
+  expect(extracted.extraction.count).toBe(2);
+  expect(existsSync(csvOut)).toBe(true);
+  expect(readFileSync(csvOut, "utf8")).toContain("Standard");
+
+  // act fill + clear + fill + click Search
+  expect((await cli("act", "fill", cityIndex, "--text", "Osaka")).code).toBe(OK);
+  expect((await cli("act", "fill", cityIndex, "--text", "")).code).toBe(OK);
+  expect((await cli("act", "fill", cityIndex, "--text", "Sapporo")).code).toBe(OK);
+  const searchEls = JSON.parse((await cli("read", "elements", "--query", "Search")).out);
+  const searchIndex = /^\[(\d+)\]/.exec(searchEls.elements[0])?.[1] as string;
+  const clicked = JSON.parse((await cli("act", "click", searchIndex)).out);
+  expect(clicked.ok).toBe(true);
+  expect(clicked.text).toContain("Results for Sapporo");
+
+  // verify deterministic DOM assertions
+  const verified = await cli("verify", "--check", "text:Results for Sapporo", "--check", "field:City=Sapporo");
+  expect(verified.code).toBe(OK);
+  expect(JSON.parse(verified.out).overall).toBe("ACCEPT");
+
+  // Save draft playbook from session, approve it, and run regression check (PASS -> NEW FAIL)
+  const saved = JSON.parse(
+    (
+      await cli(
+        "playbook",
+        "save",
+        "demo/shop",
+        "--scope",
+        "user",
+        "--from-session",
+        "--check",
+        "text:Results for Sapporo",
+      )
+    ).out,
+  );
+  expect(saved.playbook.status).toBe("draft");
+  expect((await cli("playbook", "approve", "demo/shop")).code).toBe(OK);
+
+  const reg1 = await cli("verify", "--playbook", "demo/shop");
+  expect(reg1.code).toBe(OK);
+  expect(JSON.parse(reg1.out).overall).toBe("NO REGRESSION");
+
+  // Change state so the saved expectation breaks -> NEW FAIL / REGRESSION
+  await cli("act", "fill", cityIndex, "--text", "Tokyo");
+  await cli("act", "click", searchIndex);
+  const reg2 = await cli("verify", "--playbook", "demo/shop", "--read-whole");
+  expect(reg2.code).toBe(CHECK_FAIL);
+  const reg2Json = JSON.parse(reg2.out);
+  expect(reg2Json.overall).toBe("REGRESSION");
+  expect(reg2Json.items[0].regression).toBe("NEW FAIL");
+
+  // Close session
+  expect((await cli("session", "close", "--status", "done", "--reason", "Verified")).code).toBe(OK);
+});
+
+test("playbook run --input rows.csv executes batch rows cleanly", async () => {
+  const dir = tmpPath();
+  mkdirSync(dir, { recursive: true });
+  const csvPath = join(dir, "cities.csv");
+  writeFileSync(csvPath, "city\nKyoto\nSendai\n");
+
+  await cli(
+    "playbook",
+    "save",
+    "demo/batch",
+    "--scope",
+    "user",
+    "--url",
+    baseUrl,
+    "--param",
+    "city=City name",
+    "--step",
+    "Fill City with {city}",
+    "--step",
+    "Click Search",
+  );
+  await cli("playbook", "approve", "demo/batch");
+
+  ScriptedJev.moves = [
+    ["TYPE_TEXT", "City", "city"],
+    ["CLICK", "Search", null],
+    ["DONE", null, null],
+    ["TYPE_TEXT", "City", "city"],
+    ["CLICK", "Search", null],
+    ["DONE", null, null],
+  ];
+
+  const batchOut = await cli("playbook", "run", "demo/batch", "--input", csvPath);
+  expect(batchOut.code).toBe(OK);
+  const parsed = JSON.parse(batchOut.out);
+  expect(parsed.total).toBe(2);
+  expect(parsed.results.map((r: { status: string }) => r.status)).toEqual(["done", "done"]);
+});
+
+test("persistent MCP mode preserves live console, network, and tab inspection across calls", async () => {
+  enablePersistentMode(true);
+  deps.policy = () =>
+    ({
+      name: "stub",
+      calls: [],
+      config: () => ({ chooser: "stub" }),
+      choose: async (_p: Page, _pl: Plan) => new Decision("DONE"),
+    }) as never;
+
+  const d = await executeDo({ url: baseUrl, goal: "Open demo" });
+  expect(d.status).toBe("done");
+
+  // Click Trigger Error via read+act in persistent mode -> console & network logs captured!
+  const els = await executeRead({ mode: "elements", query: "Trigger Error" });
+  const btnIdx = /^\[(\d+)\]/.exec(els.elements?.[0] ?? "")?.[1] as string;
+  const { executeAct } = await import("../../src/service/act.ts");
+  await executeAct({ action: "click", target: btnIdx });
+  await executeAct({ action: "wait" });
+
+  const consoleRes = await executeInspect({ what: "console", filter: "boom" });
+  expect(consoleRes.console?.some((c) => c.text.includes("boom-error"))).toBe(true);
+
+  const netRes = await executeInspect({ what: "network", filter: "500" });
+  expect(netRes.network?.some((n) => n.status === 500)).toBe(true);
+
+  // Tabs new -> list -> close
+  const newTab = await executeInspect({ what: "tabs", tab_action: "new", url: baseUrl });
+  expect(newTab.tabs?.length).toBe(2);
+  const closedTab = await executeInspect({ what: "tabs", tab_action: "close", tab_index: 2 });
+  expect(closedTab.tabs?.length).toBe(1);
+
+  const closed = await executeSession({ action: "close", status: "done" });
+  expect(closed.status).toBe("done");
+});
+
+test("session auth_save and do --auth restore login cookies across sessions", async () => {
+  ScriptedJev.moves = [
+    ["CLICK", "Sign In", null],
+    ["DONE", null, null],
+  ];
+  expect((await cli("do", "--url", baseUrl, "--goal", "Sign in")).code).toBe(OK);
+  expect((await cli("session", "auth_save", "demo_login")).code).toBe(OK);
+  expect((await cli("session", "close", "--status", "done")).code).toBe(OK);
+
+  const authList = JSON.parse((await cli("session", "auth_list")).out);
+  expect(authList.auths).toContain("demo_login");
+
+  // New throwaway session restores saved login
+  ScriptedJev.moves = [["DONE", null, null]];
+  const restored = JSON.parse(
+    (await cli("do", "--url", baseUrl, "--goal", "Check signed in", "--auth", "demo_login", "--close")).out,
+  );
+  expect(restored.text).toContain("SignedIn");
+
+  expect((await cli("session", "auth_delete", "demo_login")).code).toBe(OK);
+});
+
+test("read drilldown, act (navigate/select/scroll/press/resume), and verify (RECOVERED/production refusal)", async () => {
+  ScriptedJev.moves = [["DONE", null, null]];
+  expect((await cli("do", "--url", baseUrl, "--goal", "Open shop")).code).toBe(OK);
+
+  // read drilldown visits detail pages and extracts SKU & Rating fields
+  const dd = await cli("read", "drilldown", "--link-text", "Details", "--fields", "SKU,Rating");
+  expect(dd.code).toBe(OK);
+  const ddJson = JSON.parse(dd.out);
+  expect(ddJson.drilldown.visited).toBe(2);
+  expect(JSON.stringify(ddJson.drilldown.items)).toContain("SKU-1");
+  expect(JSON.stringify(ddJson.drilldown.items)).toContain("4.9");
+
+  // act select, scroll, press, navigate, and --resume
+  const tierEls = JSON.parse((await cli("read", "elements", "--query", "Tier")).out);
+  const optTarget = /opts=\[(\d+:\d+)/.exec(tierEls.elements[0])?.[1] as string;
+  expect((await cli("act", "select", optTarget)).code).toBe(OK);
+  expect((await cli("act", "scroll", "--direction", "down")).code).toBe(OK);
+  expect((await cli("act", "scroll", "--direction", "up")).code).toBe(OK);
+  expect((await cli("act", "press", "Tab")).code).toBe(OK);
+
+  ScriptedJev.moves = [["DONE", null, null]];
+  const resumed = JSON.parse((await cli("act", "wait", "--resume")).out);
+  expect(resumed.resumed.status).toBe("done");
+
+  const nav = JSON.parse((await cli("act", "navigate", `${baseUrl}detail/2`)).out);
+  expect(nav.url).toContain("/detail/2");
+
+  // verify playbook production refusal (normal mode refused with --production)
+  await cli(
+    "playbook",
+    "save",
+    "demo/detail",
+    "--scope",
+    "user",
+    "--url",
+    `${baseUrl}detail/2`,
+    "--check",
+    "text:SKU-2",
+  );
+  await cli("playbook", "approve", "demo/detail");
+  await expect(cli("verify", "--playbook", "demo/detail", "--production")).rejects.toThrow("read_only");
+
+  // Verify PASS -> navigate to /detail/1 (NEW FAIL) -> back to /detail/2 (RECOVERED)
+  expect(JSON.parse((await cli("verify", "--playbook", "demo/detail")).out).overall).toBe("NO REGRESSION");
+  await cli("act", "navigate", `${baseUrl}detail/1`);
+  expect((await cli("verify", "--playbook", "demo/detail")).code).toBe(CHECK_FAIL);
+  await cli("act", "navigate", `${baseUrl}detail/2`);
+  const recovered = JSON.parse((await cli("verify", "--playbook", "demo/detail")).out);
+  expect(recovered.items[0].regression).toBe("RECOVERED");
+
+  // inspect downloads + session list + close
+  expect((await cli("inspect", "downloads")).code).toBe(OK);
+  expect(JSON.parse((await cli("session", "list")).out).sessions.length).toBeGreaterThanOrEqual(1);
+  expect((await cli("session", "close", "--status", "done")).code).toBe(OK);
+});

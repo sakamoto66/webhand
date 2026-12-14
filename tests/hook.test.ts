@@ -61,6 +61,41 @@ test("other commands are left alone for both Claude Code and Antigravity", () =>
   expect(decide(null)).toBeNull();
 });
 
+test("MCP browser_do with allow_controls triggers permission ask for both Claude Code and Antigravity", () => {
+  const claudeMcp = decide({
+    tool_name: "mcp__webhand__browser_do",
+    tool_input: { goal: "Read list", mode: "read_only", allow_controls: ["Show more", "Accept"] },
+  });
+  expect(claudeMcp && "hookSpecificOutput" in claudeMcp ? claudeMcp.hookSpecificOutput.permissionDecision : null).toBe(
+    "ask",
+  );
+  expect(
+    claudeMcp && "hookSpecificOutput" in claudeMcp ? claudeMcp.hookSpecificOutput.permissionDecisionReason : "",
+  ).toContain("「Show more」");
+
+  expect(
+    decide({
+      tool_name: "mcp__webhand__browser_do",
+      tool_input: { goal: "Read list", mode: "read_only" },
+    }),
+  ).toBeNull();
+
+  const agyMcp = decide({
+    hookEventName: "PreToolUse",
+    toolCall: {
+      id: "toolu_02",
+      name: "call_mcp_tool",
+      args: {
+        ServerName: "webhand",
+        ToolName: "browser_do",
+        Arguments: { goal: "Read", mode: "read_only", allow_controls: ["もっと見る"] },
+      },
+    },
+  });
+  expect(agyMcp && "decision" in agyMcp ? agyMcp.decision : null).toBe("force_ask");
+  expect(agyMcp && "reason" in agyMcp ? agyMcp.reason : "").toContain("「もっと見る」");
+});
+
 test("run as a command, it reads stdin and prints the decision JSON, or nothing", () => {
   const run = (payload: unknown) =>
     execFileSync("node", ["hooks/ask-allow-control.mjs"], { input: JSON.stringify(payload) }).toString();

@@ -7,13 +7,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Browser } from "../../src/browser/index.ts";
 import { CliExit } from "../../src/commands/context.ts";
-import { parseFiles } from "../../src/commands/shared.ts";
 import { toJson } from "../../src/core/format.ts";
 import { type Action, type Page, PolicyError, StalePage } from "../../src/core/types.ts";
 import { describePlan, recentActions } from "../../src/output.ts";
 import { actionSpace, fileChoices, modelState } from "../../src/policies/base.ts";
 import { JevPolicy } from "../../src/policies/jev.ts";
 import { buildQuestions } from "../../src/policies/jev-questions.ts";
+import { validateUploadPath } from "../../src/service/runtime.ts";
 import { tmpPath } from "../helpers.ts";
 
 const PAGE = `<!doctype html><title>t</title>
@@ -173,14 +173,11 @@ test("only a file under the current directory can be given, and never a secret",
   const dir = tmpPath();
   writeFileSync(join(dir, "cv.txt"), "x");
   writeFileSync(join(dir, ".env"), "KEY=1");
-  vi.spyOn(process, "cwd").mockReturnValue(dir);
-  expect(parseFiles(["cv=cv.txt"])).toEqual([{ label: "cv", value: expect.stringMatching(/cv\.txt$/) }]);
-  expect(() => parseFiles(["x=.env"])).toThrow(CliExit);
-  expect(() => parseFiles(["x=/etc/hostname"])).toThrow(CliExit);
-  expect(() => parseFiles(["x=missing.txt"])).toThrow(CliExit);
-  expect(() => parseFiles(["no-equals"])).toThrow(CliExit);
+  expect(validateUploadPath("cv.txt", dir)).toMatch(/cv\.txt$/);
+  expect(() => validateUploadPath(".env", dir)).toThrow(CliExit);
+  expect(() => validateUploadPath("/etc/hostname", dir)).toThrow(CliExit);
+  expect(() => validateUploadPath("missing.txt", dir)).toThrow(CliExit);
   expect(existsSync(join(dir, "cv.txt"))).toBe(true);
-  vi.restoreAllMocks();
 });
 
 test("a run's action list says what a click downloaded, and the plan names its files by label", () => {

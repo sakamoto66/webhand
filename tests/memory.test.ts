@@ -133,9 +133,9 @@ test("what is remembered can be listed, read and forgotten", () => {
   expect(memory.hosts()).toEqual([]);
 });
 
-test("the memory command lists, shows and clears remembered sites (legacy knowledge alias removed)", async () => {
+test("playbook memory lists, shows and clears remembered sites (legacy memory/knowledge commands removed)", async () => {
   const { cli } = await import("./helpers.ts");
-  expect((await cli("memory", "list")).out).toBe("REMEMBERED SITES: (none)\n");
+  expect(JSON.parse((await cli("playbook", "memory")).out).memory).toBeUndefined();
   new SiteMemory().record({
     from: "https://a.test/x",
     to: "https://a.test/y",
@@ -143,12 +143,38 @@ test("the memory command lists, shows and clears remembered sites (legacy knowle
     label: "Go",
     changed: true,
   });
-  expect((await cli("memory", "list")).out).toBe("a.test: 1 pages, 1 operations, 0 that worked\n");
+  const listed = JSON.parse((await cli("playbook", "memory")).out);
+  expect(listed.memory.hosts).toEqual([{ host: "a.test", pages: 1, operations: 1, worked: 0 }]);
   await expect(cli("knowledge", "list")).rejects.toThrow(UsageError);
-  expect((await cli("memory", "show", "a.test")).out).toContain('CLICK "Go": tried 1');
-  expect((await cli("memory", "show", "b.test")).code).toBe(1);
-  expect((await cli("memory", "clear", "a.test")).out).toBe("FORGOT 1 site (a.test)\n");
-  expect((await cli("memory", "list")).out).toBe("REMEMBERED SITES: (none)\n");
+  await expect(cli("memory", "list")).rejects.toThrow(UsageError);
+  const shown = JSON.parse((await cli("playbook", "memory", "a.test")).out);
+  expect(shown.memory.lines.join("\n")).toContain('CLICK "Go": tried 1');
+  const cleared = JSON.parse((await cli("playbook", "memory", "a.test", "--clear")).out);
+  expect(cleared.memory.removed).toBe(1);
+});
+
+test("SiteMemory v2 stores non-PII lessons and visual landmarks per page shape", () => {
+  const memory = new SiteMemory();
+  expect(memory.recordLesson("https://a.test/form/123", "Check-in date takes YYYY/MM/DD")).toBe(true);
+  expect(memory.recordLesson("https://a.test/form/123", "email me at user@example.com")).toBe(false);
+  expect(memory.lessons("https://a.test/form/999")).toEqual(["Check-in date takes YYYY/MM/DD"]);
+
+  expect(
+    memory.recordLandmark("https://a.test/seats/5", "Green seat B4", { top: 0.2, bottom: 0.3, left: 0.4, right: 0.5 }),
+  ).toBe(true);
+  expect(
+    memory.recordLandmark("https://a.test/seats/9", "green seat b4", {
+      top: 0.21,
+      bottom: 0.31,
+      left: 0.4,
+      right: 0.5,
+    }),
+  ).toBe(true);
+  const landmarks = memory.landmarks("https://a.test/seats/1");
+  expect(landmarks).toHaveLength(1);
+  expect(landmarks[0].hits).toBe(2);
+  expect(memory.describe("a.test").join("\n")).toContain("LESSON: Check-in date takes YYYY/MM/DD");
+  expect(memory.describe("a.test").join("\n")).toContain('VISUAL "Green seat B4": hits 2');
 });
 
 test("legacy $WEBHAND_HOME/knowledge is migrated to memory on first use", () => {

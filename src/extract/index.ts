@@ -11,25 +11,20 @@ import { formatMarkdown } from "./formats/markdown.ts";
 import { formatTable } from "./formats/table.ts";
 import { simpleExtractor } from "./kinds/simple.ts";
 import { extractTables } from "./kinds/table.ts";
-import {
-  type Extraction,
-  type ExtractResult,
-  FORMATS,
-  type Format,
-  type Formatter,
-  type InconclusiveReason,
-  KINDS,
-  type Kind,
-  type KindExtractor,
-  type Options,
-  type Raw,
-  ROWS,
-  type Rows,
-  WITHIN,
+import type {
+  Extraction,
+  ExtractResult,
+  Format,
+  Formatter,
+  InconclusiveReason,
+  Kind,
+  KindExtractor,
+  Options,
+  Raw,
+  Rows,
 } from "./types.ts";
 
 export type { Extraction, Format, Kind, Options, Raw, Rows };
-export { FORMATS, KINDS, ROWS, WITHIN };
 
 const SCRIPT = readFileSync(new URL("../../assets/extract.js", import.meta.url), "utf8").trim();
 

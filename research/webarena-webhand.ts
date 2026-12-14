@@ -7,17 +7,21 @@
 import { UsageError } from "../src/args.ts";
 import type { IO } from "../src/cli.ts";
 import { CliExit } from "../src/commands/context.ts";
+import * as session from "../src/storage/session.ts";
 import { startWatched } from "./session-reaper.ts";
 import { COMMANDS } from "./webarena/commands.ts";
 import { WebArenaError } from "./webarena/sites.ts";
 
-/** The lines `start --task-id` adds, which would tell the host of the benchmark. */
+/** The lines `do --task-id` adds, which would tell the host of the benchmark. */
 const ABOUT_TASK = /^(WARNING: ignored |WEBARENA_TASK:|START_URLS:|AUTO_LOGIN:|RESET_BOOKMARKS )/;
 
 export async function run(argv: string[], io?: IO): Promise<number> {
   const id = process.env.WEBHAND_WEBARENA_TASK;
   const out = process.env.WEBHAND_WEBARENA_OUT;
-  if (argv[0] !== "start" || !id || !out || argv.includes("--help")) return startWatched(argv, io);
+  const isEntry = argv[0] === "do" || argv[0] === "start";
+  if (!isEntry || !id || !out || argv.includes("--help")) return startWatched(argv, io);
+  session.use(session.idFrom(argv.slice(1)));
+  if (argv[0] === "do" && session.load()) return startWatched(argv, io);
   const write = io?.out ?? ((text: string) => process.stdout.write(text));
   const warn = io?.err ?? ((text: string) => process.stderr.write(text));
   const quiet: IO = {
@@ -25,7 +29,7 @@ export async function run(argv: string[], io?: IO): Promise<number> {
     out: (text) => void (ABOUT_TASK.test(text) || write(text)),
     err: (text) => void (ABOUT_TASK.test(text) || warn(text)),
   };
-  return COMMANDS.start(["--task-id", id, "--out-dir", out, ...argv.slice(1)], quiet);
+  return COMMANDS.do(["--task-id", id, "--out-dir", out, ...argv.slice(1)], quiet);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
