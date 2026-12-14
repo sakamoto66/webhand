@@ -28,6 +28,7 @@ import { type BinaryPart, type Fetch, type Json, postJson, postMultipart, valida
 import { estimateTokens, FIT_TRIES, fitChoose, OVER_LIMIT, requestSize, SHRINK, TOKEN_BUDGET } from "./jev-fit.ts";
 import { buildRecoveryQuestion, buildVerifyClaims, parseRecovery, parseVerifyClaims } from "./tasks/attempt.ts";
 import { ASK_WHOLE, chooseRequest, parseChoice, viewportSkipReason, visibleOnly } from "./tasks/choose.ts";
+import { buildDecline, type DeclineAnswer, parseDecline } from "./tasks/decline.ts";
 import { buildDetailLink, buildFieldMatch, parseDetailLink, parseFieldMatch } from "./tasks/drilldown.ts";
 import {
   buildCollect,
@@ -114,6 +115,11 @@ export class JevPolicy implements Policy {
   async collect(page: Page, plan: Plan, criterion: string, rows: Row[]): Promise<Set<string>> {
     const answers = await this.ask(compareState(page, plan), buildCollect(criterion, rows), "collect");
     return parseMatches(answers, "item", rows);
+  }
+
+  async decline(page: Page, plan: Plan, controls: { key: string; label: string }[]): Promise<DeclineAnswer> {
+    const answers = await this.ask(modelState(page, [], plan), buildDecline(controls), "decline");
+    return parseDecline(answers, controls);
   }
 
   async detailLink(row: string, links: LinkView[]): Promise<{ key: string; noul: number }> {
