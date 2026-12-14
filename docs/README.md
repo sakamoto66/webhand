@@ -1,9 +1,9 @@
 # webhand Documentation
 
-Documentation map for **webhand** — organized by audience so you can jump straight to what you need.
+Documentation map for **webhand 1.0** — organized by audience so you can jump straight to what you need.
 
-> **Current user documentation** lives in [`README.md`](../README.md), [`usage.md`](usage.md), [`engines.md`](engines.md), [`reference.md`](reference.md), and [`examples/services/`](../examples/services/README.md).
-> Files under [`design/`](design/) and [`research/`](research/) are architectural design records and historical experiment/evaluation notes (mostly in Japanese); for current capabilities and CLI options, always refer to the user docs and reference.
+> **Current user documentation** lives in [`README.md`](../README.md), [`usage.md`](usage.md), [`engines.md`](engines.md), [`reference.md`](reference.md), and [`examples/playbooks/`](../examples/playbooks/).
+> Files under [`design/`](design/) and [`research/`](research/) are architectural design records and historical experiment/evaluation notes (in Japanese); for current capabilities, MCP tools, and CLI options, always refer to the user docs and reference.
 
 ---
 
@@ -11,11 +11,11 @@ Documentation map for **webhand** — organized by audience so you can jump stra
 
 | English | 日本語 | What it covers |
 | --- | --- | --- |
-| [README](../README.md) | [README.ja.md](../README.ja.md) | 5-minute overview, live demo GIF, 6 skills at a glance, quick start, safety |
-| [Usage guide](usage.md) | [利用ガイド](usage.ja.md) | Task-oriented practical workflows: skills, CSV/JSON batch runs, sessions & logins, teaching runbooks, troubleshooting |
+| [README](../README.md) | [README.ja.md](../README.ja.md) | 1.0 overview, 7 MCP tools & 9 CLI commands, hybrid DOM + Jev Vision, 2-layer experience memory, quick start, safety |
+| [Usage guide](usage.md) | [利用ガイド](usage.ja.md) | Task-oriented workflows: MCP & CLI, DOM + Vision, extraction, verification & regression, exploration, playbooks & CSV/JSON batch runs, sessions & logins, troubleshooting |
 | [Browser engines](engines.md) | [ブラウザエンジン](engines.ja.md) | All `--engine` choices, comparison matrix, Docker / Cloudflare / local daemon setup, and limits |
-| [Reference](reference.md) | [リファレンス](reference.ja.md) | Complete specification: all 21 CLI commands, exit codes (`0–9`), environment variables, TOML schemas (`allowed_domains`, runbooks, checks), engines, logs |
-| [Starter runbooks](../examples/services/README.md) | [スターター手順書](../examples/services/README.md) | Copy-and-adapt `service.toml`, `draft` runbooks, and a sample CSV for batch runs |
+| [Reference](reference.md) | [リファレンス](reference.ja.md) | Complete specification: 7 MCP tools, 9 CLI commands, exit codes (`0–9`), environment variables, Playbook TOML schema, Site Memory, Vision, engines, logs |
+| [Starter playbooks](../examples/playbooks/) | [スターター Playbook](../examples/playbooks/) | Copy-and-adapt `draft` playbooks (`hotel-planisphere/reserve.toml`, `internal-form/submit.toml`) and sample CSV (`hotel-planisphere/guests.sample.csv`) |
 
 ---
 
@@ -31,29 +31,21 @@ Documentation map for **webhand** — organized by audience so you can jump stra
 
 ## Design records / 設計記録 (`docs/design/`)
 
-Architectural design documents explaining *why* each subsystem is built the way it is (Japanese):
+Architectural design record kept as an unimplemented exploratory note (Japanese):
 
 | Document | Topic |
 | --- | --- |
-| [design-v2.md](design/design-v2.md) | Flow v2 architecture (whole-page observation, `ESCALATE`/`answer`, site memory) |
-| [design-purpose-skills.md](design/design-purpose-skills.md) | Framing of purpose-built skills by output and safety posture |
-| [design-check.md](design/design-check.md) | Deterministic acceptance verification (`webhand check` and `/webhand-verify`) |
-| [design-regression.md](design/design-regression.md) | Saved check files and regression detection (`/webhand-regress`) |
-| [design-extract.md](design/design-extract.md) | Read-only data extraction (`webhand extract` and `/webhand-extract`) |
-| [design-explore.md](design/design-explore.md) | Domain-scoped exploratory bug hunting (`--explore` and `/webhand-explore`) |
-| [design-shared-browser.md](design/design-shared-browser.md) | Exploratory design note on shared browser vs. per-session contexts |
+| [design-shared-browser.md](design/design-shared-browser.md) | Exploratory design note on shared browser vs. per-session contexts (unimplemented; referenced by `research/shared.ts`) |
 
 ---
 
 ## Research & evaluation notes / 研究・評価記録 (`docs/research/`)
 
-Experiment plans, capability models, benchmark guides, and point-in-time evaluations (Japanese; kept unaltered for research integrity):
+Experiment plans, capability models, and benchmark guides (Japanese):
 
 | Document | Topic |
 | --- | --- |
-| [batch-verification.md](research/batch-verification.md) | Premises for batch runs of research tasks with Claude Code, and open items for Antigravity CLI (`agy`) |
-| [capability-model.md](research/capability-model.md) | Capability layers (A–M) and single-variable experiment matrix |
+| [batch-verification.md](research/batch-verification.md) | Premises for batch runs of research tasks via `acpx`, per-host guards, and open items |
 | [webarena-verified.md](research/webarena-verified.md) | Running WebArena-Verified benchmark tasks with HAR recording and offline grading |
+| [capability-model.md](research/capability-model.md) | Capability layers (A–M), single-variable experiment matrix, and H/M/D experiment record |
 | [benchmark-survey.md](research/benchmark-survey.md) | Survey of browser-agent benchmarks and grading reliability |
-| [comparison-browser-use.md](research/comparison-browser-use.md) | Point-in-time architectural comparison with `browser-use` |
-| [use-case-coverage.md](research/use-case-coverage.md) | Point-in-time evaluation across 25 browser-automation use cases |

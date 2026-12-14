@@ -2,7 +2,7 @@
 
 English | [日本語](reference.ja.md)
 
-Details behind the [README](../README.md): where files live, what each role does, sessions, commands, teaching a service (recording & runbooks), page regions, and logs.
+Complete specification behind the [README](../README.md): storage layout, role boundaries, Jev Vision & outcomes, sessions, engines, the 7 MCP tools & 9 CLI commands, experience memory (Site Memory & Playbooks), page regions, list scans, tabs, logs, and file transfers.
 
 ## Where things are stored
 
@@ -10,104 +10,87 @@ webhand uses two locations: one per user (`~/.webhand/`) and one per project (`.
 
 | Scope | Path | Contents |
 | --- | --- | --- |
-| User | `~/.webhand/` (override with `WEBHAND_HOME`) | `services/<service>/` (personal `service.toml`, `runbooks/`, and saved `checks/`), `memory/` (site memory; migrates legacy `knowledge/` automatically), `runs/` (run & demonstration JSONL logs and optional screenshots), `state/` (active sessions, saved profiles, `auth/` saved logins, and `batches/` batch queues) |
-| Project | The first `.webhand/` found walking up from the current directory (stops at the home directory) | `services/<service>/` (the project's `service.toml`, `runbooks/`, and saved `checks/`, shared via git) |
+| User | `~/.webhand/` (override with `WEBHAND_HOME`) | `playbooks/<id>.toml` (personal playbooks), `playbooks-state/<id>.json` (mode `0600`; regression check history), `memory/<host>.json` (site memory; migrates legacy `knowledge/` automatically), `runs/` (JSONL run & recording logs and optional screenshots), `state/` (open session files, saved Chrome profiles, and `auth/` saved logins) |
+| Project | `.webhand/playbooks/` in the project working directory | `<id>.toml` (project-shared playbooks committed in Git; overrides user playbooks on duplicate `id`) |
 
-- Runbooks and service information are looked up in the project first, then the user folder. When names collide, the project's version wins. `catalog` lists both and marks each entry `(project)` or `(user)`.
-- `record` writes to the project by default (creating `.webhand/` at the git root if none exists, or in the current directory outside git). Use `--scope user` to write to the user folder.
-- Login state and run logs live only in the user folder, never in the project. The API key is never stored in a file; it is read only from the `TYPESAFE_API_KEY` environment variable.
+- Login state, saved profiles, site memory, regression state, and run logs live only in the user folder (`~/.webhand/`), never in the project.
+- The Jev API key is never stored in a file; it is read only from the `TYPESAFE_API_KEY` environment variable.
+- Run folders older than 30 days (`WEBHAND_RUNS_KEEP_DAYS`) are pruned automatically at most once a day when a new `do` session starts. Only folders named by timestamp under `runs/` (or one level below) are removed. New run folders (`0700`) and logs (`0600`) are readable by you only.
 
 ```mermaid
 flowchart LR
-  AG["Coding Agent"] -->|"/webhand-teach"| RB["Runbooks<br>.webhand/services/#lt;service#gt;/<br>or ~/.webhand/services/#lt;service#gt;/"]
-  AG -->|"/webhand<br>plan, values, checks, replans"| CLI["webhand CLI"]
-  RB -.->|"catalog"| CLI
-  CLI -->|"CDP"| CH["Chrome<br>fresh / saved profile<br>Windows side from WSL"]
-  CLI -->|"run"| JEV["Jev<br>chooses actions toward the GOAL"]
+  AG["Coding Agent<br>(MCP / CLI)"] -->|"browser_do / webhand do"| RT["webhand Runtime"]
+  PB["Playbooks (.toml)<br>& Site Memory"] -->|"auto-matched"| RT
+  RT -->|"CDP"| BR["Browser<br>(Chrome / headless-shell / Docker / Cloud)"]
+  RT -->|"DOM state + Vision JPEG"| JEV["Jev (TypeSafe API)<br>chooses element/value or box/noul"]
 ```
-
-Run folders older than 30 days are removed automatically (`WEBHAND_RUNS_KEEP_DAYS`), including the logs `webhand check-last` and `/webhand-teach` read. Only folders named by date and time under `runs/` (or one level below) are removed. New logs are readable by you only.
 
 ## Division of roles
 
 | Who | Role |
 | --- | --- |
-| Agent | Plans the GOAL and steps, writes input values, asks for missing information, checks the result, replans, closes the run |
-| Jev | For each action toward the GOAL, picks by number which element to act on and which of the agent's values to use |
-| Code | Restricts choices to observed elements and the agent's values, checks freshness before acting, and runs independent verification |
+| Host coding agent | Plans the goal and steps, provides typed `values` / `files`, confirms real-service mutations with the user, checks results (`read` / `verify`), intervenes (`act` / `--note`), and closes sessions |
+| Jev (TypeSafe API) | Picks observed element indices and host-provided value indices toward the goal, and answers Vision `box` / `noul` / `choice` queries on viewport JPEGs |
+| Runtime (`webhand`) | Restricts choices to observed elements and host values, checks freshness immediately before each action, enforces `read_only` / `allow_domains` / `explore` guards, never retries uncertain mutations, and runs research `verify()` hooks |
 
-`run` hands control back to the agent only in these cases:
+### `browser_do` / `webhand do` status outcomes
 
-| Result | When | What the agent does |
+| Status | Meaning | Next action by host agent |
 | --- | --- | --- |
-| `GOAL_REPORTED` | Jev reports the GOAL as reached | Compares the page with the GOAL, then `finish` or `replan` |
-| `NEEDS_VALUE` | No planned value fits an input field | `run --value "label=value"`; asks the user if unsure |
-| `NEEDS_HUMAN` | Login, verification code, CAPTCHA, or a `[person]` step | Asks the user, then `run --human-done` |
-| `BLOCKED` / `STUCK` / `ATTEMPT_BUDGET` | No way forward | `replan` to retry, `act` to fill in one action, or `finish` |
-| `ESCALATE` | Jev hands the decision to the agent: a step the goal does not ask for that deletes, pays, sends, or cannot be undone, or a page the plan does not cover where nothing offered fits | Reads `WHY:`, then `answer` so the same attempt goes on |
-| `JEV_FAILED` | Jev's response was unusable (nothing was executed) | `run` again, `replan`, or `act` |
-| `UNCERTAIN` | Unknown whether an action took effect | Does not repeat it; `finish --status error` |
+| `done` | Jev reported the goal reached (`GOAL_REPORTED`) | Verify actual page (`text` / `read` / `verify`), then close (`close: true` or `session close`) or continue with `--note` |
+| `needs_value` | An input field needs text and no provided value fits | Supply `--value "Label=Val"` (asking the user if unknown) and call `do` |
+| `needs_human` | Sign-in, 2FA, CAPTCHA, or `[person]` step requires the user in `--headed` Chrome | Ask user to complete the step in Chrome, then call `do --human-done` (`human_done: true`) |
+| `escalate` | Jev escalated an unrequested irreversible action or unexpected page | Read `needs.why`, confirm with user if needed, and continue with `do --note "..."` (and optional `--value` / `--url`) |
+| `stuck` | 3 non-wait actions without page change, scroll/click/hover loop, repeated `NOT_VISIBLE` with unseen frames/canvases, or non-idempotent click repeat | Pass `--note "..."` or perform one surgical `act ... --resume` |
+| `blocked` | No valid action forward | Revise via `do --note` / `--restart` / `--url` or close with `session close --status blocked` |
+| `read_only` | `mode: "read_only"` refused a non-GET submit, upload, button outside a form, or unapproved visual click | Read without acting, ask user before approving `--allow-control`, or close |
+| `uncertain` | Mutation outcome unclear (`MutationUncertain`, exit code `4`) | **Never retry automatically**; inspect page via `read`, close as `abandoned`, and report |
+| `budget` | Attempt budget (`30` executed actions / `60` decisions) or `explore` `--max-total-actions` reached (exit code `5`) | Call `do --restart` (up to `3` attempts) or close with `session close --status budget` |
+| `jev_failed` | Jev returned no usable decision (nothing executed) | Retry `do`, continue with `--note`, or use `act` |
+| `error` | Runtime error before outcome | Inspect error message and close session |
 
-When Jev chooses again a click that sent a request (any method but GET, HEAD, or OPTIONS) and left the page unchanged, it does not run and the run stops as `STUCK`: the server may have acted on it, or refused it, with nothing on the page to show which. A click that sends nothing may be repeated. This holds within one `run`, while the URL stays the same: other changes on the page, such as a menu opened and closed, do not lift it. A request the page sends on its own during that click counts too.
+### Hybrid DOM + Jev Vision fallback
 
-Confidence is logged but never used to stop Jev.
+- Normal steps run on lightweight DOM observations (`0` images sent).
+- When DOM cannot locate a target (`NOT_VISIBLE`) or the loop is about to stop with `STUCK`, `VisionFallback` (`src/agent/vision-fallback.ts`) captures a compressed viewport JPEG (quality `70`) and asks Jev Vision `box` + `noul` (`visible`) to locate the target control (up to `2` fallbacks per URL, skipping identical unchanged page states).
+- Before clicking, webhand inspects the underlying DOM point (`inspectPoint`) so `mode: "read_only"` still refuses unapproved controls or form submissions. Successful visual actions that change the page record a landmark in Site Memory.
+- **Zero image tokens reach the host LLM**: screenshots are exchanged strictly between webhand and Jev.
+
+### Non-idempotent repeat click guard
+
+When Jev chooses again a click that sent an HTTP request (any method other than `GET`, `HEAD`, or `OPTIONS`) and left the page unchanged, webhand refuses to run it and stops with `status: "stuck"` (`REPEATED_CLICK`) so the server is not hit twice blindly.
 
 ## Sessions
 
-| `--session` | Description |
+| Option | Description |
 | --- | --- |
-| `new` (default) | A temporary profile. Starts logged out and is deleted when the run ends |
-| `profile:NAME` | A saved profile dedicated to webhand. Login state persists across runs |
+| Default (neither `--profile` nor `--auth`) | A temporary profile, starts logged out and deleted on `session close` / `do --close` |
+| `--profile NAME` (`profile`) | A persistent Chrome profile dedicated to webhand (`chrome` / `chrome:windows` only) |
+| `--auth NAME` (`auth`) | A new session seeded with saved cookies and localStorage from `~/.webhand/state/auth/NAME.json` (works on any engine) |
 
 ```bash
-webhand profile login work --url https://example.com/login   # a person logs in, then closes the window
-webhand profile list
-webhand profile delete work
+webhand session profile_login work --url https://example.com/login   # user signs in, then closes Chrome
+webhand session profile_list
+webhand session profile_delete work
+
+# Or snapshot cookies + localStorage from an active session for headless / any-engine reuse:
+webhand do --headed --goal "Wait for manual login" --url https://example.com/login --step "[person] Sign in"
+webhand session auth_save work
+webhand do --auth work --goal "..." --url https://example.com/ --close
+webhand session auth_list
+webhand session auth_delete work
 ```
 
-webhand never connects to your everyday Chrome profile, because Chrome 136 and later refuse debugging connections to the default profile. Saved profiles live in `~/.webhand/state/profiles/` on Linux and `%LOCALAPPDATA%\webhand\profiles\` on Windows.
-
-### Saved logins (`--auth`)
-
-A saved login keeps the cookies and localStorage of a session, so a later new session can start signed in. Unlike a saved profile it is not tied to Chrome: any engine (Chrome, headless shell, Lightpanda, Obscura) can start with it.
-
-```bash
-webhand start --headed --goal ... --url https://example.com/login --step "[person] Sign in"   # a person signs in
-webhand auth save work                       # keep that session's sign-in (--id NAME picks the session)
-webhand start --auth work --goal ... --url https://example.com/   # a new session, already signed in
-webhand auth list
-webhand auth delete work
-```
-
-- `--auth` is for a new session only: it cannot be given with `--id` or with `--session profile:NAME`.
-- Only the sites of the tabs open when you save are kept (their cookies, and their localStorage). On `start`, localStorage is restored for the site of the start URL; a saved site of another origin gets its cookies only, and `start` says so.
-- The file is `~/.webhand/state/auth/NAME.json`, readable by you alone. It is the sign-in itself: treat it like a password, never commit it, and do not paste it. webhand never prints its contents.
-- Pages opened signed in are sent to Jev (TypeSafe), as with a saved profile. Saved sign-ins expire like any other.
-
-### Several sessions at once
-
-Each session has its own Chrome, profile, plan, and history. Give a session a name with `--id NAME` (letters, digits, `-`, `_`; up to 40) on `start`, and the same `--id` on every later command of it (`run`, `replan`, `act`, `observe`, `finish`). Without `--id` the session is called `default`, as before.
-
-```bash
-webhand start --id a --goal "..." --url ...
-webhand start --id b --goal "..." --url ...    # a second Chrome, state kept apart from a
-webhand run --id a
-webhand finish --id a --status done
-```
-
-- When the id is not `default`, the commands the output tells the agent to run next carry the `--id`. `webhand catalog` lists the open sessions with their goals.
-- Only one command at a time runs on a session: a second one stops with "Session is busy", since two `run`s on one Chrome would act twice. A lock left by a command that died is taken over. Commands on different ids do not wait for each other.
-- Starting an id that is already open stops. Two sessions cannot use the same saved profile (the second Chrome exits), and `profile login` refuses a profile an open session uses.
-- Each session writes its own run log. State files are `state/session-ID.json`, `state/tab-ID`, and `state/session-ID.lock` (the default session: `session.json`, `tab`, `session.lock`).
-- Not supported yet: a session shared by several people or machines, and one `run` that works on several sessions.
-
-**Pages viewed while logged in are sent to Jev (the TypeSafe API).** Decide before each run whether it is acceptable to handle screens that contain personal information.
+- webhand never connects to your everyday Chrome profile (Chrome 136+ also refuses remote debugging on the default profile). Saved Chrome profiles live in `~/.webhand/state/profiles/` on Linux and `%LOCALAPPDATA%\webhand\profiles\` on Windows.
+- `--auth` cannot be combined with `--profile` on the same session. Auth files (`mode 0600`) act as credentials: never print, paste, or commit them.
+- **Several sessions at once**: pass `--id NAME` (MCP `session`; `1–40` characters matching `[A-Za-z0-9_-]`, default `"default"`). Each session keeps its own browser process, lock (`state/session[-ID].lock`), state (`state/session[-ID].json`), and remembered tab (`state/tab[-ID]`). Only one command runs on a given session ID at a time.
+- **Pages viewed while signed in (and viewport JPEGs for Vision) are sent to Jev (TypeSafe API).** Inform the user before using `--profile` or `--auth`.
 
 ## Using Windows Chrome from WSL
 
-Use `--engine chrome:windows` (or set `WEBHAND_ENGINE=chrome:windows`) to launch Windows `chrome.exe` from WSL. The default (`chrome` / `auto`) uses Linux Chrome on this machine.
+Use `--engine chrome:windows` (or `--chrome windows`, or `WEBHAND_ENGINE=chrome:windows`) to launch Windows `chrome.exe` from WSL. The default (`auto`) uses `headless-shell` or Linux `chrome`.
 
-Windows Chrome listens for debugging on Windows' 127.0.0.1, so WSL networking must be set to mirrored:
+Windows Chrome listens for debugging on Windows `127.0.0.1`, so WSL networking must be set to mirrored:
 
 ```ini
 # %USERPROFILE%\.wslconfig
@@ -119,335 +102,223 @@ Then restart WSL by running `wsl --shutdown` in PowerShell. Local file URLs are 
 
 ## Headless shell
 
-`--engine headless-shell` (or `auto`, below) runs the session on `chrome-headless-shell`, Chromium's windowless build. It is the same engine as Chrome (real layout, several tabs, a page that stays when a command ends), so it needs no daemon. It uses about half the memory of Chrome's `--headless=new`: roughly 240–260 MB for one page against 350–470 MB, in the same measurement.
+`--engine headless-shell` (or `--engine auto` when installed and neither `--headed` nor `--profile` is passed) runs the session on `chrome-headless-shell`, Chromium's windowless build. It is the same Chromium engine as Chrome (real layout, multiple tabs, page stays between commands) without needing a daemon, using roughly half the memory of `chrome --headless=new` (~240–260 MB vs ~350–470 MB).
 
-- Install: Playwright's `chromium_headless_shell` build is found in its browser cache (`~/.cache/ms-playwright`, or `PLAYWRIGHT_BROWSERS_PATH`), or set `WEBHAND_HEADLESS_SHELL` to the binary, or put `chrome-headless-shell` on `PATH`.
-- The page is 1120x780, the same as Chrome. Chrome's window includes 87px of browser UI (`--window-size=1120,867`); the shell has none, so it is started with `1120,780`. With the same window size the two read different elements.
-- No window and no saved profile (`--headed`, `[person]` steps, `record`, `profile` are refused). A profile made by Chrome may be newer than the shell's build.
-- It is the default for a run that needs no window and no saved profile (`--engine auto`, the default; or `WEBHAND_ENGINE`). A window (`--headed`) or a saved profile keeps Linux Chrome, and so does a missing shell, quietly. `--engine chrome` always uses Linux Chrome, and `--engine chrome:windows` always uses Windows Chrome. The `SESSION:` line says which one ran.
+- **Discovery**: Searches `WEBHAND_HEADLESS_SHELL`, `PATH`, or Playwright's cache (`~/.cache/ms-playwright` / `PLAYWRIGHT_BROWSERS_PATH`).
+- **Viewport**: The universal default viewport across engines is **`1280x720`** (configurable via `WEBHAND_VIEWPORT=WIDTHxHEIGHT` or a Playbook's `viewport`, valid range `200..8192`). Chrome adds `87px` of height for browser UI (`--window-size=1280,807`), whereas `headless-shell` has no UI (`1280,720`), keeping the observed page area identical.
+- **Limits**: No visible window and no saved Chrome profile (`--headed`, `[person]` steps, `playbook record`, and `--profile` are refused). Use `--auth` when headless runs need sign-in.
 
 ## Lightpanda
 
-`--engine lightpanda` runs the session on [Lightpanda](https://lightpanda.io) instead of Chrome (`--engine` is `auto`, `chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:chrome`, `cloudflare:kitesurf`, `docker:cloakbrowser`, `docker:kitesurf`, or `docker`; the default is `auto`, or `WEBHAND_ENGINE`). Lightpanda drops its pages when a CDP connection ends, and every webhand command connects anew, so webhand starts a small daemon (`src/ipc/daemon.ts`) that runs `lightpanda serve`, holds the one connection and page for the session, and answers the commands over an owner-only unix socket in the session's temporary folder (`state.socket`). The daemon runs the same `Browser`, so the freshness check and the no-retry rule apply as with Chrome. `finish` stops the daemon and Lightpanda together. Chrome sessions do not use the daemon.
+`--engine lightpanda` runs the session on [Lightpanda](https://lightpanda.io) (`lightpanda` on `PATH`). Because Lightpanda drops pages when a CDP connection closes, `src/ipc/daemon.ts` starts `lightpanda serve` and holds one CDP connection over an owner-only unix socket until `session close` / `--close`.
 
 Limits:
-
-- No saved profile (`--session new` only), no window (`--headed`, `[person]` steps, `record` and `profile` are refused).
-- `file:` URLs cannot be opened (serve the page over http), and a second tab cannot be opened. A link with `target="_blank"` or `window.open` does nothing and raises no error: the page stays as it was. The run log records a `window_ignored` event (step and URLs) after such a step, so a click that "did nothing" can be told from one that was refused. Jev gets no new option for it.
-- No layout: element positions are simulated and screenshots are placeholders, so what Jev is shown differs from Chrome. Compare results with Chrome as a separate experiment.
-- `lightpanda` must be on `PATH`.
-- `allowed_domains` is enforced: each page request, redirect hops and new windows included, is checked before it is sent, also between commands. A refused page reads as "Navigation failed, Reason: BlockedByClient" (`replan --restart` goes back). See [Allowed domains](#allowed-domains).
+- No `--profile`, `--headed`, `[person]` steps, `playbook record`, `--file`, `--download-dir`, `--har`, or `--mode explore`. `--auth` is supported.
+- `file:` URLs cannot be opened (serve pages over HTTP) and only one tab is supported (`target="_blank"` / `window.open` logs `window_ignored`).
+- Simulated layout and placeholder screenshots: Vision fallback, `read visual`, and `visual:` checks are unavailable or inconclusive.
+- `allow_domains` / Playbook `domains` are enforced across document requests and redirects.
 
 ## Obscura
 
-`--engine obscura` runs the session on [Obscura](https://github.com/h4ckf0r0day/obscura) (Rust, V8, Apache-2.0) the same way as Lightpanda: a daemon holds the connection and page, and commands reach it over the session's socket. Unlike Lightpanda it has real layout, real screenshots and more than one page.
+`--engine obscura` runs the session on [Obscura](https://github.com/h4ckf0r0day/obscura) (Rust, V8) via `src/ipc/daemon.ts` (`WEBHAND_OBSCURA` or `PATH`). Unlike Lightpanda, it renders real layout and screenshots.
 
-- Install: unpack the release archive (`obscura` and `obscura-worker` side by side) and set `WEBHAND_OBSCURA` to the `obscura` path, or put it on `PATH`.
-- Obscura refuses loopback and private addresses by default (its SSRF guard). For local pages only, set `WEBHAND_OBSCURA_ALLOW_PRIVATE=1`; leave it unset for real sites.
-- Same limits as Lightpanda: no saved profile, no window (`--headed`, `[person]` steps, `record` and `profile` are refused).
-- A service with `allowed_domains` is refused: Obscura does not let webhand stop a redirect before it is sent. See [Allowed domains](#allowed-domains).
-- New windows: `window.open` opens nothing and is recorded as `window_ignored`, as for Lightpanda. A `target="_blank"` link loads its target in the same tab instead (the page changes, so there is no `window_ignored`).
-- Tabs: Obscura has several pages and webhand switches between them (`TAB_n`), but nothing a page does opens a second tab (see above), so in practice a run has one. Its `Page.bringToFront` is not implemented, which webhand tolerates.
-- An inline element straight under `<body>` (not inside a paragraph, a block or a flex container) gets no size and is not offered; inside any block it is.
-- Obscura lacks some Web APIs that Chrome has. webhand adds these to the page for it (`compat`, in `src/browser/scripts/compat.ts`; `assets/snapshot/` is the same for every engine): an iterable `select.selectedOptions`, `isContentEditable` (so an editable div is a textbox), a form's controls by name (`form.guest`) and a form by id (`document.forms.id`). Without the last two, a page whose handler reads `form.guest.value` throws and the form is never submitted. Not covered: a cursor set by a stylesheet rule reads as `auto` (only an inline style gives `pointer`), so an element that is clickable only through a CSS cursor is not offered.
+- Set `WEBHAND_OBSCURA_ALLOW_PRIVATE=1` only for local/private test pages (Obscura blocks loopback/private addresses by default).
+- Same window/profile/file limits as Lightpanda; additionally refuses `allow_domains` / Playbook `domains` (cannot intercept redirects before sending).
+- Injects compatibility shims (`src/browser/scripts/compat.ts`) for `select.selectedOptions`, `isContentEditable`, and named form controls. `window.open` logs `window_ignored`; `target="_blank"` navigates in the same tab.
 
 ## Browser Run
 
-`--engine cloudflare:chrome` runs the session on Cloudflare [Browser Run](https://developers.cloudflare.com/browser-run/) (formerly Browser Rendering): a headless Chrome on Cloudflare's network, reached over CDP. Nothing runs locally and the session state has no pid. `start` creates the session (`POST .../browser-run/devtools/browser?keep_alive=1200000`), every command reconnects to it with Playwright's `connectOverCDP` and an `Authorization: Bearer` header, and `finish` deletes it. It is never chosen by `auto`.
+`--engine cloudflare:chrome` and `--engine cloudflare:kitesurf` run remotely on [Cloudflare Browser Run](https://developers.cloudflare.com/browser-run/) via CDP using `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` ("Browser Rendering - Edit").
 
-- Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (the "Browser Rendering - Edit" permission) as environment variables. They are read from the environment only and never saved in the session state.
-- **The pages the run opens are sent to Cloudflare**, and with `--auth` the saved login is injected into the Browser Run session. `start` says so. Tell the user before running.
-- No saved profile (`--session new` only), no window (`--headed`, `[person]` steps, `record`, `profile` are refused). `--auth` works.
-- A session closes after 60 seconds without a command unless `keep_alive` extends it; webhand asks for the longest, 20 minutes. If the session has gone, the next command fails (a change to the browser is never retried): `start` again.
-- Limits depend on the Cloudflare plan (Workers Free: 3 concurrent browsers and 10 minutes a day; Paid: 200 concurrent). Results have not been compared with Chrome; treat that as a separate experiment.
-- `--engine cloudflare:kitesurf` uses Cloudflare's other browser for the same API: Kitesurf, a stateless browser made for agents (beta, free behind per-account limits; not Chromium, so it reads some pages differently). Everything above applies, with one difference: Cloudflare does not allow `keep_alive` with it, so the session closes after the default 60 seconds without a command. Run the commands of a run without long pauses, or use `cloudflare:chrome`. Checked with an example page, a form submit, `--auth` and screenshots. A link that opens a new window (`target=_blank`) can end the session about 3 seconds later, and the command then fails (2 of 3 tries; the third switched to the new tab). Do not rely on a second tab. Right after creation a session was also found already closed (`410 Gone`) twice, so Kitesurf, still in beta, may need a second `start`. The causes were not traced. Not for video, WebGL, bot challenges, or long signed-in sessions (Cloudflare's own list).
-- A service with `allowed_domains` is refused on `cloudflare:chrome` and `cloudflare:kitesurf`: blocking has not been verified there. See [Allowed domains](#allowed-domains).
+- **Opened pages and `--auth` logins are sent to Cloudflare.** Tell the user before running.
+- `cloudflare:chrome`: Headless Chromium with `keep_alive=1200000` (20-minute idle timeout).
+- `cloudflare:kitesurf`: Stateless non-Chromium beta engine with no `keep_alive` (60-second idle timeout).
+- Both refuse `--profile`, `--headed`, `[person]`, `playbook record`, `--file`, `--download-dir`, `--har`, `--mode explore`, and `allow_domains` / Playbook `domains`.
 
 ## Docker engines (`docker:cloakbrowser`, `docker:kitesurf`, `docker`)
 
-See [Browser engines](engines.md#docker-engines-dockercloakbrowser-dockerkitesurf-docker) for the full Docker CDP engine specification, environment variables, connection modes, and limits.
+See [Browser engines](engines.md#docker-engines-dockercloakbrowser-dockerkitesurf-docker) for the full Docker CDP engine specification, managed vs. external modes, environment variables, and limits.
 
 ## Allowed domains
 
-`allowed_domains` in `service.toml` limits where a run's pages may go. A host covers its subdomains; a port in the rule must match. On every engine that accepts it, `start --url`, `replan --url` and `answer --url` outside the list are refused. Only page (document) requests are checked: scripts, images and fetch/XHR requests to other hosts go through. `--explore` has its own rule (`--allow-domain`, [below](#the---explore-boundary)) instead.
+Playbook `domains` and `do --allow-domain HOST` (`allow_domains`) restrict where document navigations may go. Each entry matches the host and its subdomains (and exact port if specified). Outside hosts are refused on initial URLs, `--note` / `--url` navigation, and redirect hops (including SSO/IdP hops, so list all sign-in hosts). Only `Document` requests are checked in normal mode; scripts, images, and fetch/XHR continue normally.
 
-| Engine | What is blocked during a run |
-|---|---|
-| `lightpanda` | Every page request, redirect hops and new windows included, from the first page until `finish`, between commands too. Frames: the tested version (1.1.0-nightly) did not load them |
-| `chrome`, `chrome:windows`, `headless-shell` | Every page request in every tab and frame, redirect hops included, from the first page of `start`, while a webhand command is running. **Not blocked**: navigations the page makes between commands (a timer, a delayed refresh) |
-| `obscura` | Refused: `start` and `replan --service` reject a service with `allowed_domains`. Redirect hops cannot be stopped there |
-| `cloudflare:chrome`, `cloudflare:kitesurf` | Refused in the same way: blocking has not been verified |
-| `docker:cloakbrowser`, `docker:kitesurf`, `docker` | Refused in the same way: blocking has not been verified |
+| Engine | What is blocked |
+| --- | --- |
+| `lightpanda` | Every document request and redirect hop from start until close |
+| `chrome`, `chrome:windows`, `headless-shell` | Every document request in every tab and frame (including redirects) while a webhand command is running; background navigations between commands are not blocked |
+| `obscura`, `cloudflare:*`, `docker:*` | Refused at startup (`allowedDomains: false`) |
 
-A redirect is checked like any other page request, so every host a sign-in passes through (an SSO or identity provider) must be in the list. A refused page shows the browser's error page; a refused `start` or `replan --url` redirect ends the command with `net::ERR_BLOCKED_BY_CLIENT`.
+This is a safety guard, not a network firewall; use a proxy or firewall where hard network isolation is required.
 
-It is not a network boundary. Where requests must not leave, use a firewall or a proxy.
+### The `explore` mode boundary
 
-### The `--explore` boundary
-
-`start --explore` refuses every request to a host outside `--allow-domain`, scripts, images and fetch/XHR included, redirect hops too, from the first page of `start`, and notes it as `out_of_scope`. `start --url`, `replan --url` and `answer --url` outside the list are refused. List every host a sign-in passes through. **Not blocked**: WebSocket connections; redirects followed by a service worker (and likely a shared worker) that an earlier command started; and anything the page requests between commands. It is not a network boundary either.
+`do --mode explore --allow-domain HOST --max-total-actions N` refuses **every** request outside `--allow-domain` — including scripts, images, fetch/XHR, and redirect hops — from the initial navigation and logs each refusal as `out_of_scope` in `inspect findings`. **Not blocked**: WebSocket connections, requests initiated by an already-registered service/shared worker, and requests fired between CLI commands.
 
 ## Commands
 
-If the CLI is not installed globally, read `webhand` in the table below as `npx -y webhand@latest`. `webhand --version` prints the version; `webhand COMMAND --help` shows every option of a command.
+webhand exposes **7 MCP tools** (`webhand mcp`) and a 1-to-1 **9-command CLI**. If not installed globally, prefix `webhand` with `npx -y webhand@latest`. Run `webhand COMMAND --help` for full CLI option help.
 
-| Command | Used by | Description |
+| MCP Tool | CLI Command | Purpose |
 | --- | --- | --- |
-| `webhand catalog [--service PREFIX] [--runbook NAME] [--match QUERY]` | Agent / Person | Lists known services (with `allowed_domains`), runbooks, saved checks, saved profiles, and active sessions |
-| `webhand doctor [--engine chrome\|chrome:windows] [--json]` | Person / Agent | Read-only environment check: Node.js (>= 22), `TYPESAFE_API_KEY` (never printed), Chrome/WSL, headless shell, and workspace health |
-| `webhand start --goal G --url U --step S ... [--runbook NAME --param K=V \| --batch ID[:N]] [--service S] [--value L=V ...] [--file L=PATH ...] [--download-dir DIR] [--har PATH] [--read-only] [--explore --allow-domain H --max-total-actions N] --session ...` | Agent | Records the plan and opens the start URL in the chosen browser engine |
-| `webhand run [--value L=V] [--human-done]` | Jev | Operates the page toward the GOAL until it stops and hands control back |
-| `webhand answer --note N [--value L=V] [--file L=PATH] [--url URL]` | Agent | Answers Jev in the same attempt and runs it again, so no `run` follows: keeps history and budget; respects `allowed_domains` on `--url` |
-| `webhand replan --reason R [--step ...] [--value ...] [--service S] [--focus ...] [--skip ...] [--read ...] [--restart \| --url URL]` | Agent | Revises the plan and starts the next attempt; respects `allowed_domains` on `--url`; `--service` adds service information to a session started without one |
-| `webhand act OP [TARGET]` | Agent | Performs a single action in Jev's place (`CLICK`, `TYPE_TEXT`, `SELECT`, `UPLOAD_FILE`, `SCROLL_DOWN`, `SCROLL_UP`, `WAIT`, `TAB_n`) |
-| `webhand observe [--all] [--read KIND ...]` | Agent | Prints the current page observation without acting (omits offscreen elements and caps dropdown options at 12 by default; `--all` lists everything) |
-| `webhand check --expect KIND:ARGS ...` | Agent | Deterministic read-only check against the current page (`text:`, `no-text:`, `field:`, `checked:`, `count:`, `url:`, `title:`); `--read` reads whole-page text for this call only |
-| `webhand check --saved service/name:ID [--param K=V] [--read] [--production] [--allow-draft]` | Agent | Compares the page against fixed expectations from `.webhand/services/<service>/checks/<name>.toml` and logs `check_run` |
-| `webhand check-last service/name` | Agent | Shows the latest recorded verdict and digest for each check in a saved check file from the run logs |
-| `webhand extract KIND [--within R] [--columns A,B] [--table N] [--rows raw\|data] [--expect-count N] [--scroll --max-scrolls N --contains TEXT] [--format table\|json\|csv\|markdown] [--out PATH]` | Agent | Deterministic read-only DOM extraction (`table`, `list`, `link`, `fields`, `text`); `extract text --scroll` reads visible screens while scrolling the main document, with hard scroll and character limits |
-| `webhand drilldown [--match CONDITION] [--link-text TEXT] [--fields A,B] [--max-items N] [--more CONTROL] [--format json\|table\|markdown] [--out PATH]` | Agent | Read-only list-to-detail scan: filters the list rows (Jev classifies them in parallel), visits each row's detail link (the first link whose text contains `--link-text`, otherwise one Jev picks; at most `--max-items` pages), and returns the detail fields as structured data; `--more` presses a pagination control to gather more rows |
-| `webhand query --goal G --url U [--step S ...] [--value L=V ...] [--expect ...] [--answer-for QUERY] [--extract-kind KIND] [--drilldown-match CONDITION [--drilldown-link-text TEXT] [--fields A,B] [--max-items N]] [--more CONTROL] [--auth NAME]` | Agent | One-shot read-only run: starts a read-only session, lets Jev operate with autonomy, extracts a compact answer after `GOAL_REPORTED` (a structured `--extract-kind` extract, a drilldown, or only the page text blocks relevant to `--answer-for`), and finishes by itself; when no block matched the question it ends as blocked, not done |
-| `webhand findings` | Agent | Prints anomaly candidates collected during an `--explore` session with the steps that led to them |
-| `webhand finish --status STATUS [--reason R]` | Agent | Runs independent verification (if hooked), updates any linked batch row, flushes HAR, writes `run_end`, and closes the browser |
-| `webhand record --name NAME --url URL [--scope project\|user] [--session profile:NAME]` | Person | Records a human demonstration in Chrome |
-| `webhand auth save\|list\|delete [NAME]` | Agent / Person | Manages saved login snapshots (`~/.webhand/state/auth/`) for `start --auth NAME` |
-| `webhand batch init\|status\|list\|skip\|clear [NAME]` | Agent / Person | Manages multi-row CSV/JSON batch runs of an approved runbook (`start --batch ID[:N]`) |
-| `webhand memory list\|show HOST\|clear [HOST]` | Person | Inspects or clears local site memory (`~/.webhand/memory/`) |
-| `webhand runs list\|prune [--older-than DAYS] [--yes]` | Person | Lists run folders older than DAYS; `prune --yes` removes them |
-| `webhand profile login\|list\|delete [NAME]` | Person | Manages dedicated webhand Chrome profiles |
+| *(server)* | `webhand mcp` | Start the MCP stdio server exposing the 7 `browser_*` tools |
+| `browser_do` | `webhand do` | Goal-driven Jev execution (auto-session, auto-playbook, Site Memory, DOM + Vision fallback, optional `--close`) |
+| `browser_read` | `webhand read [MODE]` | `summary`, keyword-filtered `elements` (`--query` / `--all`), deterministic DOM `extract`, `drilldown`, or Jev `visual` Q&A |
+| `browser_act` | `webhand act ACTION [TARGET]` | Single surgical DOM or `--visual` action (`navigate`, `click`, `fill`, `select`, `scroll`, `press`, `wait`, `upload`, `tab`, optional `--resume`) |
+| `browser_verify` | `webhand verify` | Deterministic DOM checks (`text:`, `no-text:`, `field:`, `checked:`, `count:`, `url:`, `title:`), Jev Vision `visual:` checks, and Playbook regression diffs |
+| `browser_inspect` | `webhand inspect WHAT` | `tabs` (`--tab-action list\|switch\|new\|close`), `console`, `network`, `findings`, `downloads` |
+| `browser_playbook` | `webhand playbook ACTION [TARGET]` | `list`, `get`, `save` (`--from-session`), `approve`, `record`, `memory` (`--clear`), and CLI-only `run <id> [--input FILE]` |
+| `browser_session` | `webhand session ACTION [NAME]` | `close` (`--status done\|blocked\|budget\|error\|abandoned`), `list`, `profile_login\|profile_list\|profile_delete`, `auth_save\|auth_list\|auth_delete` |
+| *(setup)* | `webhand doctor` | Read-only environment diagnostic (`--engine`, `--vision`, `--json`) |
 
-Prefix a step with `[person]` to make it a step a human performs (requires `--headed`). `--focus REGION` / `--skip REGION` on `start` and `replan` choose which regions are observed (see [Page regions](#page-regions)), and `--read KIND` adds content from beyond the viewport (see [Reading beyond the viewport](#reading-beyond-the-viewport)). On a page with 20 or more elements beyond the viewport, Jev is asked about the viewport's elements first, and about the whole page once more only on `NOT_VISIBLE`, `BLOCKED`, or `ESCALATE`; after that (or after a `replan` on the same address without `--url` or `--restart`), the same address is asked about the whole page at once. With `--runbook NAME --param k=v`, the runbook's GOAL, start URL, and steps become the defaults, and the params are passed to Jev as input values.
+- Prefix any step in `steps` / `--step` with `[person] ` to mark a human-executed step (requires `--headed`).
+- `--har PATH` on `do` (Chrome or `headless-shell` only) runs a detached CDP HAR 1.2 recorder across commands and writes the HAR file atomically (mode `0600`) when `session close` / `do --close` runs. HAR files contain cookies, query strings, and payloads: never commit or share them.
 
-With `--har PATH` on `start` (Chrome or `headless-shell` only), webhand runs a detached CDP recorder for the life of the session and writes a HAR 1.2 file atomically (mode `0600`) when `finish` runs, before Chrome closes. It captures requests and responses across CLI commands, redirects, and new tabs without changing what Jev sees. HAR files contain cookies, unredacted query strings, POST payloads, and text/JSON response bodies: treat them as sensitive and never commit or share them.
+### Key options per command
+
+- **`do`**: `--id`, `--goal`, `--url`, `--step`, `--value LABEL=VALUE`, `--file LABEL=PATH`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--mode normal|read_only|explore`, `--allow-domain HOST`, `--allow-control LABEL`, `--expect SPEC`, `--compare CRITERION`, `--collect CRITERION`, `--more LABEL`, `--focus REGION`, `--skip REGION`, `--read KIND`, `--note TEXT`, `--restart`, `--human-done`, `--profile NAME`, `--auth NAME`, `--headed`, `--engine ENGINE`, `--chrome auto|linux|windows`, `--har PATH`, `--download-dir DIR`, `--max-actions N`, `--max-total-actions N`, `--recover`, `--close`.
+- **`read [summary|elements|extract|drilldown|visual]`**: `--id`, `--query KW`, `--all`, `--read KIND`, `--kind table|list|link|fields|text`, `--within REGION`, `--columns A,B`, `--table N`, `--rows raw|data`, `--expect-count N`, `--format json|table|csv|markdown`, `--out PATH`, `--match COND`, `--link-text TEXT`, `--fields A,B`, `--max-items N`, `--more LABEL`, `--question Q`, `--choice OPT`.
+- **`act <navigate|click|fill|select|scroll|press|wait|upload|tab> [TARGET]`**: `--id`, `--visual DESC`, `--text STR`, `--url URL`, `--direction down|up`, `--key NAME`, `--file PATH`, `--tab N`, `--resume`.
+- **`verify`**: `--id`, `--check SPEC`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--production`, `--read-whole`.
+- **`inspect <tabs|console|network|findings|downloads>`**: `--id`, `--tab-action list|switch|new|close`, `--tab N`, `--url URL`, `--filter STR`.
+- **`playbook <list|get|save|approve|record|memory|run> [TARGET]`**: `--id`, `--scope project|user`, `--from-session`, `--title`, `--url`, `--domain`, `--mode normal|read_only`, `--fact`, `--param`, `--step`, `--check`, `--input FILE.csv|FILE.json`, `--allow-draft`, `--profile`, `--auth`, `--headed`, `--engine`, `--chrome`, `--clear`.
+- **`session <close|list|profile_login|profile_list|profile_delete|auth_save|auth_list|auth_delete> [NAME]`**: `--id`, `--status done|blocked|budget|error|abandoned`, `--reason`, `--url`, `--chrome`.
 
 ### Exit codes
 
 | Code | Name | Meaning |
 | --- | --- | --- |
-| `0` | `OK` | Command succeeded (`doctor` ready, `check` all PASS, `extract` COMPLETE, `findings` none) |
-| `1` | `FAILED` | Error, `CliExit`, `doctor` not ready, or rejected `replan` / `answer` |
+| `0` | `OK` | Command succeeded (`doctor` ready, `verify` all PASS, `extract` COMPLETE, `findings` none) |
+| `1` | `FAILED` | Error or `CliExit` (`doctor` not ready) |
 | `2` | `USAGE` | Invalid CLI arguments (`UsageError`) |
 | `3` | `STALE` | Page changed before an `act` operation (nothing executed) |
-| `4` | `UNCERTAIN` | Outcome of a browser mutation is unclear (never retried automatically) |
-| `5` | `BUDGET` | Attempt or action budget exhausted |
-| `6` | `CHECK_FAIL` | `check` had at least one `FAIL`, or `extract --expect-count` mismatched (`COUNT_MISMATCH`) |
-| `7` | `CHECK_INCONCLUSIVE` | `check` or `extract` returned `INCONCLUSIVE` |
-| `8` | `EXTRACT_PARTIAL` | `extract` succeeded partially (`PARTIAL`: missing columns, hidden rows, unseen frames/canvases) |
-| `9` | `FINDINGS` | `findings` reported at least one anomaly candidate |
+| `4` | `UNCERTAIN` | Outcome of a browser mutation is unclear (`MutationUncertain`, never retried) |
+| `5` | `BUDGET` | Attempt or `explore` action budget exhausted |
+| `6` | `CHECK_FAIL` | `verify` had at least one `FAIL`, or `extract --expect-count` mismatched |
+| `7` | `CHECK_INCONCLUSIVE` | `verify` returned `INCONCLUSIVE` |
+| `8` | `EXTRACT_PARTIAL` | `extract` returned `PARTIAL` (missing columns or incomplete read) |
+| `9` | `FINDINGS` | `inspect findings` reported at least one anomaly candidate |
 
 ### Environment variables
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `TYPESAFE_API_KEY` | *(required for `start`/`run`)* | Jev (TypeSafe API) key. Read only from the environment, never from `.env` |
+| `TYPESAFE_API_KEY` | *(required for `do` / `read visual` / `act --visual` / `verify visual:` / `doctor --vision`)* | Jev (TypeSafe API) key. Read only from the environment, never from `.env` |
 | `TYPESAFE_MODEL` | `jev-latest` | Model name sent to the TypeSafe API |
-| `WEBHAND_HOME` | `~/.webhand` | User data root (`services/`, `memory/`, `runs/`, `state/`) |
-| `WEBHAND_RUNS_KEEP_DAYS` | `30` | `start` removes run folders older than this many days, at most once a day. `0` keeps all |
+| `WEBHAND_HOME` | `~/.webhand` | User data root (`playbooks/`, `playbooks-state/`, `memory/`, `runs/`, `state/`) |
+| `WEBHAND_RUNS_KEEP_DAYS` | `30` | New `do` sessions remove run folders older than this many days (at most once a day; `0` keeps all) |
 | `WEBHAND_ENGINE` | `auto` | Default for `--engine` (`auto`, `chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:chrome`, `cloudflare:kitesurf`, `docker:cloakbrowser`, `docker:kitesurf`, `docker`) |
+| `WEBHAND_VIEWPORT` | `1280x720` | Viewport override `WIDTHxHEIGHT` (`200..8192`; overridden by Playbook `viewport`) |
 | `WEBHAND_MEMORY` | `1` | Set `0` to disable site-memory recording and offering (legacy: `WEBHAND_KNOWLEDGE`) |
 | `WEBHAND_MEMORY_USE` | `1` | Set `0` to keep recording but stop offering site memory to Jev (legacy: `WEBHAND_KNOWLEDGE_USE`) |
-| `WEBHAND_SCREENSHOTS` | *(off)* | Set `1` to save PNG screenshots alongside the run log (contains typed values; not sent to Jev) |
+| `WEBHAND_SCREENSHOTS` | *(off)* | Set `1` to save PNG screenshots alongside the run log (`<log>-screenshots/`, not sent to Jev) |
 | `WEBHAND_HEADLESS_SHELL` | *(auto-detect)* | Explicit path to the `chrome-headless-shell` binary |
 | `WEBHAND_OBSCURA` | *(PATH)* | Explicit path to the `obscura` binary |
 | `WEBHAND_OBSCURA_ALLOW_PRIVATE` | *(off)* | Set `1` to allow Obscura to open loopback/private addresses (local test pages only) |
-| `CLOUDFLARE_ACCOUNT_ID` | — | Required for `--engine cloudflare:chrome` / `cloudflare:kitesurf` |
-| `CLOUDFLARE_API_TOKEN` | — | Required for `--engine cloudflare:chrome` / `cloudflare:kitesurf` ("Browser Rendering - Edit") |
+| `CLOUDFLARE_ACCOUNT_ID` | — | Required for `cloudflare:chrome` / `cloudflare:kitesurf` |
+| `CLOUDFLARE_API_TOKEN` | — | Required for `cloudflare:chrome` / `cloudflare:kitesurf` ("Browser Rendering - Edit") |
 
-### Site memory
+For Docker CDP environment variables (`WEBHAND_CLOAKBROWSER_*`, `CLOAKBROWSER_LICENSE_KEY`, `WEBHAND_KITESURF_DOCKER_*`, `WEBHAND_DOCKER_*`, `WEBHAND_CDP_URL`), see [Browser engines — Environment variables](engines.md#environment-variables).
 
-webhand stores site memory in `~/.webhand/memory/<host>.json` (migrating any legacy `~/.webhand/knowledge/` on first use): the kind of page (the address with ids and query values taken out) and the kind and label of the operations tried on it. Typed text, values, anything that reads as personal data, and controls inside list items (their labels are page content) are not kept. `WEBHAND_MEMORY=0` turns off recording and offering, `WEBHAND_MEMORY_USE=0` stops only the offering to Jev, and `webhand memory clear` deletes it (legacy `WEBHAND_KNOWLEDGE` / `WEBHAND_KNOWLEDGE_USE` also work).
+## Experience memory: Site Memory & Playbooks
 
-## Teaching a service (recording and runbooks)
+### Site Memory
 
-From a human demonstration, the service's source code, or the log of an earlier run, webhand produces two kinds of files:
+webhand stores automatic experience in `~/.webhand/memory/<host>.json` (mode `0600`; migrates `~/.webhand/knowledge/` on first use). Per URL shape (numeric segments become `:n`, hex/UUIDs become `:id`, query values are stripped), it stores:
 
-| File | Contents | How it is used |
-| --- | --- | --- |
-| `services/<service>/service.toml` | Service description, `base_url`, optional `allowed_domains`, login metadata, pages and regions, facts for Jev | Read through `catalog`; passed with `--service`. `allowed_domains` takes hosts only, e.g. `["app.example.com"]`: see [Allowed domains](#allowed-domains) |
-| `services/<service>/checks/<name>.toml` | Saved acceptance checks (`status` draft/approved, `env` test/read-only, params, per check: steps, `expect`, `manual`, `depends_on`). Never rewritten by a run; see [design-regression.md](design/design-regression.md) | Used by `webhand check --saved` and `/webhand-regress` |
-| `services/<service>/runbooks/<name>.toml` | Runbook (`goal`, `start_url`, `status`, `params`, `steps`, `hints`, `done_when`, `focus`, `skip`) | Basis for the agent's plan and batch runs (`webhand batch init`); steps and hints are also passed to Jev |
+- **Transitions**: `click`, `select`, and `hover` controls (excluding controls inside list items/cards/rows and anything resembling email/URLs/long numbers), with `tried`, `changed`, `ok` (confirmed when `session close --status done` / `do --close` finishes), and target page shapes (`to`). Up to `200` pages/host and `30` transitions/page.
+- **Lessons**: Short non-PII operational lessons (`<= 140` chars, up to `15`/page) recorded from `do --note` and injected only into Jev.
+- **Visual landmarks**: Normalized bounding boxes (`landmarks`, up to `15`/page) recorded when Vision fallback or `act --visual` succeeds.
 
-### Batch runs (`webhand batch`)
+### Playbooks
 
-`webhand batch init --runbook SERVICE/NAME --input FILE.csv|FILE.json [--allow-draft] [NAME]` validates every row upfront (rejecting missing/unknown params, unapproved `draft` runbooks, and credential-like column names such as `password`, `otp`, `cvv`, or `card_number`). Batch state is written to `~/.webhand/state/batches/<id>.json` (mode `0600`) with only the input file path, its SHA-256 digest, parameter key names, and per-row outcomes/log paths — **raw row values are never duplicated into state**. Each row runs through `webhand start --batch ID[:N]` → `run` → verify → `finish`, which verifies the input digest has not drifted, records the outcome automatically, and refuses to re-run `done` or `uncertain` rows.
+Playbooks live in `.webhand/playbooks/<id>.toml` (project) or `~/.webhand/playbooks/<id>.toml` (personal). Starter examples live under [`examples/playbooks/`](../examples/playbooks/).
 
-Both go in the project's `.webhand/` or the user's `~/.webhand/` (see [Where things are stored](#where-things-are-stored)). `record` prints the destination as `WRITE THE RUNBOOK TO ...`. A relative local-file path in `start_url` is resolved from the directory that contains that `.webhand/`.
+```toml
+id = "hotel-planisphere/reserve"
+title = "Reserve a room on Hotel Planisphere"
+status = "draft" # "draft" | "approved"
+domains = ["hotel-example-site.takeyaqa.dev"]
+start_url = "https://hotel-example-site.takeyaqa.dev/ja/plans.html"
+mode = "normal" # "normal" | "read_only"
+# viewport = "1280x720" # optional per-playbook viewport override
+facts = [
+  "Check-in date takes YYYY/MM/DD",
+]
+steps = [
+  "Open the selected plan and switch to the new tab",
+  "Fill check-in={checkin}, nights={nights}",
+]
+checks = [
+  "text:予約を完了しました",
+]
 
-```text
-/webhand-teach --name myservice/search --url https://example.com
+[params]
+checkin = "Check-in date (YYYY/MM/DD)"
+nights = "Number of nights"
 ```
 
-1. `webhand record` opens Chrome and records what you do. Closing the window ends the recording. To demonstrate while logged in, add `--session profile:NAME`. If the background job is stopped (SIGTERM, or npx exiting), the recording is saved and Chrome is closed.
-2. The agent drafts the service information and the runbook from the recording or the source code.
-3. Try it with `--runbook NAME --param k=v --allow-draft`.
-4. You review the content and set `status = "approved"`.
-
-Runbooks are never replayed mechanically.
-
-`sources` is optional and never read by webhand. It holds only references anyone can follow, such as `code:<path>@<commit>`; demonstrations, runs, and trials are not listed, because their logs stay in the user's `runs/`. Every run log records the runbook's `digest` (`run_start` and `run_end`), so the runs of one version are found from the logs. The files change only when the saved service information or runbook content changes or a runbook is approved, not to record a trial; what changed goes in the commit message.
-
-### A procedure with no runbook yet
-
-A known service can be used for a procedure that has no runbook yet. The agent writes the GOAL, the start URL (from the service's pages), and the steps (`--step`) from the catalog, and `--service SERVICE` passes the service information to Jev without `--runbook`:
-
-```text
-webhand start --goal "..." --url "..." --step "..." --service myservice --session new
-```
-
-- Used as usual: the service's `facts`, and its regions with `default = "skip"`.
-- Not available: what only a runbook holds (`hints`, `done_when`, `focus`). The run relies more on the agent's plan and may need more replans.
-- To reuse the procedure, capture it from the run (below); it becomes a `draft` runbook.
-
-### Remembering from a run
-
-A `/webhand` run does not change saved service information or runbooks by itself. When a run was replanned, ended `blocked`, or ended `done` without a runbook, the agent points you to the log, and you can teach webhand from it:
-
-```text
-/webhand-teach ~/.webhand/runs/<timestamp>/adhoc.jsonl
-```
-
-- The agent reads its own replan reasons (`attempt_end`), where `run` stopped (`escalation`), and the elements and regions the successful attempt used (`step`, `page`).
-- Facts about the service go into `facts` of service.toml; facts about one procedure go into the runbook's `hints`, `steps`, `focus`, and `skip`. A run without a runbook that ended `done` can become a new runbook.
-- Lessons come from the agent's reasons and the logged structure, never from page text.
-- A changed runbook goes back to `draft`, even if it was `approved`. Try it again, then approve it.
-
-How recordings are handled:
-
-- Keystrokes are not recorded. Values of password, one-time code, card number, and similar fields become `<redacted>`. Detection relies on field attributes and names, so values of fields it cannot recognize remain in the `runs/` log
-- All URL query values are masked
-- Recordings are saved under the user folder's `runs/` (`~/.webhand/runs/` by default). They contain page text, so do not share them
-- Actions inside iframes and file pickers cannot be reproduced and are kept as `unsupported`
-- A new tab is recorded as a `tab` event (`opened` or `closed`, with how many tabs are open; `switched` when a tab comes to the front), and what you do in it is recorded as usual, with its own URL. The runbook then has a step that switches to the tab (see [Tabs](#tabs)). `switched` comes from the page, so a page can only report that its own tab came to the front; it is not seen in headless Chrome
-- Page scripts can forge recordings, so recordings are not trusted; you approve the runbook
+- **Auto-matching**: When `do` starts without `--playbook`, approved playbooks whose `domains` match the start URL host supply `domainFacts` and `allowedDomains`, and auto-match if a single playbook exists or its title/steps match the `goal`. `draft` playbooks are never auto-matched or run without `--allow-draft`.
+- **Save & record**: `playbook save <id> --from-session` distills the current session's executed steps into a `draft` playbook with typed values replaced by `{param}` placeholders and query strings stripped. `playbook record <id> --url URL` opens `--headed` Chrome to record a human demonstration (password/OTP/card inputs become `<redacted>`, URL query values are masked, recordings stay in `~/.webhand/runs/` and are treated as untrusted input).
+- **Approve**: `playbook approve <id>` transitions `status` from `draft` to `approved` (only after user confirmation).
+- **Batch run**: `webhand playbook run <id> --input rows.csv` (or `.json`) loads RFC-4180 CSV rows or a JSON object array and runs each row sequentially through `do` with `close: true`.
+- **Regression checks**: `verify --playbook <id>` evaluates all `checks` (DOM and `visual:`), compares against `~/.webhand/playbooks-state/<id>.json` using the TOML `digest`, and classifies each check as `PASS`, `NEW FAIL`, `STILL FAILING`, `RECOVERED`, `INCONCLUSIVE`, or `CHANGED`.
 
 ## Page regions
 
-An observation is capped at 6,000 characters of text and 250 actions. The page is observed split into regions (header, nav, main, form, fieldset, table, dialog, labeled sections, and so on). A region key is the path of regions from the outermost one.
+An observation is capped at `6,000` characters of visible text, `250` actions (`200` offscreen actions nearest first), and `40` regions (`header`, `nav`, `main`, `form`, `fieldset`, `table`, `dialog`, `section`, etc.).
 
 ```text
-main/form:Reservation/fieldset:Add-ons   # kind:name. The name comes from aria-label, legend, caption, or the region's first heading
-nav#2                                    # sibling regions of the same kind without names are numbered
+main/form:Reservation/fieldset:Add-ons
+nav#2
 ```
 
-- The `regions` field of an observation lists, per region, its position (`above` / `visible` / `below`), shown and total counts of text and actions, and the number of off-screen actions. The agent sees it as `REGIONS` and Jev as `page.regions`, so it is clear what was cut.
-- `focus` regions come first, and their text is taken from the whole page. `skip` regions appear only in the summary. With neither, the visible part of the page is taken in DOM order. An open dialog always comes first when a view is set.
-- A pattern may match anywhere in a key and includes everything inside the matched region. A segment without a name or number (`form`) matches any region of that kind. If a region matches both focus and skip, the deeper match wins (focus on a tie).
-- Action targets cover the whole page, including elements beyond the viewport. Freshness checks (`marker`, `page_key`, `guards`) are computed from the same input regardless of the view.
-- Views are layered in this order, later ones winning: `default` in service.toml, the runbook's `focus` / `skip`, then the agent's `--focus` / `--skip`. The `run_start` and `plan` events record the `view`.
-
-```toml
-# service.toml
-[[pages.regions]]
-key = "main/form:Reservation"
-purpose = "Booking form"
-[[pages.regions]]
-key = "footer"
-purpose = "Site-wide links"
-default = "skip"       # focus or skip; omit for normal
-
-# runbook
-focus = ["form:Reservation"]
-skip = ["header", "footer"]
-```
-
-In demonstration records, `page` events carry a region summary (keys and counts only) and `action` events carry the target's region key. Segments whose names look secret become `form:<redacted>`.
-
-For services without `verify()`, `verified` is `null`. A runbook's `done_when` is material for the agent's check, not evidence of success.
+- `--focus` regions come first (taking their text from the whole page); `--skip` regions appear only in the summary. An open `dialog` comes first when a view filter is set.
+- Action targets cover the whole page, and freshness (`marker`, `page_key`, `guards`) is always computed identically regardless of `--focus` / `--skip`.
 
 ## Reading beyond the viewport
 
-For page text, Jev and the agent normally see only the visible part of the page: about 500 characters of text on a typical page, while the whole page may hold tens of thousands. With `--read KIND` (repeatable) on `start` or `replan`, each observation adds a read layer with the chosen kinds of content from the whole page. The agent sees it as `READ` in the `run` and `observe` output, and Jev as `page.read`.
+Pass `--read KIND` on `do` or `read` to attach a whole-page read layer (up to `12,000` characters across `outline`, `text`, `table`, `list`, `link`, `control`, `media`, or `none` to disable):
 
-| Kind | What it holds |
-| --- | --- |
-| `outline` | Headings and their levels. Always included when `--read` is given |
-| `text` | Body text outside tables, lists, headings, links, and controls |
-| `table` | Each table with its caption, row by row, cells separated by ` \| ` |
-| `list` | Top-level list items |
-| `link` | Link names, once each |
-| `control` | Buttons, fields, and other controls outside the viewport: role and name only |
-| `media` | Image alternative text and figure captions |
+- Read layers are read-only; lines include `@ below Npx` cues so Jev knows where to scroll or act.
+- Field values are never read by the read layer.
 
-- It is for reading only. Nothing in it can be acted on; elements beyond the viewport are offered separately in the action list. A line such as `@ below 1200px` says where the lines after it are, so Jev can scroll in the right direction.
-- Text, list items, links, and controls in view are left out, since the viewport text and the elements already hold them. The outline and tables are kept whole.
-- The layer holds at most 12,000 characters. Each kind gets an equal share, and a kind that needs less leaves the rest to the others. Lines are kept whole. A cut kind ends with `... N more characters`.
-- With or without the layer, elements beyond the viewport are offered in the action list with their own operations (up to 200, the nearest first), with where they are (`at="below 1200px"`). In a list that loads more items as it is scrolled, `SCROLL_DOWN` loads the next items.
-- `--skip` regions are never read. With `--focus`, only the focused regions (and an open dialog) are read.
-- Field values are never read. Page content is untrusted data.
-- `replan --read KIND` replaces the choice and keeps the regions; `--read none` turns the layer off. The `plan` event records it in `view.read`, and each `page` event records the shown and total characters per kind in `read`.
-- Without `--read`, the observation, the output, and what Jev receives are unchanged.
+## Comparing & collecting in long lists
 
-## Comparing items in a long list
-
-When the goal is to pick one item of a list by a criterion, `--compare CRITERION` on `start` or `replan` (such as `--compare "lowest monthly price"`) makes each attempt's first `run` compare the whole list before anything is acted on:
-
-1. webhand scrolls to the top, then down one screen at a time (each screen overlaps the last by 120px).
-2. After each scroll, Jev chooses which item best meets the criterion: one of the elements in view, given with the text of its row, card, or list item, or `KEEP` for the best so far. The best so far is kept as text, so a list that removes rows scrolled out of view works too. Before any best, `NONE` means no item fits yet.
-3. The scan stops after 20 scrolls, or at the bottom of the page once two seconds of waiting add nothing more (a list that loads as it is scrolled grows there).
-4. The page is scrolled back to where the best item was (and, with a read layer, to the item itself), and the normal loop goes on. Jev sees the result as `plan.compared`, its rules say to act on that item, and for the rest of the attempt its goal is that item instead of the GOAL.
-
-Nothing is clicked or typed during the scan, and its scrolls are not counted as actions. The output shows `COMPARED (N scrolls, ...): item`. The log keeps a `compare_round` event per scroll and a `compare_end` event; a failed comparison logs `compare_failed` and changes nothing. Each new attempt compares again; `replan --compare none` turns it off. Only the page itself is scrolled, not a scrolling box inside it.
-
-## Collecting every matching item of a long list
-
-When the goal needs every item of a list that meets a condition, `--collect CONDITION` on `start` or `replan` (such as `--collect "200 GB of storage and less than €40 a month"`) makes each attempt's first `run` collect them and stop:
-
-1. webhand scrolls through the page exactly as for `--compare`: from the top, one screen at a time, up to 20 scrolls or the bottom once waiting adds nothing more.
-2. After each scroll, webhand reads the list and table items in view (table rows, and blocks of the same tag and class repeated three or more times side by side, such as cards built from divs, list items, or articles; navigation, headers, footers, and header rows left out; of nested items, the outer one, such as a card rather than the bullet points inside it). Each item not seen before is asked about once: Jev answers `MATCH` or `NO` for it, judging by the item's own text. Jev is given the plan and the condition, not the page.
-3. The matching items are kept as text, so a list that removes rows scrolled out of view works too.
-4. For the rest of the attempt, Jev works toward the agent's steps, with the agent's values named, instead of the GOAL: the part of the goal about reading the list is done. Without steps, it keeps the GOAL.
-
-Nothing is clicked or typed, and the run stops after the scan. The output shows `COLLECTED (N scrolls, ...): M of S items meet: CONDITION` and one line per matching item (the first 100). The agent checks them against the goal and writes the answer from them; to put the answer into the page, the agent gives it as a value (`run --value 'LABEL=VALUE'`), and the next `run` goes on with the normal loop from where the page was before the scan. The log keeps a `collect_round` event per scroll and a `collect_end` event with the counts; a failed collection logs `collect_failed` and changes nothing. Each new attempt collects again; `replan --collect none` turns it off. `--compare` and `--collect` are not used together. Items that are not in a table row, list item, or article are not read, and only the page itself is scrolled.
-
-## More items behind a button or a next page
-
-With `--compare` or `--collect`, `--more CONTROL` on `start` or `replan` (such as `--more "Next page"` or `--more "Show more plans"`) names the control that shows more items of the list:
-
-1. Where the list ends (the last item of the longest list on the page has come into view; what is below it is brought into view first) and again at the bottom, once waiting adds nothing more, Jev chooses which element in view is that control, given each element with the text around it, or `NONE`. Jev is given the page for this question. Each place is asked about once.
-2. webhand presses it once and waits up to three seconds for the page to change (a new address, more content, or other text), then the scan goes on from the screen as it is. Without a change, or with `NONE`, the scan scrolls on from where the list ends, and stops at the bottom.
-3. The control is pressed at most 10 times per scan.
-
-Pressing is an action: it is never repeated, and an interrupted press stops the run as `UNCERTAIN`. With `--compare`, when the best item was on an earlier page, that page is opened again (it was already visited) before scrolling to the item; a list that was grown by a button is not grown again there. With `--collect`, the page ends at its top when the scan ended on a later page. The output adds `loaded more N times`, and the log keeps a `more` event per press with what changed. `replan --more none` turns it off; `--more` without `--compare` or `--collect` is refused.
+- **`--compare CRITERION` (`list_mode.kind = "compare"`)**: Scrolls from the top in viewport steps (`120px` overlap, up to `100` scrolls or `2s` idle at bottom), asking Jev per screen for the best item (`KEEP` / `NONE`), then scrolls back to the winning item and sets Jev's subgoal to acting on it.
+- **`--collect CRITERION` (`list_mode.kind = "collect"`)**: Scans rows/cards/list items across screens (up to `100` scrolls, keeping up to `100` matched items), asking Jev in batches of `40` (`MATCH` / `NO`). If no `steps` were provided, `do` returns immediately with `collected.items`.
+- **`--more CONTROL` (`list_mode.more`)**: Presses the named pagination/load-more button up to `10` times per scan when reaching the list end or bottom (never retried on `uncertain`, enforced against `read_only`).
 
 ## Tabs
 
-A click can open a new tab (`target="_blank"`, `window.open`). webhand keeps the run on one tab at a time; the new tab is not observed until the run switches to it.
-
-- With two or more tabs open, the observation shows `TABS: N open, this is tab K`, and each other tab is offered as a control `TAB_n` ("Switch to tab n: title"). Jev chooses by number, like `SCROLL_DOWN` or `WAIT`; with one tab nothing changes. `webhand act TAB_2` does the same by hand.
-- A switch runs only when the number of tabs, their order, and the target's title are still what was observed. Otherwise nothing runs and the result is `STALE`. A switch changes nothing on any page.
-- A new tab is listed only once its server has answered. An observation waits up to 5 seconds for one that is not listed yet, so the first look after a click offers it, with its title. A tab that has not answered by then, or never loads (a 204), is not waited for again in that command; one that answers later appears in a later observation. Lightpanda and Obscura open no new tabs, so nothing waits there.
-- A tab that still has no page also blocks the next command's connection to the browser. On a Chrome or headless-shell session, a command that cannot connect for 30 seconds closes the tabs that have no URL (their first page never arrived), connects once more, says so on stderr (`NOTE: closed 1 tab that never loaded, ...`), and logs a `stuck_tabs_closed` event with the count. A tab that has loaded has a URL and is never closed, but a tab you opened yourself that is still waiting for its first page may be. A server that answers after the 30 seconds loses its tab. No action is repeated. `record`, `profile login` and the other engines connect as before.
-- A new, closed, or switched tab counts as a page change, so it does not add to `STUCK`.
-- A tab that closes itself leaves the run on the last tab still open.
-- The tab the run is on is kept between commands in `state/tab`, because each command attaches to Chrome anew.
-- The titles of the other tabs go to Jev with the observation (page text, so treat them as untrusted). With a saved profile, that includes tabs you are logged in to.
-- Not supported yet: closing a tab, and switching automatically to a tab a click opened.
+- When multiple tabs are open, observations show `TABS: N open, this is tab K` and offer `TAB_n` controls. Jev can switch tabs, or the agent can run `act tab N` / `inspect tabs --tab-action list|switch|new|close`.
+- Observations wait up to `5s` for newly triggered tabs to load; on Chrome / `headless-shell`, a `30s` connection stall closes blank unloaded tabs and logs `stuck_tabs_closed`.
+- Tab selection persists across CLI calls in `state/tab[-ID]`. Tab titles are page text and treated as untrusted data.
 
 ## Logs
 
-Logs are written as JSONL to `runs/<timestamp>/` in the user folder (`~/.webhand/runs/` by default).
+Logs are written as append-only JSONL under `~/.webhand/runs/<stamp>-<hex>/` (mode `0600`):
 
-| type | Contents |
+| Event `type` | Contents |
 | --- | --- |
-| `run_start` | Goal, Chrome (linux / windows), session kind, git commit, runbook, service |
-| `start_failed` | Why `start` could not open the page (the error's first line with URL values masked), the start URL, Chrome, session kind. The run has no `run_start` |
-| `plan` | Steps per attempt, input value labels and their source (`host` / `runbook`; logs from earlier versions have `claude` for `host`, here and as a step's decider), `restart` |
-| `call` | Tokens and latency of each Jev call |
-| `step` / `step_result` | The action taken, its region, the label of the value typed (never the text) and `text_chars`, attempt number, decider, confidence, page change. URL query values are masked |
-| `page` | The region outline at start and after each page change (keys and counts only, no page text). With `--read`, `read` holds the shown and total characters per kind |
-| `escalation` | The result `run` returned to the agent |
-| `decision_dropped` | A choice given up and asked again with no action to refuse (a terminal choice on a page that had changed, or a page that would not hold still): the attempt, the operation (null when none was chosen), why, and for a changed page the names of the parts that differed (`changed`) |
-| `human_step` / `values` | Requests and completions of human steps, labels of added input values |
-| `attempt_end` | Outcome of the attempt and the agent's reason for replanning |
-| `handoff` | Number of characters of CLI output the agent reads |
-| `screenshot` / `screenshot_failed` | Only with `WEBHAND_SCREENSHOTS=1`: the step and attempt an image follows, what it follows (`start` / `action` / `restart`), its file in `<log>-screenshots/`, and the URL with query values masked. A failed capture is logged and the run goes on |
-| `page_check` / `page_check_failed` | After `start` (`when: start`) and when `run` stops at `BLOCKED`, `STUCK`, `ATTEMPT_BUDGET`, or `NEEDS_HUMAN` (`when: escalation`): the attempt, the URL with query values masked, the document's HTTP status, the page title (up to 120 characters), bot-check markers found (`cloudflare`, `recaptcha`, `hcaptcha`, `datadome`, `perimeterx`, `arkose`; a sign, not proof), and the visible text length. Read-only and never sent to Jev. A failed check is logged and the run goes on |
-| `run_end` | Self-reported status and the agent's `reason`, service, runbook, independent verification result, attempt count and per-attempt outcomes, `actions` (executed actions only), `stale` and `not_visible` (choices that did not run), per-role totals, `decided_by` (steps per decider; a session begun in an earlier version can count both `claude` and `host`) |
-
-Success is judged by `run_end.verified`; `status=done` is only a claim. The coding agent's token usage is not available, so `handoffs` (times control returned to the agent) and `handoff_chars` (characters the agent read) serve as proxies.
+| `run_start` | Goal, masked start URL, task, playbook, safety mode |
+| `page` | Region outline at start and after page changes (counts only, no text) |
+| `call` | Tokens and latency per Jev API call |
+| `step` / `step_result` | Executed action, region, typed value label & `text_chars` (never value text), `decided_by`, confidence, `page_changed` |
+| `into_view` / `not_visible` / `stale` / `decision_dropped` | Scroll-into-view, missing targets, stale refusals (with `changed` part names), dropped decisions |
+| `vision_fallback` | `attempt`, `visible`, `confidence`, `found` from Jev Vision fallback |
+| `self_verify` / `tactical_recovery` / `known_offered` | Self-verification (`--expect`), `--recover` outcome, Site Memory hint counts |
+| `read_only_refused` / `repeat_refused` | Actions blocked by `read_only` or non-idempotent repeat click guard |
+| `finding` | Anomaly signals (`console_error`, `pageerror`, `http_5xx`, `request_failed`, `dead_end`, `out_of_scope`) |
+| `window_ignored` | Blocked popup URLs on single-tab engines |
+| `compare_round` / `compare_end` / `collect_round` / `collect_end` / `more` | List scan progress and pagination presses |
+| `drilldown_link` / `drilldown_fields` / `drilldown_end` | List-to-detail scan decisions and summary |
+| `screenshot` / `screenshot_failed` | Only with `WEBHAND_SCREENSHOTS=1`: PNG file in `<log>-screenshots/` and masked URL |
+| `page_check` / `page_check_failed` | Document HTTP status, clipped title, bot-check markers (`cloudflare`, `recaptcha`, `hcaptcha`, etc.), visible text length |
+| `jev_failed` / `error` | Jev diagnostic or runtime error |
+| `run_end` | Final `status`, `reason`, `attempts`, `actions`, `decisions`, `verified` (`null` outside research wrappers) |
 
 ## Upload and download
 
-- **Upload**: a visible `<input type="file">` is offered as `UPLOAD_FILE`. The agent names the files Jev may use with `--file "LABEL=PATH"` (on `start`, `run`, `answer`, `replan`); Jev chooses a label, never a path, and the label is the only thing it sees. A file must be under the current directory; saved state and `.env` files are refused. `act UPLOAD_FILE N --file LABEL` does it for the agent. A file input hidden by the page (an upload button that opens it) is not offered yet.
-- **Download**: `start --download-dir DIR` saves what a click downloads into DIR (an existing name gets ` (1)`). `act` prints `DOWNLOADED: name (bytes)`, and the step in the log and in Jev's history keeps `downloads`. The agent checks the file; its contents are never sent to Jev. A download that begins more than 1.5 s after the click is not seen by that step.
-- Both need a local Chrome (`--engine chrome` on Linux, or `headless-shell`); not the Windows Chrome for downloads, not `lightpanda`, `obscura`, or the Cloudflare engines.
+- **Upload**: Specify permitted local files with `do --file LABEL=PATH` (`files`) or `act upload TARGET --file PATH`. Paths must reside inside the current working directory and common secret filenames (`.env*`, `id_rsa`, `*.pem`, `*.key`, `credentials`, `secrets*.json`) are refused. Jev only sees the `LABEL`, never the path.
+- **Download**: Specify `do --download-dir DIR` (local Linux Chrome or `headless-shell` only; not `chrome:windows`). Existing filenames receive ` (1)`. `act` waits up to `1.5s` for a download to start; retrieve saved files via `inspect downloads`.

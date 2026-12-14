@@ -3,17 +3,17 @@
 英語版は [docs/engines.md](engines.md) を参照してください。
 
 `--engine` でセッションを動かすブラウザエンジンを選べます（既定: `WEBHAND_ENGINE`、未設定時は `auto`）。
-`--engine auto` のとき、ウィンドウ（`--headed`）と保存プロファイル（`profile:NAME`）のいずれも不要で、`chrome-headless-shell` が入っていれば `headless-shell`、そうでなければ Linux の `chrome` が選ばれます。
+`--engine auto` のとき、ウィンドウ（`--headed`）と保存プロファイル（`--profile NAME`）のいずれも不要で、`chrome-headless-shell` が入っていれば `headless-shell`、そうでなければ Linux の `chrome` が選ばれます。
 それ以外のエンジン（`chrome:windows` を含む）は `--engine` または `WEBHAND_ENGINE` で明示指定して使います。
 
 ---
 
 ## 一覧・比較
 
-| エンジン | 実行場所 | 窓（`--headed`）・`[person]`・`record`・保存プロファイル | 実際のレイアウトとスクリーンショット | 複数タブ | コマンド間でページが残る | `--auth` | `allowed_domains` | `--file` / `--download-dir` / `--har` / `--explore` |
+| エンジン | 実行場所 | 窓（`--headed`）・`[person]`・`playbook record`・`--profile` | 実際のレイアウトとスクリーンショット | 複数タブ | コマンド間でページが残る | `--auth` | `allow_domains` / `domains` | `--file` / `--download-dir` / `--har` / `--mode explore` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `chrome` | ローカル Linux（`google-chrome`） | 使える | ある | 使える | 残る | 使える | 使える | 使える |
-| `chrome:windows` | WSL Windows（`chrome.exe`） | 使える | ある | 使える | 残る | 使える | 使える | `--file` / `--har` のみ（`--download-dir` / `--explore` 不可） |
+| `chrome:windows` | WSL Windows（`chrome.exe`） | 使える | ある | 使える | 残る | 使える | 使える | `--file` / `--har` のみ（`--download-dir` / `--mode explore` 不可） |
 | `headless-shell` | ローカル（`chrome-headless-shell`） | 使えない | ある | 使える | 残る | 使える | 使える | 使える |
 | `lightpanda` | ローカル常駐（`lightpanda serve`） | 使えない | ない（疑似） | 使えない | 常駐プロセスで保つ | 使える | 使える | 使えない |
 | `obscura` | ローカル常駐（`obscura serve`） | 使えない | ある | 実際には 1 つ | 常駐プロセスで保つ | 使える | 使えない | 使えない |
@@ -27,8 +27,8 @@
 
 ## ローカル Chrome・ヘッドレスシェル
 
-- **`chrome`**: ローカル Linux の Google Chrome（`google-chrome`）。ウィンドウ表示（`--headed`）、`[person]` ステップ、`record`、保存プロファイル（`profile:NAME`）、`--download-dir`、`--explore` に対応します。
-- **`chrome:windows`**: WSL ミラーネットワーキング上の Windows `chrome.exe`。ウィンドウ表示（`--headed`）、`[person]` ステップ、`record`、保存プロファイル（`profile:NAME`）に対応します（`--download-dir` / `--explore` は非対応）。詳細は [リファレンス — Chrome](reference.ja.md#linux-と-windows-wsl上の-chrome) を参照してください。
+- **`chrome`**: ローカル Linux の Google Chrome（`google-chrome`）。ウィンドウ表示（`--headed`）、`[person]` ステップ、`playbook record`、保存プロファイル（`--profile NAME`）、`--download-dir`、`--mode explore` に対応します。
+- **`chrome:windows`**: WSL ミラーネットワーキング上の Windows `chrome.exe`。ウィンドウ表示（`--headed`）、`[person]` ステップ、`playbook record`、保存プロファイル（`--profile NAME`）に対応します（`--download-dir` / `--mode explore` は非対応）。詳細は [リファレンス — Chrome](reference.ja.md#wsl-で-windows-側の-chrome-を使う) を参照してください。
 - **`headless-shell`**: UI のない Chromium ビルド（`chrome-headless-shell`）。`chrome --headless=new` の約半分のメモリ（約 240〜260 MB 対 約 350〜470 MB）で動作します。Playwright キャッシュ（`~/.cache/ms-playwright` / `PLAYWRIGHT_BROWSERS_PATH`）、`WEBHAND_HEADLESS_SHELL`、または `PATH` から探索します。詳細は [リファレンス — ヘッドレスシェル](reference.ja.md#ヘッドレスシェル) を参照してください。
 
 ---
@@ -37,8 +37,8 @@
 
 CDP 接続終了時にページが消えるため、`src/ipc/daemon.ts` が所有者専用 unix ソケット越しにセッション中ずっと CDP 接続とページを保持します。
 
-- **`lightpanda`**: [Lightpanda](https://lightpanda.io)（`PATH` 上の `lightpanda`）。`allowed_domains` を強制可能。疑似レイアウト、`file:` URL 不可、単一タブ専用（`target="_blank"` / `window.open` は `window_ignored` を記録）。詳細は [リファレンス — Lightpanda](reference.ja.md#lightpanda) を参照してください。
-- **`obscura`**: [Obscura](https://github.com/h4ckf0r0day/obscura)（`WEBHAND_OBSCURA` または `PATH`）。実際のレイアウト・スクリーンショットに対応。ローカルのテストページを開く場合のみ `WEBHAND_OBSCURA_ALLOW_PRIVATE=1` を指定します。`allowed_domains` は非対応。`compat`（`src/browser/scripts/compat.ts`）を使用。詳細は [リファレンス — Obscura](reference.ja.md#obscura) を参照してください。
+- **`lightpanda`**: [Lightpanda](https://lightpanda.io)（`PATH` 上の `lightpanda`）。`allow_domains` / Playbook `domains` を強制可能。疑似レイアウト、`file:` URL 不可、単一タブ専用（`target="_blank"` / `window.open` は `window_ignored` を記録）。詳細は [リファレンス — Lightpanda](reference.ja.md#lightpanda) を参照してください。
+- **`obscura`**: [Obscura](https://github.com/h4ckf0r0day/obscura)（`WEBHAND_OBSCURA` または `PATH`）。実際のレイアウト・スクリーンショットに対応。ローカルのテストページを開く場合のみ `WEBHAND_OBSCURA_ALLOW_PRIVATE=1` を指定します。`allow_domains` / Playbook `domains` は非対応。`compat`（`src/browser/scripts/compat.ts`）を使用。詳細は [リファレンス — Obscura](reference.ja.md#obscura) を参照してください。
 
 ---
 
@@ -47,7 +47,7 @@ CDP 接続終了時にページが消えるため、`src/ipc/daemon.ts` が所�
 [Cloudflare Browser Run](https://developers.cloudflare.com/browser-run/) 上でリモート実行します。`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を環境変数から読みます（セッション状態には保存しません）。開いたページ（および `--auth` のログイン情報）は Cloudflare に送られます。
 
 - **`cloudflare:chrome`**: Cloudflare 上のヘッドレス Chromium（`keep_alive=1200000`、無操作上限 20 分）。
-- **`cloudflare:kitesurf`**: Cloudflare のエージェント向けステートレスブラウザ（ベータ・非 Chromium）のクラウド版。`keep_alive` 不可（無操作上限 60 秒）。どちらも `allowed_domains` は非対応です。詳細は [リファレンス — Browser Run](reference.ja.md#browser-run) を参照してください。
+- **`cloudflare:kitesurf`**: Cloudflare のエージェント向けステートレスブラウザ（ベータ・非 Chromium）のクラウド版。`keep_alive` 不可（無操作上限 60 秒）。どちらも `allow_domains` / Playbook `domains` は非対応です。詳細は [リファレンス — Browser Run](reference.ja.md#browser-run) を参照してください。
 
 ---
 
@@ -57,7 +57,7 @@ CDP 接続終了時にページが消えるため、`src/ipc/daemon.ts` が所�
 
 ### 2 つの接続モード
 
-1. **管理モード（既定）**: `webhand start` がセッション単位でコンテナ（`docker run -d --rm --name webhand-<engine>-<hex>`）を起動して空きポートの `127.0.0.1` のみにバインドし、`finish` 時または起動失敗時に `docker rm -f` で停止・削除します。
+1. **管理モード（既定）**: `webhand do` がセッション単位でコンテナ（`docker run -d --rm --name webhand-<engine>-<hex>`）を起動して空きポートの `127.0.0.1` のみにバインドし、`session close`（または `--close`）時や起動失敗時に `docker rm -f` で停止・削除します。
    - Linux 上の `docker:kitesurf` は、コンテナ内からホスト上のローカルサーバー（`127.0.0.1`）にも到達できるよう、`--network host -e KITESURF_HOST=127.0.0.1 -e KITESURF_PORT=<port>` で `127.0.0.1` のみにバインドして起動します（`WEBHAND_KITESURF_DOCKER_ARGS` で `--network` / `--net` を明示指定した場合を除く）。
 2. **外部コンテナ接続モード**: 環境変数 `WEBHAND_*_URL`（汎用 `docker` は `WEBHAND_CDP_URL` も可）に `http://`・`https://`・`ws://`・`wss://` の CDP URL を指定すると、`docker run` / `docker rm -f` を行わず起動済みコンテナへ直接接続します。
 
@@ -71,7 +71,7 @@ CDP 接続終了時にページが消えるため、`src/ipc/daemon.ts` が所�
 
 | エンジン | 起動済み接続 URL | イメージ上書き | 追加 `docker run` 引数 | その他 |
 | --- | --- | --- | --- | --- |
-| `docker:cloakbrowser` | `WEBHAND_CLOAKBROWSER_URL` | `WEBHAND_CLOAKBROWSER_IMAGE` | `WEBHAND_CLOAKBROWSER_ARGS` | `CLOAKBROWSER_LICENSE_KEY`（設定時自動引き継ぎ） |
+| `docker:cloakbrowser` | `WEBHAND_CLOAKBROWSER_URL` | `WEBHAND_CLOAKBROWSER_IMAGE` | `WEBHAND_CLOAKBROWSER_ARGS` | `CLOAKBROWSER_LICENSE_KEY`（設定時自動引き継ぎ）、`WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS`（既定 `300000`） |
 | `docker:kitesurf` | `WEBHAND_KITESURF_DOCKER_URL` | `WEBHAND_KITESURF_DOCKER_IMAGE` | `WEBHAND_KITESURF_DOCKER_ARGS` | — |
 | `docker` | `WEBHAND_DOCKER_URL` / `WEBHAND_CDP_URL` | `WEBHAND_DOCKER_IMAGE`（管理モード時必須） | `WEBHAND_DOCKER_ARGS` | `WEBHAND_DOCKER_PORT`（既定 `9222`）, `WEBHAND_DOCKER_CMD`, `WEBHAND_DOCKER_CDP_PATH` |
 
@@ -79,21 +79,21 @@ CDP 接続終了時にページが消えるため、`src/ipc/daemon.ts` が所�
 
 ```bash
 # 管理モード（webhand がコンテナの起動・停止を自動管理）
-webhand start --engine docker:kitesurf --goal "Example Domain を確認する" --url https://example.com
-webhand start --engine docker:cloakbrowser --goal "Example Domain を確認する" --url https://example.com
+webhand do --engine docker:kitesurf --goal "Example Domain を確認する" --url https://example.com --close
+webhand do --engine docker:cloakbrowser --goal "Example Domain を確認する" --url https://example.com --close
 
 # 汎用 Docker イメージを指定して起動
 WEBHAND_DOCKER_IMAGE=myorg/cdp-browser:latest WEBHAND_DOCKER_PORT=9222 \
-  webhand start --engine docker --goal "Example Domain を確認する" --url https://example.com
+  webhand do --engine docker --goal "Example Domain を確認する" --url https://example.com --close
 
-# 起動済みコンテナへ接続（finish してもコンテナは停止しません）
+# 起動済みコンテナへ接続（session close / --close してもコンテナは停止しません）
 docker run --rm -d -p 127.0.0.1:8787:8787 ghcr.io/cloudflare/kitesurf
 WEBHAND_KITESURF_DOCKER_URL=ws://127.0.0.1:8787/devtools/browser \
-  webhand start --engine docker:kitesurf --goal "Example Domain を確認する" --url https://example.com
+  webhand do --engine docker:kitesurf --goal "Example Domain を確認する" --url https://example.com --close
 ```
 
 ### 制約
 
-- ウィンドウ表示および保存プロファイルは非対応です（`--headed`、`[person]` ステップ、`record`、`profile:NAME` は拒否されます）。`--auth` は使用できます。
-- `--file`、`--download-dir`、`--har`、`--explore` は拒否されます。
-- `allowed_domains` を持つサービスは拒否されます。
+- ウィンドウ表示および保存プロファイルは非対応です（`--headed`、`[person]` ステップ、`playbook record`、`--profile NAME` は拒否されます）。`--auth` は使用できます。
+- `--file`、`--download-dir`、`--har`、`--mode explore` は拒否されます。
+- `allow_domains` や `domains` を持つ Playbook は拒否されます。
