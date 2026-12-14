@@ -198,6 +198,8 @@ export interface Policy {
   verifyClaims?(page: Page, plan: Plan, claims: string[]): Promise<Map<string, ClaimVerdict>>;
   /** Non-destructive tactical recovery choice when an attempt is about to stop as STUCK. */
   recover?(page: Page, plan: Plan, history: HistoryEntry[]): Promise<{ strategy: string; confidence: number }>;
+  /** The control that declines what the page asks for, asked before an ESCALATE reaches the host. */
+  decline?(page: Page, plan: Plan, controls: { key: string; label: string }[]): Promise<{ key: string; noul: number }>;
   /** Parallel selection of text blocks relevant to a read-only query. */
   selectBlocks?(page: Page, plan: Plan, query: string, blocks: { key: string; text: string }[]): Promise<Set<string>>;
   /** Parallel noul (0..1) scoring of independent items against a shared state. */

@@ -1,0 +1,57 @@
+/** The way out taken before an ESCALATE reaches the host. No model or Chrome. */
+
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import { type Actor, runAgent } from "../src/agent/index.ts";
+import { Recorder } from "../src/core/metrics.ts";
+import { Decision, type ModelCall, type Page } from "../src/core/types.ts";
+import { buildDecline, parseDecline } from "../src/policies/tasks/decline.ts";
+import { tmpPath } from "./helpers.ts";
+
+const GO = { id: "g", kind: "click", label: "Continue", node: 1 };
+const LATER = { id: "l", kind: "click", label: "Not now", node: 2 };
+
+async function run(noul: number) {
+  const acts: string[] = [];
+  const page = (): Page => ({ url: "u", title: "t", text: "x", actions: [GO, LATER], marker: acts.length });
+  const browser: Actor = {
+    observe: async () => page(),
+    fresh: async () => true,
+    act: async (action: Page) => {
+      acts.push(action.label);
+    },
+  };
+  const policy = {
+    name: "jev",
+    calls: [] as ModelCall[],
+    config: () => ({}),
+    choose: async () => new Decision("ESCALATE"),
+    decline: async () => ({ key: "2", noul }),
+  };
+  const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
+  const result = await runAgent(browser, policy, { goal: "g", steps: [], values: [] }, recorder);
+  recorder.close();
+  return { result, acts };
+}
+
+test("a clear way out is pressed, at most twice, before the host is asked", async () => {
+  const { result, acts } = await run(0.9);
+  expect(acts).toEqual(["Not now", "Not now"]);
+  expect(result.outcome).toBe("ESCALATE");
+});
+
+test("without a clear way out the host is asked at once", async () => {
+  const { result, acts } = await run(0.4);
+  expect(acts).toEqual([]);
+  expect(result.outcome).toBe("ESCALATE");
+});
+
+test("the question lists the controls, and its answers name one of them", () => {
+  const controls = [{ key: "1", label: "Not now" }];
+  expect(Object.keys(buildDecline(controls))).toEqual(["decline", "exists"]);
+  const answers = {
+    decline: { choice: "1", confidence: 1, probabilities: { "1": 1 } },
+    exists: { noul: 0.8, confidence: 1 },
+  };
+  expect(parseDecline(answers, controls)).toEqual({ key: "1", noul: 0.8 });
+});
