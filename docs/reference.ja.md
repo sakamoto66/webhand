@@ -10,8 +10,8 @@ webhand はユーザー単位（`~/.webhand/`）とプロジェクト単位（`.
 
 | スコープ | パス | 内容 |
 | --- | --- | --- |
-| ユーザー | `~/.webhand/`（`WEBHAND_HOME` で変更可能） | `playbooks/<id>.toml`（個人用 Playbook）、`playbooks-state/<id>.json`（`0600`、回帰チェック履歴）、`memory/<host>.json`（サイト記憶。旧 `knowledge/` を自動移行）、`runs/`（JSONL 実行／録画ログと任意スクリーンショット）、`state/`（実行中セッション状態、保存 Chrome プロファイル、`auth/` 保存ログイン） |
-| プロジェクト | 作業ディレクトリの `.webhand/playbooks/` | `<id>.toml`（Git でチーム共有する Playbook。同一 `id` ではプロジェクト側が優先） |
+| ユーザー | `~/.webhand/`（`WEBHAND_HOME` で変更可能） | `playbooks/<id>.toml`・`playbooks/<site>/_site.toml`（個人用 Playbook とサイトプロファイル）、`playbooks-state/<id>.json`（`0600`、回帰チェック履歴）、`memory/<host>.json`（サイト記憶。旧 `knowledge/` を自動移行）、`runs/`（JSONL 実行／録画ログと任意スクリーンショット）、`state/`（実行中セッション状態、保存 Chrome プロファイル、`auth/` 保存ログイン） |
+| プロジェクト | 作業ディレクトリから上に辿った最寄りの `.webhand/playbooks/` | `<id>.toml`・`<site>/_site.toml`（Git でチーム共有。同一 `id` ではプロジェクト側が優先） |
 
 - ログイン状態・保存プロファイル・サイト記憶・回帰履歴・実行ログはユーザー側（`~/.webhand/`）にだけ置き、プロジェクトには入りません。
 - Jev の API キーはファイルに保存せず、環境変数 `TYPESAFE_API_KEY` からのみ読み込みます。
@@ -116,14 +116,14 @@ networkingMode=mirrored
 - `--profile`、`--headed`、`[person]`、`playbook record`、`--file`、`--download-dir`、`--har`、`--mode explore` は不可（`--auth` は可）。
 - `file:` URL 不可（HTTP 配信が必要）、単一タブのみ（`target="_blank"` / `window.open` は `window_ignored` を記録）。
 - 疑似レイアウト＆プレースホルダー画像のため、Vision フォールバック・`read visual`・`visual:` 検証は利用不可／判定不能になります。
-- `allow_domains` / Playbook `domains` はドキュメント遷移とリダイレクトで強制されます。
+- `allow_domains` / Playbook `allowed_domains` はドキュメント遷移とリダイレクトで強制されます。
 
 ## Obscura
 
 `--engine obscura` は [Obscura](https://github.com/h4ckf0r0day/obscura)（Rust・V8）を `src/ipc/daemon.ts` 経由で動かします（`WEBHAND_OBSCURA` または `PATH`）。Lightpanda と異なり実際のレイアウトとスクリーンショットを持ちます。
 
 - ローカル／プライベートアドレスのテストページを開く場合のみ `WEBHAND_OBSCURA_ALLOW_PRIVATE=1` を設定します（既定の SSRF ガードがループバック等を拒否するため）。
-- ウィンドウ／プロファイル／ファイル系の制約は Lightpanda と同様で、さらに `allow_domains` / Playbook `domains` もリダイレクト事前遮断不可のため拒否されます。
+- ウィンドウ／プロファイル／ファイル系の制約は Lightpanda と同様で、さらに `allow_domains` / Playbook `allowed_domains` もリダイレクト事前遮断不可のため拒否されます。
 - 互換シム（`src/browser/scripts/compat.ts`）で `select.selectedOptions`・`isContentEditable`・名前付きフォーム要素等を補います。`window.open` は `window_ignored`、`target="_blank"` は同一タブ遷移になります。
 
 ## Browser Run
@@ -133,7 +133,7 @@ networkingMode=mirrored
 - **開いたページと `--auth` のログイン情報は Cloudflare に送信されます。** 実行前にユーザーへ伝えてください。
 - `cloudflare:chrome`: ヘッドレス Chromium（`keep_alive=1200000`、無操作上限 20 分）。
 - `cloudflare:kitesurf`: ステートレス非 Chromium（ベータ版、無操作上限 60 秒、`keep_alive` 不可）。
-- どちらも `--profile`、`--headed`、`[person]`、`playbook record`、`--file`、`--download-dir`、`--har`、`--mode explore`、`allow_domains` / Playbook `domains` を拒否します。
+- どちらも `--profile`、`--headed`、`[person]`、`playbook record`、`--file`、`--download-dir`、`--har`、`--mode explore`、`allow_domains` / Playbook `allowed_domains` を拒否します。
 
 ## Docker コンテナ型エンジン（`docker:cloakbrowser`・`docker:kitesurf`・`docker`）
 
@@ -141,7 +141,7 @@ networkingMode=mirrored
 
 ## 許可ドメイン
 
-Playbook の `domains` と `do --allow-domain HOST`（`allow_domains`）はドキュメント遷移の宛先ホストを制限します。指定ホストとそのサブドメイン（ポート指定時はポートも一致）が許可され、範囲外は開始 URL・`--note` / `--url` 遷移・リダイレクト（SSO / IdP 含むためログイン経由先もすべて列挙）で拒否されます。通常モードで検査するのは `Document` リクエストのみで、スクリプトや画像・fetch/XHR は通ります。
+Playbook / サイトプロファイルの `allowed_domains`（任意・明示指定時のみ）と `do --allow-domain HOST`（`allow_domains`）はドキュメント遷移の宛先ホストを制限します（通常の `domains` は自動マッチ専用で、遷移を遮断しません）。指定ホストとそのサブドメイン（ポート指定時はポートも一致）が許可され、範囲外は開始 URL・`--note` / `--url` 遷移・リダイレクト（SSO / IdP 含むためログイン経由先もすべて列挙）で拒否されます。通常モードで検査するのは `Document` リクエストのみで、スクリプトや画像・fetch/XHR は通ります。
 
 | エンジン | 遮断される範囲 |
 | --- | --- |
@@ -167,7 +167,7 @@ webhand は **7 つの MCP ツール**（`webhand mcp`）と 1 対 1 対応の *
 | `browser_act` | `webhand act ACTION [TARGET]` | 単発の DOM または `--visual` 操作（`navigate` / `click` / `fill` / `select` / `scroll` / `press` / `wait` / `upload` / `tab`、任意 `--resume`） |
 | `browser_verify` | `webhand verify` | 決定的 DOM 検証（`text:` / `no-text:` / `field:` / `checked:` / `count:` / `url:` / `title:`）、Jev Vision `visual:` 検証、Playbook 回帰差分 |
 | `browser_inspect` | `webhand inspect WHAT` | `tabs`（`--tab-action list\|switch\|new\|close`）、`console`、`network`、`findings`、`downloads` |
-| `browser_playbook` | `webhand playbook ACTION [TARGET]` | `list` / `get` / `save`（`--from-session`）/ `approve` / `record` / `memory`（`--clear`）、および CLI 専用 `run <id> [--input FILE]` |
+| `browser_playbook` | `webhand playbook ACTION [TARGET]` | `list` / `get` / `save`（`--from-session`・`--from-log`・`--kind site`）/ `approve` / `record`・`record_start`・`record_stop` / `migrate` / `memory`（`--clear`）、および CLI 専用 `run <id> [--input FILE]` |
 | `browser_session` | `webhand session ACTION [NAME]` | `close`（`--status done\|blocked\|budget\|error\|abandoned`）/ `list` / `profile_login\|profile_list\|profile_delete` / `auth_save\|auth_list\|auth_delete` |
 | *(診断)* | `webhand doctor` | 読み取り専用の環境診断（`--engine`・`--vision`・`--json`） |
 
@@ -181,7 +181,7 @@ webhand は **7 つの MCP ツール**（`webhand mcp`）と 1 対 1 対応の *
 - **`act <navigate|click|fill|select|scroll|press|wait|upload|tab> [TARGET]`**: `--id`, `--visual DESC`, `--text STR`, `--url URL`, `--direction down|up`, `--key NAME`, `--file PATH`, `--tab N`, `--resume`.
 - **`verify`**: `--id`, `--check SPEC`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--production`, `--read-whole`.
 - **`inspect <tabs|console|network|findings|downloads>`**: `--id`, `--tab-action list|switch|new|close`, `--tab N`, `--url URL`, `--filter STR`.
-- **`playbook <list|get|save|approve|record|memory|run> [TARGET]`**: `--id`, `--scope project|user`, `--from-session`, `--title`, `--url`, `--domain`, `--mode normal|read_only`, `--fact`, `--param`, `--step`, `--check`, `--input FILE.csv|FILE.json`, `--allow-draft`, `--profile`, `--auth`, `--headed`, `--engine`, `--chrome`, `--clear`.
+- **`playbook <list|get|save|approve|record|record_start|record_stop|migrate|memory|run> [TARGET]`**: `--id`, `--kind playbook|site`, `--scope project|user`, `--from-session`, `--from-log PATH`, `--title`, `--description`, `--url`, `--domain`, `--allow-domain`, `--mode normal|read_only`, `--viewport`, `--focus`, `--skip`, `--fact`, `--param`, `--step`, `--check`, `--page URL=PURPOSE`, `--login-required`, `--login-url`, `--input FILE.csv|FILE.json`, `--allow-draft`, `--save`, `--max-minutes N`, `--dry-run`, `--keep-approved`, `--profile`, `--auth`, `--headed`, `--engine`, `--chrome`, `--clear`.
 - **`session <close|list|profile_login|profile_list|profile_delete|auth_save|auth_list|auth_delete> [NAME]`**: `--id`, `--status done|blocked|budget|error|abandoned`, `--reason`, `--url`, `--chrome`.
 
 ### 終了コード
@@ -230,18 +230,39 @@ webhand は自動学習した操作経験を `~/.webhand/memory/<host>.json`（`
 - **レッスン（`lessons`）**: `do --note` から記録される非 PII の短い教訓（140 文字以内、1 ページ `15` 件まで）。Jev にのみ注入されます。
 - **視覚ランドマーク（`landmarks`）**: Vision フォールバックまたは `act --visual` 成功時に記録される正規化矩形（1 ページ `15` 件まで）。
 
-### Playbook
+### Playbook とサイトプロファイル（`_site.toml`）
 
-Playbook は `.webhand/playbooks/<id>.toml`（プロジェクト共有）または `~/.webhand/playbooks/<id>.toml`（個人用）に置きます。スターター例は [`examples/playbooks/`](../examples/playbooks/) にあります。
+Playbook（`<id>.toml`）と任意のサイトプロファイル（`<site>/_site.toml`）は、最寄りの `<project>/.webhand/playbooks/` または `~/.webhand/playbooks/` に置きます。スターター例は [`examples/playbooks/`](../examples/playbooks/) にあります。
+
+```toml
+# <site>/_site.toml（任意のサイト共通プロファイル）
+site = "hotel-planisphere"
+title = "Hotel Planisphere"
+status = "draft" # "draft" | "approved"
+domains = ["hotel-example-site.takeyaqa.dev"]
+base_url = "https://hotel-example-site.takeyaqa.dev/ja/"
+facts = ["Check-in date takes YYYY/MM/DD"]
+
+[login]
+required = false
+url = "https://hotel-example-site.takeyaqa.dev/ja/login.html"
+
+[[pages]]
+url = "https://hotel-example-site.takeyaqa.dev/ja/plans.html"
+purpose = "Plan list"
+```
 
 ```toml
 id = "hotel-planisphere/reserve"
 title = "Reserve a room on Hotel Planisphere"
 status = "draft" # "draft" | "approved"
 domains = ["hotel-example-site.takeyaqa.dev"]
+# allowed_domains = ["hotel-example-site.takeyaqa.dev"] # 任意の厳格な遷移境界
 start_url = "https://hotel-example-site.takeyaqa.dev/ja/plans.html"
 mode = "normal" # "normal" | "read_only"
 # viewport = "1280x720" # 任意: Playbook 単位のビューポート指定
+# focus = ["main"]
+# skip = ["header"]
 facts = [
   "Check-in date takes YYYY/MM/DD",
 ]
@@ -258,9 +279,9 @@ checkin = "Check-in date (YYYY/MM/DD)"
 nights = "Number of nights"
 ```
 
-- **自動マッチ**: `--playbook` 未指定で `do` を始めると、`domains` が開始 URL のホストと一致する `approved` Playbook から `domainFacts` / `allowedDomains` を自動適用し、1 件のみまたはタイトル／手順が `goal` と一致する場合に手順も自動選択します。`draft` は `--allow-draft` なしでは自動適用・実行されません。
-- **保存と録画**: `playbook save <id> --from-session` は実行済み履歴から入力値を `{param}` プレースホルダーへ置換しクエリ値を落とした `draft` を生成します。`playbook record <id> --url URL` は `--headed` Chrome で人の実演を録画します（password・OTP・カード欄は `<redacted>` 化、URL クエリ値はマスク、録画ログは `~/.webhand/runs/` に保存され信頼しないデータとして扱われます）。
-- **承認**: `playbook approve <id>` はユーザー確認後に `status` を `draft` から `approved` へ変更します。
+- **自動マッチ**: `--playbook` 未指定で `do` を始めると、開始 URL のホスト名または解決済みローカル `file://` パスに一致する `approved` サイトプロファイル／Playbook から `domainFacts`・任意の `allowed_domains`・`viewport` が適用されます。手順 Playbook の自動選択は、必須の `{param}` プレースホルダーが揃っている（または不要な）候補のうち、1 件のみかタイトル／手順が `goal` と一致する場合にだけ行われます。`draft` は `--allow-draft` なしでは自動適用・実行されません。相対パスの `start_url` は `.webhand/` の親ディレクトリ（または `$WEBHAND_HOME`）基準で解決されます。
+- **保存・ログ蒸留・録画**: `playbook save <id> --from-session` は実行中セッションから、`--from-log PATH` は録画ログまたは終了済み実行 JSONL ログから値マスク済み `draft` を生成します（`<redacted>`・`unsupported` は `[person]` 化、クエリ値除去）。`playbook record`（CLI、任意 `--save`）と `record_start` / `record_stop`（MCP 常駐モード、非ブロッキング）は `--headed` Chrome で人の実演を録画します。
+- **承認と移行**: `playbook approve <id>` はユーザー確認後に Playbook またはサイトプロファイル（`--kind site`）を `draft` から `approved` へ変更します。`playbook migrate` は旧 0.x `services/` を `playbooks/` へ変換します。
 - **バッチ実行**: `webhand playbook run <id> --input rows.csv`（または `.json`）は RFC-4180 CSV 行または JSON オブジェクト配列を先頭から順に対象セッション独立・`close: true` で実行します。
 - **回帰検証**: `verify --playbook <id>` は全 `checks`（DOM および `visual:`）を検証し、TOML の `digest` と `~/.webhand/playbooks-state/<id>.json` を突き合わせて `PASS`・`NEW FAIL`・`STILL FAILING`・`RECOVERED`・`INCONCLUSIVE`・`CHANGED` を返します。
 

@@ -12,7 +12,7 @@ import { shellProbe } from "../engines/headless-shell.ts";
 import { which } from "../engines/process.ts";
 import * as auth from "../storage/auth.ts";
 import { SiteMemory } from "../storage/memory.ts";
-import { listPlaybooks } from "../storage/playbook.ts";
+import { detectLegacyServices, listPlaybooks, listSites } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
 import { deps, FAILED, OK, print } from "./context.ts";
 import { chromeEngineOption } from "./options.ts";
@@ -173,6 +173,7 @@ function checkHeadlessShell(): DoctorCheck {
 
 function checkWorkspace(resolvedChrome: string | null): DoctorCheck {
   const playbooks = listPlaybooks();
+  const sites = listSites();
   const approved = playbooks.filter((p) => p.status === "approved").length;
   const draft = playbooks.length - approved;
   const memoryHosts = new SiteMemory().hosts().length;
@@ -188,6 +189,7 @@ function checkWorkspace(resolvedChrome: string | null): DoctorCheck {
   const sessions = session.active().length;
   const detail = [
     `${playbooks.length} playbook(s) (${approved} approved, ${draft} draft)`,
+    `${sites.length} site(s)`,
     `${memoryHosts} remembered site(s)`,
     `${profiles} saved profile(s)`,
     `${logins} saved login(s)`,
@@ -230,6 +232,16 @@ async function runDoctor(engine = "chrome", vision = false): Promise<DoctorRepor
     checkApiKey(),
     checkWorkspace(chrome.resolved),
   ];
+  const legacy = detectLegacyServices();
+  if (legacy.length) {
+    const summary = legacy.map((l) => `${l.scope} (${l.services.join(", ")})`).join("; ");
+    checks.push({
+      name: "legacy_services",
+      status: "WARN",
+      detail: `0.x services/ found at ${summary} — ignored in 1.0`,
+      fix: "Run `webhand playbook migrate` to convert 0.x services/ into playbooks/.",
+    });
+  }
   if (vision) checks.push(await checkVision());
   return {
     version: packageVersion(),

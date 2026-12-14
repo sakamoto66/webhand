@@ -65,13 +65,13 @@ src/                 the CLI (shipped as dist/ after `npm run build`)
   extract/           deterministic DOM extractors (`table`, `list`, `link`, `fields`, `text`) and formatters (`table`, `json`, `csv`, `markdown`)
   har/               detached CDP HAR 1.2 recorder for sessions (`--har`)
   ipc/               daemon + unix-socket remote driver for stateless engines (Lightpanda, Obscura)
-  mcp/               stdio MCP server (`server.ts`), 7 tool schemas (`schemas.ts`), dispatch & instructions (`tools.ts`), compact formatting (`format.ts`)
+  mcp/               stdio MCP server (`server.ts`), 7 tool schemas (`schemas.ts`), on-demand prompts (`prompts.ts`), dispatch & instructions (`tools.ts`), compact formatting (`format.ts`)
   policies/          action space, model state (`base.ts`), Jev client (`jev*.ts`), questions and answer parsing per task (`tasks/`, including `vision.ts`), scripted test double
   scans/             whole-list scans (`--compare`, `--collect`, `--more`) and drill-down (`drilldown.ts`, parts in `drilldown/`)
   service/           shared core verbs (`do.ts`, `do-session.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`) called by both MCP and CLI
-  storage/           TOML playbooks (`playbook.ts`, helpers in `playbook/`), saved logins (`auth.ts`), site memory (`memory.ts`, sanitizers in `memory-shape.ts`), session state (`session.ts`, paths in `session-paths.ts`, type in `state.ts`)
+  storage/           TOML playbooks & site profiles (`playbook.ts`, helpers in `playbook/`: `format.ts`, `distill.ts`, `migrate.ts`, `batch.ts`), saved logins (`auth.ts`), site memory (`memory.ts`, sanitizers in `memory-shape.ts`), session state (`session.ts`, paths in `session-paths.ts`, type in `state.ts`)
 assets/              page scripts injected into Chrome (`snapshot/`, `extract.js`, `recorder.js`)
-skills/              published fallback Agent Skill (`webhand`)
+skills/              published Agent Skills (`webhand`, `webhand-teach`)
 examples/playbooks/  copy-and-adapt starter `draft` playbooks
 hooks.json           Antigravity native plugin PreToolUse hook (`--allow-control` / `allow_controls` confirmation)
 hooks/               Claude Code `hooks.json` and shared `ask-allow-control.mjs` script
@@ -137,7 +137,7 @@ These come from [AGENTS.md](AGENTS.md). Changes that weaken them are rejected.
 - **A CLI command or option**: define its `CommandDef` under `src/commands/` and register it in `src/commands/index.ts`, cover it with unit tests under `tests/` (or browser tests under `tests/browser/` when real Chrome is required), and update `docs/reference.md`, `docs/reference.ja.md`, `docs/usage.md`, `docs/usage.ja.md`, and any relevant skill under `skills/`.
 - **A research task**: add `tasks/<name>.ts` exporting `GOAL`, `startUrl(root)`, async `verify(browser)` returning `{ success, evidence }`, and `SCRIPT` (for `npm run smoke`). Keep fixtures local under `tasks/fixtures/`. Tasks run through Node's type stripping (Node 22.18+). Run a task with `/webhand-research NAME` (`.agents/skills/webhand-research`, symlinked from `.claude/skills/webhand-research`). The host of a batch run is given a plain `/webhand` request with the task's GOAL and start URL, so what is measured is the `webhand` skill itself. Neither `tasks/` nor `research/` is shipped to npm.
 - **Running research**: batches (`npm run batch`), the dashboard (`npm run progress`), the latest OK and NG (`npm run batches`), and watching runs are documented in [Research tools](docs/research-tools.md).
-- **A project runbook**: put it in `.webhand/services/<service>/runbooks/` (or a starter template under `examples/services/`). Start as `status = "draft"`; only the user approves it.
+- **A project playbook or site profile**: put it in `.webhand/playbooks/` (`<site>/_site.toml` or `<site>/<name>.toml`, or adapt a starter template under `examples/playbooks/`). Start as `status = "draft"`; only the user approves it.
 - **A policy (arm)**: implement `Policy` from `src/core/types.ts` and reuse `actionSpace`, `modelState`, and `resolve` from `src/policies/base.ts`, so every arm sees the same action space and state.
 
 ## Checks
@@ -177,7 +177,7 @@ When CI skips tests (the `test` job of `check.yml`):
 
 ### Golden output
 
-`tests/golden/cases.json` holds the reference output, compared character for character by `tests/golden.test.ts`: `render`, `report`, `describePlan`, Jev's state and questions, and repository runbook listings. This is what the agent and Jev read, so it is part of the experiment.
+`tests/golden/cases.json` holds the reference output, compared character for character by `tests/golden.test.ts`: `render`, `describePlan`, Jev's state and questions, and list scan output. This is what the agent and Jev read, so it is part of the experiment.
 
 - Use `quote`, `show`, and `toJson` from `src/core/format.ts` for anything printed for the agent or sent to Jev, not template defaults. `toJson` preserves `Map` insertion order.
 - If you change golden output on purpose, treat it as an experimental variable: regenerate with `npm run test:golden:update`, review the diff of `cases.json`, and record why in the commit message. `tests/golden/pages.json` is recorded input and stays as is.

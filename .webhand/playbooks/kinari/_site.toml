@@ -1,8 +1,9 @@
 # The local shop fixture (research/sites/kinari_shop.html). No network, no orders.
-service = "kinari"
+site = "kinari"
+title = "Kinari shop"
 description = "A local shop: search for an item from the home page and add it to the cart."
+status = "approved"
 base_url = "research/sites/kinari_shop.html"
-sources = ["code:research/sites/kinari_shop.html"]
 
 facts = [
   "The home page shows a few featured items; Find, next to Search the shop, finds any item by its name.",

@@ -70,6 +70,18 @@ test("MCP server exposes exactly 7 compact browser_* tools and concise instructi
     expect(err.isError).toBe(true);
     expect((err.content as { text: string }[])[0].text).toContain("Playbook not found");
 
+    // Verify on-demand MCP prompt `teach_playbook`
+    const prompts = await client.listPrompts();
+    expect(prompts.prompts.map((p) => p.name)).toContain("teach_playbook");
+    const teachPrompt = await client.getPrompt({
+      name: "teach_playbook",
+      arguments: { source: "record", id: "demo/flow" },
+    });
+    expect(teachPrompt.messages[0]?.content).toMatchObject({
+      type: "text",
+      text: expect.stringContaining("record_start"),
+    });
+
     // Exercise dispatch error paths for remaining MCP tools (no active session / unknown tool)
     for (const [name, args] of [
       ["browser_do", { goal: "Missing url" }],

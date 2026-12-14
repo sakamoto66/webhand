@@ -59,4 +59,11 @@ test("skills/webhand/SKILL.md is compact (< 4KB) and documents MCP tools", () =>
   ]) {
     expect(skill).toContain(tool);
   }
+
+  const teachPath = "skills/webhand-teach/SKILL.md";
+  expect(statSync(teachPath).size).toBeLessThan(4096);
+  const teachSkill = readFileSync(teachPath, "utf8");
+  for (const term of ["browser_playbook", "record_start", "record_stop", "from_log"]) {
+    expect(teachSkill).toContain(term);
+  }
 });

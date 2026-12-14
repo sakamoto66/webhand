@@ -65,13 +65,13 @@ src/                 CLI 本体（`npm run build` で dist/ として配布）
   extract/           決定的な DOM 抽出器（`table`, `list`, `link`, `fields`, `text`）と出力形式（`table`, `json`, `csv`, `markdown`）
   har/               セッション単位の常駐 CDP HAR 1.2 記録（`--har`）
   ipc/               ステートレスエンジン（Lightpanda・Obscura）向けの常駐デーモン＋Unix ソケット
-  mcp/               stdio MCP サーバー（`server.ts`）、7 ツールのスキーマ（`schemas.ts`）、ディスパッチ・instructions（`tools.ts`）、出力整形（`format.ts`）
+  mcp/               stdio MCP サーバー（`server.ts`）、7 ツールのスキーマ（`schemas.ts`）、オンデマンドプロンプト（`prompts.ts`）、ディスパッチ・instructions（`tools.ts`）、出力整形（`format.ts`）
   policies/          行動空間・モデル state（`base.ts`）、Jev クライアント（`jev*.ts`）、用途ごとの質問と回答の読み取り（`tasks/`、`vision.ts` 含む）、テスト用ダブル
   scans/             一覧全体のスキャン（`--compare`, `--collect`, `--more`）、ドリルダウン（`drilldown.ts`、部品は `drilldown/`）
   service/           MCP・CLI 共通のコア処理（`do.ts`, `do-session.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`）
-  storage/           TOML Playbook（`playbook.ts`、部品は `playbook/`）、保存ログイン（`auth.ts`）、サイト記憶（`memory.ts`、正規化は `memory-shape.ts`）、セッション状態（`session.ts`、パスは `session-paths.ts`、型は `state.ts`）
+  storage/           TOML Playbook とサイトプロファイル（`playbook.ts`、部品は `playbook/`: `format.ts`, `distill.ts`, `migrate.ts`, `batch.ts`）、保存ログイン（`auth.ts`）、サイト記憶（`memory.ts`、正規化は `memory-shape.ts`）、セッション状態（`session.ts`, パスは `session-paths.ts`, 型は `state.ts`）
 assets/              Chrome に注入するスクリプト（`snapshot/`, `extract.js`, `recorder.js`）
-skills/              配布フォールバック用スキル（`webhand`）
+skills/              配布スキル（`webhand`, `webhand-teach`）
 examples/playbooks/  コピーしてすぐ使えるスターター `draft` Playbook
 hooks.json           Antigravity ネイティブプラグインの PreToolUse フック（`--allow-control` / `allow_controls` 確認）
 hooks/               Claude Code の `hooks.json` と共通スクリプト `ask-allow-control.mjs`
@@ -136,7 +136,7 @@ docs/                案内図（`README.md`）、ユーザー文書（`usage*.m
 - **CLI コマンド・オプション**: `src/commands/` に `CommandDef` を定義して `src/commands/index.ts` に登録し、`tests/`（実 Chrome が必要な場合は `tests/browser/`）にテストを追加したうえで、`docs/reference.md`・`docs/reference.ja.md`・`docs/usage.md`・`docs/usage.ja.md` と対応する `skills/` を更新します。
 - **研究タスク**: `tasks/<name>.ts` を作り、`GOAL`・`startUrl(root)`・`{ success, evidence }` を返す `verify(browser)`・`SCRIPT`（`npm run smoke` 用）を export します。フィクスチャは `tasks/fixtures/` へ置き、Node 22.18+ の型ストリッピングで動く構文のみ使います。実行は `/webhand-research NAME`（`.agents/skills/webhand-research`、`.claude/skills/` へシンボリックリンク）。バッチのホストには、タスクの GOAL と開始 URL を書いた普通の `/webhand` の依頼を渡すので、測るのは `webhand` スキルそのものです。`tasks/` と `research/` は npm 配布物に含めません。
 - **研究の実行**: タスクの一括実行（`npm run batch`）、進捗の表示（`npm run progress`）、直近の batch の OK/NG（`npm run batches`）は研究を動かす人向けです。使い方は [研究ツール](docs/research-tools.ja.md) にあります。
-- **手順書**: `.webhand/services/<service>/runbooks/`（またはスターター例は `examples/services/`）に置きます。初期状態は `status = "draft"` とし、承認はユーザーのみが行います。
+- **プロジェクトの Playbook・サイトプロファイル**: `.webhand/playbooks/`（`<site>/_site.toml` または `<site>/<name>.toml`。スターター例は `examples/playbooks/`）に置きます。初期状態は `status = "draft"` とし、承認はユーザーのみが行います。
 - **ポリシー（実験アーム）**: `src/core/types.ts` の `Policy` を実装し、`src/policies/base.ts` の `actionSpace`・`modelState`・`resolve` を再利用して全アームが同じ行動空間と state を見るようにします。
 
 ## チェック
@@ -177,7 +177,7 @@ CI がテストを省くとき（`check.yml` の `test` ジョブ）：
 
 ### golden 出力
 
-`tests/golden/cases.json` は基準出力を保持し、`tests/golden.test.ts` が文字単位で比較します（`render`・`report`・`describePlan`・Jev の state と質問・リポジトリ内手順書一覧など）。エージェントや Jev が読む文字列は実験の変数の一部です。
+`tests/golden/cases.json` は基準出力を保持し、`tests/golden.test.ts` が文字単位で比較します（`render`・`describePlan`・Jev の state と質問・一覧スキャン出力など）。エージェントや Jev が読む文字列は実験の変数の一部です。
 
 - エージェント表示や Jev 送信に使う値はテンプレート文字列の既定変換に頼らず、`src/core/format.ts` の `quote`・`show`・`toJson` を使ってください（`toJson` は `Map` の順序を保ちます）。
 - 意図的に変更する場合は実験の変数として扱い、`npm run test:golden:update` で更新し、`cases.json` の差分を確認して理由をコミットメッセージに残してください。`tests/golden/pages.json` は固定入力です。

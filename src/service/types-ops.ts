@@ -1,7 +1,17 @@
 /** Typed contracts for verify, inspect, playbook, and session service operations. */
 
 import type { ConsoleEntry, NetworkEntry } from "../browser/index.ts";
-import type { Playbook, PlaybookMode, PlaybookScope } from "../storage/playbook.ts";
+import type {
+  DistillSummary,
+  LegacyServicesLocation,
+  MigrateResult,
+  Playbook,
+  PlaybookMode,
+  PlaybookScope,
+  SiteLogin,
+  SitePage,
+  SiteProfile,
+} from "../storage/playbook.ts";
 
 export interface VerifyInput {
   session?: string;
@@ -53,27 +63,51 @@ export interface InspectResult {
   exit_code?: number;
 }
 
-export type PlaybookAction = "list" | "get" | "save" | "approve" | "record" | "memory";
+export type PlaybookAction =
+  | "list"
+  | "get"
+  | "save"
+  | "approve"
+  | "record"
+  | "record_start"
+  | "record_stop"
+  | "migrate"
+  | "memory";
 
 export interface PlaybookInput {
   action: PlaybookAction;
   id?: string;
+  kind?: "playbook" | "site";
   session?: string;
   scope?: PlaybookScope;
   /** save options */
   from_session?: boolean;
+  from_log?: string;
   title?: string;
+  description?: string;
   start_url?: string;
+  base_url?: string;
   domains?: string[];
+  allowed_domains?: string[];
   mode?: PlaybookMode;
+  viewport?: string;
+  focus?: string[];
+  skip?: string[];
   facts?: string[];
   params?: Record<string, string>;
   steps?: string[];
   checks?: string[];
-  /** record options */
+  pages?: SitePage[];
+  login?: SiteLogin;
+  /** record / record_start / record_stop options */
   url?: string;
   profile?: string;
   chrome?: string;
+  save?: boolean;
+  max_minutes?: number;
+  /** migrate options */
+  dry_run?: boolean;
+  keep_approved?: boolean;
   /** memory options */
   host?: string;
   clear?: boolean;
@@ -81,17 +115,32 @@ export interface PlaybookInput {
 
 export interface PlaybookResult {
   action: PlaybookAction;
+  sites?: Array<{
+    site: string;
+    title: string;
+    status: string;
+    base_url: string;
+    domains: string[];
+    allowed_domains?: string[];
+    login_required?: boolean;
+    playbooks: string[];
+    scope: string;
+  }>;
   playbooks?: Array<{
     id: string;
     title: string;
     status: string;
     mode: string;
     domains: string[];
+    allowed_domains?: string[];
     params: string[];
     checks: number;
     scope: string;
   }>;
   playbook?: Playbook;
+  site?: SiteProfile;
+  site_playbooks?: string[];
+  legacy_services?: LegacyServicesLocation[];
   memory?: {
     hosts?: { host: string; pages: number; operations: number; worked: number }[];
     host?: string;
@@ -99,6 +148,9 @@ export interface PlaybookResult {
     removed?: number;
   };
   record_log?: string;
+  counts?: Record<string, number>;
+  distill_summary?: DistillSummary;
+  migrated?: MigrateResult;
   note?: string;
 }
 

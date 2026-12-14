@@ -1,7 +1,9 @@
 /** Fast unit tests exercising validation, error, and edge-case branches across `src/service/*` and `src/commands/*`. */
 
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Browser } from "../src/browser/index.ts";
 import { CHECK_INCONCLUSIVE, CliExit, deps, OK, STALE, UNCERTAIN } from "../src/commands/context.ts";
 import { parseKv } from "../src/commands/kv.ts";
 import { Decision, MutationUncertain, StalePage } from "../src/core/types.ts";
@@ -10,13 +12,14 @@ import { JevPolicy } from "../src/policies/jev.ts";
 import { textBlocks } from "../src/scans/text-blocks.ts";
 import { executeAct } from "../src/service/act.ts";
 import { executeDo } from "../src/service/do.ts";
+import { enablePersistentMode, stopAllActiveRecordings } from "../src/service/index.ts";
 import { executeInspect } from "../src/service/inspect.ts";
 import { executePlaybook } from "../src/service/playbook.ts";
 import { executeRead } from "../src/service/read.ts";
 import { compactElements, resolveEngine } from "../src/service/runtime.ts";
 import { executeSession } from "../src/service/session.ts";
 import { executeVerify } from "../src/service/verify.ts";
-import { savePlaybook } from "../src/storage/playbook.ts";
+import { savePlaybook, saveSite } from "../src/storage/playbook.ts";
 import * as session from "../src/storage/session.ts";
 import { cli, cliExit, tmpPath } from "./helpers.ts";
 
@@ -72,7 +75,9 @@ beforeEach(() => {
     }) as never;
 });
 
-afterEach(() => {
+afterEach(async () => {
+  enablePersistentMode(false);
+  await stopAllActiveRecordings();
   vi.restoreAllMocks();
 });
 
@@ -320,4 +325,286 @@ test("resolveEngine resolves auto, compactElements surfaces scroll areas, act sc
   const end = lines.find((l) => l.type === "run_end");
   expect(end?.verified).toBe(true);
   expect(end?.evidence).toEqual({ placed: "yes" });
+});
+
+test("executePlaybook handles site CRUD, from_log, migrate, and recording lifecycle (record_start/stop & record)", async () => {
+  const cwd = tmpPath();
+  mkdirSync(cwd, { recursive: true });
+  vi.spyOn(process, "cwd").mockReturnValue(cwd);
+
+  // Save & approve site profile via CLI + service
+  const cliSite = await cli(
+    "playbook",
+    "save",
+    "portal",
+    "--kind",
+    "site",
+    "--url",
+    "https://portal.test/",
+    "--description",
+    "Internal portal",
+    "--page",
+    "https://portal.test/home=Home page",
+    "--login-required",
+    "--login-url",
+    "https://portal.test/login",
+    "--fact",
+    "SSO redirects once",
+  );
+  expect(cliSite.code).toBe(OK);
+  const siteJson = JSON.parse(cliSite.out);
+  expect(siteJson.site.site).toBe("portal");
+  expect(siteJson.site.status).toBe("draft");
+  expect(siteJson.site.login).toEqual({ required: true, url: "https://portal.test/login" });
+
+  const gotSite = await executePlaybook({ action: "get", id: "portal" });
+  expect(gotSite.site?.site).toBe("portal");
+  const approvedSite = await executePlaybook({ action: "approve", id: "portal" });
+  expect(approvedSite.site?.status).toBe("approved");
+
+  // Local relative site URLs note
+  saveSite(
+    {
+      site: "localdoc",
+      title: "Local Doc",
+      description: "Local",
+      status: "draft",
+      base_url: "page.html",
+      domains: [],
+      pages: [{ url: "sub.html", purpose: "Sub" }],
+      facts: [],
+    },
+    "project",
+    cwd,
+  );
+  const localGot = await executePlaybook({ action: "get", id: "localdoc", kind: "site" });
+  expect(localGot.note).toContain("file://");
+  await expect(executePlaybook({ action: "get", id: "missing", kind: "site" })).rejects.toThrow(
+    "Site profile not found",
+  );
+
+  // Save from_log + conflict guard
+  const logFile = join(cwd, "sample-run.jsonl");
+  writeFileSync(
+    logFile,
+    [
+      JSON.stringify({ type: "run_start", goal: "Search portal", url: "https://portal.test/home" }),
+      JSON.stringify({
+        type: "step",
+        step: 1,
+        attempt: 1,
+        kind: "fill",
+        action: "Query",
+        url: "https://portal.test/home",
+      }),
+      JSON.stringify({ type: "step_result", step: 1, page_changed: true }),
+      JSON.stringify({ type: "run_end", status: "done", verified: true }),
+    ].join("\n"),
+  );
+  await expect(
+    executePlaybook({ action: "save", id: "portal/bad", from_session: true, from_log: logFile }),
+  ).rejects.toThrow("Cannot combine");
+
+  const fromLogRes = await executePlaybook({ action: "save", id: "portal/search", from_log: logFile });
+  expect(fromLogRes.playbook?.steps).toEqual(['Fill "Query" with {query}']);
+  expect(fromLogRes.distill_summary?.source).toBe("run");
+
+  const pbWithSite = await executePlaybook({ action: "get", id: "portal/search" });
+  expect(pbWithSite.site?.site).toBe("portal");
+
+  // Migrate (none -> present)
+  expect((await executePlaybook({ action: "migrate" })).note).toContain("No legacy");
+  const legacyDir = join(cwd, ".webhand", "services", "oldsvc");
+  mkdirSync(legacyDir, { recursive: true });
+  writeFileSync(join(legacyDir, "service.toml"), 'service = "oldsvc"\nbase_url = "https://old.test/"\n');
+  const listedWithLegacy = await executePlaybook({ action: "list" });
+  expect(listedWithLegacy.legacy_services).toHaveLength(1);
+  const migCli = await cli("playbook", "migrate", "--dry-run");
+  expect(migCli.code).toBe(OK);
+  expect(JSON.parse(migCli.out).migrated.created).toHaveLength(1);
+
+  // record_start / record_stop error paths
+  await expect(
+    executePlaybook({ action: "record_start", id: "portal/rec", url: "https://portal.test" }),
+  ).rejects.toThrow("persistent MCP mode");
+  await expect(executePlaybook({ action: "record_stop", id: "portal/rec" })).rejects.toThrow("No active recording");
+
+  // Persistent record_start -> record_stop & sync record --save with mocked Chrome/Browser
+  deps.startChrome = async () => ({ pid: 99999, port: 44444, engine: "chrome", headed: true }) as never;
+  vi.spyOn(session, "stopChrome").mockResolvedValue(undefined);
+  vi.spyOn(Browser, "open").mockImplementation((async () => {
+    let receive: ((src: unknown, ev: unknown) => void) | undefined;
+    return {
+      version: "Chrome/140",
+      browser: { isConnected: () => true },
+      context: {
+        exposeBinding: async (_name: string, fn: (src: unknown, ev: unknown) => void) => {
+          receive = fn;
+        },
+        addInitScript: async () => {},
+        on: () => {},
+        pages: () => [
+          {
+            waitForTimeout: async () => {
+              await new Promise((r) => setTimeout(r, 10));
+            },
+          },
+        ],
+      },
+      page: {
+        goto: async () => {
+          receive?.(null, { kind: "action", operation: "fill", label: "Search", value: "books", region: "main" });
+          receive?.(null, { kind: "action", operation: "click", label: "Go", region: "main" });
+        },
+      },
+      close: async () => {},
+    } as never;
+  }) as never);
+
+  enablePersistentMode(true);
+  const recStart = await executePlaybook({
+    action: "record_start",
+    id: "portal/recorded",
+    url: "https://portal.test/home",
+  });
+  expect(recStart.action).toBe("record_start");
+  expect(recStart.record_log).toBeTruthy();
+
+  await expect(
+    executePlaybook({ action: "record_start", id: "portal/recorded", url: "https://portal.test/home" }),
+  ).rejects.toThrow("already active");
+
+  const recStop = await executePlaybook({ action: "record_stop" });
+  expect(recStop.action).toBe("record_stop");
+  expect(recStop.playbook?.id).toBe("portal/recorded");
+  expect(recStop.playbook?.steps).toEqual(['Fill "Search" with {search}', 'Click "Go"']);
+
+  // Synchronous record --save with quick deadline
+  const syncRec = await executePlaybook({
+    action: "record",
+    id: "portal/syncrec",
+    url: "https://portal.test/home",
+    save: true,
+    max_minutes: 0.0001,
+  });
+  expect(syncRec.action).toBe("record");
+  expect(syncRec.playbook?.id).toBe("portal/syncrec");
+});
+
+test("executeDo enforces explicit allowed_domains only, safely skips unmet-param auto-match, and resolves local relative URLs", async () => {
+  const cwd = tmpPath();
+  mkdirSync(cwd, { recursive: true });
+  writeFileSync(join(cwd, "local.html"), "<h1>Local</h1>");
+  vi.spyOn(process, "cwd").mockReturnValue(cwd);
+
+  // Bug #1: inferred `domains` does NOT trigger obscura's allowed_domains refusal; explicit `allowed_domains` DOES
+  savePlaybook(
+    {
+      id: "site/inferred-only",
+      title: "Inferred only",
+      status: "approved",
+      domains: ["demo.test"],
+      start_url: "https://demo.test/",
+      mode: "normal",
+      facts: [],
+      params: {},
+      steps: [],
+      checks: [],
+    },
+    "project",
+    cwd,
+  );
+  deps.startChrome = async () => {
+    throw new CliExit("START_REACHED");
+  };
+  await expect(executeDo({ playbook: "site/inferred-only", engine: "obscura" })).rejects.toThrow("START_REACHED");
+
+  savePlaybook(
+    {
+      id: "site/explicit-allow",
+      title: "Explicit allow",
+      status: "approved",
+      domains: ["demo.test"],
+      allowed_domains: ["demo.test"],
+      start_url: "https://demo.test/",
+      mode: "normal",
+      facts: [],
+      params: {},
+      steps: [],
+      checks: [],
+    },
+    "project",
+    cwd,
+  );
+  await expect(executeDo({ playbook: "site/explicit-allow", engine: "obscura" })).rejects.toThrow(
+    "does not support allowed_domains enforcement",
+  );
+
+  // Bug #2 & #4: approved parameterized playbook with relative start_url & site inheritance
+  saveSite(
+    {
+      site: "local",
+      title: "Local Site",
+      description: "Fixture site",
+      status: "approved",
+      base_url: "local.html",
+      domains: [],
+      pages: [{ url: "local.html", purpose: "Home" }],
+      facts: ["Site fact"],
+    },
+    "project",
+    cwd,
+  );
+  savePlaybook(
+    {
+      id: "local/flow",
+      title: "Search {term}",
+      status: "approved",
+      domains: [],
+      start_url: "local.html",
+      mode: "normal",
+      facts: ["Flow fact"],
+      focus: ["main"],
+      params: { term: "Search term" },
+      steps: ["Fill {term}"],
+      checks: [],
+    },
+    "project",
+    cwd,
+  );
+
+  let capturedState: session.State | null = null;
+  deps.startChrome = async () => ({ pid: 99998, port: 44445, engine: "chrome" }) as never;
+  mockAttach({
+    observe: async () => ({ url: "file:///local.html", title: "Local", text: "Local", w: 1280, h: 720, actions: [] }),
+    fresh: async () => true,
+  });
+
+  // Auto-match without {term}: does NOT crash on missing param, still attaches site + domainFacts
+  const autoRes = await executeDo({ url: "local.html", goal: "Search books" });
+  expect(autoRes.status).toBe("done");
+  expect(autoRes.matched_site).toBe("local");
+  expect(autoRes.matched_playbook).toBeUndefined();
+  capturedState = session.load();
+  expect(capturedState?.plan?.service?.facts).toEqual(["Site fact", "Flow fact"]);
+  session.clear();
+
+  // Explicit playbook with missing local file throws PlaybookError
+  savePlaybook(
+    {
+      id: "local/broken",
+      title: "Broken",
+      status: "approved",
+      domains: [],
+      start_url: "nonexistent.html",
+      mode: "normal",
+      facts: [],
+      params: {},
+      steps: [],
+      checks: [],
+    },
+    "project",
+    cwd,
+  );
+  await expect(executeDo({ playbook: "local/broken" })).rejects.toThrow("Playbook URL file not found");
 });

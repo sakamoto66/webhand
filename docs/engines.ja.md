@@ -37,8 +37,8 @@
 
 CDP 接続終了時にページが消えるため、`src/ipc/daemon.ts` が所有者専用 unix ソケット越しにセッション中ずっと CDP 接続とページを保持します。
 
-- **`lightpanda`**: [Lightpanda](https://lightpanda.io)（`PATH` 上の `lightpanda`）。`allow_domains` / Playbook `domains` を強制可能。疑似レイアウト、`file:` URL 不可、単一タブ専用（`target="_blank"` / `window.open` は `window_ignored` を記録）。詳細は [リファレンス — Lightpanda](reference.ja.md#lightpanda) を参照してください。
-- **`obscura`**: [Obscura](https://github.com/h4ckf0r0day/obscura)（`WEBHAND_OBSCURA` または `PATH`）。実際のレイアウト・スクリーンショットに対応。ローカルのテストページを開く場合のみ `WEBHAND_OBSCURA_ALLOW_PRIVATE=1` を指定します。`allow_domains` / Playbook `domains` は非対応。`compat`（`src/browser/scripts/compat.ts`）を使用。詳細は [リファレンス — Obscura](reference.ja.md#obscura) を参照してください。
+- **`lightpanda`**: [Lightpanda](https://lightpanda.io)（`PATH` 上の `lightpanda`）。`allow_domains` / Playbook `allowed_domains` を強制可能。疑似レイアウト、`file:` URL 不可、単一タブ専用（`target="_blank"` / `window.open` は `window_ignored` を記録）。詳細は [リファレンス — Lightpanda](reference.ja.md#lightpanda) を参照してください。
+- **`obscura`**: [Obscura](https://github.com/h4ckf0r0day/obscura)（`WEBHAND_OBSCURA` または `PATH`）。実際のレイアウト・スクリーンショットに対応。ローカルのテストページを開く場合のみ `WEBHAND_OBSCURA_ALLOW_PRIVATE=1` を指定します。`allow_domains` / Playbook `allowed_domains` は非対応。`compat`（`src/browser/scripts/compat.ts`）を使用。詳細は [リファレンス — Obscura](reference.ja.md#obscura) を参照してください。
 
 ---
 
@@ -47,7 +47,7 @@ CDP 接続終了時にページが消えるため、`src/ipc/daemon.ts` が所�
 [Cloudflare Browser Run](https://developers.cloudflare.com/browser-run/) 上でリモート実行します。`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を環境変数から読みます（セッション状態には保存しません）。開いたページ（および `--auth` のログイン情報）は Cloudflare に送られます。
 
 - **`cloudflare:chrome`**: Cloudflare 上のヘッドレス Chromium（`keep_alive=1200000`、無操作上限 20 分）。
-- **`cloudflare:kitesurf`**: Cloudflare のエージェント向けステートレスブラウザ（ベータ・非 Chromium）のクラウド版。`keep_alive` 不可（無操作上限 60 秒）。どちらも `allow_domains` / Playbook `domains` は非対応です。詳細は [リファレンス — Browser Run](reference.ja.md#browser-run) を参照してください。
+- **`cloudflare:kitesurf`**: Cloudflare のエージェント向けステートレスブラウザ（ベータ・非 Chromium）のクラウド版。`keep_alive` 不可（無操作上限 60 秒）。どちらも `allow_domains` / Playbook `allowed_domains` は非対応です。詳細は [リファレンス — Browser Run](reference.ja.md#browser-run) を参照してください。
 
 ---
 
@@ -96,4 +96,4 @@ WEBHAND_KITESURF_DOCKER_URL=ws://127.0.0.1:8787/devtools/browser \
 
 - ウィンドウ表示および保存プロファイルは非対応です（`--headed`、`[person]` ステップ、`playbook record`、`--profile NAME` は拒否されます）。`--auth` は使用できます。
 - `--file`、`--download-dir`、`--har`、`--mode explore` は拒否されます。
-- `allow_domains` や `domains` を持つ Playbook は拒否されます。
+- `allow_domains` や `allowed_domains` を持つ Playbook／サイトプロファイルは拒否されます。

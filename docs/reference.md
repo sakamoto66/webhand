@@ -10,8 +10,8 @@ webhand uses two locations: one per user (`~/.webhand/`) and one per project (`.
 
 | Scope | Path | Contents |
 | --- | --- | --- |
-| User | `~/.webhand/` (override with `WEBHAND_HOME`) | `playbooks/<id>.toml` (personal playbooks), `playbooks-state/<id>.json` (mode `0600`; regression check history), `memory/<host>.json` (site memory; migrates legacy `knowledge/` automatically), `runs/` (JSONL run & recording logs and optional screenshots), `state/` (open session files, saved Chrome profiles, and `auth/` saved logins) |
-| Project | `.webhand/playbooks/` in the project working directory | `<id>.toml` (project-shared playbooks committed in Git; overrides user playbooks on duplicate `id`) |
+| User | `~/.webhand/` (override with `WEBHAND_HOME`) | `playbooks/<id>.toml` and `playbooks/<site>/_site.toml` (personal playbooks & site profiles), `playbooks-state/<id>.json` (mode `0600`; regression check history), `memory/<host>.json` (site memory; migrates legacy `knowledge/` automatically), `runs/` (JSONL run & recording logs and optional screenshots), `state/` (open session files, saved Chrome profiles, and `auth/` saved logins) |
+| Project | Nearest `.webhand/playbooks/` walking up from cwd | `<id>.toml` and `<site>/_site.toml` (project-shared in Git; overrides user entries on duplicate id) |
 
 - Login state, saved profiles, site memory, regression state, and run logs live only in the user folder (`~/.webhand/`), never in the project.
 - The Jev API key is never stored in a file; it is read only from the `TYPESAFE_API_KEY` environment variable.
@@ -116,14 +116,14 @@ Limits:
 - No `--profile`, `--headed`, `[person]` steps, `playbook record`, `--file`, `--download-dir`, `--har`, or `--mode explore`. `--auth` is supported.
 - `file:` URLs cannot be opened (serve pages over HTTP) and only one tab is supported (`target="_blank"` / `window.open` logs `window_ignored`).
 - Simulated layout and placeholder screenshots: Vision fallback, `read visual`, and `visual:` checks are unavailable or inconclusive.
-- `allow_domains` / Playbook `domains` are enforced across document requests and redirects.
+- `allow_domains` / Playbook `allowed_domains` are enforced across document requests and redirects.
 
 ## Obscura
 
 `--engine obscura` runs the session on [Obscura](https://github.com/h4ckf0r0day/obscura) (Rust, V8) via `src/ipc/daemon.ts` (`WEBHAND_OBSCURA` or `PATH`). Unlike Lightpanda, it renders real layout and screenshots.
 
 - Set `WEBHAND_OBSCURA_ALLOW_PRIVATE=1` only for local/private test pages (Obscura blocks loopback/private addresses by default).
-- Same window/profile/file limits as Lightpanda; additionally refuses `allow_domains` / Playbook `domains` (cannot intercept redirects before sending).
+- Same window/profile/file limits as Lightpanda; additionally refuses `allow_domains` / Playbook `allowed_domains` (cannot intercept redirects before sending).
 - Injects compatibility shims (`src/browser/scripts/compat.ts`) for `select.selectedOptions`, `isContentEditable`, and named form controls. `window.open` logs `window_ignored`; `target="_blank"` navigates in the same tab.
 
 ## Browser Run
@@ -133,7 +133,7 @@ Limits:
 - **Opened pages and `--auth` logins are sent to Cloudflare.** Tell the user before running.
 - `cloudflare:chrome`: Headless Chromium with `keep_alive=1200000` (20-minute idle timeout).
 - `cloudflare:kitesurf`: Stateless non-Chromium beta engine with no `keep_alive` (60-second idle timeout).
-- Both refuse `--profile`, `--headed`, `[person]`, `playbook record`, `--file`, `--download-dir`, `--har`, `--mode explore`, and `allow_domains` / Playbook `domains`.
+- Both refuse `--profile`, `--headed`, `[person]`, `playbook record`, `--file`, `--download-dir`, `--har`, `--mode explore`, and `allow_domains` / Playbook `allowed_domains`.
 
 ## Docker engines (`docker:cloakbrowser`, `docker:kitesurf`, `docker`)
 
@@ -141,7 +141,7 @@ See [Browser engines](engines.md#docker-engines-dockercloakbrowser-dockerkitesur
 
 ## Allowed domains
 
-Playbook `domains` and `do --allow-domain HOST` (`allow_domains`) restrict where document navigations may go. Each entry matches the host and its subdomains (and exact port if specified). Outside hosts are refused on initial URLs, `--note` / `--url` navigation, and redirect hops (including SSO/IdP hops, so list all sign-in hosts). Only `Document` requests are checked in normal mode; scripts, images, and fetch/XHR continue normally.
+Playbook / site-profile `allowed_domains` (opt-in) and `do --allow-domain HOST` (`allow_domains`) restrict where document navigations may go (normal `domains` only enables auto-matching). Each entry matches the host and its subdomains (and exact port if specified). Outside hosts are refused on initial URLs, `--note` / `--url` navigation, and redirect hops (including SSO/IdP hops, so list all sign-in hosts). Only `Document` requests are checked in normal mode; scripts, images, and fetch/XHR continue normally.
 
 | Engine | What is blocked |
 | --- | --- |
@@ -167,7 +167,7 @@ webhand exposes **7 MCP tools** (`webhand mcp`) and a 1-to-1 **9-command CLI**. 
 | `browser_act` | `webhand act ACTION [TARGET]` | Single surgical DOM or `--visual` action (`navigate`, `click`, `fill`, `select`, `scroll`, `press`, `wait`, `upload`, `tab`, optional `--resume`) |
 | `browser_verify` | `webhand verify` | Deterministic DOM checks (`text:`, `no-text:`, `field:`, `checked:`, `count:`, `url:`, `title:`), Jev Vision `visual:` checks, and Playbook regression diffs |
 | `browser_inspect` | `webhand inspect WHAT` | `tabs` (`--tab-action list\|switch\|new\|close`), `console`, `network`, `findings`, `downloads` |
-| `browser_playbook` | `webhand playbook ACTION [TARGET]` | `list`, `get`, `save` (`--from-session`), `approve`, `record`, `memory` (`--clear`), and CLI-only `run <id> [--input FILE]` |
+| `browser_playbook` | `webhand playbook ACTION [TARGET]` | `list`, `get`, `save` (`--from-session` / `--from-log` / `--kind site`), `approve`, `record` / `record_start` / `record_stop`, `migrate`, `memory` (`--clear`), and CLI-only `run <id> [--input FILE]` |
 | `browser_session` | `webhand session ACTION [NAME]` | `close` (`--status done\|blocked\|budget\|error\|abandoned`), `list`, `profile_login\|profile_list\|profile_delete`, `auth_save\|auth_list\|auth_delete` |
 | *(setup)* | `webhand doctor` | Read-only environment diagnostic (`--engine`, `--vision`, `--json`) |
 
@@ -181,7 +181,7 @@ webhand exposes **7 MCP tools** (`webhand mcp`) and a 1-to-1 **9-command CLI**. 
 - **`act <navigate|click|fill|select|scroll|press|wait|upload|tab> [TARGET]`**: `--id`, `--visual DESC`, `--text STR`, `--url URL`, `--direction down|up`, `--key NAME`, `--file PATH`, `--tab N`, `--resume`.
 - **`verify`**: `--id`, `--check SPEC`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--production`, `--read-whole`.
 - **`inspect <tabs|console|network|findings|downloads>`**: `--id`, `--tab-action list|switch|new|close`, `--tab N`, `--url URL`, `--filter STR`.
-- **`playbook <list|get|save|approve|record|memory|run> [TARGET]`**: `--id`, `--scope project|user`, `--from-session`, `--title`, `--url`, `--domain`, `--mode normal|read_only`, `--fact`, `--param`, `--step`, `--check`, `--input FILE.csv|FILE.json`, `--allow-draft`, `--profile`, `--auth`, `--headed`, `--engine`, `--chrome`, `--clear`.
+- **`playbook <list|get|save|approve|record|record_start|record_stop|migrate|memory|run> [TARGET]`**: `--id`, `--kind playbook|site`, `--scope project|user`, `--from-session`, `--from-log PATH`, `--title`, `--description`, `--url`, `--domain`, `--allow-domain`, `--mode normal|read_only`, `--viewport`, `--focus`, `--skip`, `--fact`, `--param`, `--step`, `--check`, `--page URL=PURPOSE`, `--login-required`, `--login-url`, `--input FILE.csv|FILE.json`, `--allow-draft`, `--save`, `--max-minutes N`, `--dry-run`, `--keep-approved`, `--profile`, `--auth`, `--headed`, `--engine`, `--chrome`, `--clear`.
 - **`session <close|list|profile_login|profile_list|profile_delete|auth_save|auth_list|auth_delete> [NAME]`**: `--id`, `--status done|blocked|budget|error|abandoned`, `--reason`, `--url`, `--chrome`.
 
 ### Exit codes
@@ -230,18 +230,39 @@ webhand stores automatic experience in `~/.webhand/memory/<host>.json` (mode `06
 - **Lessons**: Short non-PII operational lessons (`<= 140` chars, up to `15`/page) recorded from `do --note` and injected only into Jev.
 - **Visual landmarks**: Normalized bounding boxes (`landmarks`, up to `15`/page) recorded when Vision fallback or `act --visual` succeeds.
 
-### Playbooks
+### Playbooks & Site Profiles (`_site.toml`)
 
-Playbooks live in `.webhand/playbooks/<id>.toml` (project) or `~/.webhand/playbooks/<id>.toml` (personal). Starter examples live under [`examples/playbooks/`](../examples/playbooks/).
+Playbooks (`<id>.toml`) and optional site profiles (`<site>/_site.toml`) live in the nearest `<project>/.webhand/playbooks/` or `~/.webhand/playbooks/`. Starter examples live under [`examples/playbooks/`](../examples/playbooks/).
+
+```toml
+# <site>/_site.toml (optional site-wide profile)
+site = "hotel-planisphere"
+title = "Hotel Planisphere"
+status = "draft" # "draft" | "approved"
+domains = ["hotel-example-site.takeyaqa.dev"]
+base_url = "https://hotel-example-site.takeyaqa.dev/ja/"
+facts = ["Check-in date takes YYYY/MM/DD"]
+
+[login]
+required = false
+url = "https://hotel-example-site.takeyaqa.dev/ja/login.html"
+
+[[pages]]
+url = "https://hotel-example-site.takeyaqa.dev/ja/plans.html"
+purpose = "Plan list"
+```
 
 ```toml
 id = "hotel-planisphere/reserve"
 title = "Reserve a room on Hotel Planisphere"
 status = "draft" # "draft" | "approved"
 domains = ["hotel-example-site.takeyaqa.dev"]
+# allowed_domains = ["hotel-example-site.takeyaqa.dev"] # optional strict boundary
 start_url = "https://hotel-example-site.takeyaqa.dev/ja/plans.html"
 mode = "normal" # "normal" | "read_only"
 # viewport = "1280x720" # optional per-playbook viewport override
+# focus = ["main"]
+# skip = ["header"]
 facts = [
   "Check-in date takes YYYY/MM/DD",
 ]
@@ -258,9 +279,9 @@ checkin = "Check-in date (YYYY/MM/DD)"
 nights = "Number of nights"
 ```
 
-- **Auto-matching**: When `do` starts without `--playbook`, approved playbooks whose `domains` match the start URL host supply `domainFacts` and `allowedDomains`, and auto-match if a single playbook exists or its title/steps match the `goal`. `draft` playbooks are never auto-matched or run without `--allow-draft`.
-- **Save & record**: `playbook save <id> --from-session` distills the current session's executed steps into a `draft` playbook with typed values replaced by `{param}` placeholders and query strings stripped. `playbook record <id> --url URL` opens `--headed` Chrome to record a human demonstration (password/OTP/card inputs become `<redacted>`, URL query values are masked, recordings stay in `~/.webhand/runs/` and are treated as untrusted input).
-- **Approve**: `playbook approve <id>` transitions `status` from `draft` to `approved` (only after user confirmation).
+- **Auto-matching**: When `do` starts without `--playbook`, approved site profiles and playbooks matching the start URL host (or resolved local `file://` path) supply `domainFacts`, optional `allowed_domains`, and `viewport`. A matching playbook is auto-selected only when all required `{param}` placeholders are provided (or none are required) and either a single candidate fits or its title/steps match the `goal`. `draft` entries are never auto-matched or run without `--allow-draft`. Relative local `start_url` values resolve against the directory holding `.webhand/` (or `$WEBHAND_HOME`).
+- **Save, log distillation & recording**: `playbook save <id> --from-session` distills the current session; `--from-log PATH` distills a recording or finished run JSONL log into a secret-redacted `draft` (marking `<redacted>` / `unsupported` as `[person]`, stripping query secrets). `playbook record` (CLI, optional `--save`) and `record_start` / `record_stop` (MCP persistent mode, non-blocking) record a human demonstration in `--headed` Chrome.
+- **Approve & migrate**: `playbook approve <id>` transitions a playbook or site profile (`--kind site`) from `draft` to `approved` after user confirmation. `playbook migrate` converts legacy 0.x `services/` folders into `playbooks/`.
 - **Batch run**: `webhand playbook run <id> --input rows.csv` (or `.json`) loads RFC-4180 CSV rows or a JSON object array and runs each row sequentially through `do` with `close: true`.
 - **Regression checks**: `verify --playbook <id>` evaluates all `checks` (DOM and `visual:`), compares against `~/.webhand/playbooks-state/<id>.json` using the TOML `digest`, and classifies each check as `PASS`, `NEW FAIL`, `STILL FAILING`, `RECOVERED`, `INCONCLUSIVE`, or `CHANGED`.
 

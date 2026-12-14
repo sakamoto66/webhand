@@ -146,3 +146,19 @@ test("doctor --vision verifies Jev Vision locateBox via stubbed policy", async (
   expect(vis?.status).toBe("OK");
   expect(vis?.detail).toContain("jev-1.14.0");
 });
+
+test("doctor warns when legacy 0.x services/ folder exists without failing ready state", async () => {
+  const { writeFileSync } = await import("node:fs");
+  const cwd = process.cwd();
+  mkdirSync(join(cwd, ".webhand", "services", "legacy-demo"), { recursive: true });
+  writeFileSync(join(cwd, ".webhand", "services", "legacy-demo", "service.toml"), 'service = "legacy-demo"\n');
+
+  const { code, out } = await cli("doctor", "--json");
+  expect(code).toBe(OK);
+  const report = JSON.parse(out) as DoctorReport;
+  expect(report.ready).toBe(true);
+  const warn = report.checks.find((c) => c.name === "legacy_services");
+  expect(warn?.status).toBe("WARN");
+  expect(warn?.detail).toContain("legacy-demo");
+  expect(warn?.fix).toContain("webhand playbook migrate");
+});

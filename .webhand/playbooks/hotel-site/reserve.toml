@@ -1,0 +1,33 @@
+id = "hotel-site/reserve"
+title = "Reserve the お得な特典付きプラン: check-in {check_in}, {term} nights, {head_count} guests, with 朝食バイキング and no other additional plans. Name {username}. Confirmation by email to {email}. Leave the request field empty. Review the confirmation page, then press この内容で予約する. Stop when 予約を完了しました is shown. Do not close that dialog."
+status = "approved"
+domains = ["hotel-example-site.takeyaqa.dev"]
+start_url = "https://hotel-example-site.takeyaqa.dev/ja/reserve.html?plan-id=0"
+
+facts = [
+  "Picking the day in the calendar sets the date and closes the calendar.",
+  "Each click toggles the checkbox, so a click on a checked=true box turns it off.",
+  "If 朝食バイキング is already checked=true, this step is done. Move on to 氏名.",
+  "メールアドレス appears only after メールでのご連絡 is chosen.",
+]
+
+steps = [
+  "Set 宿泊日 to {check_in} (done when: 宿泊日 shows {check_in})",
+  "Set 宿泊数 to {term} and 人数 to {head_count} (done when: 宿泊数 shows {term} and 人数 shows {head_count})",
+  "Make 朝食バイキング checked=true, clicking it only while it is checked=false (done when: The 朝食バイキング checkbox element has checked=true, and 昼からチェックインプラン and お得な観光プラン have checked=false)",
+  "Enter {username} as 氏名 (done when: 氏名 shows {username})",
+  "Choose メールでのご連絡 for 確認のご連絡 and enter {email} as メールアドレス (done when: 確認のご連絡 shows メールでのご連絡 and メールアドレス shows {email})",
+  "Press 予約内容を確認する (done when: The page heading is 宿泊予約確認)",
+  "Press この内容で予約する (done when: The dialog 予約を完了しました is shown)",
+]
+
+checks = [
+  "text:予約を完了しました",
+]
+
+[params]
+check_in = "Check-in date as YYYY/MM/DD, within 3 months"
+term = "Number of nights"
+head_count = "Number of guests"
+username = "Guest name (use a dummy value)"
+email = "Email address for the confirmation (use a dummy value)"

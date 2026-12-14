@@ -27,7 +27,7 @@ Instead of burning host LLM tokens on every click, scroll, and screenshot, **web
 - **Hybrid DOM + Jev Vision (`box` / `noul`):** Normal actions run on lightweight DOM observations; when DOM cannot see an element (Canvas, icon buttons, unlabeled inputs) or when you ask a visual question/assertion (`mode: "visual"`, `visual:...`, `visual_target`), Jev evaluates a compressed viewport JPEG directly — **0 image tokens sent to your host LLM**.
 - **2-layer experience memory (0 host tokens by default):**
   1. **Site Memory** (`~/.webhand/memory/<host>.json`): automatically records successful UI transitions, non-PII operational lessons, and visual landmarks per page shape, injected directly into Jev.
-  2. **Playbooks** (`.webhand/playbooks/<id>.toml` in Git, `~/.webhand/playbooks/` personal): lightweight reusable workflows with `facts`, `params`, `steps`, and built-in `checks` (with regression tracking), auto-matched by domain/goal.
+  2. **Playbooks & Site Profiles** (`.webhand/playbooks/<id>.toml` and `<site>/_site.toml` in Git, `~/.webhand/playbooks/` personal): reusable workflows and site-wide facts/login/pages with `params` and built-in `checks` (with regression tracking), auto-matched by domain or local path. Teach new ones on demand with `/webhand-teach` (`teach_playbook` MCP prompt) from live recordings, logs, or source code.
 - **Built-in safety:** Throwaway isolated profiles by default; `draft` playbooks require explicit approval; `mode: "read_only"` and `allow_domains` are enforced in code; mutating actions are never blindly retried (`uncertain` stops immediately); credentials/2FA/CAPTCHA stay in Chrome with the human (`needs_human`).
 
 ---
@@ -41,7 +41,7 @@ Instead of burning host LLM tokens on every click, scroll, and screenshot, **web
 | `browser_act` | `webhand act` | Single surgical DOM or `visual_target` action (`navigate`, `click`, `fill`, `select`, `scroll`, `press`, `wait`, `upload`, `tab`) with optional `resume: true`. |
 | `browser_verify` | `webhand verify` | Deterministic DOM checks (`text:`, `no_text:`, `field:`, `checked:`, `count:`, `url:`, `title:`), Jev Vision checks (`visual:...`), and Playbook regression diffs (`NEW FAIL` / `RECOVERED`). |
 | `browser_inspect` | `webhand inspect` | Manage/inspect `tabs`, `console` logs/errors, `network` requests/failures, explore `findings`, and `downloads`. |
-| `browser_playbook` | `webhand playbook` | `list`, `get`, `save` (auto-distill secret-redacted draft from session), `approve`, `record`, `memory` (CLI also supports `playbook run <id> --input rows.csv`). |
+| `browser_playbook` | `webhand playbook` | `list`, `get`, `save` (from session/log or `--kind site`), `approve`, `record` / `record_start` / `record_stop`, `migrate`, `memory` (CLI also supports `playbook run <id> --input rows.csv`). |
 | `browser_session` | `webhand session` | `close`, `list`, `profile_login`, `profile_list`, `profile_delete`, `auth_save`, `auth_list`, `auth_delete`. |
 
 Additional CLI setup commands: `webhand mcp` (start MCP stdio server) and `webhand doctor [--vision]` (check environment & optional Jev Vision connectivity).

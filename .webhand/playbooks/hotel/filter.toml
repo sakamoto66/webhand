@@ -1,0 +1,25 @@
+id = "hotel/filter"
+title = "Find a stay in {city} in the {category} category with free cancellation, then open the page for {stay}. Stop on that page."
+status = "draft"
+start_url = "tasks/fixtures/hotel.html?scenario=travel"
+focus = ["main/form", "main"]
+skip = ["header"]
+
+facts = [
+  "A typed destination is not applied until Find stays is pressed.",
+  "Stays are listed before any search. Do not open any of them until the last step.",
+  "Change the filters only after the result count reads \"places in {city}\".",
+  "Do not click Free cancellation again if it is already on.",
+]
+
+steps = [
+  "Enter {city} as the Destination and press Find stays (done when: The result count reads \"places in {city}\". Stays listed before the search do not count.)",
+  "Set the category filter to {category} (done when: The category control shows {category})",
+  "Turn on the Free cancellation filter (done when: Free cancellation is shown as on)",
+  "Open the page for {stay} (done when: The page heading is {stay})",
+]
+
+[params]
+city = "Destination"
+category = "Stay category"
+stay = "Name of the stay to open"

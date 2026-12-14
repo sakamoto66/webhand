@@ -11,7 +11,7 @@ import { engineFor } from "../engines/index.ts";
 import { startHarRecorder, stopHarRecorder } from "../har/session.ts";
 import * as authStore from "../storage/auth.ts";
 import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
-import { fillParams, type Playbook } from "../storage/playbook.ts";
+import { fillParams, type Playbook, resolvePlaybookUrl, type SiteProfile } from "../storage/playbook.ts";
 import { autoPrune } from "../storage/runs.ts";
 import * as session from "../storage/session.ts";
 import { attachDriver, createPolicy, defaultLog, resolveEngine, validateUploadPath } from "./runtime.ts";
@@ -60,7 +60,9 @@ function resolveSessionSpec(input: DoInput, matchedPb: Playbook | null, domainFa
 
   if (matchedPb) {
     const params = input.params ?? {};
-    if (!startUrl && matchedPb.start_url) startUrl = fillParams(matchedPb.start_url, params);
+    if (!startUrl && matchedPb.start_url) {
+      startUrl = resolvePlaybookUrl(fillParams(matchedPb.start_url, params), matchedPb.baseDir, { mustExist: true });
+    }
     if (!goal) goal = fillParams(matchedPb.title, params);
     if (!steps.length && matchedPb.steps.length) {
       steps = parseStepStrings(matchedPb.steps.map((s) => fillParams(s, params)));
@@ -73,6 +75,9 @@ function resolveSessionSpec(input: DoInput, matchedPb: Playbook | null, domainFa
     if (matchedPb.mode === "read_only" && !input.mode) mode = "read_only";
   }
 
+  if (startUrl && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(startUrl)) {
+    startUrl = resolvePlaybookUrl(startUrl, process.cwd(), { mustExist: true });
+  }
   if (!startUrl) {
     throw new CliExit("`url` is required when starting a new session (or specify a playbook with `start_url`).");
   }
@@ -108,8 +113,10 @@ export async function openNewSession(
   input: DoInput,
   hooks: Hooks,
   matchedPb: Playbook | null,
+  matchedSite: SiteProfile | null,
   domainFacts: string[],
   allowedDomains: string[],
+  playbookViewport?: string,
 ): Promise<session.State> {
   if (input.auth && input.profile) throw new CliExit("Cannot use both `auth` and `profile` on the same session.");
   if (input.mode === "explore" && input.profile) {
@@ -137,7 +144,8 @@ export async function openNewSession(
   const precheck = createPolicy();
   await precheck.close?.();
 
-  const viewport = matchedPb?.viewport ? parseViewport(matchedPb.viewport, "playbook.viewport") : resolveViewport();
+  const rawViewport = playbookViewport ?? matchedPb?.viewport ?? matchedSite?.viewport;
+  const viewport = rawViewport ? parseViewport(rawViewport, "playbook.viewport") : resolveViewport();
   const chromeState = await deps.startChrome({
     headed: Boolean(input.headed),
     profile: input.profile ?? null,
@@ -154,9 +162,10 @@ export async function openNewSession(
     harState = await startHarRecorder(chromeState.port, resolve(input.har));
   }
 
-  const log = hooks.log ?? defaultLog(hooks.task ?? matchedPb?.id.replace(/\//g, "-") ?? "do");
+  const log = hooks.log ?? defaultLog(hooks.task ?? matchedPb?.id.replace(/\//g, "-") ?? matchedSite?.site ?? "do");
   autoPrune();
   const files = valuesFromRecord(input.files).map((f) => ({ label: f.label, value: validateUploadPath(f.value) }));
+  const serviceDesc = matchedSite?.description || matchedPb?.title || matchedSite?.site || "";
 
   const plan: Plan = {
     goal,
@@ -165,13 +174,21 @@ export async function openNewSession(
     ...(files.length ? { files } : {}),
     notes: [],
     attempt: 1,
-    ...(facts.length ? { service: { description: matchedPb?.title ?? "", facts } } : {}),
+    ...(facts.length ? { service: { description: serviceDesc, facts } } : {}),
     ...(input.list_mode?.kind === "compare" ? { compare: input.list_mode.criterion } : {}),
     ...(input.list_mode?.kind === "collect" ? { collect: input.list_mode.criterion } : {}),
     ...(input.list_mode?.more ? { more: input.list_mode.more } : {}),
     ...(input.expect?.length ? { expects: input.expect } : {}),
     ...(input.recover ? { recover: true } : {}),
   };
+
+  const viewInput: DoInput = matchedPb
+    ? {
+        ...input,
+        focus: input.focus?.length ? input.focus : matchedPb.focus,
+        skip: input.skip?.length ? input.skip : matchedPb.skip,
+      }
+    : input;
 
   const state: session.State = {
     ...chromeState,
@@ -182,8 +199,9 @@ export async function openNewSession(
     har: harState,
     start_url: startUrl,
     playbook: matchedPb?.id ?? null,
+    site: matchedSite?.site ?? null,
     plan,
-    view: buildView(input),
+    view: buildView(viewInput),
     history: [],
     decisions: 0,
     ran: false,

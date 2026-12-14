@@ -6,9 +6,15 @@
 import { readFileSync } from "node:fs";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { closeAllPersistentSessions, enablePersistentMode } from "../service/index.ts";
+import {
+  CallToolRequestSchema,
+  GetPromptRequestSchema,
+  ListPromptsRequestSchema,
+  ListToolsRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
+import { closeAllPersistentSessions, enablePersistentMode, stopAllActiveRecordings } from "../service/index.ts";
 import { compactJson } from "./format.ts";
+import { getMcpPrompt, MCP_PROMPTS } from "./prompts.ts";
 import { dispatchMcpTool, MCP_TOOLS, SERVER_INSTRUCTIONS } from "./tools.ts";
 
 function packageVersion(): string {
@@ -26,10 +32,19 @@ export function createMcpServer(): Server {
   const server = new Server(
     { name: "webhand", version: packageVersion() },
     {
-      capabilities: { tools: {} },
+      capabilities: { tools: {}, prompts: {} },
       instructions: SERVER_INSTRUCTIONS,
     },
   );
+
+  server.setRequestHandler(ListPromptsRequestSchema, async () => ({
+    prompts: MCP_PROMPTS,
+  }));
+
+  server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+    const { name, arguments: rawArgs } = request.params;
+    return getMcpPrompt(name, (rawArgs ?? {}) as Record<string, string>);
+  });
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: MCP_TOOLS,
@@ -63,6 +78,7 @@ export async function runMcpStdioServer(): Promise<void> {
   const shutdown = async () => {
     if (closing) return;
     closing = true;
+    await stopAllActiveRecordings().catch(() => {});
     await closeAllPersistentSessions().catch(() => {});
     await server.close().catch(() => {});
   };

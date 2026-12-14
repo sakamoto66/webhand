@@ -85,7 +85,7 @@ export function chooseEngine(engine: string, options: { headed: boolean; profile
   return shellProbe.binary() ? "headless-shell" : "chrome";
 }
 
-/** Default Chrome engine for Chrome-only commands (profile, record, doctor, catalog). */
+/** Default Chrome engine for Chrome-only commands (profile, playbook record, doctor). */
 export function defaultChromeEngine(): "chrome" | "chrome:windows" {
   return process.env.WEBHAND_ENGINE === "chrome:windows" ? "chrome:windows" : "chrome";
 }

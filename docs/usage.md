@@ -100,28 +100,29 @@ webhand inspect findings
 
 ---
 
-### Playbooks, Site Memory & CSV/JSON batch runs (`browser_playbook` / `webhand playbook`)
+### Playbooks, Site Profiles (`_site.toml`), Teaching & CSV/JSON batch runs (`browser_playbook` / `webhand playbook`)
 
 ```mermaid
 flowchart LR
-  S["Session history or<br/>live Chrome recording"] --> D["draft Playbook<br/>(.webhand/playbooks/*.toml)"]
+  S["Session, JSONL log, or<br/>live Chrome recording"] --> D["draft Playbook / _site.toml<br/>(.webhand/playbooks/*.toml)"]
   D --> T["Trial with<br/>--allow-draft"]
   T --> A["User approves<br/>(playbook approve)"]
   A --> R["Auto-matched in do<br/>& CLI batch runs"]
 ```
 
-- **Starter templates**: Copy and adapt an example from [`examples/playbooks/`](../examples/playbooks/) (`hotel-planisphere/reserve.toml`, `hotel-planisphere/guests.sample.csv`, `internal-form/submit.toml`) into `.webhand/playbooks/` (project-shared via Git) or `~/.webhand/playbooks/` (personal).
-- **Save or record a `draft` playbook**:
-  - From an active session (automatically redacts typed values into `params` and strips query strings):
+- **Site profiles (`<site>/_site.toml`) & task playbooks (`<site>/<name>.toml`)**: Store shared site-level `base_url`, `domains`, `[login]`, `[[pages]]`, `viewport`, and `facts` in `_site.toml` (`kind: "site"` / `--kind site`), and procedure-specific `start_url`, `steps`, `params`, `checks`, `focus`/`skip` in `<name>.toml`. Copy starter templates from [`examples/playbooks/`](../examples/playbooks/) (`hotel-planisphere/_site.toml`, `hotel-planisphere/reserve.toml`, `hotel-planisphere/guests.sample.csv`, `internal-form/submit.toml`) into `.webhand/playbooks/` (Git) or `~/.webhand/playbooks/` (personal).
+- **Teach a new site or playbook (`/webhand-teach` / MCP prompt `teach_playbook`)**:
+  - From an active session (`from_session`) or any finished record/run JSONL log (`from_log` — works for failed runs too):
     ```bash
     webhand playbook save myservice/search --from-session
+    webhand playbook save myservice/search --from-log ~/.webhand/runs/.../run.jsonl
     ```
   - From a live human demonstration in Chrome:
-    ```bash
-    webhand playbook record myservice/search --url https://example.com
-    ```
+    - MCP clients: call `browser_playbook(action: "record_start", id: "myservice/search", url: "https://example.com")`, let the user operate Chrome, then call `browser_playbook(action: "record_stop", id: "myservice/search")` to stop and auto-distill a `draft`.
+    - CLI: `webhand playbook record myservice/search --url https://example.com --save`.
   - Trial a draft with `webhand do --playbook myservice/search --param q=hello --allow-draft`, review the TOML, then approve with `webhand playbook approve myservice/search` (only after user confirmation).
-- **Domain boundary**: Playbooks specify `domains = ["app.example.com"]` so `do` refuses start URLs and blocks document navigations (including redirects and SSO hosts) outside those hosts. See [Allowed domains](reference.md#allowed-domains).
+- **Matching vs. domain boundary**: `domains` only enables automatic host matching (alongside local relative/`file://` path matching). To strictly block document navigations and redirects outside allowed hosts, explicitly set `allowed_domains = ["app.example.com"]` (see [Allowed domains](reference.md#allowed-domains)).
+- **Migrating from 0.x `services/`**: 1.0 ignores legacy `services/` folders (`webhand doctor` warns if found). Run `webhand playbook migrate [--dry-run] [--keep-approved]` to convert `service.toml` into `<site>/_site.toml` and `runbooks/` + `checks/` into playbooks.
 - **CSV / JSON batch runs (CLI)**: Run an approved playbook across every row of a CSV or JSON file (each row runs sequentially in its own isolated session with `close: true`):
   ```bash
   webhand playbook run hotel-planisphere/reserve --input examples/playbooks/hotel-planisphere/guests.sample.csv
@@ -149,10 +150,12 @@ Normally your coding agent calls the 7 MCP tools (or matching CLI commands) for 
 ```bash
 webhand doctor                                                     # check Node, Chrome/WSL, API key, workspace
 webhand doctor --vision                                            # test Jev Vision box API connectivity
-webhand playbook list                                              # list playbooks & remembered site hosts
+webhand playbook list                                              # list sites, playbooks & site-memory hosts
 webhand playbook memory example.com                                # inspect site memory (`--clear` to forget)
-webhand playbook record svc/proc --url https://example.com         # record a demonstration in Chrome
-webhand playbook approve svc/proc                                  # approve a reviewed draft playbook
+webhand playbook record svc/proc --url https://example.com --save  # record demo in Chrome and distill draft
+webhand playbook save svc/proc --from-log ~/.webhand/runs/...      # distill draft from record/run JSONL log
+webhand playbook approve svc/proc                                  # approve a reviewed draft playbook or site
+webhand playbook migrate                                           # migrate legacy 0.x services/ into playbooks/
 webhand playbook run svc/proc --input rows.csv                     # batch-run an approved playbook over CSV/JSON
 webhand session list                                               # list open sessions
 webhand session profile_login work --url https://example.com/login # sign in once to a dedicated webhand profile
@@ -174,6 +177,6 @@ For all 7 MCP tools, 9 CLI commands, exit codes, and environment variables, see 
 | On WSL, Windows Chrome is not used | Enable `networkingMode=mirrored` in `%USERPROFILE%\.wslconfig`, run `wsl --shutdown`, and pass `--chrome windows` or `WEBHAND_ENGINE=chrome:windows` ([WSL setup](reference.md#using-windows-chrome-from-wsl)) |
 | Inside this repo, `npx -y webhand@<version>` says `not found` | Run `npm run build && npm link`, or use `npx -y webhand@latest` |
 | Playbook is refused as `draft` | Trial with `--allow-draft`; run `playbook approve <id>` only after reviewing |
-| Navigation refused by `domains` / `allow_domains` | Verify the host (and every SSO redirect host) is listed in the playbook's `domains` or `--allow-domain` |
+| Navigation refused by `allowed_domains` / `--allow-domain` | Verify the host (and every SSO redirect host) is listed in `allowed_domains` or `--allow-domain` |
 | `do` stops with `status: "stuck"` | Perform one surgical `browser_act` / `webhand act ... --resume` (or pass `--note "..."` to `do`) |
 | A run ended `uncertain` | Do not retry blindly — check the real page with `read`, close with `session close --status abandoned`, and report |

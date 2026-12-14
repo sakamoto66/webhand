@@ -17,7 +17,13 @@ import { type Collector, collectScan } from "../scans/collect.ts";
 import { type Comparer, compareScan } from "../scans/compare.ts";
 import { loadMore } from "../scans/more.ts";
 import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
-import { matchPlaybooks, type Playbook } from "../storage/playbook.ts";
+import {
+  matchPlaybooks,
+  type Playbook,
+  resolvePlaybookUrl,
+  type SiteProfile,
+  siteForPlaybook,
+} from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
 import { applySessionUpdates, openNewSession } from "./do-session.ts";
 import {
@@ -117,22 +123,31 @@ async function runListScans(
 
 function resolvePlaybookContext(input: DoInput, hasSession: boolean) {
   let matchedPb: Playbook | null = null;
+  let matchedSite: SiteProfile | null = null;
   let domainFacts: string[] = [];
   let allowedDomains: string[] = [];
+  let viewport: string | undefined;
   if (input.playbook) {
     matchedPb = loadCheckedPlaybook(input.playbook, {
       allowDraft: input.allow_draft,
       draftMessage: 'Playbook "{id}" is still draft. Approve it first or pass allow_draft=true for a trial.',
     });
-    domainFacts = [...matchedPb.facts];
-    allowedDomains = [...matchedPb.domains];
+    const parentSite = siteForPlaybook(matchedPb);
+    if (parentSite && (parentSite.status === "approved" || input.allow_draft)) {
+      matchedSite = parentSite;
+    }
+    domainFacts = [...new Set([...(matchedSite?.facts ?? []), ...matchedPb.facts])];
+    allowedDomains = [...new Set([...(matchedSite?.allowed_domains ?? []), ...matchedPb.allowed_domains])];
+    viewport = matchedPb.viewport ?? matchedSite?.viewport;
   } else if (!hasSession) {
-    const auto = matchPlaybooks(input.url, input.goal);
+    const auto = matchPlaybooks(input.url, input.goal, process.cwd(), input.params ?? {});
     matchedPb = auto.matched;
+    matchedSite = auto.matchedSite;
     domainFacts = auto.domainFacts;
     allowedDomains = auto.allowedDomains;
+    viewport = auto.matched?.viewport ?? auto.viewport;
   }
-  return { matchedPb, domainFacts, allowedDomains };
+  return { matchedPb, matchedSite, domainFacts, allowedDomains, viewport };
 }
 
 function buildDoResult(
@@ -163,6 +178,7 @@ function buildDoResult(
     ...(state.plan.compared ? { compared: state.plan.compared } : {}),
     ...(state.plan.collected ? { collected: state.plan.collected } : {}),
     ...(state.playbook ? { matched_playbook: state.playbook } : {}),
+    ...(state.site ? { matched_site: state.site } : {}),
     ...(state.explore ? { signals_count: state.explore.findings?.length ?? 0 } : {}),
     log: state.log,
     exit_code: status === "uncertain" ? UNCERTAIN : status === "budget" ? BUDGET : OK,
@@ -173,13 +189,21 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks): Promise<
   const sid = useSession(input.session);
   const hooks = getHooks(hooksOverride);
   let state = session.load();
-  const { matchedPb, domainFacts, allowedDomains } = resolvePlaybookContext(input, Boolean(state));
+  const { matchedPb, matchedSite, domainFacts, allowedDomains, viewport } = resolvePlaybookContext(
+    input,
+    Boolean(state),
+  );
 
-  if (!state) state = await openNewSession(input, hooks, matchedPb, domainFacts, allowedDomains);
-  else applySessionUpdates(state, input);
+  if (!state) {
+    state = await openNewSession(input, hooks, matchedPb, matchedSite, domainFacts, allowedDomains, viewport);
+  } else applySessionUpdates(state, input);
 
   const beforeCount = state.history.length;
-  const targetUrl = input.restart ? state.start_url : input.url && input.url !== state.page?.url ? input.url : null;
+  const rawTargetUrl = input.restart ? state.start_url : input.url && input.url !== state.page?.url ? input.url : null;
+  const targetUrl =
+    rawTargetUrl && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(rawTargetUrl)
+      ? resolvePlaybookUrl(rawTargetUrl, process.cwd(), { mustExist: true })
+      : rawTargetUrl;
   const { driver, release } = await attachDriver(state, targetUrl, state.view);
   const memory = memoryEnabled() ? new SiteMemory(undefined, memoryUseEnabled()) : undefined;
 

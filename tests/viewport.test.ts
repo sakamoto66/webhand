@@ -8,7 +8,7 @@ import {
   parseViewport,
   resolveViewport,
 } from "../src/browser/viewport.ts";
-import { RunbookError, SessionError } from "../src/core/errors.ts";
+import { PlaybookError, SessionError } from "../src/core/errors.ts";
 import { chromeArgs } from "../src/engines/chrome.ts";
 
 afterEach(() => {
@@ -33,7 +33,7 @@ describe("viewport parsing and resolution", () => {
     expect(() => parseViewport({ width: 1280.5, height: 720 }, "test")).toThrow(/integers/);
     expect(() => parseViewport("199x720", "test")).toThrow(/between 200 and 8192/);
     expect(() => parseViewport("1280x9000", "test")).toThrow(/between 200 and 8192/);
-    expect(() => parseViewport(["1280", "720"], "svc", (m) => new RunbookError(m))).toThrow(RunbookError);
+    expect(() => parseViewport(["1280", "720"], "svc", (m) => new PlaybookError(m))).toThrow(PlaybookError);
   });
 
   test("envViewport reads WEBHAND_VIEWPORT when set and returns null when empty", () => {
