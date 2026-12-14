@@ -12,9 +12,6 @@ export const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 /** The script of the guard that a host runs itself (agents/<tool>/guard.ts), as an absolute path. */
 export const guardScript = (tool: string) => resolve(import.meta.dirname, tool, "guard.ts");
 
-/** The slash command that starts a skill, for the hosts that write it `/NAME`. */
-export const slash = (name: string) => `/${name}`;
-
 export const ALWAYS = {
   env: "the child gets a named set of variables (system, host config folders, proxy, Jev key, *_API_KEY); how the host signs in is left to its tool",
   cwd: "the run has a working directory of its own, a copy of the checkout without its instruction files, tests and docs",
@@ -25,7 +22,7 @@ export const NEVER = {
   tools: "the host's tool set is not narrowed (no --tools)",
   permission_mode: "permissions are all granted by acpx (--approve-all), not the host's auto mode",
   ask_user_question: "no automatic answer: a question ends the turn, and the run is marked needs_input",
-  mcp: "the host's MCP servers are not cut off (no --strict-mcp-config)",
+  mcp: "other user MCP servers are not cut off (no --strict-mcp-config)",
 };
 
 const notEnforced = (what: string) => ({
@@ -42,13 +39,14 @@ const notEnforced = (what: string) => ({
 export function plainIsolation(
   name: AgentName,
   guard: string | undefined,
+  mcp: string,
   extra: Record<string, string> = {},
 ): (guarded: boolean) => Isolation {
   return (guarded) => {
     const denies = guarded && guard !== undefined;
     const { guard: notDenied, ...others } = notEnforced(name);
     return {
-      applied: { ...ALWAYS, ...(denies ? { guard } : {}) },
+      applied: { ...ALWAYS, webhand_mcp: mcp, ...(denies ? { guard } : {}) },
       not_applied: {
         ...NEVER,
         ...extra,

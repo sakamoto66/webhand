@@ -35,6 +35,7 @@ import {
   jevDiagnostic,
   loadCheckedPlaybook,
   recordFindings,
+  sessionArtifacts,
   useSession,
   withPolicyRecorder,
 } from "./runtime.ts";
@@ -181,6 +182,7 @@ function buildDoResult(
     ...(state.site ? { matched_site: state.site } : {}),
     ...(state.explore ? { signals_count: state.explore.findings?.length ?? 0 } : {}),
     log: state.log,
+    ...sessionArtifacts(state),
     exit_code: status === "uncertain" ? UNCERTAIN : status === "budget" ? BUDGET : OK,
   };
 }
@@ -206,12 +208,26 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks): Promise<
       : rawTargetUrl;
   const { driver, release } = await attachDriver(state, targetUrl, state.view);
   const memory = memoryEnabled() ? new SiteMemory(undefined, memoryUseEnabled()) : undefined;
+  const captureShots =
+    typeof state.screenshots === "boolean" ? state.screenshots : process.env.WEBHAND_SCREENSHOTS === "1";
 
   let agentResult: agent.AgentResult;
   try {
     agentResult = await withPolicyRecorder(state.log, async (policy, recorder) => {
       try {
         if (targetUrl) state.page = await driver.observe();
+        if (input.restart && captureShots) {
+          await agent.captureScreenshot(
+            driver,
+            recorder,
+            state.history.length,
+            state.plan.attempt ?? 1,
+            "restart",
+            state.page?.url,
+            0,
+            true,
+          );
+        }
         const collectedOnly = await runListScans(state, driver, policy, recorder);
         const res: agent.AgentResult =
           collectedOnly && !state.plan.steps?.length
@@ -246,6 +262,7 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks): Promise<
                   },
                   memory,
                   readOnly: readonly.inForce(state),
+                  screenshots: captureShots,
                 },
               );
 
@@ -276,6 +293,8 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks): Promise<
     );
     result.closed = true;
     result.log = closed.log ?? result.log;
+    if (closed.har) result.har = closed.har;
+    if (closed.screenshots) result.screenshots = closed.screenshots;
   }
   return result;
 }

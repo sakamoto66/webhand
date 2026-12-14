@@ -69,9 +69,13 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 実行ごとにホストエージェントを **acpx**（Agent Client Protocol のクライアント）で起動します。
 
 - バージョンは `research/batch/acpx.ts` の定数 `ACPX_VERSION` で、`npx -y acpx@0.24.0` として実行します。何かを書く前に `npx -y acpx@0.24.0 --version` を実行して `ACPX 0.24.0` を出し、不一致や起動失敗なら停止します。
-- 起動コマンドは `acpx --approve-all --format json --timeout <秒> --cwd <dir> <agent> exec "<起動文>"` です（`exec` は保存セッションを作らない1ターンの実行）。
-- `tasks/` の実行の起動文は、普通の `/webhand` の依頼です（タスクの GOAL、開始 URL、「Use a new temporary session.」「I cannot answer questions or sign in while you work.」）。実行用ディレクトリのスキルは `webhand` だけで、PATH の `webhand` は `WEBHAND_TASK` のタスクで `research/webhand.ts` を呼びます。`tasks/` と `research/` の読み取りは拒否します（`claude` のみ）。
-- WebArena の実行の起動文も普通の `/webhand` への依頼です。タスクの intent、開始 URL（ほかの URL があればそれも）、同じ2文、回答の形（`task_type`・`status`・`retrieved_data` を持つ JSON を1つ）を送ります。バッチはその JSON を `agent_response.json` に書きます。有効な JSON がない実行には回答ファイルがなく、失敗として採点されます（行の `answered`）。PATH の `webhand` は `research/webarena-webhand.ts` を呼び、`do`（および `start`）に `WEBHAND_WEBARENA_TASK` のタスクの GOAL・開始 URL・サインイン・HAR の出力先を渡します。`pi` ではスキルは `/skill:NAME` です。どの実行も `WEBHAND_HOME` は DIR 下の実行専用です。
+- 起動コマンドは `acpx --approve-all --format json --timeout <秒> [--mcp-config <file>] --cwd <dir> <agent> exec "<起動文>"` です（`exec` は保存セッションを作らない1ターンの実行）。
+- 実行は **MCP のみ**（README 標準導入に合わせ、実行用ディレクトリの `.claude/skills` や `.agents/skills` にスキルを置かない）で行います。`tasks/` の実行の起動文は `Use webhand. <GOAL> Start page: <url> Use a new temporary session. I cannot answer questions or sign in while you work.` です。`webhand` MCP サーバはホストごとに `research/webhand.ts mcp`（`WEBHAND_TASK` でタスク指定）へ固定し、ホストが渡した `goal` と `url` を保持したまま `<task>.jsonl` の記録と終了時 `verify()` を実行し、ホストへのツール応答には `verified` を返しません。`tasks/` と `research/` の読み取りは拒否します（`claude` のみ）。
+- WebArena の実行の起動文も MCP のみの依頼です（`Use webhand. <intent> Start page: <url> ...` と回答の形）。バッチはその JSON を `agent_response.json` に書きます。有効な JSON がない実行には回答ファイルがなく、失敗として採点されます（行の `answered`）。`webhand` MCP サーバは `research/webarena-webhand.ts mcp` に固定し、`WEBHAND_WEBARENA_TASK` で `browser_do` にサインイン・HAR 出力先・`webhand.jsonl` を取り付けつつ、ホストの `goal` と `url` はそのまま通します。どの実行も `WEBHAND_HOME` は DIR 下の実行専用です。
+- ホスト別の MCP サーバ固定方法:
+  - `claude`・`agy`・`pi`: `acpx --mcp-config <runDir>/.webhand-mcp.json`（`env: []` として秘密鍵を `acpx` ログに出さず、子プロセス環境変数を継承）。
+  - `opencode`: `<runDir>/opencode.json` の `mcp.servers.webhand` で固定（`--mcp-config` は併用しない。併用すると二重起動になるため）。
+  - `codex`: `CODEX_CONFIG` の `mcp_servers.webhand` に `env_vars`（変数名のみ）を指定して固定（`--mcp-config` は使わない。`codex-acp` が ACP `session/new.mcpServers` から `TYPESAFE_API_KEY` や `WEBHAND_*` を落とすため）。
 
 起動指定:
 
@@ -90,7 +94,7 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 - 許可リスト方式で、ライセンスキー・トークン・呼び出し元のセッション印は渡しません。
 - ホストの認証方式（ログインか API キーか）は AI ツール側に一任し、webhand は制御・検査・記録しないので、`*_API_KEY` は渡します（`TYPESAFE_API_KEY`、`CLAUDE_CONFIG_DIR`、`ANTIGRAVITY_APP_DATA_DIR`、`PI_CODING_AGENT_DIR`、`HTTP(S)_PROXY`、`NO_PROXY`、`SSL_CERT_*`、`NODE_EXTRA_CA_CERTS`、システム変数は渡します）。
 - それ以外は渡さないので、`CODEX_HOME`・`OPENCODE_*`・`GEMINI_CLI_HOME`・`npm_config_*`・`CLOUDFLARE_*`（browser-run エンジン）は実行に届きません。
-- 呼び出し側の `WEBHAND_*` で引き継ぐのは `SCREENSHOTS`・`ENGINE`・`OBSCURA*`・`CLOAKBROWSER_*`・`STARTUP_MS` だけです。
+- 呼び出し側の `WEBHAND_*` で引き継ぐのは `SCREENSHOTS`・`HAR`・`ENGINE`・`OBSCURA*`・`CLOAKBROWSER_*`・`STARTUP_MS` だけです。
 
 ログ:
 
@@ -104,7 +108,7 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 作業コピー:
 
 - 各実行はチェックアウトのコピー（`AGENTS.md`・`CLAUDE.md`・`GEMINI.md`・`.mcp.json`・`mcp_config.json`・`tests`・`docs`・`state`・`runs`・`coverage`・`.git` は含めず、`node_modules` はリンク。`tasks/` と `research/` はコピーされるので、`tasks/` のタスクでは各タスクの `verify()` を含むコピーが実行の cwd に残り、guard があるのは WebArena だけです）で動きます。claude がスラッシュコマンドとして読むスキルは cwd の `.claude/skills` だけで、cwd がシンボリックリンクだと `node research/webhand.ts` が動かないためです。
-- 呼び出し側の `WEBHAND_SCREENSHOTS`（画面は実行ログの横の `<log>-screenshots/` に保存）は各セッションに渡します。
+- 呼び出し側の `WEBHAND_SCREENSHOTS`（画面は実行ログの横の `<log>-screenshots/` に保存）と `WEBHAND_HAR`（HAR は実行ログの横の `<log>.har` に保存）は各セッションに渡します。
 
 ### 順番待ち
 
@@ -138,8 +142,9 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 | `interrupted` | 終了コード 130 |
 | `permission_denied` | 終了コード 5 |
 | `acpx_error` | その他の非 0 |
+| `wrapper_bypassed` | 終了コード 0 で期待する `run_end` がなく、ラッパー未経由の `.jsonl`（`do.jsonl` 等）が `WEBHAND_HOME/runs/` に書かれた（`WARNING:` と `untracked_logs` を記録） |
 | `needs_input` | 上のとおり（質問で終わった実行） |
-| `no_run_end` | 終了コード 0 で `run_end` なし |
+| `no_run_end` | 終了コード 0 で `run_end` も未追跡ログもなし |
 | `launch_failed` | 起動に失敗 |
 
 ### 結果（`results.jsonl`）
@@ -148,9 +153,9 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 
 行のフィールド:
 
-- `verified`・`status`・`attempts`・`duration_ms`・`home`・`sessions`
+- `via`（`"mcp"`）・`verified`・`status`・`attempts`・`duration_ms`・`home`・`sessions`
 - `acpx_version`、`adapter`、`adapter_pinned`、`agent_launch`、`agent_version`（agy・opencode のみ）、`agent_confirmed`、`batch_node_version`、`exit_code`、`stop_reason`
-- `usage`（acpx の `result.usage` そのまま。取れなければ null）、`acp_session_id`、`acpx_log`（`DIR/acpx/TASK-N.ndjson`）、`acpx_error`、`end_reason`、`isolation`
+- `usage`（acpx の `result.usage` そのまま。取れなければ null）、`acp_session_id`、`acpx_log`（`DIR/acpx/TASK-N.ndjson`）、`acpx_error`、`end_reason`、`untracked_logs`（未追跡ログがある場合）、`isolation`
 
 廃止したフィールド: `blocked`・`tokens`・`auto_answers`・`session_id`・`restarts`・`claude_version`・`opencode_version`・`launch`。
 
@@ -175,13 +180,13 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 
 `claude`:
 
-- `applied` は `api_keys`、`cwd`、`user_settings`（acpx が設定源を project・local に固定）、`user_instructions`（`~/.claude/**` の `claudeMdExcludes`）、`skills_scope`（cwd の `.claude/skills` のみ）、`auto_memory`、`guard`（ガード付きタスクのみ。実行 cwd の `.claude/settings.json` の `permissions.deny`。`--approve-all` 付きでも `Read` と `Bash(cat …)` を拒否することを実機で確認。フックは不要）、`bundled_skills`（lean のみ）です。
+- `applied` は `env`、`cwd`、`webhand_mcp`（`acpx --mcp-config` による研究ラッパー固定）、`user_settings`（acpx が設定源を project・local に固定）、`user_instructions`（`~/.claude/**` の `claudeMdExcludes`）、`skills_scope`（`.claude/skills` にスキルを置かない MCP のみ構成）、`auto_memory`、`guard`（ガード付きタスクのみ。実行 cwd の `.claude/settings.json` の `permissions.deny`。`--approve-all` 付きでも `Read` と `Bash(cat …)` を拒否することを実機で確認。フックは不要）、`bundled_skills`（lean のみ）です。
 - このうち `user_settings`・`user_instructions`・`auto_memory` は実機で個別には確認していません（コードが渡す設定源と `claudeMdExcludes` の指定どおり、という記述です）。
-- `not_applied` は `tools`（acpx から `--tools` を渡せない）、`permission_mode`（`--approve-all` で、ホストの auto ではない）、`ask_user_question`、`mcp`（`--strict-mcp-config` 相当なし）です。
+- `not_applied` は `tools`（acpx から `--tools` を渡せない）、`permission_mode`（`--approve-all` で、ホストの auto ではない）、`ask_user_question`、`mcp`（他のユーザー設定 MCP サーバを遮断する `--strict-mcp-config` 相当なし）です。
 
 `codex`・`agy`・`opencode`・`pi`:
 
-- `applied` になるのは `api_keys` と `cwd` だけで、`not_applied` には `user_settings`・`user_instructions`・`guard`・`skills_scope`・`tools`・`permission_mode`・`ask_user_question`・`mcp` も入ります。
+- `applied` になるのは `env`・`cwd`・`webhand_mcp`（ホストごとの研究ラッパー固定）で、`not_applied` には `user_settings`・`user_instructions`・`guard`・`skills_scope`・`tools`・`permission_mode`・`ask_user_question`・`mcp` が入ります。
 - ただしガード付きタスク（WebArena）では `agy`・`opencode`・`pi`・`codex` も `guard` を `applied` にします（batch が実行 cwd に書くファイルで渡す）。
 
 guard の実装:

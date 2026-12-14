@@ -325,6 +325,22 @@ test("resolveEngine resolves auto, compactElements surfaces scroll areas, act sc
   const end = lines.find((l) => l.type === "run_end");
   expect(end?.verified).toBe(true);
   expect(end?.evidence).toEqual({ placed: "yes" });
+
+  // hideVerified omits verified from SessionResult while still recording run_end.verified in the log
+  const hidden = seedFakeSession("verdict-hidden");
+  mockAttach({ observe: async () => hidden.page });
+  const hiddenClose = await executeSession(
+    { action: "close", session: "verdict-hidden", status: "done", reason: "ok" },
+    { hideVerified: true, verify: async () => ({ success: false, evidence: { placed: "no" } }) as never },
+  );
+  expect("verified" in hiddenClose).toBe(false);
+  const hiddenLines = readFileSync(hidden.log, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  const hiddenEnd = hiddenLines.find((l) => l.type === "run_end");
+  expect(hiddenEnd?.verified).toBe(false);
+  expect(hiddenEnd?.evidence).toEqual({ placed: "no" });
 });
 
 test("executePlaybook handles site CRUD, from_log, migrate, and recording lifecycle (record_start/stop & record)", async () => {

@@ -43,7 +43,7 @@ export class VisionFallback {
    */
   async tryLocateAndAct(
     run: Attempt,
-    options: { readOnly?: ReadOnly | null; memory?: SiteMemory; wanted?: string | null },
+    options: { readOnly?: ReadOnly | null; memory?: SiteMemory; wanted?: string | null; screenshots?: boolean },
   ): Promise<{ handled: boolean; result?: AgentResult }> {
     if (!this.canTry(run)) return { handled: false };
     const key = String(run.page.url ?? "");
@@ -115,6 +115,7 @@ export class VisionFallback {
       onChange: run.onChange,
       values: [...plan.values, ...(plan.files ?? [])],
       memory: options.memory,
+      screenshots: options.screenshots,
     });
 
     const ran = run.history[run.history.length - 1];

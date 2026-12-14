@@ -17,7 +17,16 @@ import type { SiteMemory } from "../storage/memory.ts";
 import { Attempt } from "./attempt.ts";
 import { DeadEnd } from "./dead-end.ts";
 import { Decline } from "./decline.ts";
-import { checkPage, execute, intoView, noteDropped, noteNotVisible, noteRefused, type OnChange } from "./execute.ts";
+import {
+  captureScreenshot,
+  checkPage,
+  execute,
+  intoView,
+  noteDropped,
+  noteNotVisible,
+  noteRefused,
+  type OnChange,
+} from "./execute.ts";
 import { executed, missingValue, stopReason } from "./guards.ts";
 import {
   type Actor,
@@ -50,6 +59,7 @@ export {
   BLOCKED,
   Budget,
   CHECKED_OUTCOMES,
+  captureScreenshot,
   checkPage,
   ESCALATE,
   execute,
@@ -78,6 +88,7 @@ interface RunOptions {
   memory?: SiteMemory;
   /** A read-only session: an action it refuses ends the attempt as READ_ONLY, before anything runs. */
   readOnly?: ReadOnly | null;
+  screenshots?: boolean;
 }
 
 /** What the steps of one attempt share. */
@@ -127,6 +138,7 @@ export async function runAgent(
         const visual = await loop.vision.tryLocateAndAct(run, {
           readOnly: options.readOnly,
           memory: options.memory,
+          screenshots: options.screenshots,
         });
         if (visual.result) return visual.result;
         if (visual.handled) continue;
@@ -177,6 +189,7 @@ async function step(loop: Loop): Promise<AgentResult | null> {
         readOnly: options.readOnly,
         memory: options.memory,
         wanted: decision.wanted,
+        screenshots: options.screenshots,
       });
       if (visual.result) return visual.result;
       if (visual.handled) return null;
@@ -241,6 +254,7 @@ async function perform(loop: Loop, chosenDecision: Decision): Promise<AgentResul
     onChange: run.onChange,
     values: [...plan.values, ...(plan.files ?? [])],
     memory: options.memory,
+    screenshots: options.screenshots,
   });
   // Asked only when it matters: a click that left the page as it was.
   const ran = history[history.length - 1];

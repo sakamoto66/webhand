@@ -409,6 +409,32 @@ test("each action is followed by a screenshot beside the log", async () => {
   expect(readFileSync(join(dirname(recorder.path), shots[1].file), "utf8")).toBe("png2");
 });
 
+test("RunOptions.screenshots overrides WEBHAND_SCREENSHOTS env in both directions", async () => {
+  const browserOn = new ShootingBrowser();
+  await runAgent(
+    browserOn,
+    new FakePolicy([new Decision("CLICK", CLICK), new Decision("DONE")]),
+    PLAN,
+    recorder,
+    undefined,
+    { screenshots: true },
+  );
+  expect(browserOn.shots).toBe(1);
+  expect(readEvents(recorder.path).filter((e) => e.type === "screenshot")).toHaveLength(1);
+
+  vi.stubEnv("WEBHAND_SCREENSHOTS", "1");
+  const browserOff = new ShootingBrowser();
+  await runAgent(
+    browserOff,
+    new FakePolicy([new Decision("CLICK", CLICK), new Decision("DONE")]),
+    PLAN,
+    recorder,
+    undefined,
+    { screenshots: false },
+  );
+  expect(browserOff.shots).toBe(0);
+});
+
 test("a failed screenshot is logged and the run goes on", async () => {
   vi.stubEnv("WEBHAND_SCREENSHOTS", "1");
   const browser = new ShootingBrowser();

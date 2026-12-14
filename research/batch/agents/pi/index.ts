@@ -29,10 +29,10 @@ export const pi: AgentAdapter = {
   name: "pi",
   defaultModel: null,
   confirmed: false,
+  mcp: "acpx",
   profile: () => "full",
   launch: () => ({ args: ["pi"], adapter: "pi-acp@^0.0.33 (acpx's, unpinned)", pinned: false, host: null }),
-  skill: (name) => `/skill:${name}`,
-  guardFiles,
+  runFiles: (_dir, guard) => (guard ? guardFiles(guard) : []),
   guardEnv: (dir) => ({ PI_ACP_PI_COMMAND: join(dir, PI_COMMAND) }),
   keepEnv: ["PI_CODING_AGENT_DIR"],
   detect: {
@@ -42,5 +42,6 @@ export const pi: AgentAdapter = {
   isolation: plainIsolation(
     "pi",
     "an extension (-e, through PI_ACP_PI_COMMAND) blocks the tool calls that name the answer files or other runs' records",
+    "webhand MCP server is pinned to the run's research wrapper via acpx --mcp-config",
   ),
 };

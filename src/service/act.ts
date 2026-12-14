@@ -179,6 +179,8 @@ export async function executeAct(input: ActInput): Promise<ActResult> {
         attempt: state.plan.attempt ?? 1,
         values: loggable(state.plan),
         memory,
+        screenshots:
+          typeof state.screenshots === "boolean" ? state.screenshots : process.env.WEBHAND_SCREENSHOTS === "1",
       });
       state.ran = true;
       recordFindings(state, driver, recorder);

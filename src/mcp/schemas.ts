@@ -6,7 +6,7 @@ export const MCP_TOOLS: Tool[] = [
   {
     name: "browser_do",
     description:
-      "Run Jev autonomously toward a browser goal (auto-opens session, auto-matches approved playbooks & site memory, falls back to Jev Vision box when DOM misses). Pass typed values in `values` and `close: true` for one-shot tasks.",
+      "Run Jev toward a goal (auto-opens session, matches approved playbooks & site memory, falls back to Vision box). Pass text in `values` and `close: true` for one-shot runs.",
     inputSchema: {
       type: "object",
       properties: {
@@ -53,7 +53,7 @@ export const MCP_TOOLS: Tool[] = [
         allow_controls: {
           type: "array",
           items: { type: "string" },
-          description: "User-approved button labels allowed in read_only mode.",
+          description: "Allowed button labels in read_only mode.",
         },
         expect: {
           type: "array",
@@ -72,17 +72,19 @@ export const MCP_TOOLS: Tool[] = [
         },
         note: {
           type: "string",
-          description: "Guidance to continue after `escalate`/`stuck` (also recorded as a non-PII lesson).",
+          description: "Hint to resume after `escalate`/`stuck` (saved as a non-PII lesson).",
         },
         restart: { type: "boolean", description: "Start a fresh attempt from `start_url`." },
         human_done: { type: "boolean", description: "Resume after the user finished a `needs_human` step." },
         session: { type: "string", description: 'Session id (default: "default").' },
-        profile: { type: "string", description: "Saved webhand Chrome profile name (inform user before use)." },
-        auth: { type: "string", description: "Saved login name for a new session (inform user before use)." },
+        profile: { type: "string", description: "Saved Chrome profile name (confirm with user first)." },
+        auth: { type: "string", description: "Saved login name for new session (confirm with user first)." },
         headed: { type: "boolean", description: "Show the Chrome window (required for human login/CAPTCHA)." },
+        screenshots: { type: "boolean", description: "Save step PNG screenshots beside log (not sent to Jev)." },
+        har: { type: "boolean", description: "Record HTTP Archive (.har) beside log (local Chrome only)." },
         close: {
           type: "boolean",
-          description: "Auto-close the session and confirm site memory if `status` is `done`.",
+          description: "Auto-close session and confirm memory when `status` is `done`.",
         },
       },
     },
@@ -90,7 +92,7 @@ export const MCP_TOOLS: Tool[] = [
   {
     name: "browser_read",
     description:
-      "Read the current page without changing it: compact `summary`, keyword-filtered `elements` (find), deterministic DOM `extract` (table/list/link/fields/text), list-to-detail `drilldown`, or Jev `visual` Q&A (zero image tokens to you).",
+      "Read current page cleanly: `summary`, filtered `elements`, DOM `extract` (table/list/link/fields/text), `drilldown`, or Jev `visual` Q&A.",
     inputSchema: {
       type: "object",
       properties: {
@@ -132,7 +134,7 @@ export const MCP_TOOLS: Tool[] = [
   {
     name: "browser_act",
     description:
-      "Execute one surgical browser action directly (navigate, click, fill, select, scroll, press, wait, upload, tab). Supports `visual_target` via Jev Vision box when DOM index is unavailable, and `resume: true` to hand straight back to Jev.",
+      "Run one browser action directly (navigate, click, fill, select, scroll, press, wait, upload, tab). Supports `visual_target` via Vision box and `resume: true`.",
     inputSchema: {
       type: "object",
       required: ["action"],
@@ -163,7 +165,7 @@ export const MCP_TOOLS: Tool[] = [
   {
     name: "browser_verify",
     description:
-      "Verify expectations against the live page: deterministic DOM checks (`text:`, `no_text:`, `field:`, `checked:`, `count:`, `url:`, `title:`), Jev Vision checks (`visual:...`), or an approved playbook's checks with regression diff.",
+      "Verify live page: DOM checks (`text:`, `no_text:`, `field:`, `checked:`, `count:`, `url:`, `title:`), `visual:...` checks, or playbook checks.",
     inputSchema: {
       type: "object",
       properties: {

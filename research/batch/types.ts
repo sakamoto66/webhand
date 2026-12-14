@@ -54,8 +54,8 @@ export interface TaskSource {
 
   /** Reads what prompt needs, before the commit is checked: nothing may wait between that check and the host's start. */
   load?(job: Job, deps: Deps): Promise<void>;
-  /** The prompt that opens the run. `skill` adds the host's command prefix; `env` is what the run adds. */
-  prompt(job: Job, out: string, skill: (name: string) => string, env: Record<string, string>): string;
+  /** The prompt that opens the run. `env` is what the run adds. */
+  prompt(job: Job, out: string, env: Record<string, string>): string;
   /** Present when the run's host is to be an ordinary user of the skills, not a reader of a research skill. */
   workspace?(job: Job): Workspace;
   env(job: Job, options: Options): Record<string, string>;
@@ -131,7 +131,7 @@ export interface Deps {
    */
   runDir(
     settings: Record<string, unknown> | null,
-    files?: RunFile[],
+    files?: RunFile[] | ((dir: string) => RunFile[]),
     workspace?: Workspace,
   ): { dir: string; remove(): void };
   /** The web server the research pages are read from, when the batch names a run's start URL before it starts. */
@@ -190,6 +190,13 @@ export interface Workspace {
   deny: string[];
 }
 
+/** An MCP server pinned to the run's research wrapper. */
+export interface McpServerSpec {
+  name: string;
+  command: string;
+  args: string[];
+}
+
 /** A file a run's working directory gets, by its path in it. */
 export interface RunFile {
   path: string;
@@ -204,11 +211,11 @@ export interface AgentAdapter {
   defaultModel: string | null;
   /** True when a batch has run a task through this host on the research machine; the rest are written but unconfirmed. */
   confirmed: boolean;
+  /** How the webhand MCP server is pinned: `acpx` passes `--mcp-config`, `host` pins it in host config/env. */
+  mcp: "acpx" | "host";
   profile(full: boolean): "lean" | "full";
   /** What goes before `exec` to name the host: its acpx name, or `--agent COMMAND`; and the adapter that serves it. */
   launch(deps: Deps): { args: string[]; adapter: string; pinned: boolean; host: string | null };
-  /** The slash command that starts a skill in this host. */
-  skill(name: string): string;
   /**
    * The model for a run when --model is not given and the host has the caller's own to follow (OpenCode's selected
    * model); null passes none. Absent for a host whose model is `defaultModel`.
@@ -216,7 +223,7 @@ export interface AgentAdapter {
   callerModel?(deps: Deps): string | null;
   /**
    * The settings a host reads from its working directory, written to `.claude/settings.json` (Claude's), with the
-   * run's environment. Absent for a host that has none; its guard is then in `guardFiles`.
+   * run's environment. Absent for a host that has none; its guard/MCP files are then in `runFiles`.
    */
   settings?(env: Record<string, string>, guard: TaskGuard | null | undefined, full: boolean): Record<string, unknown>;
   /** Names of environment variables a run's child keeps for this host, such as the folder of its own config. */
@@ -231,17 +238,15 @@ export interface AgentAdapter {
     lateEnv?(env: Record<string, string | undefined>): boolean;
   };
   /**
-   * The files that make a guarded run's host deny what the guard names, for a host that takes them from its working
-   * directory. Absent for a host whose guard is not given this way (Claude's is its settings) or that has none.
+   * Files written to the run's working directory for guard rules and/or host-specific MCP pinning.
    */
-  guardFiles?(guard: TaskGuard): RunFile[];
+  runFiles?(dir: string, guard: TaskGuard | null, mcp: McpServerSpec | null): RunFile[];
   /** The environment those files need, given the working directory they were written to. */
   guardEnv?(dir: string): Record<string, string>;
   /**
-   * The environment a host needs in every run, whether the task is guarded or not (codex's sandbox profile is one: its
-   * network and writable folders are named there). Absent for a host that needs none.
+   * The environment a host needs in a run (e.g. codex sandbox mode, MCP server registration, or guard hooks).
    */
-  hostEnv?(dir: string, guarded: boolean, deps: Deps): Promise<Record<string, string>>;
+  hostEnv?(dir: string, guarded: boolean, deps: Deps, mcp: McpServerSpec | null): Promise<Record<string, string>>;
   /** Which isolation items this host can apply, for the row's `isolation` and the docs. */
   isolation(guarded: boolean, full: boolean): Isolation;
 }

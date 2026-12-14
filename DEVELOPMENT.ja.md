@@ -186,8 +186,9 @@ CI がテストを省くとき（`check.yml` の `test` ジョブ）：
 | 変数 | 用途 |
 | --- | --- |
 | `TYPESAFE_API_KEY`, `CLOUDFLARE_API_TOKEN` | `vitest.config.ts` で空文字 `""` に固定し、親シェルのトークンがテストへ漏れるのを防ぐ（トークン処理を検証するテストは明示的にスタブする） |
-| `WEBHAND_LOG` | ログファイル出力先の上書き（テスト用） |
-| `WEBHAND_SCREENSHOTS` | `1` にすると開始時・各操作後・`replan --restart` 後に `<log>-screenshots/` へ PNG を保存（既定オフ。stdout や Jev 入力は不変）。`tests/setup.ts` は各テストで `""` に固定（テストが自分で有効にする。シェルの設定を引き継がない） |
+| `WEBHAND_LOG` | ログファイル出力先の上書き（通常利用向けでもあるため[リファレンス — 環境変数](docs/reference.ja.md#環境変数)も参照。テストでも使用） |
+| `WEBHAND_SCREENSHOTS` | `1`（または `screenshots: true` / `--screenshots`）で開始時・各操作後・`replan --restart` 後に `<log>-screenshots/` へ PNG を保存（既定オフ。stdout や Jev 入力は不変）。`tests/setup.ts` は各テストで `""` に固定（テストが自分で有効にする。シェルの設定を引き継がない） |
+| `WEBHAND_HAR` | `1`（または `har: true`）でローカル Chrome 系の実行ログ横に `<log>.har` を保存。`tests/setup.ts` は各テストで `""` に固定 |
 | `WEBHAND_SETTLE_QUIET_MS` | 観測ごとの静定待ち時間（ms）。`vitest.config.ts` は `40` でフィクスチャの静定待ちを短縮（製品の既定は `150`）。静定挙動そのものを検証するテストは自分で `150` に固定する |
 | `WEBHAND_STARTUP_MS` | ブラウザ起動タイムアウト（ms）。`vitest.config.ts` は `45000`、製品の既定は `15000` |
 | `WEBHAND_ENGINE` | `tests/setup.ts` は各テストで `chrome` に固定する（出力がマシンにあるブラウザに依存しないようにするため） |

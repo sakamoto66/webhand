@@ -1,6 +1,7 @@
 /** Session creation, engine capability validation, and in-place plan updates for `executeDo`. */
 
-import { resolve } from "node:path";
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import * as agent from "../agent/index.ts";
 import { resolveViewport, type ViewChoice } from "../browser/index.ts";
 import { parseViewport } from "../browser/viewport.ts";
@@ -14,7 +15,7 @@ import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.t
 import { fillParams, type Playbook, resolvePlaybookUrl, type SiteProfile } from "../storage/playbook.ts";
 import { autoPrune } from "../storage/runs.ts";
 import * as session from "../storage/session.ts";
-import { attachDriver, createPolicy, defaultLog, resolveEngine, validateUploadPath } from "./runtime.ts";
+import { attachDriver, createPolicy, defaultLog, harPathForLog, resolveEngine, validateUploadPath } from "./runtime.ts";
 import type { DoInput, SessionMode } from "./types.ts";
 
 const DEFAULT_MAX_ATTEMPTS = 3;
@@ -85,12 +86,12 @@ function resolveSessionSpec(input: DoInput, matchedPb: Playbook | null, domainFa
   return { startUrl, goal, steps, values, facts, mode };
 }
 
-function assertEngineCapabilities(input: DoInput, engine: string, effectiveAllowed: string[]): void {
+function assertEngineCapabilities(input: DoInput, engine: string, effectiveAllowed: string[], wantsHar: boolean): void {
   const engineDef = engineFor(engine);
   if (input.mode === "explore" && !engineDef.capabilities.explore) {
     throw new CliExit("--mode explore needs a local Linux Chrome (--engine chrome or headless-shell)");
   }
-  if (input.har && !engineDef.capabilities.har) {
+  if (wantsHar && !engineDef.capabilities.har) {
     throw new CliExit("--har needs Chrome or headless-shell (--engine chrome, chrome:windows, or headless-shell)");
   }
   const wantsFiles = Boolean(input.download_dir || (input.files && Object.keys(input.files).length > 0));
@@ -133,8 +134,10 @@ export async function openNewSession(
     headed: Boolean(input.headed),
     profile: input.profile ?? null,
   });
+  const rawHar = typeof input.har === "string" ? input.har.trim() || undefined : (input.har ?? undefined);
+  const requestedHar = rawHar !== undefined ? rawHar : process.env.WEBHAND_HAR === "1" ? true : undefined;
   const effectiveAllowed = [...new Set([...(input.allow_domains ?? []), ...allowedDomains])];
-  assertEngineCapabilities(input, engine, effectiveAllowed);
+  assertEngineCapabilities(input, engine, effectiveAllowed, Boolean(requestedHar));
 
   if (!process.env.TYPESAFE_API_KEY?.trim()) {
     throw new CliExit(
@@ -154,16 +157,19 @@ export async function openNewSession(
   });
   if (hooks.beforeStart) await hooks.beforeStart(chromeState);
 
+  const log = hooks.log ?? defaultLog(hooks.task ?? matchedPb?.id.replace(/\//g, "-") ?? matchedSite?.site ?? "do");
+  autoPrune();
+  const screenshots = input.screenshots ?? process.env.WEBHAND_SCREENSHOTS === "1";
+
   let harState = null;
-  if (input.har) {
+  if (requestedHar) {
     if (typeof chromeState.port !== "number") {
       throw new CliExit("`har` recording requires a local Chrome engine with a debugging port.");
     }
-    harState = await startHarRecorder(chromeState.port, resolve(input.har));
+    const harPath = typeof requestedHar === "string" ? resolve(requestedHar) : resolve(harPathForLog(log));
+    mkdirSync(dirname(harPath), { recursive: true, mode: 0o700 });
+    harState = await startHarRecorder(chromeState.port, harPath);
   }
-
-  const log = hooks.log ?? defaultLog(hooks.task ?? matchedPb?.id.replace(/\//g, "-") ?? matchedSite?.site ?? "do");
-  autoPrune();
   const files = valuesFromRecord(input.files).map((f) => ({ label: f.label, value: validateUploadPath(f.value) }));
   const serviceDesc = matchedSite?.description || matchedPb?.title || matchedSite?.site || "";
 
@@ -197,6 +203,7 @@ export async function openNewSession(
     task: hooks.task ?? null,
     meta: hooks.meta ?? null,
     har: harState,
+    screenshots,
     start_url: startUrl,
     playbook: matchedPb?.id ?? null,
     site: matchedSite?.site ?? null,
@@ -237,6 +244,9 @@ export async function openNewSession(
       });
       recorder.event("page", pageEvent(state.page, 1));
       await agent.checkPage(driver, recorder, "start", 1, state.page.url);
+      if (state.screenshots) {
+        await agent.captureScreenshot(driver, recorder, 0, 1, "start", state.page.url, 0, true);
+      }
     } finally {
       recorder.close();
     }
@@ -298,6 +308,7 @@ export function applySessionUpdates(state: session.State, input: DoInput): void 
       "The user completed the manual step in the browser. Continue from the current page.",
     ];
   }
+  if (input.screenshots !== undefined) state.screenshots = input.screenshots;
   const newView = buildView(input);
   if (newView) state.view = newView;
 }

@@ -5,7 +5,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { expect, test } from "vitest";
 import { compactJson } from "../src/mcp/format.ts";
-import { createMcpServer } from "../src/mcp/server.ts";
+import { createMcpServer, runMcpStdioServer } from "../src/mcp/server.ts";
 import { MCP_TOOLS, SERVER_INSTRUCTIONS } from "../src/mcp/tools.ts";
 
 test("MCP server exposes exactly 7 compact browser_* tools and concise instructions", async () => {
@@ -27,6 +27,12 @@ test("MCP server exposes exactly 7 compact browser_* tools and concise instructi
     ]);
     expect(SERVER_INSTRUCTIONS.length).toBeLessThan(1500);
     expect(JSON.stringify(MCP_TOOLS).length).toBeLessThan(10000);
+    const doProps = listed.tools.find((t) => t.name === "browser_do")?.inputSchema.properties as Record<
+      string,
+      { type?: string }
+    >;
+    expect(doProps?.screenshots?.type).toBe("boolean");
+    expect(doProps?.har?.type).toBe("boolean");
 
     // Call browser_playbook(save -> list -> approve) over live MCP JSON-RPC
     const saved = await client.callTool({
@@ -101,6 +107,21 @@ test("MCP server exposes exactly 7 compact browser_* tools and concise instructi
       const res = await client.callTool({ name: "browser_session", arguments: { action } });
       expect(res.isError, action).not.toBe(true);
     }
+
+    // Enforce boolean-only `har` and `screenshots` on MCP client inputs
+    const badHar = await client.callTool({
+      name: "browser_do",
+      arguments: { goal: "x", url: "https://example.test", har: "/tmp/evil.har" },
+    });
+    expect(badHar.isError).toBe(true);
+    expect((badHar.content as { text: string }[])[0].text).toContain("`har` must be a boolean");
+
+    const badShots = await client.callTool({
+      name: "browser_do",
+      arguments: { goal: "x", url: "https://example.test", screenshots: "yes" },
+    });
+    expect(badShots.isError).toBe(true);
+    expect((badShots.content as { text: string }[])[0].text).toContain("`screenshots` must be a boolean");
   } finally {
     await client.close();
     await server.close();
@@ -157,5 +178,72 @@ test("webhand mcp stays alive over stdio and handles initialize, listTools, and 
     expect(sessions.isError).not.toBe(true);
   } finally {
     await client.close();
+  }
+});
+
+test("createMcpServer toolHooks transform args, inject hooks, and run after() even on error", async () => {
+  const calls: string[] = [];
+  const server = createMcpServer({
+    toolHooks: {
+      beforeTool(name, args) {
+        calls.push(`before:${name}:${String(args.action ?? "")}`);
+        return {
+          args: { ...args, id: args.id === "alias" ? "nonexistent/id" : args.id },
+          hooks: { task: "hooked-task" },
+          after: () => {
+            calls.push(`after:${name}`);
+          },
+        };
+      },
+    },
+  });
+  const client = new Client({ name: "hooks-client", version: "1.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+  try {
+    const okRes = await client.callTool({
+      name: "browser_session",
+      arguments: { action: "list" },
+    });
+    expect(okRes.isError).not.toBe(true);
+
+    const errRes = await client.callTool({
+      name: "browser_playbook",
+      arguments: { action: "get", id: "alias" },
+    });
+    expect(errRes.isError).toBe(true);
+    expect((errRes.content as { text: string }[])[0].text).toContain("Playbook not found: nonexistent/id");
+    expect(calls).toEqual([
+      "before:browser_session:list",
+      "after:browser_session",
+      "before:browser_playbook:get",
+      "after:browser_playbook",
+    ]);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+test("runMcpStdioServer runs onShutdown hook when stdin closes", async () => {
+  const { PassThrough } = await import("node:stream");
+  const origStdin = process.stdin;
+  const fakeIn = new PassThrough();
+  Object.defineProperty(process, "stdin", { value: fakeIn, configurable: true });
+  let shutDown = 0;
+  try {
+    const running = runMcpStdioServer({
+      toolHooks: {
+        onShutdown: () => {
+          shutDown++;
+        },
+      },
+    });
+    fakeIn.end();
+    await running;
+    expect(shutDown).toBe(1);
+  } finally {
+    Object.defineProperty(process, "stdin", { value: origStdin, configurable: true });
   }
 });

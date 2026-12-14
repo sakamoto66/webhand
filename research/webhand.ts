@@ -6,8 +6,8 @@
  * `finish` then runs the task's verify() on the final page. `tasks` lists available task names
  * without reading task sources. Every other command is passed through.
  *
- * WEBHAND_TASK names the task of a `start` without `--task`, and that start's `--goal` and `--url` are dropped: a
- * batch runs its host as an ordinary user of `webhand`.
+ * WEBHAND_TASK names the task of a `do`/`start`/`mcp` without `--task`, preserving the caller's `--goal`/`goal` and
+ * `--url`/`url` and hiding `verified` from host tool responses: a batch runs its host as an ordinary user of `webhand`.
  */
 
 import { resolve, sep } from "node:path";
@@ -16,8 +16,10 @@ import { UsageError } from "../src/args.ts";
 import type { Browser } from "../src/browser/index.ts";
 import { type IO, main } from "../src/cli.ts";
 import { CliExit, type Hooks, OK } from "../src/commands/context.ts";
+import { runMcpStdioServer } from "../src/mcp/server.ts";
+import type { McpToolHooks } from "../src/mcp/tools.ts";
 import * as session from "../src/storage/session.ts";
-import { startWatched } from "./session-reaper.ts";
+import { spawnWatcher, startWatched } from "./session-reaper.ts";
 import { listTasks, loadTask, TaskError } from "./tasks.ts";
 import { acquireResearchWeb, type ResearchWebLease, releaseResearchWeb } from "./web.ts";
 
@@ -135,31 +137,78 @@ export function taskGoalLine(args: string[], goal: string): string | null {
   return args.includes("--run") ? `GOAL: ${goal}\n` : null;
 }
 
-/**
- * Drops `--goal` and `--url` with their values. A batch names the task in WEBHAND_TASK, and its host, which does not
- * know of the task, passes them as any user of webhand would.
- */
-export function withoutGoalAndUrl(args: string[]): string[] {
-  const rest: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--goal" || args[i] === "--url") i++;
-    else if (!/^--(goal|url)=/.test(args[i])) rest.push(args[i]);
-  }
-  return rest;
+function sessionIdArg(args: Record<string, unknown>): string {
+  return typeof args.session === "string" && args.session.trim() ? args.session.trim() : session.DEFAULT_ID;
 }
 
-/** `do` (or `start`): with --task or WEBHAND_TASK, supplies the goal, start URL, and verify() hook (including for --close). */
+/**
+ * MCP tool hooks for research tasks: labels new sessions with `taskName` and runs `verify()` on close
+ * (recording `run_end.verified` in the log while omitting `verified` from host tool responses),
+ * without altering the host's `goal` or `url`.
+ */
+export function createResearchMcpHooks(taskName: string | null): McpToolHooks {
+  return {
+    async beforeTool(name, args) {
+      if (name === "browser_do") {
+        session.use(sessionIdArg(args));
+        const existing = session.load();
+        const activeTask = existing ? (existing.task ?? taskName) : taskName;
+        const hooks: Hooks = {
+          ...(activeTask
+            ? {
+                ...(existing ? {} : { task: activeTask }),
+                hideVerified: true,
+                verify: async (browser) => (await loadTask(activeTask)).verify(await withContext(browser)),
+              }
+            : {}),
+          beforeStart: async (launched) => {
+            spawnWatcher(launched);
+          },
+        };
+        return { args, hooks };
+      }
+      if (name === "browser_session" && args.action === "close") {
+        session.use(sessionIdArg(args));
+        const state = session.load();
+        const activeTask = state?.task ?? null;
+        const researchWeb = state?.meta?.research_web as ResearchWebMeta | undefined;
+        return {
+          args,
+          hooks: activeTask
+            ? {
+                hideVerified: true,
+                verify: async (browser) => (await loadTask(activeTask)).verify(await withContext(browser)),
+              }
+            : {},
+          after: async () => {
+            if (researchWeb && !session.load()) await releaseResearchWeb(process.cwd(), researchWeb.pid);
+          },
+        };
+      }
+      return { args };
+    },
+  };
+}
+
+/** `mcp`: starts the MCP stdio server with research task verification and watcher hooks. */
+async function runMcp(): Promise<number> {
+  const taskName = process.env.WEBHAND_TASK || null;
+  if (taskName) await load(taskName);
+  await runMcpStdioServer({ toolHooks: createResearchMcpHooks(taskName) });
+  return OK;
+}
+
+/** `do` (or `start`): with --task or WEBHAND_TASK, supplies the verify() hook; explicit --task also supplies goal and start URL. */
 async function runStart(argv: string[], io: IO | undefined): Promise<number> {
   const args = argv.slice(1).filter((a) => a !== "--run");
   const [given, others] = takeTask(args);
   const fromEnv = given === null ? process.env.WEBHAND_TASK || null : null;
   const name = given ?? fromEnv;
-  const rest = fromEnv === null ? others : withoutGoalAndUrl(others);
   if (name === null) return startWatched(["do", ...args], io);
-  if (rest.some((arg) => /^--(goal|url)(=|$)/.test(arg))) {
+  if (given !== null && others.some((arg) => /^--(goal|url)(=|$)/.test(arg))) {
     throw new CliExit("A task supplies its own goal and start URL. Drop --goal and --url");
   }
-  session.use(session.idFrom(rest));
+  session.use(session.idFrom(others));
   const existing = session.load();
   if (existing) {
     // Explicit --task refuses duplicate starts; implicit WEBHAND_TASK on a follow-up `do` continues the active session.
@@ -168,15 +217,25 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
     }
     const researchWeb = existing.meta?.research_web as ResearchWebMeta | undefined;
     const hooks: Hooks = existing.task
-      ? { verify: async (browser) => (await loadTask(existing.task)).verify(await withContext(browser)) }
+      ? {
+          hideVerified: Boolean(fromEnv),
+          verify: async (browser) => (await loadTask(existing.task)).verify(await withContext(browser)),
+        }
       : {};
     try {
-      return await startWatched(["do", ...rest], io, hooks);
+      return await startWatched(["do", ...others], io, hooks);
     } finally {
       if (researchWeb && !session.load()) await releaseResearchWeb(process.cwd(), researchWeb.pid);
     }
   }
   const task = await load(name);
+  if (fromEnv !== null) {
+    return startWatched(["do", ...others], io, {
+      task: name,
+      hideVerified: true,
+      verify: async (browser) => task.verify(await withContext(browser)),
+    });
+  }
   const lease =
     process.env.WEBHAND_RESEARCH_WEB === "0" || process.env.WEBHAND_RESEARCH_BASE_URL
       ? null
@@ -190,7 +249,7 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
       task.GOAL,
       "--url",
       researchStartUrl(task.startUrl(process.cwd()), process.cwd(), lease?.base),
-      ...rest,
+      ...others,
     ];
     const code = await startWatched(argv2, io, {
       task: name,
@@ -200,11 +259,11 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
       },
       verify: async (browser) => task.verify(await withContext(browser)),
     });
-    if (lease && opened && session.load()) remembered = rememberLease(name, rest, lease, io);
+    if (lease && opened && session.load()) remembered = rememberLease(name, others, lease, io);
     return code;
   } finally {
     if (lease && !remembered) {
-      if (opened && session.load()) remembered = rememberLease(name, rest, lease, io);
+      if (opened && session.load()) remembered = rememberLease(name, others, lease, io);
       if (!remembered) await lease.release();
     }
   }
@@ -219,7 +278,10 @@ async function runFinish(argv: string[], io: IO | undefined): Promise<number> {
   const name = state?.task;
   const researchWeb = state?.meta?.research_web as ResearchWebMeta | undefined;
   const hooks: Hooks = name
-    ? { verify: async (browser) => (await loadTask(name)).verify(await withContext(browser)) }
+    ? {
+        hideVerified: Boolean(process.env.WEBHAND_TASK),
+        verify: async (browser) => (await loadTask(name)).verify(await withContext(browser)),
+      }
     : {};
   try {
     return await main(["session", "close", ...args], io, hooks);
@@ -232,6 +294,7 @@ async function runFinish(argv: string[], io: IO | undefined): Promise<number> {
 /** Runs one command with research tasks and returns its exit code, as main() does. */
 export async function run(argv: string[], io?: IO): Promise<number> {
   const [command, ...args] = argv;
+  if (command === "mcp") return runMcp();
   if (command === "tasks") return runTasks(args, io);
   if (command === "do" || command === "start") return runStart(argv, io);
   if (command === "finish" || (command === "session" && args[0] === "close")) return runFinish(argv, io);

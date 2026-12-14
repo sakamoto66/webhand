@@ -11,7 +11,7 @@ import { stamp } from "../../src/core/format.ts";
 import { logOnce } from "../../src/core/metrics.ts";
 import * as workspace from "../../src/core/workspace.ts";
 import * as session from "../../src/storage/session.ts";
-import { startWatched } from "../session-reaper.ts";
+import { spawnWatcher, startWatched } from "../session-reaper.ts";
 import { preAuthenticate } from "./auth.ts";
 import { inspectSiteConfigs, loadConfig, resolveAutoLoginTargets, type WebArenaConfig } from "./config.ts";
 import { listTasksPublic, loadTaskPublic, resolveDatasetPath } from "./dataset.ts";
@@ -307,29 +307,37 @@ export function stripTaskSuppliedStartOptions(args: string[]): { args: string[];
   return { args: rest, ignored };
 }
 
-async function commandStart(args: string[], io: IO): Promise<number> {
-  const cleaned = args.filter((a) => a !== "--run");
-  const { values, rest } = takeOptions(cleaned, ["task-id", "out-dir", "dataset", "config"]);
-  if (values["task-id"] === null) return startWatched(["do", ...cleaned], io);
-  const { args: forwarded, ignored } = stripTaskSuppliedStartOptions(rest);
-  if (ignored.length) {
-    io.err(`WARNING: ignored ${ignored.join(", ")} (WebArena task supplies its own goal, start URL, and HAR path)\n`);
-  }
-  session.use(session.idFrom(forwarded));
-  if (session.load()) {
-    throw new CliExit("A session is active. Run: session close --status abandoned, or start another with --id");
-  }
-  const taskId = parseTaskId(values["task-id"]);
-  const { config, path: configPath } = loadConfig(values.config);
-  const datasetPath = resolveDatasetPath(config, values.dataset);
+export interface PreparedWebArenaSession {
+  taskId: number;
+  task: ReturnType<typeof loadTaskPublic>;
+  taskDir: string;
+  harPath: string;
+  autoLoginTargets: ReturnType<typeof resolveAutoLoginTargets>;
+  hooks: Hooks;
+}
+
+/** Prepares taskDir, run_meta, HAR path, auto-login hooks, and Magento bookmark reset for a WebArena task start. */
+export function prepareWebArenaSession(
+  taskIdRaw: string,
+  outDirRaw: string | null,
+  options?: {
+    dataset?: string | null;
+    config?: string | null;
+    explicitAuth?: boolean;
+    io?: IO;
+    watch?: boolean;
+  },
+): PreparedWebArenaSession {
+  const taskId = parseTaskId(taskIdRaw);
+  const { config, path: configPath } = loadConfig(options?.config ?? null);
+  const datasetPath = resolveDatasetPath(config, options?.dataset ?? null);
   const task = loadTaskPublic(datasetPath, taskId, config);
-  const outDir = resolve(values["out-dir"] ?? config.output_dir ?? join(workspace.home(), "runs", "webarena", stamp()));
+  const outDir = resolve(outDirRaw ?? config.output_dir ?? join(workspace.home(), "runs", "webarena", stamp()));
   const taskDir = join(outDir, String(taskId));
   mkdirSync(taskDir, { recursive: true });
   updateRunMeta(outDir, datasetPath, task.sites);
   const harPath = join(taskDir, config.trace_file_name);
-  const explicitAuth = forwarded.some((arg) => /^--auth(=|$)/.test(arg));
-  const autoLoginTargets = explicitAuth ? [] : resolveAutoLoginTargets(config, task.sites);
+  const autoLoginTargets = options?.explicitAuth ? [] : resolveAutoLoginTargets(config, task.sites);
 
   const meta: WebArenaSessionMeta = {
     task_id: taskId,
@@ -342,16 +350,54 @@ async function commandStart(args: string[], io: IO): Promise<number> {
     eval_result_file_name: config.eval_result_file_name,
   };
 
+  const beforeStartHooks: Array<(chromeState: session.State) => Promise<void>> = [];
+  if (options?.watch) {
+    beforeStartHooks.push(async (chromeState) => {
+      spawnWatcher(chromeState);
+    });
+  }
+  if (autoLoginTargets.length) {
+    beforeStartHooks.push(async (chromeState) => {
+      await preAuthenticate(chromeState, autoLoginTargets);
+    });
+  }
+
   const hooks: Hooks = {
     task: `webarena_${taskId}`,
     log: process.env.WEBHAND_LOG || join(taskDir, "webhand.jsonl"),
     meta: { webarena: meta },
-    ...(autoLoginTargets.length
-      ? { beforeStart: async (chromeState) => await preAuthenticate(chromeState, autoLoginTargets) }
+    ...(beforeStartHooks.length
+      ? {
+          beforeStart: async (chromeState) => {
+            for (const fn of beforeStartHooks) await fn(chromeState);
+          },
+        }
       : {}),
   };
 
-  maybeResetShoppingAdminBookmarks(task.sites, io);
+  const silentIO: IO = { out: () => {}, err: () => {} };
+  maybeResetShoppingAdminBookmarks(task.sites, options?.io ?? silentIO);
+  return { taskId, task, taskDir, harPath, autoLoginTargets, hooks };
+}
+
+async function commandStart(args: string[], io: IO): Promise<number> {
+  const cleaned = args.filter((a) => a !== "--run");
+  const { values, rest } = takeOptions(cleaned, ["task-id", "out-dir", "dataset", "config"]);
+  if (values["task-id"] === null) return startWatched(["do", ...cleaned], io);
+  const { args: forwarded, ignored } = stripTaskSuppliedStartOptions(rest);
+  if (ignored.length) {
+    io.err(`WARNING: ignored ${ignored.join(", ")} (WebArena task supplies its own goal, start URL, and HAR path)\n`);
+  }
+  session.use(session.idFrom(forwarded));
+  if (session.load()) {
+    throw new CliExit("A session is active. Run: session close --status abandoned, or start another with --id");
+  }
+  const explicitAuth = forwarded.some((arg) => /^--auth(=|$)/.test(arg));
+  const { taskId, task, taskDir, harPath, autoLoginTargets, hooks } = prepareWebArenaSession(
+    values["task-id"],
+    values["out-dir"],
+    { dataset: values.dataset, config: values.config, explicitAuth, io, watch: false },
+  );
 
   const code = await startWatched(
     ["do", "--goal", task.intent, "--url", task.start_urls[0], "--har", harPath, ...forwarded],

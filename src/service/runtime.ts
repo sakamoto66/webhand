@@ -4,7 +4,7 @@
 
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, realpathSync } from "node:fs";
-import { basename, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import * as agent from "../agent/index.ts";
 import { Browser, type ViewChoice } from "../browser/index.ts";
 import { CliExit, deps, getContext, type Hooks } from "../commands/context.ts";
@@ -53,10 +53,36 @@ export function requireActiveSession(given?: string): session.State {
 }
 
 export function defaultLog(name: string): string {
-  if (process.env.WEBHAND_LOG) return process.env.WEBHAND_LOG;
+  const customLog = process.env.WEBHAND_LOG?.trim();
+  if (customLog) return resolve(customLog);
   const runs = join(workspace.home(), "runs");
   if (isDir(runs)) chmodSync(runs, 0o700);
   return join(runs, `${stamp()}-${randomBytes(3).toString("hex")}`, `${name}.jsonl`);
+}
+
+export function harPathForLog(logPath: string): string {
+  return join(dirname(logPath), `${basename(logPath, ".jsonl")}.har`);
+}
+
+function screenshotsDirForLog(logPath: string): string {
+  return join(dirname(logPath), `${basename(logPath, ".jsonl")}-screenshots`);
+}
+
+/** Returns output artifact paths (`har`, `screenshots`) enabled on `state` or via `WEBHAND_SCREENSHOTS=1`. */
+export function sessionArtifacts(state: { log?: unknown; har?: unknown; screenshots?: unknown }): {
+  har?: string;
+  screenshots?: string;
+} {
+  const harObj = state.har && typeof state.har === "object" ? (state.har as { path?: unknown }) : null;
+  const har = typeof harObj?.path === "string" ? harObj.path : undefined;
+  const shotsEnabled =
+    typeof state.screenshots === "boolean" ? state.screenshots : process.env.WEBHAND_SCREENSHOTS === "1";
+  const screenshots =
+    shotsEnabled && typeof state.log === "string" && state.log ? screenshotsDirForLog(state.log) : undefined;
+  return {
+    ...(har ? { har } : {}),
+    ...(screenshots ? { screenshots } : {}),
+  };
 }
 
 export function loggable(plan: { values: Value[]; files?: Value[] }): Value[] {

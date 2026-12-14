@@ -34,18 +34,18 @@ export const researchSource: TaskSource = {
   async load(job) {
     loaded.set(job.task, await loadTask(job.task));
   },
-  prompt(job, _out, skill, env) {
+  prompt(job, _out, env) {
     const task = loaded.get(job.task);
     if (!task) throw new Error(`Task not loaded: ${job.task}`);
     const url = researchStartUrl(task.startUrl(process.cwd()), process.cwd(), env.WEBHAND_RESEARCH_BASE_URL);
     return (
-      `${skill("webhand")} ${task.GOAL} Start page: ${url} ` +
+      `Use webhand. ${task.GOAL} Start page: ${url} ` +
       "Use a new temporary session. I cannot answer questions or sign in while you work."
     );
   },
   env: (job) => ({ WEBHAND_TASK: job.task }),
   workspace: () => ({
-    skills: ["webhand"],
+    skills: [],
     command: "research/webhand.ts",
     web: true,
     // verify() must stay independent: the host is not to read the tasks or the pages' sources.
