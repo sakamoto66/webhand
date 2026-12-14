@@ -203,7 +203,7 @@ export interface Policy {
   /** Parallel noul (0..1) scoring of independent items against a shared state. */
   scoreNoul?(
     state: Record<string, unknown>,
-    items: { key: string; instructions: unknown }[],
+    items: { key: string; instructions: unknown; criteria?: unknown }[],
     purpose?: string,
   ): Promise<Map<string, number>>;
   /** Locate a visual UI target in a JPEG viewport screenshot using Jev Vision `box` + `noul`. */
