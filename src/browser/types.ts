@@ -1,0 +1,38 @@
+/** Public option and check interfaces for `Browser`. */
+
+import type { ViewChoice } from "./snapshot.ts";
+import type { Viewport } from "./viewport.ts";
+
+/** What a run log needs to tell a block from a page that did not load. */
+export interface PageCheck {
+  http_status: number | null; // The main document's status; null when the browser records none (about:blank).
+  title: string;
+  challenge: string[];
+  text_chars: number; // Visible text length; near 0 is a blank or still-loading page.
+}
+
+export interface OpenOptions {
+  headless?: boolean;
+  /** Attach to the session Chrome on this port instead of launching a throwaway one. */
+  port?: number | null;
+  /** With port: close tabs that never loaded when they time the connection out, say how many, and connect once more. */
+  onStuckTabsClosed?: (count: number) => void;
+  /** Attach to a Chrome on another host (Browser Run) by its CDP URL, with the headers it asks for. Instead of port. */
+  endpoint?: { url: string; headers: Record<string, string>; timeout?: number } | null;
+  /** Claude's choice of regions to focus on or skip when observing. */
+  view?: ViewChoice | null;
+  /** Keep the current tab in the session's tab file so later commands return to it. Off for a browser that is never re-attached. */
+  rememberTab?: boolean;
+  /** Note the pages that ask for a new window. For an engine that opens none (Lightpanda, Obscura), so the log shows it. */
+  trackWindows?: boolean;
+  /** Where Chrome saves files the page downloads. Absolute; made if missing. Local Chrome only. */
+  downloadDir?: string | null;
+  /** Exploring: refuse requests to hosts outside this list, and note what the pages report going wrong. Local Chrome only. */
+  explore?: { allow: string[] } | null;
+  /** Service boundary: refuse document navigations, redirects, and new tabs outside these hosts. */
+  allowedDomains?: string[] | null;
+  /** Fill in what the engine lacks (Obscura: iterable select.selectedOptions) so snapshot reads the page as in Chrome. */
+  compat?: boolean;
+  /** Override page viewport metrics (applied before initial navigation). */
+  viewport?: Viewport | null;
+}

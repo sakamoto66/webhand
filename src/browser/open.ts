@@ -1,0 +1,93 @@
+/** Browser launch (throwaway Chrome) and CDP attach (local port or remote endpoint) helpers. */
+
+import {
+  type BrowserContext,
+  type CDPSession,
+  chromium,
+  type Browser as PlaywrightBrowser,
+  type Page as PlaywrightPage,
+} from "playwright-core";
+import { connectLocal } from "./connect.ts";
+import type { ExploreWatcher } from "./explore-watcher.ts";
+import { guardDocuments } from "./request-guard.ts";
+import type { TabManager } from "./tabs.ts";
+import type { OpenOptions } from "./types.ts";
+import { resolveViewport } from "./viewport.ts";
+
+export interface OpenedBrowser {
+  browser: PlaywrightBrowser;
+  context: BrowserContext;
+  page: PlaywrightPage;
+  cdp: CDPSession;
+}
+
+async function selectRunTab(context: BrowserContext, tabs: TabManager, fresh: boolean): Promise<PlaywrightPage> {
+  if (!fresh) return await tabs.rememberedTab(context);
+  // A saved profile may restore old tabs. The run owns exactly one fresh tab.
+  const stale = tabs.openTabs(context);
+  const page = await context.newPage();
+  for (const old of stale) await old.close();
+  return page;
+}
+
+/** Connects to a running Chrome, by CDP URL or local port, and prepares its tab. */
+export async function openAttachedBrowser(
+  url: string | null,
+  options: OpenOptions,
+  tabs: TabManager,
+  explorer: ExploreWatcher,
+  watchContext: (context: BrowserContext) => void,
+  setViewport: (cdp: CDPSession, w: number, h: number) => Promise<void>,
+  attached: boolean,
+  keepsTab: boolean,
+): Promise<OpenedBrowser> {
+  const endpoint = options.endpoint ?? null;
+  const browser = endpoint
+    ? await chromium.connectOverCDP(endpoint.url, {
+        headers: endpoint.headers,
+        ...(endpoint.timeout !== undefined ? { timeout: endpoint.timeout } : {}),
+      })
+    : await connectLocal(options.port as number, options.onStuckTabsClosed);
+  let cdp: CDPSession | undefined;
+  try {
+    const context = browser.contexts()[0] ?? (await browser.newContext());
+    await tabs.findPlaceholder(context);
+    if (!options.explore && options.allowedDomains?.length) {
+      const allow = options.allowedDomains;
+      await guardDocuments(await browser.newBrowserCDPSession(), () => allow); // Before any page opens.
+    }
+    await explorer.watch(browser, context, tabs.openTabs(context), options.explore ?? null);
+    const page = await selectRunTab(context, tabs, Boolean(url));
+    cdp = await context.newCDPSession(page);
+    if (options.viewport) await setViewport(cdp, options.viewport.width, options.viewport.height);
+    watchContext(context);
+    if (url) await page.goto(url, { waitUntil: "load" });
+    await tabs.rememberTab(context, page, attached, keepsTab);
+    return { browser, context, page, cdp };
+  } catch (error) {
+    if (attached) await cdp?.detach().catch(() => {});
+    await browser.close().catch(() => {});
+    throw error;
+  }
+}
+
+/** Launches an isolated throwaway Chrome. Never point this at a signed-in profile. */
+export async function openThrowawayBrowser(
+  url: string | null,
+  options: OpenOptions,
+  watchContext: (context: BrowserContext) => void,
+): Promise<OpenedBrowser> {
+  const viewport = options.viewport ?? resolveViewport();
+  const browser = await chromium.launch({ channel: "chrome", headless: options.headless ?? true });
+  try {
+    const context = await browser.newContext({ viewport: { ...viewport } });
+    const page = await context.newPage();
+    const cdp = await context.newCDPSession(page);
+    watchContext(context);
+    if (url) await page.goto(url, { waitUntil: "load" });
+    return { browser, context, page, cdp };
+  } catch (error) {
+    await browser.close().catch(() => {});
+    throw error;
+  }
+}
