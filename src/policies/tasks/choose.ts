@@ -2,13 +2,14 @@
 
 import { type Action, Decision, type HistoryEntry, type Page, type Plan, type Value } from "../../core/types.ts";
 import { actionSpace, type Controls, modelState, resolve, type Targets } from "../base.ts";
-import { type Json, validateChoice } from "../jev-client.ts";
+import { type Json, validateChoice, validateNoul } from "../jev-client.ts";
 import {
   COMPARED_RULES,
   ESCALATE,
   ESCALATE_HELP,
   ESCALATE_RULES,
   FILE,
+  finalizesQuestion,
   INSTRUCTION_RULES,
   NESTED_SCROLL_RULES,
   NEXT_ACTION_VISIBLE_FIRST,
@@ -66,6 +67,8 @@ export interface ChooseOptions {
   files?: Map<string, Value>;
   /** Only the viewport's elements are listed. */
   visibleFirst?: boolean;
+  /** A number on the page differs from the host agent's value: each click is asked whether it finalizes. */
+  finalizes?: boolean;
 }
 
 /** Rules that depend on what happened earlier in the attempt. */
@@ -129,6 +132,7 @@ export function chooseQuestions(
     tabbed = false,
     files = new Map(),
     visibleFirst = false,
+    finalizes = false,
   }: ChooseOptions = {},
 ): [Record<string, unknown>, Record<string, string>] {
   const brief = taskBrief(plan);
@@ -166,6 +170,11 @@ export function chooseQuestions(
       "No listed file belongs in the field",
     );
   }
+  if (finalizes) {
+    for (const [index, action] of targets.get("CLICK") ?? []) {
+      questions[`finalizes_${index}`] = finalizesQuestion(`[${index}] ${action.label}`);
+    }
+  }
   return [questions, operations];
 }
 
@@ -185,6 +194,7 @@ export function chooseRequest(
       tabbed: Boolean(page.tabs),
       files,
       visibleFirst: Boolean(page.hidden_elements),
+      finalizes: Boolean(page.ask_finalizes),
     });
     return {
       targets,
@@ -229,5 +239,7 @@ export function parseChoice(
   if (operation === "TYPE_TEXT") takeText("type_text_value", values);
   if (operation === "UPLOAD_FILE") takeText("upload_file_file", files);
   decision.confidence = Math.min(...confidences);
+  const finalizes = operation === "CLICK" ? answers[`finalizes_${target}`] : undefined;
+  if (finalizes) decision.finalizes = validateNoul(finalizes);
   return decision;
 }

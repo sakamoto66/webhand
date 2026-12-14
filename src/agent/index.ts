@@ -39,7 +39,7 @@ import { type ReadOnly, refusal } from "./readonly.ts";
 import { Recovery } from "./recovery.ts";
 import { NoEffectClicks } from "./repeat.ts";
 import { SelfVerify } from "./self-verify.ts";
-import { ValueGuard } from "./value-guard.ts";
+import { markForGuard, ValueGuard } from "./value-guard.ts";
 import { VisionFallback } from "./vision-fallback.ts";
 
 export {
@@ -165,7 +165,7 @@ async function step(loop: Loop): Promise<AgentResult | null> {
     known.length || lessons.length
       ? { ...run.page, ...(known.length ? { known } : {}), ...(lessons.length ? { lessons } : {}) }
       : run.page;
-  const decision = await run.policy.choose(shown, run.activePlan(), history);
+  const decision = await run.policy.choose(markForGuard(shown, run.plan.values ?? []), run.activePlan(), history);
   run.decision = decision;
   run.flushCalls();
   if (decision.operation === "NOT_VISIBLE") {
@@ -221,7 +221,7 @@ async function perform(loop: Loop, chosenDecision: Decision): Promise<AgentResul
     recorder.event("repeat_refused", { attempt, target: action.label });
     return loop.recovery.stopOrRecover(STUCK, REPEATED_CLICK);
   }
-  const guarded = await loop.values.check(action);
+  const guarded = loop.values.check(decision);
   if (guarded) return guarded === "refused" ? null : guarded;
   if (action.offscreen) {
     const moved = await intoView(browser, run.page, decision, recorder, attempt);
