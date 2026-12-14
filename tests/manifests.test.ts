@@ -2,35 +2,6 @@ import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 
-const readJson = (path: string): Record<string, unknown> => JSON.parse(readFileSync(path, "utf8"));
-
-test("package.json and every plugin manifest share the same version and name", () => {
-  const pkg = readJson("package.json");
-  for (const path of [".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", ".codex-plugin/plugin.json"]) {
-    const manifest = readJson(path);
-    expect(manifest.name, path).toBe(pkg.name);
-    expect(manifest.version, path).toBe(pkg.version);
-  }
-});
-
-test("MCP configs (.mcp.json and mcp_config.json) declare webhand mcp at the package version", () => {
-  const pkg = readJson("package.json") as { version: string };
-  for (const path of [".mcp.json", "mcp_config.json"]) {
-    const cfg = readJson(path) as { mcpServers: { webhand: { command: string; args: string[] } } };
-    expect(cfg.mcpServers.webhand.command, path).toBe("npx");
-    expect(cfg.mcpServers.webhand.args, path).toEqual(["-y", `webhand@${pkg.version}`, "mcp"]);
-  }
-});
-
-test("marketplace and hook configs are valid JSON and reference existing paths", () => {
-  expect(readJson(".claude-plugin/marketplace.json").name).toBe("webhand");
-  expect(readJson(".agents/plugins/marketplace.json").name).toBe("webhand");
-  const claudeHooks = readJson("hooks/hooks.json") as { hooks: { PreToolUse: unknown[] } };
-  expect(claudeHooks.hooks.PreToolUse.length).toBeGreaterThan(0);
-  const agyHooks = readJson("hooks.json") as { "webhand-allow-control": { PreToolUse: unknown[] } };
-  expect(agyHooks["webhand-allow-control"].PreToolUse.length).toBeGreaterThan(0);
-});
-
 test("research skills live in .agents/skills and are symlinked from .claude/skills", () => {
   const agentSkills = readdirSync(".agents/skills").sort();
   const claudeSkills = readdirSync(".claude/skills").sort();

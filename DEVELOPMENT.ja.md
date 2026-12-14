@@ -4,7 +4,7 @@
 
 webhand 自体に変更を加える人向けのガイドです。インストールと使い方は [README.ja.md](README.ja.md) と [docs/usage.ja.md](docs/usage.ja.md)、完全な CLI・ファイル仕様は [docs/reference.ja.md](docs/reference.ja.md)を参照してください。
 
-webhand は、npm で CLI を配布する複数エージェント向けプラグイン／スキル群（Claude Code・Antigravity・OpenAI Codex CLI などの Agent Skills 対応ツール）であると同時に、研究基盤でもあります。「人がサービスに慣れるように、使い方を覚えてから操作するほど成功する」という仮説を検証し、成功は独立検証（`verify()`）のみで判定し、失敗実行も除外しません。下の規則の多くは、コードの保守だけでなく実験の妥当性を守るためのものです。
+webhand は、npm で配布するコーディングエージェント向け MCP サーバー＆CLI（任意の Agent Skills を含む）であると同時に、研究基盤でもあります。「人がサービスに慣れるように、使い方を覚えてから操作するほど成功する」という仮説を検証し、成功は独立検証（`verify()`）のみで判定し、失敗実行も除外しません。下の規則の多くは、コードの保守だけでなく実験の妥当性を守るためのものです。
 
 ## セットアップ
 
@@ -18,19 +18,21 @@ webhand doctor                 # Node・Chrome/WSL・TYPESAFE_API_KEY・環境�
 
 以降は状況によります。
 
-### このチェックアウトのスキルを試すとき
+### ローカルの変更を MCP クライアントから試すとき
 
-使うエージェントで読み込みます：
+[README.ja.md](README.ja.md#クイックスタート) の `npx -y webhand@latest mcp` は npm に公開済みの版を取得して実行するため、未公開のローカル変更は反映されません。`npm run build && npm link` のあと、使うエージェントの MCP 設定にリンク済みの `webhand mcp` を登録します：
 
 ```bash
-claude --plugin-dir .          # Claude Code: このチェックアウトのスキルを読み込む
-agy plugin validate .          # Antigravity: プラグイン設定・スキル・ルート hooks.json を検証
-agy plugin install .           # Antigravity: このチェックアウトをローカルプラグインとして導入
-codex plugin marketplace add . # Codex CLI: このディレクトリをローカルマーケットプレイスとして追加
+claude mcp add -s user webhand -- webhand mcp     # Claude Code
+agy mcp add webhand -- webhand mcp               # Antigravity (`agy`)
+codex mcp add webhand -- webhand mcp             # OpenAI Codex CLI
+opencode mcp add --global webhand -- webhand mcp # OpenCode
+pi mcp add webhand -- webhand mcp                # Pi
 ```
 
-- Codex が読み込むのは配布スキル（`skills/`。`.codex-plugin/plugin.json` の `skills`）です。`.agents/skills/` にあるのは研究・リファクタリング用のリポジトリ限定スキルで、配布スキルではありません。
-- このマルチエージェントリポジトリでは、`agy plugin validate . --strict` が 2 件の想定内警告を出します。ルートの `AGENTS.md` は開発者向け規則であること、`hooks/hooks.json` は Claude Code 用で Antigravity はルート `hooks.json` を読むことです。
+- **既存設定の切り替えとリポジトリ限定スコープ**: Claude Code は同名登録を上書きできないため、先に公開版を削除（`claude mcp remove -s user webhand`）してからローカル版を追加します（公開版に戻すときも同様に削除して `npx -y webhand@latest mcp` を登録し直します）。グローバル設定は公開版のまま残し、このリポジトリ内だけ開発版を使いたい場合は、プロジェクト限定スコープ（`claude mcp add -s local ...`、`--global` を外した `opencode mcp add ...`、`pi mcp add -l ...`）を使えます。
+- **`src/` 変更の反映サイクル**: `webhand mcp` は常駐プロセスのため、`src/` を変更したあとは `npm run build` を実行し、クライアント側で MCP を再接続（`/mcp`）または再起動してください（Node.js 24 なら起動先を `node /absolute/path/to/repo/src/bin.ts mcp` にすると `npm run build` を省けます）。
+- `skills/` には任意の Agent Skills（`research/batch.ts` がベンチマーク実行ディレクトリへ複製する用途でも使用）が入っています。`.agents/skills/` にあるのは研究・リファクタリング用のリポジトリ限定スキルです。
 
 ### スキルの `npx` が `webhand: not found` になるとき
 
@@ -71,14 +73,9 @@ src/                 CLI 本体（`npm run build` で dist/ として配布）
   service/           MCP・CLI 共通のコア処理（`do.ts`, `do-session.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`）
   storage/           TOML Playbook とサイトプロファイル（`playbook.ts`、部品は `playbook/`: `format.ts`, `distill.ts`, `migrate.ts`, `batch.ts`）、保存ログイン（`auth.ts`）、サイト記憶（`memory.ts`、正規化は `memory-shape.ts`）、セッション状態（`session.ts`, パスは `session-paths.ts`, 型は `state.ts`）
 assets/              Chrome に注入するスクリプト（`snapshot/`, `extract.js`, `recorder.js`）
-skills/              配布スキル（`webhand`, `webhand-teach`）
+skills/              任意の Agent Skills（`webhand`, `webhand-teach`）
 examples/playbooks/  コピーしてすぐ使えるスターター `draft` Playbook
-hooks.json           Antigravity ネイティブプラグインの PreToolUse フック（`--allow-control` / `allow_controls` 確認）
-hooks/               Claude Code の `hooks.json` と共通スクリプト `ask-allow-control.mjs`
-.claude-plugin/      Claude Code プラグイン／マーケットプレイス設定
-.antigravity-plugin/ Antigravity ネイティブプラグイン設定
-.codex-plugin/       Codex プラグイン設定
-.agents/             Codex マーケットプレイス設定とリポジトリ専用スキル（研究とリファクタリング。`.claude/skills/` からシンボリックリンク）
+.agents/             リポジトリ専用スキル（研究とリファクタリング。`.claude/skills/` からシンボリックリンク）
 .webhand/playbooks/  プロジェクト共有 Playbook
 research/            研究専用エントリポイント（`webhand.ts`, `tasks.ts`, `batch.ts`, `batches.ts`, `batch-sessions.ts`, `smoke.ts`, `progress.ts`, `webarena.ts`, `web.ts`, `session-reaper.ts`, `webarena/`, `sites/`）。配布外
 tasks/               独立検証 `verify()` つき研究タスクとローカル HTML フィクスチャ。配布外
@@ -220,9 +217,9 @@ node scripts/release.ts X.Y.Z
 
 **続けて、`npm` environment の承認をすぐ行ってください。** マージから公開までの間、`main` のスキルは npm にまだない版を指定するため、`npx` が失敗することがあります。
 
-`npm version` は `package.json`、`package-lock.json`、3つの `plugin.json`、スキルが実行する版をまとめて更新します（`scripts/sync-version.ts`）。`npm version` を手で実行するときはフラグを外さないでください。外すと npm は `package.json` と lock だけを commit します。`node scripts/sync-version.ts --check` で版がずれたファイルを確認でき、ずれがあれば `tests/version.test.ts` が失敗します。他のページは `webhand@latest` と書きます。
+`npm version` は `package.json`、`package-lock.json`、スキルが実行する版をまとめて更新します（`scripts/sync-version.ts`）。`npm version` を手で実行するときはフラグを外さないでください。外すと npm は `package.json` と lock だけを commit します。`node scripts/sync-version.ts --check` で版がずれたファイルを確認でき、ずれがあれば `tests/version.test.ts` が失敗します。他のページは `webhand@latest` と書きます。
 
-`release.yml` はタグと全マニフェストの一致・`main` ブランチであることを確認し、テスト実行後に npm trusted publishing で公開します（ローカルから `npm publish` しないでください）。`prepublishOnly` が `npm run check && npm run build && npm run check:package` を実行し、配布物が `dist/`・`assets/`・ライセンス・README だけであることを保証します。
+`release.yml` はタグと `package.json` の一致・`main` ブランチであることを確認し、テスト実行後に npm trusted publishing で公開します（ローカルから `npm publish` しないでください）。`prepublishOnly` が `npm run check && npm run build && npm run check:package` を実行し、配布物が `dist/`・`assets/`・ライセンス・README だけであることを保証します。
 
 ### リリースが止まった・失敗したとき
 

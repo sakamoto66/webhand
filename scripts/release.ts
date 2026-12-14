@@ -35,7 +35,7 @@ const CHECK_POLLS = 120; // 30 minutes
 const MERGE_POLLS = 8;
 
 /** What `npm version` and its "version" script change. */
-const BUMPED = /^(package\.json|package-lock\.json|\.(claude|antigravity|codex)-plugin\/plugin\.json|skills\/.+\.md)$/;
+const BUMPED = /^(package\.json|package-lock\.json|skills\/.+\.md)$/;
 
 interface Check {
   name?: string;

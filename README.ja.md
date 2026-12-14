@@ -12,7 +12,7 @@
   </p>
 </div>
 
-**webhand** は、コーディングエージェント（**Claude Code**・**Antigravity**・**OpenAI Codex CLI** ほか MCP クライアント）から分離ブラウザを操作するための **7 つのコンパクトな MCP ツール**（および 1 対 1 の **9 コマンド CLI**）を提供します。
+**webhand** は、コーディングエージェント（**Claude Code**・**Antigravity**・**OpenAI Codex CLI**・**OpenCode**・**Pi** ほか MCP クライアント）から分離ブラウザを操作するための **7 つのコンパクトな MCP ツール**（および 1 対 1 の **9 コマンド CLI**）を提供します。
 
 1 クリックごとに高価なホスト LLM がスクリーンショットや巨大な A11y ツリーを読んで往復する代わりに、**複数ステップの操作と視覚認識を Jev（TypeSafe System One + Vision `box`/`noul`）へ委譲**し、ホスト LLM は目的・入力値・最終判断だけに集中することでトークン消費を大幅に抑えます。
 
@@ -27,7 +27,7 @@
 - **ハイブリッド DOM + Jev Vision（`box` / `noul`）**: 通常操作は軽量 DOM で高速・低コストに実行し、DOM で見えない要素（Canvas・アイコンボタン・ラベルなし入力欄）や視覚質問／視覚検証（`mode: "visual"`・`visual:`・`visual_target`）だけ Jev の画像認識を使用。**ホスト LLM へ画像は送信しないため画像トークンは 0** です。
 - **2 層の過去経験（ホストトークン 0 で自動活用）**:
   1. **Site Memory**（`~/.webhand/memory/<host>.json`）: 成功遷移・非 PII レッスン・視覚ランドマークをページ形状ごとに自動学習し、Jev にだけ直接注入。
-  2. **Playbooks とサイトプロファイル**（Git 管理の `.webhand/playbooks/<id>.toml`・`<site>/_site.toml` / 個人用 `~/.webhand/playbooks/`）: ドメインやローカルパスから自動マッチする軽量手順書とサイト共通知識（`facts`・`login`・`pages`・`params`・`checks`）。必要に応じて `/webhand-teach`（MCP プロンプト `teach_playbook`）で録画・ログ・ソースコードから作成できます。
+  2. **Playbooks とサイトプロファイル**（Git 管理の `.webhand/playbooks/<id>.toml`・`<site>/_site.toml` / 個人用 `~/.webhand/playbooks/`）: ドメインやローカルパスから自動マッチする軽量手順書とサイト共通知識（`facts`・`login`・`pages`・`params`・`checks`）。必要に応じて MCP プロンプト `teach_playbook`（または任意の `/webhand-teach` スキル）で録画・ログ・ソースコードから作成できます。
 - **コードで担保する安全性**: 既定は使い捨て分離プロファイル。`draft` Playbook は明示的な承認まで通常実行拒否、`mode: "read_only"`・`allow_domains` をコードで強制し、変更操作は盲目的に再試行せず（`uncertain` で即停止）、資格情報・2FA・CAPTCHA は Chrome で人が直接入力します（`needs_human`）。
 
 ---
@@ -63,16 +63,27 @@ echo 'export TYPESAFE_API_KEY=...' >> ~/.bashrc   # または ~/.zshrc
 # 任意: export TYPESAFE_MODEL=jev-latest
 ```
 
-### 2. プラグインを導入（`webhand mcp` を自動登録）または MCP サーバーを直接追加する
+### 2. `webhand` を MCP サーバーとして追加する
 
 - **Claude Code**:
-  ```text
-  /plugin marketplace add sakamoto66/webhand
-  /plugin install webhand@webhand
+  ```bash
+  claude mcp add -s user webhand -- npx -y webhand@latest mcp
   ```
 - **Antigravity (`agy`)**:
   ```bash
-  agy plugin install https://github.com/sakamoto66/webhand
+  agy mcp add webhand -- npx -y webhand@latest mcp
+  ```
+- **OpenAI Codex CLI**:
+  ```bash
+  codex mcp add webhand -- npx -y webhand@latest mcp
+  ```
+- **OpenCode**:
+  ```bash
+  opencode mcp add --global webhand -- npx -y webhand@latest mcp
+  ```
+- **Pi**:
+  ```bash
+  pi mcp add webhand -- npx -y webhand@latest mcp
   ```
 - **その他の MCP クライアント**（`.mcp.json` / `mcp_config.json`）:
   ```json
@@ -85,6 +96,8 @@ echo 'export TYPESAFE_API_KEY=...' >> ~/.bashrc   # または ~/.zshrc
     }
   }
   ```
+
+> 任意（MCP を使わず CLI ＋ Agent Skills で利用する場合）: `npx skills add sakamoto66/webhand` でスキルを導入できます。
 
 ### 3. 環境を確認する
 
