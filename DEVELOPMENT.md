@@ -20,7 +20,7 @@ The rest depends on your situation.
 
 ### To test local changes from an MCP client
 
-After `npm run build && npm link`, point your agent's MCP configuration at the linked `webhand mcp` command:
+`npx -y webhand@latest mcp` in [README.md](README.md#quick-start) downloads and runs the version published on npm, so it does not pick up unpublished local edits. After `npm run build && npm link`, point your agent's MCP configuration at the linked `webhand mcp` command:
 
 ```bash
 claude mcp add -s user webhand -- webhand mcp     # Claude Code
@@ -30,6 +30,8 @@ opencode mcp add --global webhand -- webhand mcp # OpenCode
 pi mcp add webhand -- webhand mcp                # Pi
 ```
 
+- **Switching an existing registration & project-local scope**: Claude Code refuses to overwrite an existing server name, so remove the published entry first (`claude mcp remove -s user webhand`) before adding the local one (and reverse the two commands to switch back to `npx -y webhand@latest mcp`). To keep your global configuration on the published release and use your working tree only inside this repository, omit `-s user` / `--global` or pass a project scope (`claude mcp add -s local ...`, `opencode mcp add ...`, `pi mcp add -l ...`).
+- **Applying edits (`src/`)**: Because `webhand mcp` is a long-lived stdio process, re-run `npm run build` after editing `src/` and reconnect (`/mcp`) or restart your coding agent. (On Node.js 24, pointing the MCP command at `node /absolute/path/to/repo/src/bin.ts mcp` skips `npm run build` between restarts.)
 - `skills/` holds optional Agent Skills (also copied into benchmark runs by `research/batch.ts`). `.agents/skills/` holds repository-only skills (research and refactoring), not the distributed ones.
 
 ### If a skill's `npx` fails with `webhand: not found`

@@ -20,7 +20,7 @@ webhand doctor                 # Node・Chrome/WSL・TYPESAFE_API_KEY・環境�
 
 ### ローカルの変更を MCP クライアントから試すとき
 
-`npm run build && npm link` のあと、使うエージェントの MCP 設定にリンク済みの `webhand mcp` を登録します：
+[README.ja.md](README.ja.md#クイックスタート) の `npx -y webhand@latest mcp` は npm に公開済みの版を取得して実行するため、未公開のローカル変更は反映されません。`npm run build && npm link` のあと、使うエージェントの MCP 設定にリンク済みの `webhand mcp` を登録します：
 
 ```bash
 claude mcp add -s user webhand -- webhand mcp     # Claude Code
@@ -30,6 +30,8 @@ opencode mcp add --global webhand -- webhand mcp # OpenCode
 pi mcp add webhand -- webhand mcp                # Pi
 ```
 
+- **既存設定の切り替えとリポジトリ限定スコープ**: Claude Code は同名登録を上書きできないため、先に公開版を削除（`claude mcp remove -s user webhand`）してからローカル版を追加します（公開版に戻すときも同様に削除して `npx -y webhand@latest mcp` を登録し直します）。グローバル設定は公開版のまま残し、このリポジトリ内だけ開発版を使いたい場合は、プロジェクト限定スコープ（`claude mcp add -s local ...`、`--global` を外した `opencode mcp add ...`、`pi mcp add -l ...`）を使えます。
+- **`src/` 変更の反映サイクル**: `webhand mcp` は常駐プロセスのため、`src/` を変更したあとは `npm run build` を実行し、クライアント側で MCP を再接続（`/mcp`）または再起動してください（Node.js 24 なら起動先を `node /absolute/path/to/repo/src/bin.ts mcp` にすると `npm run build` を省けます）。
 - `skills/` には任意の Agent Skills（`research/batch.ts` がベンチマーク実行ディレクトリへ複製する用途でも使用）が入っています。`.agents/skills/` にあるのは研究・リファクタリング用のリポジトリ限定スキルです。
 
 ### スキルの `npx` が `webhand: not found` になるとき
