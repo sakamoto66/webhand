@@ -10,7 +10,6 @@ import { PolicyError } from "../core/types.ts";
 import { checkWindowsChrome, probes as chromeProbes, listProfiles } from "../engines/chrome.ts";
 import { shellProbe } from "../engines/headless-shell.ts";
 import { which } from "../engines/process.ts";
-import { JevPolicy } from "../policies/jev.ts";
 import * as auth from "../storage/auth.ts";
 import { SiteMemory } from "../storage/memory.ts";
 import { listPlaybooks } from "../storage/playbook.ts";
@@ -218,8 +217,7 @@ async function checkVision(): Promise<DoctorCheck> {
       fix: "Verify TYPESAFE_API_KEY and a vision-capable model (e.g. TYPESAFE_MODEL=jev-latest or jev-1.14.0).",
     };
   } finally {
-    if (policy instanceof JevPolicy) await policy.close();
-    else await policy.close?.();
+    await policy.close?.();
   }
 }
 

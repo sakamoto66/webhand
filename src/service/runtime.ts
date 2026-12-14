@@ -10,13 +10,14 @@ import { Browser, type ViewChoice } from "../browser/index.ts";
 import { CliExit, deps, getContext, type Hooks } from "../commands/context.ts";
 import { stamp } from "../core/format.ts";
 import { isDir } from "../core/fs.ts";
-import { logOnce, type Recorder } from "../core/metrics.ts";
-import { type Page, PolicyError, type Value } from "../core/types.ts";
+import { logOnce, Recorder } from "../core/metrics.ts";
+import { type Page, type Policy, PolicyError, type Value } from "../core/types.ts";
 import * as workspace from "../core/workspace.ts";
 import { chooseEngine, engineFor } from "../engines/index.ts";
 import { dedupe, type Finding, isDeadEnd, plainUrl } from "../explore.ts";
 import type { Driver } from "../ipc/remote.ts";
 import { actionSpace } from "../policies/base.ts";
+import { loadPlaybook, type Playbook } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
 
 /** Live in-process drivers kept open across calls when running inside `webhand mcp`. */
@@ -220,8 +221,39 @@ export function validateUploadPath(rawPath: string, cwd = process.cwd()): string
   return real;
 }
 
-export function createPolicy() {
+export function createPolicy(): Policy {
   return deps.policy();
+}
+
+/** Runs `fn` with a fresh policy and log Recorder, guaranteeing cleanup in `finally`. */
+export async function withPolicyRecorder<T>(
+  logPath: string,
+  fn: (policy: Policy, recorder: Recorder) => Promise<T>,
+): Promise<T> {
+  const policy = createPolicy();
+  const recorder = new Recorder(logPath);
+  try {
+    return await fn(policy, recorder);
+  } finally {
+    recorder.close();
+    await policy.close?.();
+  }
+}
+
+/** Loads a playbook by id and enforces draft-approval and optional production read-only gates. */
+export function loadCheckedPlaybook(
+  id: string,
+  options: { allowDraft?: boolean; draftMessage: string; production?: boolean },
+): Playbook {
+  const pb = loadPlaybook(id);
+  if (!pb) throw new CliExit(`Playbook not found: ${id}`);
+  if (pb.status !== "approved" && !options.allowDraft) {
+    throw new CliExit(options.draftMessage.replace("{id}", pb.id));
+  }
+  if (options.production && pb.mode !== "read_only") {
+    throw new CliExit(`Playbook "${pb.id}" is not read_only and is refused with production=true.`);
+  }
+  return pb;
 }
 
 export function getHooks(override?: Hooks): Hooks {

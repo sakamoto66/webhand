@@ -212,6 +212,8 @@ export interface Policy {
   askVisual?(jpegBase64: string, question: string, choices?: string[]): Promise<VisualQueryResult>;
   /** Parallel visual claim verification (`visual:...`) over a viewport screenshot. */
   verifyVisualClaims?(jpegBase64: string, claims: string[]): Promise<Map<string, VisualClaimVerdict>>;
+  /** Optional cleanup hook (e.g. closing an HTTP/2 keep-alive agent). */
+  close?(): Promise<void>;
 }
 
 /** One line of the page text: its text node's id (0 for a region heading) and what it says. */
