@@ -28,6 +28,10 @@ export function enablePersistentMode(on = true): void {
   persistentMode = on;
 }
 
+export function isPersistentMode(): boolean {
+  return persistentMode;
+}
+
 function sessionId(given?: string): string {
   return given?.trim() || session.DEFAULT_ID;
 }

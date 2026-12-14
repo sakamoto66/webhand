@@ -27,8 +27,9 @@ Prefer the **`webhand` MCP server tools** (`browser_*`) if already connected. Ot
   `webhand verify --check "text:..." [--check "field:Name=Val"] [--check "url:..."] [--check "visual:..."]`
 - **Inspect** (`browser_inspect` / `webhand inspect`):
   `webhand inspect tabs|console|network|findings|downloads`
-- **Playbook & memory** (`browser_playbook` / `webhand playbook`):
-  `webhand playbook list|get|save|approve|record|memory|run`
+- **Playbook, site & memory** (`browser_playbook` / `webhand playbook`):
+  `webhand playbook list|get|save|approve|record|record_start|record_stop|migrate|memory|run`
+  - Check `playbook list` (and `get <site>`) before unfamiliar workflows so known URLs, login needs, and input formats are respected.
 - **Close / manage session** (`browser_session` / `webhand session`):
   `webhand session close --status done|blocked|abandoned [--reason "..."]`
 

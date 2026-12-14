@@ -1,0 +1,23 @@
+site = "hotel-planisphere"
+title = "Hotel Planisphere"
+description = "Practice hotel reservation site with plan list, reservation form, and confirmation screen."
+status = "draft"
+domains = ["hotel-example-site.takeyaqa.dev"]
+base_url = "https://hotel-example-site.takeyaqa.dev/ja/"
+
+facts = [
+  "Check-in date takes YYYY/MM/DD",
+  "Clicking a plan opens the reservation form in a new tab",
+]
+
+[login]
+required = false
+url = "https://hotel-example-site.takeyaqa.dev/ja/login.html"
+
+[[pages]]
+url = "https://hotel-example-site.takeyaqa.dev/ja/plans.html"
+purpose = "Plan list"
+
+[[pages]]
+url = "https://hotel-example-site.takeyaqa.dev/ja/reserve.html"
+purpose = "Reservation form"

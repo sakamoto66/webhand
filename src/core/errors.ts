@@ -11,9 +11,9 @@ export class SessionError extends WebhandError {
   override name = "SessionError";
 }
 
-/** A runbook or service.toml cannot be used as written. */
-export class RunbookError extends WebhandError {
-  override name = "RunbookError";
+/** A playbook or site profile cannot be used as written. */
+export class PlaybookError extends WebhandError {
+  override name = "PlaybookError";
 }
 
 /** An expectation string given to `check` is malformed. */

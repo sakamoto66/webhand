@@ -27,7 +27,7 @@
 - **ハイブリッド DOM + Jev Vision（`box` / `noul`）**: 通常操作は軽量 DOM で高速・低コストに実行し、DOM で見えない要素（Canvas・アイコンボタン・ラベルなし入力欄）や視覚質問／視覚検証（`mode: "visual"`・`visual:`・`visual_target`）だけ Jev の画像認識を使用。**ホスト LLM へ画像は送信しないため画像トークンは 0** です。
 - **2 層の過去経験（ホストトークン 0 で自動活用）**:
   1. **Site Memory**（`~/.webhand/memory/<host>.json`）: 成功遷移・非 PII レッスン・視覚ランドマークをページ形状ごとに自動学習し、Jev にだけ直接注入。
-  2. **Playbooks**（Git 管理のプロジェクト共有 `.webhand/playbooks/<id>.toml` / 個人用 `~/.webhand/playbooks/`）: ドメイン・目的から自動マッチする軽量手順書。`facts`・`params`・`steps`・組み込み `checks`（回帰追跡つき）をまとめます。
+  2. **Playbooks とサイトプロファイル**（Git 管理の `.webhand/playbooks/<id>.toml`・`<site>/_site.toml` / 個人用 `~/.webhand/playbooks/`）: ドメインやローカルパスから自動マッチする軽量手順書とサイト共通知識（`facts`・`login`・`pages`・`params`・`checks`）。必要に応じて `/webhand-teach`（MCP プロンプト `teach_playbook`）で録画・ログ・ソースコードから作成できます。
 - **コードで担保する安全性**: 既定は使い捨て分離プロファイル。`draft` Playbook は明示的な承認まで通常実行拒否、`mode: "read_only"`・`allow_domains` をコードで強制し、変更操作は盲目的に再試行せず（`uncertain` で即停止）、資格情報・2FA・CAPTCHA は Chrome で人が直接入力します（`needs_human`）。
 
 ---
@@ -41,7 +41,7 @@
 | `browser_act` | `webhand act` | 単発の DOM または `visual_target` 操作（`navigate` / `click` / `fill` / `select` / `scroll` / `press` / `wait` / `upload` / `tab`、任意 `resume: true`）。 |
 | `browser_verify` | `webhand verify` | 決定的 DOM 検証（`text:`・`no-text:`・`field:`・`checked:`・`count:`・`url:`・`title:`）、Jev Vision 検証（`visual:...`）、Playbook 回帰差分（`NEW FAIL` / `RECOVERED`）。 |
 | `browser_inspect` | `webhand inspect` | `tabs` 操作/確認、`console` ログ/エラー、`network` リクエスト/失敗、探索 `findings`、`downloads`。 |
-| `browser_playbook` | `webhand playbook` | `list` / `get` / `save`（セッションから値マスク済み draft 自動生成）/ `approve` / `record` / `memory`（CLI は `playbook run <id> --input rows.csv` にも対応）。 |
+| `browser_playbook` | `webhand playbook` | `list` / `get` / `save`（セッション・ログ蒸留や `--kind site`）/ `approve` / `record`・`record_start`・`record_stop` / `migrate` / `memory`（CLI は `playbook run <id> --input rows.csv` にも対応）。 |
 | `browser_session` | `webhand session` | `close` / `list` / `profile_login` / `profile_list` / `profile_delete` / `auth_save` / `auth_list` / `auth_delete`。 |
 
 追加の CLI セットアップ用コマンド: `webhand mcp`（MCP stdio サーバー起動）、`webhand doctor [--vision]`（環境・任意で Jev Vision 疎通診断）。

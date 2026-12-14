@@ -2,6 +2,7 @@ id = "internal-form/submit"
 title = "Submit an internal portal request"
 status = "draft"
 domains = ["portal.example.internal", "sso.example.internal"]
+allowed_domains = ["portal.example.internal", "sso.example.internal"]
 start_url = "https://portal.example.internal/requests/new"
 facts = [
   "Sign-in redirects through sso.example.internal",

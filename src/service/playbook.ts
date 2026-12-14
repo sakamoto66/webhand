@@ -1,64 +1,225 @@
 /**
- * `browser_playbook` / `webhand playbook`: unified experience management (Playbooks + Site Memory + interactive recording).
+ * `browser_playbook` / `webhand playbook`: unified experience management
+ * (Playbooks, Site Profiles, Site Memory, interactive recording, and 0.x `services/` migration).
  */
 
-import { CliExit } from "../commands/context.ts";
-import { Recorder } from "../core/metrics.ts";
+import type { Browser } from "../browser/index.ts";
+import { CliExit, deps } from "../commands/context.ts";
+import { PlaybookError } from "../core/errors.ts";
+import { gitState, Recorder, safeUrl } from "../core/metrics.ts";
+import { browserUrl, resolveChromeHost } from "../engines/chrome.ts";
 import { memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
+import { inferHostsFromUrls } from "../storage/playbook/format.ts";
 import {
   approvePlaybook,
+  approveSite,
+  type DistillSummary,
+  detectLegacyServices,
   distillFromHistory,
+  distillFromLog,
   listPlaybooks,
+  listSites,
   loadPlaybook,
+  loadSite,
+  migrateLegacyServices,
+  type Playbook,
+  type PlaybookSpec,
+  resolvePlaybookUrl,
   savePlaybook,
+  saveSite,
+  siteForPlaybook,
   validatePlaybookId,
+  validateSiteId,
 } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
-import { defaultLog, requireActiveSession, resolveEngine } from "./runtime.ts";
+import { defaultLog, isPersistentMode, requireActiveSession, resolveEngine } from "./runtime.ts";
 import type { PlaybookAction, PlaybookInput, PlaybookResult } from "./types.ts";
+
+const DEFAULT_RECORD_MAX_MINUTES = 30;
+
+interface ActiveRecording {
+  id: string;
+  log: string;
+  title?: string;
+  facts?: string[];
+  checks?: string[];
+  mode?: PlaybookInput["mode"];
+  scope?: PlaybookInput["scope"];
+  allowed_domains?: string[];
+  viewport?: string;
+  focus?: string[];
+  skip?: string[];
+  counts: Record<string, number>;
+  stopRequested: boolean;
+  done: Promise<void>;
+}
+
+const activeRecordings = new Map<string, ActiveRecording>();
 
 function handleList(): PlaybookResult {
   const memory = new SiteMemory(undefined, memoryUseEnabled());
+  const allPlaybooks = listPlaybooks();
+  const allSites = listSites();
+  const legacy = detectLegacyServices();
   return {
     action: "list",
-    playbooks: listPlaybooks().map((pb) => ({
+    sites: allSites.map((s) => ({
+      site: s.site,
+      title: s.title,
+      status: s.status,
+      base_url: s.base_url,
+      domains: s.domains,
+      ...(s.allowed_domains.length ? { allowed_domains: s.allowed_domains } : {}),
+      ...(s.login?.required ? { login_required: true } : {}),
+      playbooks: allPlaybooks.filter((p) => p.id.startsWith(`${s.site}/`)).map((p) => p.id),
+      scope: s.scope,
+    })),
+    playbooks: allPlaybooks.map((pb) => ({
       id: pb.id,
       title: pb.title,
       status: pb.status,
       mode: pb.mode,
       domains: pb.domains,
+      ...(pb.allowed_domains.length ? { allowed_domains: pb.allowed_domains } : {}),
       params: Object.keys(pb.params),
       checks: pb.checks.length,
       scope: pb.scope,
     })),
     memory: { hosts: memory.hosts() },
+    ...(legacy.length
+      ? {
+          legacy_services: legacy,
+          note: "Legacy 0.x services/ detected (unused in 1.0). Run `playbook migrate` to convert into playbooks/.",
+        }
+      : {}),
   };
+}
+
+function resolveSiteNote(site: ReturnType<typeof loadSite>): string | undefined {
+  if (!site) return undefined;
+  const resolvedUrls: string[] = [];
+  if (site.base_url && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(site.base_url)) {
+    resolvedUrls.push(`base_url=${resolvePlaybookUrl(site.base_url, site.baseDir)}`);
+  }
+  for (const p of site.pages) {
+    if (p.url && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(p.url)) {
+      resolvedUrls.push(`page=${resolvePlaybookUrl(p.url, site.baseDir)}`);
+    }
+  }
+  return resolvedUrls.length ? `Resolved local URLs: ${resolvedUrls.join(", ")}` : undefined;
 }
 
 function handleGet(input: PlaybookInput): PlaybookResult {
   if (!input.id) throw new CliExit('`id` is required for action="get".');
+  if (input.kind === "site") {
+    const site = loadSite(input.id);
+    if (!site) throw new CliExit(`Site profile not found: ${input.id}`);
+    const sitePlaybooks = listPlaybooks()
+      .filter((p) => p.id.startsWith(`${site.site}/`))
+      .map((p) => p.id);
+    return {
+      action: "get",
+      site,
+      site_playbooks: sitePlaybooks,
+      note: resolveSiteNote(site),
+    };
+  }
   const pb = loadPlaybook(input.id);
-  if (!pb) throw new CliExit(`Playbook not found: ${input.id}`);
-  return { action: "get", playbook: pb };
+  if (pb) {
+    const parentSite = siteForPlaybook(pb);
+    return {
+      action: "get",
+      playbook: pb,
+      ...(parentSite ? { site: parentSite } : {}),
+    };
+  }
+  if (!input.id.includes("/")) {
+    try {
+      const site = loadSite(input.id);
+      if (site) {
+        const sitePlaybooks = listPlaybooks()
+          .filter((p) => p.id.startsWith(`${site.site}/`))
+          .map((p) => p.id);
+        return {
+          action: "get",
+          site,
+          site_playbooks: sitePlaybooks,
+          note: resolveSiteNote(site),
+        };
+      }
+    } catch (err) {
+      if (!(err instanceof PlaybookError)) throw err;
+    }
+  }
+  throw new CliExit(`Playbook not found: ${input.id}`);
 }
 
-function inferDomains(startUrl: string, given?: string[]): string[] {
-  const domains = [...(given ?? [])];
-  if (domains.length || !startUrl) return domains;
-  try {
-    const host = new URL(startUrl).host;
-    if (host) domains.push(host);
-  } catch {
-    // Ignore relative URL
-  }
-  return domains;
+function applyPlaybookOverrides(spec: PlaybookSpec, input: PlaybookInput): PlaybookSpec {
+  return {
+    ...spec,
+    ...(input.domains?.length ? { domains: input.domains } : {}),
+    ...(input.allowed_domains?.length ? { allowed_domains: input.allowed_domains } : {}),
+    ...(input.viewport ? { viewport: input.viewport } : {}),
+    ...(input.focus?.length ? { focus: input.focus } : {}),
+    ...(input.skip?.length ? { skip: input.skip } : {}),
+  };
 }
 
 function handleSave(input: PlaybookInput): PlaybookResult {
   if (!input.id) throw new CliExit('`id` is required for action="save".');
-  const id = validatePlaybookId(input.id);
+  if (input.from_session && input.from_log) {
+    throw new CliExit("Cannot combine `from_session` and `from_log`.");
+  }
   const scope = input.scope ?? "project";
-  const spec = input.from_session
+
+  if (input.kind === "site") {
+    const siteId = validateSiteId(input.id);
+    const baseUrl = input.base_url ?? input.start_url ?? input.url ?? "";
+    const pages = input.pages ?? [];
+    const domains = input.domains?.length ? input.domains : inferHostsFromUrls([baseUrl, ...pages.map((p) => p.url)]);
+    const saved = saveSite(
+      {
+        site: siteId,
+        title: input.title ?? siteId,
+        description: input.description ?? "",
+        status: "draft",
+        base_url: baseUrl,
+        domains,
+        allowed_domains: input.allowed_domains ?? [],
+        ...(input.viewport ? { viewport: input.viewport } : {}),
+        ...(input.login ? { login: input.login } : {}),
+        pages,
+        facts: input.facts ?? [],
+      },
+      scope,
+    );
+    return {
+      action: "save",
+      site: saved,
+      note: `Saved draft site profile "${saved.site}" to ${saved.path}. Review and approve it before automatic matching.`,
+    };
+  }
+
+  const id = validatePlaybookId(input.id);
+  if (input.from_log) {
+    const { spec, summary } = distillFromLog({
+      id,
+      title: input.title,
+      logPath: input.from_log,
+      facts: input.facts,
+      checks: input.checks,
+      mode: input.mode,
+    });
+    const saved = savePlaybook(applyPlaybookOverrides(spec, input), scope);
+    return {
+      action: "save",
+      playbook: saved,
+      distill_summary: summary,
+      note: `Saved draft playbook "${saved.id}" from ${summary.source} log (${saved.path}). Review and approve before normal reuse.`,
+    };
+  }
+
+  const spec: PlaybookSpec = input.from_session
     ? (() => {
         const state = requireActiveSession(input.session);
         return distillFromHistory({
@@ -72,19 +233,25 @@ function handleSave(input: PlaybookInput): PlaybookResult {
           mode: input.mode ?? (state.read_only ? "read_only" : "normal"),
         });
       })()
-    : {
-        id,
-        title: input.title ?? id,
-        status: "draft" as const,
-        domains: inferDomains(input.start_url ?? "", input.domains),
-        start_url: input.start_url ?? "",
-        mode: input.mode ?? ("normal" as const),
-        facts: input.facts ?? [],
-        params: input.params ?? {},
-        steps: input.steps ?? [],
-        checks: input.checks ?? [],
-      };
-  const saved = savePlaybook(spec, scope);
+    : (() => {
+        const startUrl = input.start_url ?? input.url ?? "";
+        const domains = input.domains?.length ? input.domains : inferHostsFromUrls([startUrl]);
+        return {
+          id,
+          title: input.title ?? id,
+          status: "draft" as const,
+          domains,
+          allowed_domains: input.allowed_domains ?? [],
+          start_url: startUrl,
+          mode: input.mode ?? ("normal" as const),
+          facts: input.facts ?? [],
+          params: input.params ?? {},
+          steps: input.steps ?? [],
+          checks: input.checks ?? [],
+        };
+      })();
+
+  const saved = savePlaybook(applyPlaybookOverrides(spec, input), scope);
   return {
     action: "save",
     playbook: saved,
@@ -94,8 +261,27 @@ function handleSave(input: PlaybookInput): PlaybookResult {
 
 function handleApprove(input: PlaybookInput): PlaybookResult {
   if (!input.id) throw new CliExit('`id` is required for action="approve".');
-  const approved = approvePlaybook(input.id);
-  return { action: "approve", playbook: approved, note: `Playbook "${approved.id}" is now approved.` };
+  if (input.kind === "site") {
+    const approved = approveSite(input.id);
+    return { action: "approve", site: approved, note: `Site profile "${approved.site}" is now approved.` };
+  }
+  const existingPb = loadPlaybook(input.id);
+  if (existingPb) {
+    const approved = approvePlaybook(input.id);
+    return { action: "approve", playbook: approved, note: `Playbook "${approved.id}" is now approved.` };
+  }
+  if (!input.id.includes("/")) {
+    try {
+      const existingSite = loadSite(input.id);
+      if (existingSite) {
+        const approved = approveSite(input.id);
+        return { action: "approve", site: approved, note: `Site profile "${approved.site}" is now approved.` };
+      }
+    } catch (err) {
+      if (!(err instanceof PlaybookError)) throw err;
+    }
+  }
+  throw new CliExit(`Playbook not found: ${input.id}`);
 }
 
 function handleMemory(input: PlaybookInput): PlaybookResult {
@@ -114,33 +300,265 @@ function handleMemory(input: PlaybookInput): PlaybookResult {
   return { action: "memory", memory: { hosts: memory.hosts() } };
 }
 
-async function handleRecord(input: PlaybookInput): Promise<PlaybookResult> {
+function prepareRecordingTarget(input: PlaybookInput): {
+  id: string;
+  chromeHost: "linux" | "windows";
+  engine: string;
+  resolvedUrl: string;
+  targetUrl: string;
+  log: string;
+} {
   if (!input.id || !input.url) throw new CliExit('`id` and `url` are required for action="record".');
   const id = validatePlaybookId(input.id);
-  const { record } = await import("../record.ts");
+  const engine = resolveEngine({ chrome: input.chrome, headed: true, profile: input.profile ?? null });
+  const chromeHost = resolveChromeHost(engine);
+  const rawUrl = input.url.trim();
+  const resolvedUrl = resolvePlaybookUrl(rawUrl, process.cwd(), {
+    mustExist: !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(rawUrl),
+  });
+  const targetUrl = browserUrl(resolvedUrl, chromeHost);
   const log = defaultLog(`record-${id.replace(/\//g, "-")}`);
+  return { id, chromeHost, engine, resolvedUrl, targetUrl, log };
+}
+
+function distillRecordedOutput(
+  id: string,
+  log: string,
+  counts: Record<string, number>,
+  input: PlaybookInput,
+  autoSave: boolean,
+): { summary?: DistillSummary; saved?: Playbook } {
+  const hasEvents = Object.values(counts).some((n) => n > 0);
+  if (!hasEvents) return {};
+  try {
+    const { spec, summary } = distillFromLog({
+      id,
+      title: input.title,
+      logPath: log,
+      facts: input.facts,
+      checks: input.checks,
+      mode: input.mode,
+    });
+    const hasActivity = (counts.action ?? 0) + (counts.unsupported ?? 0) + (counts.tab ?? 0) > 0;
+    const saved =
+      autoSave && hasActivity ? savePlaybook(applyPlaybookOverrides(spec, input), input.scope ?? "project") : undefined;
+    return { summary, saved };
+  } catch {
+    return {};
+  }
+}
+
+async function handleRecord(input: PlaybookInput): Promise<PlaybookResult> {
+  const { id, chromeHost, engine, resolvedUrl, targetUrl, log } = prepareRecordingTarget(input);
+  const { startRecording } = await import("../record.ts");
+  const { Browser } = await import("../browser/index.ts");
+  const maxMinutes = input.max_minutes && input.max_minutes > 0 ? input.max_minutes : DEFAULT_RECORD_MAX_MINUTES;
+  const deadline = performance.now() + maxMinutes * 60_000;
+
+  let stopSignal = false;
+  const onStop = () => {
+    stopSignal = true;
+  };
+  process.on("SIGINT", onStop);
+  process.on("SIGTERM", onStop);
+
   const recorder = new Recorder(log);
-  const chromeState = await session.startChrome({
+  const chromeState = await deps.startChrome({
     headed: true,
     profile: input.profile ?? null,
-    engine: resolveEngine({ chrome: input.chrome, headed: true, profile: input.profile ?? null }),
+    engine,
   });
+  let counts: Record<string, number> = {};
   try {
-    const { Browser } = await import("../browser/index.ts");
     const browser = await Browser.open(null, { port: chromeState.port, rememberTab: false });
     try {
-      await record(browser, input.url, recorder, () => false);
+      recorder.event("record_start", {
+        name: id,
+        url: safeUrl(resolvedUrl) ?? resolvedUrl,
+        scope: input.scope ?? "project",
+        chrome: browser.version,
+        chrome_host: chromeHost,
+        session: input.profile ? "profile" : "new",
+        git: gitState(),
+        started_at: new Date().toISOString(),
+      });
+      const rec = await startRecording(browser, targetUrl, recorder);
+      counts = await rec.wait(() => stopSignal || performance.now() >= deadline);
+      recorder.event("record_end", { counts });
     } finally {
       await browser.close().catch(() => {});
     }
   } finally {
+    process.off("SIGINT", onStop);
+    process.off("SIGTERM", onStop);
     recorder.close();
     await session.stopChrome(chromeState).catch(() => {});
   }
+
+  const { summary, saved } = distillRecordedOutput(id, log, counts, input, Boolean(input.save));
+  const warn = counts.unsupported ? "WARNING: recording contains unsupported operations (marked [person]). " : "";
+  const note = saved
+    ? `${warn}Saved draft playbook "${saved.id}" to ${saved.path} from recording (${log}).`
+    : `${warn}Recording finished (${log}). Convert it into a draft playbook with: webhand playbook save ${id} --from-log ${log}`;
+
   return {
     action: "record",
     record_log: log,
-    note: `Recording finished (${log}). Convert it into a draft playbook with playbook save.`,
+    counts,
+    ...(summary ? { distill_summary: summary } : {}),
+    ...(saved ? { playbook: saved } : {}),
+    note,
+  };
+}
+
+async function handleRecordStart(input: PlaybookInput): Promise<PlaybookResult> {
+  if (!isPersistentMode()) {
+    throw new CliExit("`record_start` requires persistent MCP mode. Use `webhand playbook record` on the CLI.");
+  }
+  const { id, chromeHost, engine, resolvedUrl, targetUrl, log } = prepareRecordingTarget(input);
+  if (activeRecordings.has(id)) {
+    throw new CliExit(`Recording already active for "${id}". Stop it with \`record_stop\` first.`);
+  }
+  const { startRecording } = await import("../record.ts");
+  const { Browser } = await import("../browser/index.ts");
+  const maxMinutes = input.max_minutes && input.max_minutes > 0 ? input.max_minutes : DEFAULT_RECORD_MAX_MINUTES;
+  const deadline = performance.now() + maxMinutes * 60_000;
+
+  const recorder = new Recorder(log);
+  const chromeState = await deps.startChrome({
+    headed: true,
+    profile: input.profile ?? null,
+    engine,
+  });
+
+  let browser: Browser | null = null;
+  try {
+    browser = await Browser.open(null, { port: chromeState.port, rememberTab: false });
+    recorder.event("record_start", {
+      name: id,
+      url: safeUrl(resolvedUrl) ?? resolvedUrl,
+      scope: input.scope ?? "project",
+      chrome: browser.version,
+      chrome_host: chromeHost,
+      session: input.profile ? "profile" : "new",
+      git: gitState(),
+      started_at: new Date().toISOString(),
+    });
+    const rec = await startRecording(browser, targetUrl, recorder);
+    const activeBrowser = browser;
+    const entry: ActiveRecording = {
+      id,
+      log,
+      title: input.title,
+      facts: input.facts,
+      checks: input.checks,
+      mode: input.mode,
+      scope: input.scope,
+      allowed_domains: input.allowed_domains,
+      viewport: input.viewport,
+      focus: input.focus,
+      skip: input.skip,
+      counts: rec.counts,
+      stopRequested: false,
+      done: Promise.resolve(),
+    };
+    entry.done = (async () => {
+      try {
+        await rec.wait(() => entry.stopRequested || performance.now() >= deadline);
+        recorder.event("record_end", { counts: entry.counts });
+      } finally {
+        await activeBrowser.close().catch(() => {});
+        await session.stopChrome(chromeState).catch(() => {});
+        recorder.close();
+      }
+    })();
+    activeRecordings.set(id, entry);
+  } catch (error) {
+    await browser?.close().catch(() => {});
+    recorder.close();
+    await session.stopChrome(chromeState).catch(() => {});
+    throw error;
+  }
+
+  return {
+    action: "record_start",
+    record_log: log,
+    note: `Recording started in Chrome (${log}). Ask the user to operate the browser, then call browser_playbook(action="record_stop", id="${id}").`,
+  };
+}
+
+async function handleRecordStop(input: PlaybookInput): Promise<PlaybookResult> {
+  if (!activeRecordings.size) {
+    throw new CliExit("No active recording found. Start one with `record_start`.");
+  }
+  const id = input.id
+    ? validatePlaybookId(input.id)
+    : activeRecordings.size === 1
+      ? ([...activeRecordings.keys()][0] as string)
+      : (() => {
+          throw new CliExit("Multiple recordings are active; specify `id` for `record_stop`.");
+        })();
+  const entry = activeRecordings.get(id);
+  if (!entry) throw new CliExit(`No active recording found for "${id}".`);
+
+  entry.stopRequested = true;
+  await entry.done;
+  activeRecordings.delete(id);
+
+  const mergedInput: PlaybookInput = {
+    ...input,
+    id,
+    title: input.title ?? entry.title,
+    facts: input.facts ?? entry.facts,
+    checks: input.checks ?? entry.checks,
+    mode: input.mode ?? entry.mode,
+    scope: input.scope ?? entry.scope,
+    allowed_domains: input.allowed_domains ?? entry.allowed_domains,
+    viewport: input.viewport ?? entry.viewport,
+    focus: input.focus ?? entry.focus,
+    skip: input.skip ?? entry.skip,
+  };
+  const autoSave = input.save !== false;
+  const { summary, saved } = distillRecordedOutput(id, entry.log, entry.counts, mergedInput, autoSave);
+  const warn = entry.counts.unsupported ? "WARNING: recording contains unsupported operations (marked [person]). " : "";
+  const note = saved
+    ? `${warn}Recording stopped and saved draft playbook "${saved.id}" (${saved.path}).`
+    : `${warn}Recording stopped (${entry.log}).`;
+
+  return {
+    action: "record_stop",
+    record_log: entry.log,
+    counts: entry.counts,
+    ...(summary ? { distill_summary: summary } : {}),
+    ...(saved ? { playbook: saved } : {}),
+    note,
+  };
+}
+
+export async function stopAllActiveRecordings(): Promise<void> {
+  const entries = [...activeRecordings.values()];
+  activeRecordings.clear();
+  for (const entry of entries) {
+    entry.stopRequested = true;
+    await entry.done.catch(() => {});
+  }
+}
+
+function handleMigrate(input: PlaybookInput): PlaybookResult {
+  const migrated = migrateLegacyServices({
+    scope: input.scope,
+    dryRun: input.dry_run,
+    keepApproved: input.keep_approved,
+  });
+  const note = !migrated.sources.length
+    ? "No legacy 0.x services/ directories found."
+    : migrated.dry_run
+      ? `Dry run: ${migrated.created.length} file(s) would be created, ${migrated.skipped.length} skipped.`
+      : `Migrated ${migrated.created.length} file(s) (${migrated.skipped.length} skipped). Review generated TOMLs and remove old services/ when ready.`;
+  return {
+    action: "migrate",
+    migrated,
+    note,
   };
 }
 
@@ -149,8 +567,11 @@ const PLAYBOOK_HANDLERS: Record<PlaybookAction, (input: PlaybookInput) => Playbo
   get: handleGet,
   save: handleSave,
   approve: handleApprove,
-  memory: handleMemory,
   record: handleRecord,
+  record_start: handleRecordStart,
+  record_stop: handleRecordStop,
+  migrate: handleMigrate,
+  memory: handleMemory,
 };
 
 export async function executePlaybook(input: PlaybookInput): Promise<PlaybookResult> {

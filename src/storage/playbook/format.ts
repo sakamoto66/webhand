@@ -1,19 +1,59 @@
-/** Playbook schema types, ID validation, parameter substitution, and TOML parsing/serialization. */
+/** Playbook and site-profile schema types, ID/URL validation, parameter helpers, and TOML parsing/serialization. */
 
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { relative } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parse as parseToml } from "smol-toml";
+import { PlaybookError } from "../../core/errors.ts";
 
-type PlaybookStatus = "draft" | "approved";
+export type PlaybookStatus = "draft" | "approved";
 export type PlaybookMode = "normal" | "read_only";
 export type PlaybookScope = "project" | "user";
+
+export interface SitePage {
+  url: string;
+  purpose: string;
+}
+
+export interface SiteLogin {
+  required: boolean;
+  url?: string;
+}
+
+export interface SiteProfile {
+  site: string;
+  title: string;
+  description: string;
+  status: PlaybookStatus;
+  base_url: string;
+  /** Hostnames used for auto-matching this site (never enforced as allowed_domains). */
+  domains: string[];
+  /** Explicit host allowlist enforced during navigation (opt-in security boundary). */
+  allowed_domains: string[];
+  viewport?: string;
+  login?: SiteLogin;
+  pages: SitePage[];
+  facts: string[];
+  /** Runtime metadata (never written to TOML). */
+  scope: PlaybookScope;
+  path: string;
+  baseDir: string;
+  digest: string;
+}
+
+export type SiteSpec = Omit<SiteProfile, "scope" | "path" | "baseDir" | "digest" | "allowed_domains"> & {
+  allowed_domains?: string[];
+};
 
 export interface Playbook {
   id: string;
   title: string;
   status: PlaybookStatus;
+  /** Hostnames used for auto-matching (inferred from start_url if omitted; never enforced as allowed_domains). */
   domains: string[];
+  /** Explicit host allowlist enforced during navigation (opt-in security boundary). */
+  allowed_domains: string[];
   start_url: string;
   mode: PlaybookMode;
   facts: string[];
@@ -21,9 +61,12 @@ export interface Playbook {
   steps: string[];
   checks: string[];
   viewport?: string;
+  focus?: string[];
+  skip?: string[];
   /** Runtime metadata (never written to TOML). */
   scope: PlaybookScope;
   path: string;
+  baseDir: string;
   digest: string;
 }
 
@@ -34,9 +77,13 @@ export interface PlaybookCheckRecord {
   results: Record<string, "PASS" | "FAIL" | "INCONCLUSIVE">;
 }
 
-export type PlaybookSpec = Omit<Playbook, "scope" | "path" | "digest">;
+export type PlaybookSpec = Omit<Playbook, "scope" | "path" | "baseDir" | "digest" | "allowed_domains"> & {
+  allowed_domains?: string[];
+};
 
 const VALID_ID = /^[a-z0-9][a-z0-9/_-]{0,80}$/i;
+const VALID_SITE = /^[a-z0-9][a-z0-9_-]{0,60}$/i;
+const PARAM_PLACEHOLDER = /\{([a-zA-Z0-9_-]+)\}/g;
 
 function digestOf(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 12);
@@ -44,10 +91,66 @@ function digestOf(text: string): string {
 
 export function validatePlaybookId(id: string): string {
   const clean = id.trim().replace(/^\/+|\/+$/g, "");
-  if (!VALID_ID.test(clean) || clean.includes("..")) {
-    throw new Error(`Invalid playbook id "${id}". Use letters, numbers, "/", "-", or "_".`);
+  const segments = clean.split("/");
+  if (!VALID_ID.test(clean) || clean.includes("..") || segments.some((s) => !s || s === "_site")) {
+    throw new PlaybookError(`Invalid playbook id "${id}". Use letters, numbers, "/", "-", or "_".`);
   }
   return clean;
+}
+
+export function validateSiteId(site: string): string {
+  const clean = site.trim().replace(/^\/+|\/+$/g, "");
+  if (!VALID_SITE.test(clean) || clean === "_site") {
+    throw new PlaybookError(`Invalid site id "${site}". Use letters, numbers, "-", or "_".`);
+  }
+  return clean;
+}
+
+export function inferHostsFromUrls(urls: string[]): string[] {
+  const hosts: string[] = [];
+  for (const raw of urls) {
+    if (!raw) continue;
+    try {
+      const u = new URL(raw);
+      if ((u.protocol === "http:" || u.protocol === "https:") && u.host) {
+        const host = u.host.toLowerCase();
+        if (!hosts.includes(host)) hosts.push(host);
+      }
+    } catch {
+      // Relative or parameterized URL
+    }
+  }
+  return hosts;
+}
+
+/** Resolves a playbook/site URL: keeps schemed URLs as-is, and resolves relative paths against baseDir to file:// URLs. */
+export function resolvePlaybookUrl(rawUrl: string, baseDir: string, options: { mustExist?: boolean } = {}): string {
+  const raw = rawUrl.trim();
+  if (!raw) return "";
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(raw)) return raw;
+  const hashIdx = raw.indexOf("#");
+  const withoutHash = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
+  const hash = hashIdx >= 0 ? raw.slice(hashIdx) : "";
+  const queryIdx = withoutHash.indexOf("?");
+  const local = queryIdx >= 0 ? withoutHash.slice(0, queryIdx) : withoutHash;
+  const query = queryIdx >= 0 ? withoutHash.slice(queryIdx) : "";
+  const file = resolve(baseDir, local);
+  if (options.mustExist && !existsSync(file)) {
+    throw new PlaybookError(`Playbook URL file not found: ${local}`);
+  }
+  return `${pathToFileURL(file).href}${query}${hash}`;
+}
+
+/** Returns unique `{param}` keys referenced in a playbook's title, start_url, or steps. */
+export function requiredParams(pb: Pick<Playbook, "title" | "start_url" | "steps">): string[] {
+  const keys = new Set<string>();
+  for (const text of [pb.start_url, pb.title, ...pb.steps]) {
+    if (!text) continue;
+    for (const match of text.matchAll(PARAM_PLACEHOLDER)) {
+      if (match[1]) keys.add(match[1]);
+    }
+  }
+  return [...keys];
 }
 
 function stringArray(value: unknown): string[] {
@@ -67,7 +170,34 @@ function stringMap(value: unknown): Record<string, string> {
   return out;
 }
 
-export function parsePlaybookFile(filePath: string, root: string, scope: PlaybookScope): Playbook | null {
+function parsePages(value: unknown): SitePage[] {
+  if (!Array.isArray(value)) return [];
+  const pages: SitePage[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const url = typeof rec.url === "string" ? rec.url.trim() : "";
+    if (!url) continue;
+    const purpose = typeof rec.purpose === "string" ? rec.purpose.trim() : "";
+    pages.push({ url, purpose });
+  }
+  return pages;
+}
+
+function parseLogin(value: unknown): SiteLogin | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const rec = value as Record<string, unknown>;
+  const required = Boolean(rec.required);
+  const url = typeof rec.url === "string" && rec.url.trim() ? rec.url.trim() : undefined;
+  return { required, ...(url ? { url } : {}) };
+}
+
+export function parsePlaybookFile(
+  filePath: string,
+  root: string,
+  scope: PlaybookScope,
+  baseDir = process.cwd(),
+): Playbook | null {
   try {
     const raw = readFileSync(filePath, "utf8");
     const parsed = parseToml(raw) as Record<string, unknown>;
@@ -78,20 +208,17 @@ export function parsePlaybookFile(filePath: string, root: string, scope: Playboo
     const status: PlaybookStatus = parsed.status === "approved" ? "approved" : "draft";
     const mode: PlaybookMode = parsed.mode === "read_only" ? "read_only" : "normal";
     const start_url = typeof parsed.start_url === "string" ? parsed.start_url.trim() : "";
-    const domains = stringArray(parsed.domains);
-    if (!domains.length && start_url) {
-      try {
-        const host = new URL(start_url).host;
-        if (host) domains.push(host);
-      } catch {
-        // Relative or parameterized start_url
-      }
-    }
+    const explicitDomains = stringArray(parsed.domains);
+    const domains = explicitDomains.length ? explicitDomains : inferHostsFromUrls([start_url]);
+    const allowed_domains = stringArray(parsed.allowed_domains);
+    const focus = stringArray(parsed.focus);
+    const skip = stringArray(parsed.skip);
     return {
       id,
       title: typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim() : id,
       status,
       domains,
+      allowed_domains,
       start_url,
       mode,
       facts: stringArray(parsed.facts),
@@ -99,8 +226,52 @@ export function parsePlaybookFile(filePath: string, root: string, scope: Playboo
       steps: stringArray(parsed.steps),
       checks: stringArray(parsed.checks),
       ...(typeof parsed.viewport === "string" && parsed.viewport.trim() ? { viewport: parsed.viewport.trim() } : {}),
+      ...(focus.length ? { focus } : {}),
+      ...(skip.length ? { skip } : {}),
       scope,
       path: filePath,
+      baseDir,
+      digest: digestOf(raw),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function parseSiteFile(
+  filePath: string,
+  siteName: string,
+  scope: PlaybookScope,
+  baseDir = process.cwd(),
+): SiteProfile | null {
+  try {
+    const raw = readFileSync(filePath, "utf8");
+    const parsed = parseToml(raw) as Record<string, unknown>;
+    const site = typeof parsed.site === "string" && parsed.site.trim() ? parsed.site.trim() : siteName;
+    const status: PlaybookStatus = parsed.status === "approved" ? "approved" : "draft";
+    const base_url = typeof parsed.base_url === "string" ? parsed.base_url.trim() : "";
+    const pages = parsePages(parsed.pages);
+    const explicitDomains = stringArray(parsed.domains);
+    const domains = explicitDomains.length
+      ? explicitDomains
+      : inferHostsFromUrls([base_url, ...pages.map((p) => p.url)]);
+    const allowed_domains = stringArray(parsed.allowed_domains);
+    const login = parseLogin(parsed.login);
+    return {
+      site,
+      title: typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim() : site,
+      description: typeof parsed.description === "string" ? parsed.description.trim() : "",
+      status,
+      base_url,
+      domains,
+      allowed_domains,
+      ...(typeof parsed.viewport === "string" && parsed.viewport.trim() ? { viewport: parsed.viewport.trim() } : {}),
+      ...(login ? { login } : {}),
+      pages,
+      facts: stringArray(parsed.facts),
+      scope,
+      path: filePath,
+      baseDir,
       digest: digestOf(raw),
     };
   } catch {
@@ -110,7 +281,7 @@ export function parsePlaybookFile(filePath: string, root: string, scope: Playboo
 
 /** Substitutes `{param}` placeholders in text. Throws if required params are missing. */
 export function fillParams(text: string, params: Record<string, string>): string {
-  return text.replace(/\{([a-zA-Z0-9_-]+)\}/g, (_match, key) => {
+  return text.replace(PARAM_PLACEHOLDER, (_match, key) => {
     if (!(key in params)) throw new Error(`Missing required playbook parameter: ${key}`);
     return params[key];
   });
@@ -136,9 +307,14 @@ export function serializePlaybook(spec: PlaybookSpec): string {
     `status = ${tomlString(spec.status)}`,
   ];
   if (spec.domains.length) lines.push(`domains = [${spec.domains.map(tomlString).join(", ")}]`);
+  if (spec.allowed_domains?.length) {
+    lines.push(`allowed_domains = [${spec.allowed_domains.map(tomlString).join(", ")}]`);
+  }
   if (spec.start_url) lines.push(`start_url = ${tomlString(spec.start_url)}`);
   if (spec.mode !== "normal") lines.push(`mode = ${tomlString(spec.mode)}`);
   if (spec.viewport) lines.push(`viewport = ${tomlString(spec.viewport)}`);
+  if (spec.focus?.length) lines.push(`focus = [${spec.focus.map(tomlString).join(", ")}]`);
+  if (spec.skip?.length) lines.push(`skip = [${spec.skip.map(tomlString).join(", ")}]`);
   pushTomlArray(lines, "facts", spec.facts);
   pushTomlArray(lines, "steps", spec.steps, true);
   pushTomlArray(lines, "checks", spec.checks, true);
@@ -146,6 +322,29 @@ export function serializePlaybook(spec: PlaybookSpec): string {
   if (paramKeys.length) {
     lines.push("", "[params]");
     for (const k of paramKeys) lines.push(`${k} = ${tomlString(spec.params[k])}`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** Serializes a SiteProfile into clean, human-editable, Git-diffable TOML (top-level keys before tables). */
+export function serializeSite(spec: SiteSpec): string {
+  const lines: string[] = [`site = ${tomlString(spec.site)}`, `title = ${tomlString(spec.title)}`];
+  if (spec.description) lines.push(`description = ${tomlString(spec.description)}`);
+  lines.push(`status = ${tomlString(spec.status)}`);
+  if (spec.base_url) lines.push(`base_url = ${tomlString(spec.base_url)}`);
+  if (spec.domains.length) lines.push(`domains = [${spec.domains.map(tomlString).join(", ")}]`);
+  if (spec.allowed_domains?.length) {
+    lines.push(`allowed_domains = [${spec.allowed_domains.map(tomlString).join(", ")}]`);
+  }
+  if (spec.viewport) lines.push(`viewport = ${tomlString(spec.viewport)}`);
+  pushTomlArray(lines, "facts", spec.facts, true);
+  if (spec.login) {
+    lines.push("", "[login]", `required = ${spec.login.required ? "true" : "false"}`);
+    if (spec.login.url) lines.push(`url = ${tomlString(spec.login.url)}`);
+  }
+  for (const page of spec.pages) {
+    lines.push("", "[[pages]]", `url = ${tomlString(page.url)}`);
+    if (page.purpose) lines.push(`purpose = ${tomlString(page.purpose)}`);
   }
   return `${lines.join("\n")}\n`;
 }

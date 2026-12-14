@@ -37,8 +37,8 @@ All other engines—including `chrome:windows`—are chosen explicitly by `--eng
 
 Both drop pages when a CDP connection closes, so webhand runs a small daemon (`src/ipc/daemon.ts`) over an owner-only unix socket to hold one CDP connection and page for the session.
 
-- **`lightpanda`**: [Lightpanda](https://lightpanda.io) (`lightpanda` on `PATH`). Enforces `allow_domains` / Playbook `domains`; simulated layout; no `file:` URLs; single tab only (`window_ignored` logged on `target="_blank"` / `window.open`). See [Reference — Lightpanda](reference.md#lightpanda).
-- **`obscura`**: [Obscura](https://github.com/h4ckf0r0day/obscura) (`WEBHAND_OBSCURA` or `PATH`). Real layout and screenshots; set `WEBHAND_OBSCURA_ALLOW_PRIVATE=1` only for local/private test pages. Refuses `allow_domains` / Playbook `domains`. Uses `compat` helpers (`src/browser/scripts/compat.ts`). See [Reference — Obscura](reference.md#obscura).
+- **`lightpanda`**: [Lightpanda](https://lightpanda.io) (`lightpanda` on `PATH`). Enforces `allow_domains` / Playbook `allowed_domains`; simulated layout; no `file:` URLs; single tab only (`window_ignored` logged on `target="_blank"` / `window.open`). See [Reference — Lightpanda](reference.md#lightpanda).
+- **`obscura`**: [Obscura](https://github.com/h4ckf0r0day/obscura) (`WEBHAND_OBSCURA` or `PATH`). Real layout and screenshots; set `WEBHAND_OBSCURA_ALLOW_PRIVATE=1` only for local/private test pages. Refuses `allow_domains` / Playbook `allowed_domains`. Uses `compat` helpers (`src/browser/scripts/compat.ts`). See [Reference — Obscura](reference.md#obscura).
 
 ---
 
@@ -47,7 +47,7 @@ Both drop pages when a CDP connection closes, so webhand runs a small daemon (`s
 Runs remotely on [Cloudflare Browser Run](https://developers.cloudflare.com/browser-run/) via CDP with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (never saved to session state). Pages opened (and `--auth` logins) are sent to Cloudflare.
 
 - **`cloudflare:chrome`**: Remote headless Chromium with `keep_alive=1200000` (20 minutes).
-- **`cloudflare:kitesurf`**: Cloudflare's stateless agent browser (beta, non-Chromium) on the cloud API. No `keep_alive` (60-second idle limit). Both refuse `allow_domains` / Playbook `domains`. See [Reference — Browser Run](reference.md#browser-run).
+- **`cloudflare:kitesurf`**: Cloudflare's stateless agent browser (beta, non-Chromium) on the cloud API. No `keep_alive` (60-second idle limit). Both refuse `allow_domains` / Playbook `allowed_domains`. See [Reference — Browser Run](reference.md#browser-run).
 
 ---
 
@@ -96,4 +96,4 @@ WEBHAND_KITESURF_DOCKER_URL=ws://127.0.0.1:8787/devtools/browser \
 
 - No window or saved profile (`--headed`, `[person]` steps, `playbook record`, and `--profile NAME` are refused). `--auth` is supported.
 - `--file`, `--download-dir`, `--har`, and `--mode explore` are refused (`localFiles: false`, `har: false`, `explore: false`).
-- `allow_domains` and Playbooks with `domains` are refused (`allowedDomains: false`).
+- `allow_domains` and Playbooks/sites with `allowed_domains` are refused (`allowedDomains: false`).

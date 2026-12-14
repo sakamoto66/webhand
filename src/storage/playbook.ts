@@ -1,19 +1,21 @@
 /**
- * Unified lightweight Playbook storage (Layer 2 of webhand experience).
+ * Unified lightweight Playbook & Site Profile storage (Layer 2 of webhand experience).
  *
- * Stores reusable workflows (`facts`, `params`, `steps`, `checks`) in a single compact TOML format:
- *   - Project-shared (Git): `.webhand/playbooks/<id>.toml`
- *   - Personal (user):      `~/.webhand/playbooks/<id>.toml`
+ * Stores site-level profiles (`<site>/_site.toml`) and reusable workflows (`<id>.toml`) in TOML:
+ *   - Project-shared (Git): `<project>/.webhand/playbooks/`
+ *   - Personal (user):      `~/.webhand/playbooks/`
  * Project files win over user files with the same id.
- * Safety rule preserved: `status = "draft"` playbooks never run automatically until explicitly approved.
+ * Safety rule preserved: `status = "draft"` playbooks/sites never run automatically until explicitly approved.
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { PlaybookError } from "../core/errors.ts";
 import { writeFileAtomic } from "../core/fs.ts";
-import { home } from "../core/workspace.ts";
+import { home, projectRoot, projectWriteRoot } from "../core/workspace.ts";
 import { loadBatchInputRows } from "./playbook/batch.ts";
-import { distillFromHistory } from "./playbook/distill.ts";
+import { type DistillSummary, distillFromHistory, distillFromLog } from "./playbook/distill.ts";
 import {
   fillParams,
   type Playbook,
@@ -22,27 +24,75 @@ import {
   type PlaybookScope,
   type PlaybookSpec,
   parsePlaybookFile,
+  parseSiteFile,
+  requiredParams,
+  resolvePlaybookUrl,
+  type SiteLogin,
+  type SitePage,
+  type SiteProfile,
+  type SiteSpec,
   serializePlaybook,
+  serializeSite,
   validatePlaybookId,
+  validateSiteId,
 } from "./playbook/format.ts";
+import {
+  detectLegacyServices,
+  type LegacyServicesLocation,
+  type MigrateResult,
+  migrateLegacyServices,
+} from "./playbook/migrate.ts";
 
 export {
+  type DistillSummary,
+  detectLegacyServices,
   distillFromHistory,
+  distillFromLog,
   fillParams,
+  type LegacyServicesLocation,
   loadBatchInputRows,
+  type MigrateResult,
+  migrateLegacyServices,
   type Playbook,
   type PlaybookCheckRecord,
   type PlaybookMode,
   type PlaybookScope,
+  type PlaybookSpec,
+  requiredParams,
+  resolvePlaybookUrl,
+  type SiteLogin,
+  type SitePage,
+  type SiteProfile,
+  type SiteSpec,
   validatePlaybookId,
+  validateSiteId,
 };
 
-function projectPlaybooksDir(cwd = process.cwd()): string {
-  return join(cwd, ".webhand", "playbooks");
+interface PlaybooksRoot {
+  dir: string;
+  baseDir: string;
+  scope: PlaybookScope;
+}
+
+function projectPlaybooksReadDir(cwd = process.cwd()): PlaybooksRoot | null {
+  const root = projectRoot(cwd);
+  return root ? { dir: join(root, "playbooks"), baseDir: dirname(root), scope: "project" } : null;
+}
+
+function projectPlaybooksWriteDir(cwd = process.cwd()): PlaybooksRoot {
+  const root = projectWriteRoot(cwd);
+  return { dir: join(root, "playbooks"), baseDir: dirname(root), scope: "project" };
 }
 
 export function userPlaybooksDir(): string {
   return join(home(), "playbooks");
+}
+
+function readRoots(cwd = process.cwd()): PlaybooksRoot[] {
+  const roots: PlaybooksRoot[] = [{ dir: userPlaybooksDir(), baseDir: home(), scope: "user" }];
+  const project = projectPlaybooksReadDir(cwd);
+  if (project) roots.push(project);
+  return roots;
 }
 
 function stateDir(): string {
@@ -56,19 +106,21 @@ function collectTomlFiles(root: string): string[] {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (entry.isFile() && entry.name.endsWith(".toml")) results.push(full);
+      else if (entry.isFile() && entry.name.endsWith(".toml") && entry.name !== "_site.toml") {
+        results.push(full);
+      }
     }
   };
   walk(root);
   return results.sort();
 }
 
-/** Loads all playbooks (project overrides user on duplicate id). */
+/** Loads all playbooks (project overrides user on duplicate id; excludes `_site.toml`). */
 export function listPlaybooks(cwd = process.cwd()): Playbook[] {
   const byId = new Map<string, Playbook>();
-  for (const [dir, scope] of [[userPlaybooksDir(), "user"] as const, [projectPlaybooksDir(cwd), "project"] as const]) {
+  for (const { dir, baseDir, scope } of readRoots(cwd)) {
     for (const file of collectTomlFiles(dir)) {
-      const pb = parsePlaybookFile(file, dir, scope);
+      const pb = parsePlaybookFile(file, dir, scope, baseDir);
       if (pb) byId.set(pb.id, pb);
     }
   }
@@ -80,65 +132,200 @@ export function loadPlaybook(id: string, cwd = process.cwd()): Playbook | null {
   return listPlaybooks(cwd).find((pb) => pb.id === clean) ?? null;
 }
 
-/** Finds approved playbooks matching a URL's host (and optionally scores by goal tokens). */
+/** Loads all site profiles (`<site>/_site.toml`; project overrides user on duplicate site id). */
+export function listSites(cwd = process.cwd()): SiteProfile[] {
+  const bySite = new Map<string, SiteProfile>();
+  for (const { dir, baseDir, scope } of readRoots(cwd)) {
+    if (!existsSync(dir)) continue;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const file = join(dir, entry.name, "_site.toml");
+      if (!existsSync(file)) continue;
+      const site = parseSiteFile(file, entry.name, scope, baseDir);
+      if (site) bySite.set(site.site, site);
+    }
+  }
+  return [...bySite.values()].sort((a, b) => a.site.localeCompare(b.site));
+}
+
+export function loadSite(site: string, cwd = process.cwd()): SiteProfile | null {
+  const clean = validateSiteId(site);
+  return listSites(cwd).find((s) => s.site === clean) ?? null;
+}
+
+/** Returns the site profile for a `<site>/<name>` playbook, if one exists. */
+export function siteForPlaybook(pb: Pick<Playbook, "id">, cwd = process.cwd()): SiteProfile | null {
+  if (!pb.id.includes("/")) return null;
+  const siteId = pb.id.split("/")[0];
+  if (!siteId) return null;
+  return listSites(cwd).find((s) => s.site === siteId) ?? null;
+}
+
+function normalizeLocalFilePath(rawUrl: string, baseDir: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const resolved = resolvePlaybookUrl(trimmed, baseDir);
+    const parsed = new URL(resolved);
+    if (parsed.protocol !== "file:") return null;
+    return resolve(fileURLToPath(parsed));
+  } catch {
+    return null;
+  }
+}
+
+function parseTargetUrl(
+  url: string | null | undefined,
+  cwd: string,
+): { targetHost: string; targetFile: string | null } {
+  if (!url) return { targetHost: "", targetFile: null };
+  const raw = url.trim();
+  if (!raw) return { targetHost: "", targetFile: null };
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return { targetHost: parsed.host.toLowerCase(), targetFile: null };
+    }
+    if (parsed.protocol === "file:") {
+      return { targetHost: "", targetFile: resolve(fileURLToPath(parsed)) };
+    }
+  } catch {
+    // Possibly relative local path
+  }
+  return { targetHost: "", targetFile: normalizeLocalFilePath(raw, cwd) };
+}
+
+function entryMatchesTarget(
+  domains: string[],
+  urls: string[],
+  baseDir: string,
+  targetHost: string,
+  targetFile: string | null,
+): boolean {
+  if (targetHost && domains.some((d) => d.toLowerCase() === targetHost)) return true;
+  if (targetFile) {
+    for (const u of urls) {
+      if (normalizeLocalFilePath(u, baseDir) === targetFile) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Finds approved site profiles and playbooks matching a URL (HTTP host or local `file://` path).
+ * - `allowedDomains` comes ONLY from explicit `allowed_domains` (never inferred from `domains`).
+ * - When `providedParams` is supplied, playbooks with missing required `{param}` placeholders are skipped for `matched`.
+ */
 export function matchPlaybooks(
   url: string | null | undefined,
   goal?: string,
   cwd = process.cwd(),
+  providedParams?: Record<string, string>,
 ): {
   matched: Playbook | null;
+  matchedSite: SiteProfile | null;
   domainFacts: string[];
   allowedDomains: string[];
+  viewport?: string;
 } {
-  let host = "";
-  if (url) {
-    try {
-      host = new URL(url).host.toLowerCase();
-    } catch {
-      host = "";
-    }
+  const { targetHost, targetFile } = parseTargetUrl(url, cwd);
+  const approvedSites = listSites(cwd).filter((s) => s.status === "approved");
+  const forSites =
+    targetHost || targetFile
+      ? approvedSites.filter((s) =>
+          entryMatchesTarget(s.domains, [s.base_url, ...s.pages.map((p) => p.url)], s.baseDir, targetHost, targetFile),
+        )
+      : [];
+  const matchedSiteIds = new Set(forSites.map((s) => s.site));
+
+  const approvedPlaybooks = listPlaybooks(cwd).filter((pb) => pb.status === "approved");
+  const forPlaybooks =
+    targetHost || targetFile
+      ? approvedPlaybooks.filter(
+          (pb) =>
+            entryMatchesTarget(pb.domains, [pb.start_url], pb.baseDir, targetHost, targetFile) ||
+            (pb.id.includes("/") && matchedSiteIds.has(pb.id.split("/")[0])),
+        )
+      : [];
+
+  const domainFacts = [...new Set([...forSites.flatMap((s) => s.facts), ...forPlaybooks.flatMap((pb) => pb.facts)])];
+  const allowedDomains = [
+    ...new Set([...forSites.flatMap((s) => s.allowed_domains), ...forPlaybooks.flatMap((pb) => pb.allowed_domains)]),
+  ];
+  const matchedSite = forSites[0] ?? null;
+  const viewport = forSites.find((s) => s.viewport)?.viewport;
+
+  const candidates =
+    providedParams !== undefined
+      ? forPlaybooks.filter((pb) => requiredParams(pb).every((k) => k in providedParams))
+      : forPlaybooks;
+
+  if (!candidates.length) {
+    return { matched: null, matchedSite, domainFacts, allowedDomains, ...(viewport ? { viewport } : {}) };
   }
-  const approved = listPlaybooks(cwd).filter((pb) => pb.status === "approved");
-  const forHost = host ? approved.filter((pb) => pb.domains.some((d) => d.toLowerCase() === host)) : [];
-  const domainFacts = [...new Set(forHost.flatMap((pb) => pb.facts))];
-  const allowedDomains = [...new Set(forHost.flatMap((pb) => pb.domains))];
-  if (!forHost.length) return { matched: null, domainFacts, allowedDomains };
-  if (!goal) return { matched: forHost.length === 1 ? forHost[0] : null, domainFacts, allowedDomains };
+  if (!goal) {
+    return {
+      matched: candidates.length === 1 ? candidates[0] : null,
+      matchedSite,
+      domainFacts,
+      allowedDomains,
+      ...(viewport ? { viewport } : {}),
+    };
+  }
 
   const tokens = goal
     .toLowerCase()
     .split(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff]+/i)
     .filter((t) => t.length >= 2);
   let best: { pb: Playbook; score: number } | null = null;
-  for (const pb of forHost) {
+  for (const pb of candidates) {
     const hay = `${pb.id} ${pb.title} ${pb.steps.join(" ")}`.toLowerCase();
     const hits = tokens.filter((t) => hay.includes(t)).length;
     const score = tokens.length ? hits / tokens.length : 0;
     if (score >= 0.35 && (!best || score > best.score)) best = { pb, score };
   }
-  return { matched: best?.pb ?? null, domainFacts, allowedDomains };
+  return {
+    matched: best?.pb ?? null,
+    matchedSite,
+    domainFacts,
+    allowedDomains,
+    ...(viewport ? { viewport } : {}),
+  };
 }
 
 /** Saves a playbook (always starting as `draft` unless explicitly approving an existing draft). */
 export function savePlaybook(spec: PlaybookSpec, scope: PlaybookScope = "project", cwd = process.cwd()): Playbook {
   const id = validatePlaybookId(spec.id);
-  const root = scope === "project" ? projectPlaybooksDir(cwd) : userPlaybooksDir();
-  const filePath = join(root, `${id}.toml`);
+  const root =
+    scope === "project" ? projectPlaybooksWriteDir(cwd) : { dir: userPlaybooksDir(), baseDir: home(), scope };
+  const filePath = join(root.dir, `${id}.toml`);
   mkdirSync(dirname(filePath), { recursive: true });
   writeFileAtomic(filePath, serializePlaybook({ ...spec, id }));
-  return parsePlaybookFile(filePath, root, scope) as Playbook;
+  return parsePlaybookFile(filePath, root.dir, scope, root.baseDir) as Playbook;
+}
+
+/** Saves a site profile (`<site>/_site.toml`). */
+export function saveSite(spec: SiteSpec, scope: PlaybookScope = "project", cwd = process.cwd()): SiteProfile {
+  const site = validateSiteId(spec.site);
+  const root =
+    scope === "project" ? projectPlaybooksWriteDir(cwd) : { dir: userPlaybooksDir(), baseDir: home(), scope };
+  const filePath = join(root.dir, site, "_site.toml");
+  mkdirSync(dirname(filePath), { recursive: true });
+  writeFileAtomic(filePath, serializeSite({ ...spec, site }));
+  return parseSiteFile(filePath, site, scope, root.baseDir) as SiteProfile;
 }
 
 /** Transitions an existing playbook's status from `draft` to `approved` (only after user confirmation). */
 export function approvePlaybook(id: string, cwd = process.cwd()): Playbook {
   const pb = loadPlaybook(id, cwd);
-  if (!pb) throw new Error(`Playbook not found: ${id}`);
+  if (!pb) throw new PlaybookError(`Playbook not found: ${id}`);
   return savePlaybook(
     {
       id: pb.id,
       title: pb.title,
       status: "approved",
       domains: pb.domains,
+      allowed_domains: pb.allowed_domains,
       start_url: pb.start_url,
       mode: pb.mode,
       facts: pb.facts,
@@ -146,8 +333,33 @@ export function approvePlaybook(id: string, cwd = process.cwd()): Playbook {
       steps: pb.steps,
       checks: pb.checks,
       ...(pb.viewport ? { viewport: pb.viewport } : {}),
+      ...(pb.focus ? { focus: pb.focus } : {}),
+      ...(pb.skip ? { skip: pb.skip } : {}),
     },
     pb.scope,
+    cwd,
+  );
+}
+
+/** Transitions an existing site profile's status from `draft` to `approved`. */
+export function approveSite(site: string, cwd = process.cwd()): SiteProfile {
+  const existing = loadSite(site, cwd);
+  if (!existing) throw new PlaybookError(`Site profile not found: ${site}`);
+  return saveSite(
+    {
+      site: existing.site,
+      title: existing.title,
+      description: existing.description,
+      status: "approved",
+      base_url: existing.base_url,
+      domains: existing.domains,
+      allowed_domains: existing.allowed_domains,
+      ...(existing.viewport ? { viewport: existing.viewport } : {}),
+      ...(existing.login ? { login: existing.login } : {}),
+      pages: existing.pages,
+      facts: existing.facts,
+    },
+    existing.scope,
     cwd,
   );
 }

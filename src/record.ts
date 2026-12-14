@@ -85,13 +85,15 @@ export function scrollMetadata(regions: unknown): Record<string, number>[] {
   return kept;
 }
 
-/** Records until the window closes or until() is true. Returns how many events of each kind, in first-seen order. */
-export async function record(
+/** Attaches recording listeners and navigates to `url`. Call `wait(until)` to run until stopped or window closes. */
+export async function startRecording(
   browser: Browser,
   url: string,
   recorder: Recorder,
-  until: () => boolean | Promise<boolean>,
-): Promise<Record<string, number>> {
+): Promise<{
+  counts: Record<string, number>;
+  wait: (until: () => boolean | Promise<boolean>) => Promise<Record<string, number>>;
+}> {
   const counts: Record<string, number> = {};
   const started = performance.now();
 
@@ -122,12 +124,28 @@ export async function record(
     page.on("close", () => write("tab", { change: "closed", count: context.pages().length }));
   });
   await browser.page.goto(url, { waitUntil: "load" });
-  while (browser.browser.isConnected() && context.pages().length && !(await until())) {
-    try {
-      await context.pages()[0].waitForTimeout(100);
-    } catch {
-      // The window closed while waiting.
-    }
-  }
-  return counts;
+  return {
+    counts,
+    wait: async (until: () => boolean | Promise<boolean>) => {
+      while (browser.browser.isConnected() && context.pages().length && !(await until())) {
+        try {
+          await context.pages()[0]?.waitForTimeout(100);
+        } catch {
+          // The window closed while waiting.
+        }
+      }
+      return counts;
+    },
+  };
+}
+
+/** Records until the window closes or until() is true. Returns how many events of each kind, in first-seen order. */
+export async function record(
+  browser: Browser,
+  url: string,
+  recorder: Recorder,
+  until: () => boolean | Promise<boolean>,
+): Promise<Record<string, number>> {
+  const started = await startRecording(browser, url, recorder);
+  return await started.wait(until);
 }

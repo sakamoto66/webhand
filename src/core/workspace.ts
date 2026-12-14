@@ -1,13 +1,14 @@
 /**
- * Where webhand keeps its saved services, site memory, logs, and session state, like Claude Code's ~/.claude and .claude:
+ * Where webhand keeps its playbooks, site memory, logs, and session state, like Claude Code's ~/.claude and .claude:
  *
  * user     $WEBHAND_HOME, or ~/.webhand
- *   services/  one folder per service, for every project: service.toml, runbooks/, checks/
- *   memory/    site memory from earlier runs (per host, no typed values)
- *   runs/      run logs, which hold page text; old ones are removed (src/storage/runs.ts)
- *   state/     open sessions, saved profiles, saved sign-ins (auth/), and batches
+ *   playbooks/       personal playbooks (<id>.toml) and site profiles (<site>/_site.toml)
+ *   playbooks-state/ last recorded regression check verdicts per playbook
+ *   memory/          site memory from earlier runs (per host, no typed values)
+ *   runs/            run logs, which hold page text; old ones are removed (src/storage/runs.ts)
+ *   state/           open sessions, saved profiles, and saved sign-ins (auth/)
  * project  the nearest .webhand/ from the current directory up
- *   services/  the same for this project; a project file wins over the user's
+ *   playbooks/       the same for this project; a project file wins over the user's
  *
  * Sign-ins and logs never go into a project. The Jev key comes only from the environment (TYPESAFE_API_KEY).
  */

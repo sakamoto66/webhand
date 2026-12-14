@@ -91,6 +91,7 @@ export interface DoResult {
   compared?: Record<string, unknown>;
   collected?: Record<string, unknown>;
   matched_playbook?: string;
+  matched_site?: string;
   signals_count?: number;
   closed?: boolean;
   log?: string;

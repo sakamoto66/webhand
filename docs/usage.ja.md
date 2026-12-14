@@ -100,28 +100,29 @@ webhand inspect findings
 
 ---
 
-### Playbook・Site Memory・CSV/JSON バッチ実行（`browser_playbook` / `webhand playbook`）
+### Playbook・サイトプロファイル（`_site.toml`）・Teaching・CSV/JSON バッチ実行（`browser_playbook` / `webhand playbook`）
 
 ```mermaid
 flowchart LR
-  S["セッション履歴 または<br/>Chrome 実演録画"] --> D["draft Playbook<br/>(.webhand/playbooks/*.toml)"]
+  S["セッション履歴・JSONL ログ<br/>または Chrome 実演録画"] --> D["draft Playbook / _site.toml<br/>(.webhand/playbooks/*.toml)"]
   D --> T["--allow-draft で試行"]
   T --> A["ユーザー承認<br/>(playbook approve)"]
   A --> R["do での自動マッチ<br/>＆ CLI バッチ実行"]
 ```
 
-- **スターターテンプレート**: [`examples/playbooks/`](../examples/playbooks/)（`hotel-planisphere/reserve.toml`・`hotel-planisphere/guests.sample.csv`・`internal-form/submit.toml`）を `.webhand/playbooks/`（Git でチーム共有）または `~/.webhand/playbooks/`（個人用）にコピーしてすぐ使えます。
-- **`draft` Playbook の作成・承認**:
-  - 実行中セッションから生成（入力値を自動で `params` 化しクエリ値を除去）：
+- **サイトプロファイル（`<site>/_site.toml`）と手順 Playbook（`<site>/<name>.toml`）**: サイト共通の `base_url`・`domains`・`[login]`・`[[pages]]`・`viewport`・`facts` は `_site.toml`（`kind: "site"` / `--kind site`）に、個別手順の `start_url`・`steps`・`params`・`checks`・`focus`/`skip` は `<name>.toml` に分けます。[`examples/playbooks/`](../examples/playbooks/)（`hotel-planisphere/_site.toml`・`hotel-planisphere/reserve.toml`・`hotel-planisphere/guests.sample.csv`・`internal-form/submit.toml`）を `.webhand/playbooks/`（Git 共有）または `~/.webhand/playbooks/`（個人用）にコピーしてすぐ使えます。
+- **新しいサイトや手順を教える（`/webhand-teach` / MCP プロンプト `teach_playbook`）**:
+  - 実行中セッション（`--from-session`）または録画／実行ログ（`--from-log`、失敗ログも可）から `draft` を自動蒸留：
     ```bash
     webhand playbook save myservice/search --from-session
+    webhand playbook save myservice/search --from-log ~/.webhand/runs/.../run.jsonl
     ```
   - Chrome 上の人の操作録画から作成：
-    ```bash
-    webhand playbook record myservice/search --url https://example.com
-    ```
+    - MCP クライアント: `browser_playbook(action: "record_start", id: "myservice/search", url: "https://example.com")` で録画開始 → 人が操作後に `browser_playbook(action: "record_stop", id: "myservice/search")` で停止＆`draft` 自動生成。
+    - CLI: `webhand playbook record myservice/search --url https://example.com --save`。
   - 試行は `webhand do --playbook myservice/search --param q=hello --allow-draft` で行い、TOML を確認したうえでユーザー承認後に `webhand playbook approve myservice/search` で `approved` にします。
-- **ドメイン境界**: Playbook の `domains = ["app.example.com"]` に含まれない開始 URL やドキュメント遷移（SSO のリダイレクト先を含む）は拒否されます。詳細は[許可ドメイン](reference.ja.md#許可ドメイン)を参照してください。
+- **自動マッチとドメイン境界**: `domains` は自動マッチ用のホスト名です（相対パス／`file://` のローカルファイルパスでも一致）。ドキュメント遷移やリダイレクトを厳格に遮断したい場合のみ、明示的に `allowed_domains = ["app.example.com"]` を設定します（詳細は[許可ドメイン](reference.ja.md#許可ドメイン)）。
+- **0.x `services/` からの移行**: 1.0 では旧 `services/` フォルダは読み込まれません（存在時は `webhand doctor` と `playbook list` が警告）。`webhand playbook migrate [--dry-run] [--keep-approved]` で `service.toml` を `<site>/_site.toml` に、`runbooks/`＋`checks/` を Playbook に変換できます。
 - **CSV / JSON バッチ実行（CLI）**: 承認済み Playbook を CSV または JSON の各行に対して順番に実行します（各行は独立セッション＆`close: true` で実行）：
   ```bash
   webhand playbook run hotel-planisphere/reserve --input examples/playbooks/hotel-planisphere/guests.sample.csv
@@ -149,10 +150,12 @@ flowchart LR
 ```bash
 webhand doctor                                                     # 環境診断（Node・Chrome/WSL・APIキー・状態）
 webhand doctor --vision                                            # Jev Vision box API の疎通テスト
-webhand playbook list                                              # Playbook とサイト記憶のあるホスト一覧
+webhand playbook list                                              # サイト・Playbook・記憶ホスト一覧
 webhand playbook memory example.com                                # サイト記憶の表示（`--clear` で消去）
-webhand playbook record svc/proc --url https://example.com         # Chrome 上で人の操作を録画
-webhand playbook approve svc/proc                                  # レビュー済みの draft Playbook を承認
+webhand playbook record svc/proc --url https://example.com --save  # Chrome 上で人の操作を録画＆下書き生成
+webhand playbook save svc/proc --from-log ~/.webhand/runs/...      # 録画／実行 JSONL ログから下書き生成
+webhand playbook approve svc/proc                                  # レビュー済みの draft Playbook/サイトを承認
+webhand playbook migrate                                           # 旧 0.x services/ を playbooks/ へ変換
 webhand playbook run svc/proc --input rows.csv                     # 承認済み Playbook を CSV/JSON で一括実行
 webhand session list                                               # 実行中セッション一覧
 webhand session profile_login work --url https://example.com/login # 専用保存プロファイルへの初回ログイン
@@ -174,6 +177,6 @@ webhand mcp                                                        # MCP stdio �
 | WSL で Windows 側の Chrome が使われない | `%USERPROFILE%\.wslconfig` に `networkingMode=mirrored` を設定して `wsl --shutdown` し、`--chrome windows` または `WEBHAND_ENGINE=chrome:windows` を使う（[WSL 設定](reference.ja.md#wsl-で-windows-側の-chrome-を使う)） |
 | このリポジトリ内で `npx -y webhand@<版>` が `not found` になる | `npm run build && npm link` するか、`npx -y webhand@latest` を使う |
 | `draft` の Playbook が拒否される | 試行時のみ `--allow-draft` を付け、内容確認後に `playbook approve <id>` で承認する |
-| `domains` / `allow_domains` で移動が拒否された | 遷移先（SSO リダイレクト先を含む）のホスト名が Playbook の `domains` または `--allow-domain` に入っているか確認する |
+| `allowed_domains` / `--allow-domain` で移動が拒否された | 遷移先（SSO リダイレクト先を含む）のホスト名が `allowed_domains` または `--allow-domain` に入っているか確認する |
 | `do` が `status: "stuck"` で止まった | `browser_act` / `webhand act ... --resume` で 1 手だけ介入するか、`do --note "..."` でヒントを渡す |
 | 実行が `uncertain` で止まった | やみくもに再実行せず、`read` で実際の画面を確認し、`session close --status abandoned` で閉じて報告する |

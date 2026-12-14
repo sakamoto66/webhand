@@ -1,22 +1,35 @@
-/** Unit tests for unified Playbooks (CRUD, auto-matching, secret redaction, approval, regression state, CSV/JSON rows). */
+/** Unit tests for unified Playbooks, Site Profiles (`_site.toml`), distillation, migration, and 1.0 bug fixes. */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect, test } from "vitest";
+import { PlaybookError } from "../src/core/errors.ts";
 import {
   approvePlaybook,
+  approveSite,
+  detectLegacyServices,
   distillFromHistory,
+  distillFromLog,
   fillParams,
   listPlaybooks,
+  listSites,
   loadBatchInputRows,
   loadCheckRecord,
   loadPlaybook,
+  loadSite,
   matchPlaybooks,
+  migrateLegacyServices,
+  requiredParams,
+  resolvePlaybookUrl,
   saveCheckRecord,
   savePlaybook,
+  saveSite,
+  siteForPlaybook,
   validatePlaybookId,
+  validateSiteId,
 } from "../src/storage/playbook.ts";
-import { tmpPath } from "./helpers.ts";
+import { inDirectory, tmpPath } from "./helpers.ts";
 
 test("savePlaybook, project-over-user precedence, and approvePlaybook work cleanly", () => {
   const cwd = tmpPath();
@@ -48,6 +61,9 @@ test("savePlaybook, project-over-user precedence, and approvePlaybook work clean
       title: "Project search",
       status: "draft",
       domains: ["shop.test"],
+      allowed_domains: ["shop.test"],
+      focus: ["main"],
+      skip: ["footer"],
       start_url: "https://shop.test/search",
       mode: "read_only",
       facts: ["Project fact"],
@@ -67,29 +83,353 @@ test("savePlaybook, project-over-user precedence, and approvePlaybook work clean
 
   const approved = approvePlaybook("shop/search", cwd);
   expect(approved.status).toBe("approved");
+  expect(approved.allowed_domains).toEqual(["shop.test"]);
+  expect(approved.focus).toEqual(["main"]);
+  expect(approved.skip).toEqual(["footer"]);
   const matched = matchPlaybooks("https://shop.test/search", "Project search query", cwd);
   expect(matched.matched?.id).toBe("shop/search");
   expect(matched.domainFacts).toEqual(["Project fact"]);
+  expect(matched.allowedDomains).toEqual(["shop.test"]);
 });
 
-test("distillFromHistory strips URL query secrets and converts typed fields into params", () => {
+test("Site profiles (_site.toml) support CRUD, precedence, approval, and validation without appearing in listPlaybooks", () => {
+  const cwd = tmpPath();
+  mkdirSync(cwd, { recursive: true });
+
+  const userSite = saveSite(
+    {
+      site: "shop",
+      title: "User Shop",
+      description: "User description",
+      status: "draft",
+      base_url: "https://shop.test/",
+      domains: ["shop.test"],
+      pages: [{ url: "https://shop.test/items", purpose: "Items" }],
+      facts: ["User site fact"],
+    },
+    "user",
+    cwd,
+  );
+  expect(userSite.status).toBe("draft");
+
+  saveSite(
+    {
+      site: "shop",
+      title: "Project Shop",
+      description: "Project description",
+      status: "draft",
+      base_url: "https://shop.test/",
+      domains: ["shop.test"],
+      viewport: "1440x900",
+      login: { required: true, url: "https://shop.test/login" },
+      pages: [{ url: "https://shop.test/items", purpose: "Items" }],
+      facts: ["Project site fact"],
+    },
+    "project",
+    cwd,
+  );
+  expect(listSites(cwd)).toHaveLength(1);
+  expect(loadSite("shop", cwd)?.title).toBe("Project Shop");
+  expect(listPlaybooks(cwd)).toHaveLength(0);
+
+  savePlaybook(
+    {
+      id: "shop/buy",
+      title: "Buy item",
+      status: "draft",
+      domains: ["shop.test"],
+      start_url: "https://shop.test/items",
+      mode: "normal",
+      facts: ["Playbook fact"],
+      params: {},
+      steps: ["Click Buy"],
+      checks: [],
+    },
+    "project",
+    cwd,
+  );
+  const pb = loadPlaybook("shop/buy", cwd);
+  expect(pb).not.toBeNull();
+  if (!pb) throw new Error("missing shop/buy");
+  expect(siteForPlaybook(pb, cwd)?.site).toBe("shop");
+  expect(listPlaybooks(cwd)).toHaveLength(1);
+
+  expect(matchPlaybooks("https://shop.test/", "Browse", cwd).matchedSite).toBeNull();
+  const approvedSite = approveSite("shop", cwd);
+  expect(approvedSite.status).toBe("approved");
+  expect(approvedSite.login?.required).toBe(true);
+
+  const matched = matchPlaybooks("https://shop.test/", "Browse", cwd);
+  expect(matched.matchedSite?.site).toBe("shop");
+  expect(matched.domainFacts).toEqual(["Project site fact"]);
+  expect(matched.viewport).toBe("1440x900");
+  expect(matched.allowedDomains).toEqual([]);
+
+  expect(() => validatePlaybookId("shop/_site")).toThrow(PlaybookError);
+  expect(() => validateSiteId("_site")).toThrow(PlaybookError);
+  expect(() => validateSiteId("bad/site")).toThrow(PlaybookError);
+});
+
+test("1.0 fixes: domains vs allowed_domains separation, param-safe auto-match, subdir projectRoot, and local file:// URLs", async () => {
+  const project = tmpPath();
+  const sub = join(project, "nested", "dir");
+  mkdirSync(join(project, "fixtures"), { recursive: true });
+  mkdirSync(sub, { recursive: true });
+  const localHtml = join(project, "fixtures", "app.html");
+  writeFileSync(localHtml, "<h1>Local</h1>");
+
+  // Save from project root with inferred domains (no explicit allowed_domains) and a required {item} param
+  saveSite(
+    {
+      site: "localapp",
+      title: "Local App",
+      description: "Local fixture",
+      status: "approved",
+      base_url: "fixtures/app.html?mode=1",
+      domains: [],
+      pages: [{ url: "fixtures/app.html", purpose: "Home" }],
+      facts: ["Local date is DD/MM/YYYY"],
+    },
+    "project",
+    project,
+  );
+  savePlaybook(
+    {
+      id: "localapp/find",
+      title: "Find {item}",
+      status: "approved",
+      domains: [],
+      start_url: "fixtures/app.html?mode=1",
+      mode: "normal",
+      facts: ["Click Find after typing"],
+      params: { item: "Item name" },
+      steps: ["Fill Search with {item}", "Click Find"],
+      checks: [],
+    },
+    "project",
+    project,
+  );
+
+  // Bug #3: discovering playbooks/sites from nested subdirectory uses workspace.projectRoot
+  await inDirectory(sub, () => {
+    expect(listSites().map((s) => s.site)).toEqual(["localapp"]);
+    expect(listPlaybooks().map((p) => p.id)).toEqual(["localapp/find"]);
+  });
+
+  // Bug #4: resolvePlaybookUrl & file:// matching
+  const resolved = resolvePlaybookUrl("fixtures/app.html?mode=1#sec", project, { mustExist: true });
+  expect(resolved).toBe(`${pathToFileURL(localHtml).href}?mode=1#sec`);
+  expect(() => resolvePlaybookUrl("fixtures/missing.html", project, { mustExist: true })).toThrow(PlaybookError);
+
+  const fileUrl = `${pathToFileURL(localHtml).href}?other=99`;
+  // Bug #2: with empty providedParams {}, parameterized playbook is NOT auto-matched, but site facts ARE returned
+  const noParamsMatch = matchPlaybooks(fileUrl, "Find Towel", project, {});
+  expect(noParamsMatch.matched).toBeNull();
+  expect(noParamsMatch.matchedSite?.site).toBe("localapp");
+  expect(noParamsMatch.domainFacts).toEqual(["Local date is DD/MM/YYYY", "Click Find after typing"]);
+  // Bug #1: allowedDomains stays empty when allowed_domains was not explicitly specified
+  expect(noParamsMatch.allowedDomains).toEqual([]);
+
+  // With { item: "Towel" } provided, playbook IS auto-matched
+  const findPb = loadPlaybook("localapp/find", project);
+  expect(findPb).not.toBeNull();
+  if (!findPb) throw new Error("missing localapp/find");
+  expect(requiredParams(findPb)).toEqual(["item"]);
+  const withParamsMatch = matchPlaybooks(fileUrl, "Find Towel", project, { item: "Towel" });
+  expect(withParamsMatch.matched?.id).toBe("localapp/find");
+});
+
+test("distillFromHistory strips URL query secrets, keeps latest attempt, and skips no-op clicks", () => {
   const draft = distillFromHistory({
     id: "crm/create",
     title: "Create customer",
     startUrl: "https://crm.test/new?token=secret123&user=alice",
     history: [
-      { kind: "fill", action: "Customer Name", text: "Alice Secret" },
-      { kind: "click", action: "Submit" },
-      { kind: "tab", action: "TAB_2" },
+      { attempt: 1, kind: "click", action: "Wrong Button", page_changed: true },
+      { attempt: 2, kind: "click", action: "Dead Button", page_changed: false },
+      { attempt: 2, kind: "fill", action: "Customer Name", text: "Alice Secret" },
+      { attempt: 2, kind: "human", action: "Enter OTP" },
+      { attempt: 2, kind: "select", action: "Tier" },
+      { attempt: 2, kind: "upload", action: "Avatar" },
+      { attempt: 2, kind: "press", action: "Enter" },
+      { attempt: 2, kind: "hover", action: "Menu" },
+      { attempt: 2, kind: "click", action: "Submit", page_changed: true },
+      { attempt: 2, kind: "tab", action: "TAB_2" },
     ],
   });
   expect(draft.status).toBe("draft");
   expect(draft.start_url).toBe("https://crm.test/new");
   expect(draft.domains).toEqual(["crm.test"]);
+  expect(draft.allowed_domains).toEqual([]);
   expect(draft.params).toHaveProperty("customer_name");
   expect(draft.steps.join("\n")).not.toContain("Alice Secret");
   expect(draft.steps.join("\n")).not.toContain("secret123");
+  expect(draft.steps.join("\n")).not.toContain("Wrong Button");
+  expect(draft.steps.join("\n")).not.toContain("Dead Button");
   expect(draft.steps[0]).toContain("{customer_name}");
+  expect(draft.steps).toContain("[person] Enter OTP");
+  expect(draft.steps).toContain('Upload file for "Avatar"');
+});
+
+test("distillFromLog parses both recording logs and run logs safely", () => {
+  const dir = tmpPath();
+  mkdirSync(dir, { recursive: true });
+
+  const recordLog = join(dir, "record.jsonl");
+  writeFileSync(
+    recordLog,
+    [
+      JSON.stringify({ type: "record_start", url: "https://app.test/login?code=secret" }),
+      JSON.stringify({ type: "tab", change: "switched", title: "Initial" }),
+      JSON.stringify({
+        type: "action",
+        operation: "fill",
+        label: "Email",
+        value: "alice@example.com",
+        region: "main/form",
+        url: "https://app.test/login?code=secret",
+      }),
+      JSON.stringify({
+        type: "action",
+        operation: "fill",
+        label: "Email",
+        value: "alice@example.com",
+        region: "main/form",
+      }),
+      JSON.stringify({
+        type: "action",
+        operation: "fill",
+        label: "Password",
+        value: "<redacted>",
+        region: "main/form:<redacted>",
+      }),
+      JSON.stringify({ type: "action", operation: "toggle", label: "Remember", checked: true, region: "main/form" }),
+      JSON.stringify({ type: "action", operation: "select", label: "Role", region: "main/form" }),
+      JSON.stringify({ type: "action", operation: "click", label: "Sign in", region: "main/form" }),
+      JSON.stringify({ type: "action", operation: "submit", label: "login" }),
+      JSON.stringify({ type: "tab", change: "opened" }),
+      JSON.stringify({ type: "unsupported", reason: "file_input", label: "Attachment" }),
+      JSON.stringify({ type: "record_end", counts: { action: 7, tab: 2, unsupported: 1 } }),
+    ].join("\n"),
+  );
+
+  const recRes = distillFromLog({ id: "app/login", logPath: recordLog });
+  expect(recRes.summary.source).toBe("record");
+  expect(recRes.summary.redacted_count).toBe(1);
+  expect(recRes.summary.unsupported_count).toBe(1);
+  expect(recRes.summary.regions_used).toEqual(["main/form"]);
+  expect(recRes.spec.start_url).toBe("https://app.test/login");
+  expect(recRes.spec.steps.filter((s) => s.includes('Fill "Email"'))).toHaveLength(1);
+  expect(recRes.spec.steps.join("\n")).not.toContain("alice@example.com");
+  expect(recRes.spec.steps).toContain("[person] Enter Password");
+  expect(recRes.spec.steps).toContain('Set "Remember" to checked');
+  expect(recRes.spec.steps).toContain("Switch to the newly opened tab");
+  expect(recRes.spec.steps).toContain("[person] Handle unsupported file_input (Attachment)");
+  expect(recRes.summary.warnings.length).toBeGreaterThanOrEqual(2);
+
+  const runLog = join(dir, "run.jsonl");
+  writeFileSync(
+    runLog,
+    [
+      JSON.stringify({ type: "run_start", goal: "Search city", url: "https://app.test/search?q=x", mode: "normal" }),
+      JSON.stringify({ type: "page", url: "https://app.test/search?q=x" }),
+      JSON.stringify({
+        type: "step",
+        step: 1,
+        attempt: 1,
+        kind: "fill",
+        operation: "TYPE_TEXT",
+        action: "City",
+        value: "city",
+        region: "main/form",
+        url: "https://app.test/search",
+      }),
+      JSON.stringify({ type: "step_result", step: 1, page_changed: true }),
+      JSON.stringify({ type: "step", step: 2, attempt: 1, kind: "click", operation: "CLICK", action: "Go" }),
+      JSON.stringify({ type: "step_result", step: 2, page_changed: false }),
+      JSON.stringify({ type: "escalation", reason: "Needs confirmation" }),
+      JSON.stringify({ type: "run_end", status: "blocked", verified: false, reason: "Stopped" }),
+    ].join("\n"),
+  );
+
+  const runRes = distillFromLog({ id: "app/search", logPath: runLog });
+  expect(runRes.summary.source).toBe("run");
+  expect(runRes.summary.run_status).toBe("blocked");
+  expect(runRes.summary.verified).toBe(false);
+  expect(runRes.spec.title).toBe("Search city");
+  expect(runRes.spec.steps).toEqual(['Fill "City" with {city}']);
+  expect(runRes.summary.warnings.some((w) => w.includes("escalation:"))).toBe(true);
+  expect(runRes.summary.warnings.some((w) => w.includes("verified=false"))).toBe(true);
+
+  expect(() => distillFromLog({ id: "app/none", logPath: join(dir, "missing.jsonl") })).toThrow(PlaybookError);
+  const emptyLog = join(dir, "empty.jsonl");
+  writeFileSync(emptyLog, "not-json\n");
+  expect(() => distillFromLog({ id: "app/empty", logPath: emptyLog })).toThrow(PlaybookError);
+});
+
+test("detectLegacyServices and migrateLegacyServices convert 0.x services/ non-destructively", () => {
+  const project = tmpPath();
+  const svcDir = join(project, ".webhand", "services", "billing");
+  mkdirSync(join(svcDir, "runbooks"), { recursive: true });
+  mkdirSync(join(svcDir, "checks"), { recursive: true });
+  writeFileSync(
+    join(svcDir, "service.toml"),
+    `service = "billing"\ndescription = "Billing portal"\nbase_url = "https://billing.test/"\nfacts = ["Dates use YYYY-MM-DD"]\n[login]\nrequired = true\nurl = "https://billing.test/login"\n[[pages]]\nurl = "https://billing.test/invoices"\npurpose = "Invoices"\n`,
+  );
+  writeFileSync(
+    join(svcDir, "runbooks", "export.toml"),
+    `service = "billing"\nname = "export"\ngoal = "Export {month}"\nstart_url = "https://billing.test/invoices"\nstatus = "approved"\nfocus = ["main"]\nskip = ["footer"]\n[params.month]\ndescription = "Target month"\n[[steps]]\nactor = "human"\ninstruction = "Sign in"\ndone_when = "Dashboard shown"\n[[steps]]\ninstruction = "Download {month}"\nhints = ["Wait for CSV"]\n`,
+  );
+  writeFileSync(
+    join(svcDir, "checks", "export.toml"),
+    `status = "approved"\nenv = "read-only"\nrunbook = "billing/export"\nstart_url = "https://billing.test/invoices"\n[[checks]]\nid = "c1"\ntitle = "Verify export"\nsteps = ["Open"]\nexpect = ["text:Exported"]\n`,
+  );
+  writeFileSync(
+    join(svcDir, "checks", "health.toml"),
+    `status = "approved"\nenv = "read-only"\nstart_url = "https://billing.test/health"\n[[checks]]\nid = "h1"\ntitle = "Health check"\nsteps = ["Open health"]\nexpect = ["text:OK"]\n`,
+  );
+
+  const detected = detectLegacyServices(project);
+  expect(detected).toHaveLength(1);
+  expect(detected[0].services).toEqual(["billing"]);
+
+  const dry = migrateLegacyServices({ cwd: project, dryRun: true });
+  expect(dry.dry_run).toBe(true);
+  expect(dry.created).toHaveLength(3);
+  expect(existsSync(join(project, ".webhand", "playbooks", "billing", "_site.toml"))).toBe(false);
+
+  const migrated = migrateLegacyServices({ cwd: project, keepApproved: true });
+  expect(migrated.created).toHaveLength(3);
+  expect(existsSync(svcDir)).toBe(true); // non-destructive
+
+  const site = loadSite("billing", project);
+  expect(site).not.toBeNull();
+  if (!site) throw new Error("missing billing site");
+  expect(site.status).toBe("approved");
+  expect(site.login?.required).toBe(true);
+  expect(site.facts).toEqual(["Dates use YYYY-MM-DD"]);
+
+  const expPb = loadPlaybook("billing/export", project);
+  expect(expPb).not.toBeNull();
+  if (!expPb) throw new Error("missing billing/export");
+  expect(expPb.status).toBe("approved");
+  expect(expPb.mode).toBe("read_only");
+  expect(expPb.checks).toEqual(["text:Exported"]);
+  expect(expPb.focus).toEqual(["main"]);
+  expect(expPb.steps[0]).toBe("[person] Sign in (done when: Dashboard shown)");
+  expect(expPb.facts).toEqual(["Wait for CSV"]);
+
+  const healthPb = loadPlaybook("billing/health", project);
+  expect(healthPb).not.toBeNull();
+  if (!healthPb) throw new Error("missing billing/health");
+  expect(healthPb.mode).toBe("read_only");
+  expect(healthPb.checks).toEqual(["text:OK"]);
+
+  // Second run skips already-created files
+  const second = migrateLegacyServices({ cwd: project });
+  expect(second.created).toEqual([]);
+  expect(second.skipped).toHaveLength(3);
+  expect(readFileSync(site.path, "utf8")).toContain('site = "billing"');
 });
 
 test("fillParams, validatePlaybookId, check records, and CSV/JSON batch loading", () => {

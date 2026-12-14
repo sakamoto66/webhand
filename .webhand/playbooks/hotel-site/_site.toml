@@ -1,7 +1,9 @@
 # HOTEL PLANISPHERE, a public practice site for test automation. Reservations stay in the browser.
-# Written from a demonstration.
-service = "hotel-site"
+site = "hotel-site"
+title = "HOTEL PLANISPHERE"
 description = "A hotel reservation practice site: choose a plan, fill the reservation form, review it, and confirm."
+status = "approved"
+domains = ["hotel-example-site.takeyaqa.dev"]
 base_url = "https://hotel-example-site.takeyaqa.dev/ja/"
 
 facts = [
