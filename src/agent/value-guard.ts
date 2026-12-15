@@ -26,7 +26,7 @@ function numberIn(text: string): number | null {
   return found ? Number(found[1].replaceAll(",", "")) : null;
 }
 
-const labelKey = (label: string): string =>
+export const labelKey = (label: string): string =>
   label
     .replace(/[\s*:：]+$/u, "")
     .trim()
