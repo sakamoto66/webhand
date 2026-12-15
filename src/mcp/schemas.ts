@@ -21,7 +21,8 @@ export const MCP_TOOLS: Tool[] = [
         values: {
           type: "object",
           additionalProperties: { type: "string" },
-          description: "Key-value pairs of text Jev may type (key = field label on page).",
+          description:
+            "Text Jev may type, by field label on page. Include numeric fields the goal sets (e.g. quantity) or needs_value names it.",
         },
         files: {
           type: "object",

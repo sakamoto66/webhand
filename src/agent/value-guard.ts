@@ -77,6 +77,120 @@ export function markForGuard(page: Page, values: Value[]): Page {
   return mismatch(page, values) ? { ...page, ask_finalizes: true } : page;
 }
 
+/** Whether the text is a plain number (see NUMBER): the only values the guard can compare. */
+function numericShown(text: string): boolean {
+  return numberIn(text) !== null;
+}
+
+/**
+ * A numeric field on a page whose goal mentions a number, with no numeric plan value for its label, before Jev runs.
+ * A stepper can reach its number by clicks alone, so the mid-loop missing-value check never fires for it and the
+ * guard above would stay blind; asking the host for the value up front keeps the guard armed. Null when the goal
+ * mentions no number, every numeric field already has a plan value, or no numeric field is showing.
+ */
+export function missingNumericValue(
+  page: Page,
+  plan: { goal?: string; steps?: { instruction: string }[]; values?: Value[] },
+): { detail: string; field: Record<string, unknown> } | null {
+  if (!page) return null;
+  const goalText = [plan.goal ?? "", ...(plan.steps ?? []).map((s) => s.instruction)].join(" ");
+  if (!/\d/.test(goalText)) return null;
+  const wanted = new Set((plan.values ?? []).filter((v) => numberIn(v.value) !== null).map((v) => labelKey(v.label)));
+  const [elements] = actionSpace(page.actions ?? []);
+  for (const el of elements) {
+    const operations: string[] = el.operations ?? [];
+    if (!operations.includes("TYPE_TEXT")) continue;
+    if (el.role !== "spinbutton" && !numericShown(String(el.value ?? ""))) continue;
+    const label = String(el.label ?? "");
+    if (wanted.has(labelKey(label))) continue;
+    const field: Record<string, unknown> = { label, role: el.role ?? null, value: el.value ?? null };
+    for (const key of ["placeholder", "pattern"]) {
+      if (el[key]) field[key] = el[key];
+    }
+    const shown = String(el.value ?? "").trim() || "(empty)";
+    return {
+      detail:
+        `${quote(label)} shows ${shown}, and the goal mentions a number, but the plan has no value for it. ` +
+        `Re-call browser_do with values {${JSON.stringify(label)}: "<wanted>"} (or the shown value to accept it).`,
+      field,
+    };
+  }
+  return null;
+}
+
+/** A refusal by the deterministic guards below: why the press was not made, for the host or the log. */
+export interface GuardRefusal {
+  kind: "credential" | "value";
+  detail: string;
+}
+
+/** A [person] step, or a resumed human_done, is the only sign that submitting a password form is intended. */
+function personStepAllows(plan: {
+  steps?: { actor?: string; instruction?: string }[];
+  instructions?: string[];
+}): boolean {
+  return (
+    (plan.steps ?? []).some((s) => s.actor === "human") ||
+    (plan.instructions ?? []).some((i) => i.includes("completed the manual step"))
+  );
+}
+
+const SIGNIN_LABEL = /sign[\s-]?in|log[\s-]?in|login|サインイン|ログイン|登录|登錄/iu;
+
+/**
+ * A click that submits a form holding an empty password field is not made unless the plan hands sign-in to a
+ * person. Marks come from snapshot collection (password_submit); values of password fields are never read.
+ * The label gate keeps ordinary submits in forms that merely contain a password field (a booking form with a
+ * password box, say) pressable: only controls that present themselves as signing in are refused.
+ */
+export function credentialRefusal(
+  action: Action | null | undefined,
+  plan: { steps?: { actor?: string; instruction?: string }[]; instructions?: string[] },
+): GuardRefusal | null {
+  if (!action || (action.kind !== "click" && action.kind !== "click_box") || !action.password_submit) return null;
+  if (!SIGNIN_LABEL.test(String(action.label ?? ""))) return null;
+  if (personStepAllows(plan)) return null;
+  return {
+    kind: "credential",
+    detail:
+      `${quote(String(action.label))} was not pressed: it submits a form with a password field, and the plan ` +
+      `has no [person] step for sign-in. A person must enter credentials (resume with human_done afterwards if they have).`,
+  };
+}
+
+const ADJUSTS = /increase|decrease|increment|decrement|plus|minus|stepper|more|less|\+|−|－|▲|▼|↑|↓/iu;
+const ADJUST_ONLY = new Set(["+", "-", "−", "＋", "－"]);
+
+/**
+ * The guards for a host-chosen press (`browser_act`), which never asks Jev whether the control finalizes:
+ * a password-form submit (above), or any press other than adjusting the mismatched field itself while a
+ * numeric plan value differs from what the page shows. Null means press it.
+ */
+export function hostActRefusal(
+  page: Page,
+  decision: Decision,
+  plan: { steps?: { actor?: string; instruction?: string }[]; instructions?: string[]; values?: Value[] },
+): GuardRefusal | null {
+  const action = decision.action as Action | null;
+  if (!action) return null;
+  const credential = credentialRefusal(action, plan);
+  if (credential) return credential;
+  if (action.kind !== "click" && action.kind !== "click_box") return null;
+  const found = mismatch(page, plan.values ?? []);
+  if (!found) return null;
+  const label = String(action.label ?? "");
+  const key = labelKey(label);
+  const fieldKey = labelKey(found.label);
+  const adjusts = key === fieldKey || ADJUST_ONLY.has(label.trim()) || (key.includes(fieldKey) && ADJUSTS.test(label));
+  if (adjusts) return null;
+  return {
+    kind: "value",
+    detail:
+      `${quote(label)} was not pressed: ${quote(found.label)} shows ${found.shown}, but the plan's value is ${found.wanted}. ` +
+      `Change it on the page first, repeating a step if needed.`,
+  };
+}
+
 export class ValueGuard {
   private refusals = 0;
   private readonly run: Attempt;

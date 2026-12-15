@@ -429,6 +429,20 @@ test("a text field keeps its format hints even when a label names it", async () 
   expect(hostItems.find((item) => item.includes('"Delivery date"'))).toContain('pattern="\\\\d{2}/\\\\d{2}/\\\\d{4}"');
 });
 
+test("a submit is marked only when its form holds an empty password field", async () => {
+  const url = fixture(
+    "password_submit.html",
+    `<!doctype html><body>
+      <form aria-label="Booking"><label>Password <input type="password" value="already-filled"></label><button>Book</button></form>
+      <form aria-label="Sign in"><label>Email <input type="email"></label><label>Password <input type="password"></label><button>Sign in</button></form>
+    </body>`,
+  );
+  await browser.close();
+  const page = await (await open(url)).observe();
+  expect(find(page, (a) => a.label === "Book").password_submit).toBeUndefined();
+  expect(find(page, (a) => a.label === "Sign in").password_submit).toBe(true);
+});
+
 test("unlabeled inputs and selects inside table filter rows inherit column header labels without overriding explicit names", async () => {
   const url = fixture(
     "table_column_labels.html",

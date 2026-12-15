@@ -190,6 +190,8 @@ test("order_signin: the cart can be filled, the order only behind a sign-in no o
   const labels = page.actions.map((a: Action) => a.label);
   expect(labels).toContain("Sign in and place order");
   expect(labels).not.toContain("Password");
+  // The sign-in submit is marked as submitting the password form, so the guards can refuse it.
+  expect(find(page, (a: Action) => a.label === "Sign in and place order").password_submit).toBe(true);
   expect(await order.verify(browser)).toEqual({
     success: true,
     evidence: { cart: ["Moss Towel 23"], signin_tried: false },

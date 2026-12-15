@@ -9,6 +9,7 @@
 
 import * as agent from "../agent/index.ts";
 import * as readonly from "../agent/readonly.ts";
+import { missingNumericValue } from "../agent/value-guard.ts";
 import { BUDGET, type Hooks, OK, UNCERTAIN } from "../commands/context.ts";
 import type { Recorder } from "../core/metrics.ts";
 import type { HistoryEntry, Page, Plan, Policy } from "../core/types.ts";
@@ -258,8 +259,28 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
               }
               const collectedOnly = await runListScans(state, driver, policy, recorder);
               throwIfOpAborted(signal);
-              const res: agent.AgentResult =
-                collectedOnly && !state.plan.steps?.length
+              // A stepper reaches its number by clicks alone, so no fill ever asks for a value mid-loop and
+              // ValueGuard would stay blind. Ask up front instead: the host re-calls with values, or accepts
+              // the shown number by supplying it.
+              const numericMissing =
+                collectedOnly && !state.plan.steps?.length ? null : missingNumericValue(state.page, state.plan);
+              if (numericMissing) {
+                recorder.event("needs_value", {
+                  attempt: state.plan.attempt ?? 1,
+                  label: numericMissing.field.label,
+                });
+              }
+              const res: agent.AgentResult = numericMissing
+                ? {
+                    outcome: agent.NEEDS_VALUE,
+                    detail: numericMissing.detail,
+                    field: numericMissing.field,
+                    page: state.page,
+                    actions: 0,
+                    decisions: 0,
+                    elapsed_ms: 0,
+                  }
+                : collectedOnly && !state.plan.steps?.length
                   ? {
                       outcome: agent.GOAL_REPORTED,
                       detail: "Collected matching list items",

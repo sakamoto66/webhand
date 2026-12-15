@@ -5,6 +5,7 @@
 
 import * as agent from "../agent/index.ts";
 import * as readonly from "../agent/readonly.ts";
+import { hostActRefusal } from "../agent/value-guard.ts";
 import { Browser } from "../browser/index.ts";
 import { CliExit, OK, STALE, UNCERTAIN } from "../commands/context.ts";
 import { Recorder } from "../core/metrics.ts";
@@ -193,6 +194,39 @@ export async function executeAct(input: ActInput): Promise<ActResult> {
           throwIfOpAborted(signal);
           state.page = moved.page;
           decision = moved.decision;
+        }
+        const guard = hostActRefusal(state.page, decision, state.plan ?? { values: [] });
+        if (guard) {
+          const attempt = state.plan?.attempt ?? 1;
+          recorder.event("value_guard", {
+            attempt,
+            kind: guard.kind,
+            target: String(decision.action?.label ?? ""),
+            refused: true,
+            by: "host",
+          });
+          state.history.push({
+            step: state.history.length + 1,
+            attempt,
+            kind: "verify",
+            operation: "VALUE_GUARD",
+            action: guard.detail,
+            text: null,
+            url: state.page.url,
+            page_changed: true,
+          });
+          saveActiveSession(sid, state);
+          return {
+            session: sid,
+            ok: false,
+            refused: guard.detail,
+            action_summary: summary,
+            url: String(state.page?.url ?? ""),
+            title: String(state.page?.title ?? ""),
+            text: compactPageText(state.page),
+            elements: compactElements(state.page).items,
+            exit_code: OK,
+          };
         }
         state.page = await agent.execute(driver, state.page, decision, state.history, recorder, {
           decidedBy: "host",
