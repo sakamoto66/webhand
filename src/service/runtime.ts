@@ -479,7 +479,13 @@ export function compactElements(
     if (el.role) parts.push(String(el.role));
     parts.push(JSON.stringify(String(el.label ?? "")));
     if (el.value !== undefined && el.value !== "") parts.push(`val=${JSON.stringify(String(el.value))}`);
+    // Format hints and disambiguating context: the same non-empty attributes Jev and the CLI output show.
+    for (const key of ["placeholder", "pattern", "context"] as const) {
+      if (el[key]) parts.push(`${key}=${JSON.stringify(String(el[key]))}`);
+    }
     if (el.checked !== undefined) parts.push(`checked=${String(el.checked)}`);
+    if (el.selected !== undefined) parts.push(`selected=${String(el.selected)}`);
+    if (el.expanded !== undefined) parts.push(`expanded=${String(el.expanded)}`);
     if (el.at && el.at !== "in view") parts.push(`(${el.at})`);
     if (Array.isArray(el.options) && el.options.length) {
       const shown = el.options
