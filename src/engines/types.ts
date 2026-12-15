@@ -42,6 +42,7 @@ export interface Engine {
     url: string | null,
     view?: ViewChoice | null,
     onStuckTabsClosed?: (count: number) => void,
+    onPageClosed?: (url: string) => void,
   ): Promise<Driver>;
   /** Printed by `start`. */
   notes?: { start?: string; auth?: string };

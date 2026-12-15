@@ -10,7 +10,7 @@ import { Browser, type ViewChoice } from "../browser/index.ts";
 import { CliExit, deps, getContext, type Hooks } from "../commands/context.ts";
 import { stamp } from "../core/format.ts";
 import { isDir } from "../core/fs.ts";
-import { logOnce, Recorder } from "../core/metrics.ts";
+import { logOnce, Recorder, safeUrl } from "../core/metrics.ts";
 import { type Page, type Policy, PolicyError, type Value } from "../core/types.ts";
 import * as workspace from "../core/workspace.ts";
 import { chooseEngine, engineFor } from "../engines/index.ts";
@@ -23,6 +23,40 @@ import * as session from "../storage/session.ts";
 /** Live in-process drivers kept open across calls when running inside `webhand mcp`. */
 const liveDrivers = new Map<string, Driver>();
 let persistentMode = false;
+
+/** Verify hooks captured at `browser_do` time per session, replayed by the MCP-exit fallback close. */
+const sessionHooks = new Map<string, Hooks>();
+/** First page a session saw close itself (not our own close), per session, for the run_end evidence. */
+const pageClosedInfo = new Map<string, { url: string }>();
+
+export function rememberSessionHooks(id: string, hooks?: Hooks): void {
+  if (!hooks?.verify && !hooks?.task) return;
+  sessionHooks.set(id, hooks);
+}
+
+export function sessionHooksFor(id: string): Hooks | undefined {
+  return sessionHooks.get(id);
+}
+
+export function forgetSessionHooks(id: string): void {
+  sessionHooks.delete(id);
+}
+
+export function markPageClosed(id: string, url: string): void {
+  if (!pageClosedInfo.has(id)) pageClosedInfo.set(id, { url });
+}
+
+export function pageClosedFor(id: string): { url: string } | undefined {
+  return pageClosedInfo.get(id);
+}
+
+export function forgetPageClosed(id: string): void {
+  pageClosedInfo.delete(id);
+}
+
+export function liveSessionIds(): string[] {
+  return [...liveDrivers.keys()];
+}
 
 export function enablePersistentMode(on = true): void {
   persistentMode = on;
@@ -119,9 +153,20 @@ export async function attachDriver(
     return { driver: existing, release: async () => {} };
   }
   const engineId = state.engine ?? (state.cdp ? "cloudflare:chrome" : state.socket ? "lightpanda" : "chrome");
-  const driver = await engineFor(engineId).attach(state, url, view, (count) => {
-    logOnce(state.log, "stuck_tabs_closed", { count });
-  });
+  const onPageClosed = (closedUrl: string) => {
+    if (closedUrl === "about:blank") return;
+    markPageClosed(id, closedUrl);
+    if (typeof state.log === "string" && state.log) logOnce(state.log, "page_closed", { url: safeUrl(closedUrl) });
+  };
+  const driver = await engineFor(engineId).attach(
+    state,
+    url,
+    view,
+    (count) => {
+      logOnce(state.log, "stuck_tabs_closed", { count });
+    },
+    onPageClosed,
+  );
   if (persistentMode) {
     liveDrivers.set(id, driver);
     return { driver, release: async () => {} };

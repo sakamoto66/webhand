@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import * as agent from "../agent/index.ts";
 import type { Browser } from "../browser/index.ts";
 import { CliExit, deps, type Hooks } from "../commands/context.ts";
-import { Recorder } from "../core/metrics.ts";
+import { Recorder, safeUrl } from "../core/metrics.ts";
 import { listProfiles, profileDir, resolveChromeHost } from "../engines/chrome.ts";
 import { stopHarRecorder } from "../har/session.ts";
 import * as authStore from "../storage/auth.ts";
@@ -15,10 +15,15 @@ import * as session from "../storage/session.ts";
 import {
   attachDriver,
   detachPersistentDriver,
+  forgetPageClosed,
+  forgetSessionHooks,
   getHooks,
+  liveSessionIds,
+  pageClosedFor,
   requireActiveSession,
   resolveEngine,
   sessionArtifacts,
+  sessionHooksFor,
   useSession,
 } from "./runtime.ts";
 import type { SessionAction, SessionInput, SessionResult } from "./types.ts";
@@ -58,14 +63,40 @@ async function handleClose(input: SessionInput, hooks: Hooks): Promise<SessionRe
   if (!state) {
     return { action: "close", session: sid, status: "already_closed", note: `No active session "${sid}".` };
   }
-  const status = input.status ?? "done";
-  const reason = input.reason ?? (status === "done" ? "Completed" : status);
-  const { verified, evidence } = await runVerifyHook(state, hooks);
+  const closedInfo = pageClosedFor(sid);
+  const status = input.status === "shutdown" && closedInfo ? "closed_by_page" : (input.status ?? "done");
+  const reason =
+    input.reason ??
+    (status === "done"
+      ? "Completed"
+      : status === "closed_by_page"
+        ? "Page closed itself"
+        : status === "shutdown"
+          ? "MCP exited without session close"
+          : status);
+  // A page that closed itself leaves nothing for verify() to read: record the fact, do not attempt it.
+  const { verified, evidence } =
+    status === "closed_by_page" ? { verified: null, evidence: undefined } : await runVerifyHook(state, hooks);
 
   if (state.har && typeof state.har === "object") await stopHarRecorder(state.har).catch(() => {});
-  if (status === "done" && memoryEnabled() && Array.isArray(state.history) && state.history.length > 0) {
+  if (
+    (status === "done" || verified === true) &&
+    memoryEnabled() &&
+    Array.isArray(state.history) &&
+    state.history.length > 0
+  ) {
     new SiteMemory(undefined, memoryUseEnabled()).confirm(state.history);
   }
+
+  const runEvidence = closedInfo
+    ? {
+        ...(evidence !== undefined ? { verify: evidence } : {}),
+        page_closed: true,
+        pageClosedUrl: safeUrl(closedInfo.url),
+        snapshotUrl: safeUrl(state.page?.url),
+        snapshotTitle: state.page?.title ?? null,
+      }
+    : evidence;
 
   const recorder = new Recorder(state.log);
   try {
@@ -76,7 +107,7 @@ async function handleClose(input: SessionInput, hooks: Hooks): Promise<SessionRe
       actions: agent.executed(state.history ?? []).length,
       decisions: state.decisions ?? 0,
       verified,
-      ...(evidence !== undefined ? { evidence } : {}),
+      ...(runEvidence !== undefined ? { evidence: runEvidence } : {}),
     });
   } finally {
     recorder.close();
@@ -85,6 +116,8 @@ async function handleClose(input: SessionInput, hooks: Hooks): Promise<SessionRe
   await detachPersistentDriver(sid);
   await session.stopChrome(state).catch(() => {});
   session.clear();
+  forgetSessionHooks(sid);
+  forgetPageClosed(sid);
 
   return {
     action: "close",
@@ -95,6 +128,43 @@ async function handleClose(input: SessionInput, hooks: Hooks): Promise<SessionRe
     ...sessionArtifacts(state),
     ...(verified !== null && !hooks.hideVerified ? { verified } : {}),
   };
+}
+
+/**
+ * MCP-exit fallback: close every still-open persistent session through the full close sequence
+ * (verify with the hooks captured at `browser_do`, HAR stop, memory confirm, `run_end`, cleanup)
+ * instead of silently dropping the browser. A session whose page closed itself is recorded as
+ * `closed_by_page`; verify is not attempted beyond what `handleClose` already does on a dead page.
+ */
+export async function closeOpenSessionsForShutdown(): Promise<void> {
+  for (const sid of liveSessionIds()) {
+    const closedInfo = pageClosedFor(sid);
+    try {
+      const result = await handleClose(
+        {
+          action: "close",
+          session: sid,
+          status: closedInfo ? "closed_by_page" : "shutdown",
+          reason: closedInfo ? "Page closed itself" : "MCP exited without session close",
+        },
+        sessionHooksFor(sid) ?? {},
+      );
+      if (result.status === "already_closed") await detachPersistentDriver(sid).catch(() => {});
+    } catch {
+      // The full close could not run (e.g. the browser is already gone): fall back to raw cleanup.
+      await detachPersistentDriver(sid).catch(() => {});
+      try {
+        session.use(sid);
+        const state = session.load();
+        if (state) await session.stopChrome(state).catch(() => {});
+        session.clear();
+      } catch {
+        // Nothing left to clean through the state file.
+      }
+      forgetSessionHooks(sid);
+      forgetPageClosed(sid);
+    }
+  }
 }
 
 function handleProfileDelete(input: SessionInput): SessionResult {

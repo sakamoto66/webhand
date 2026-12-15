@@ -9,6 +9,7 @@ import {
   resetSiteContainer,
   stripTaskSuppliedStartOptions,
 } from "../research/webarena/commands.ts";
+import { materializeHar, newestHarFile, uniqueHarPath } from "../research/webarena/har.ts";
 import { writeHtmlReport } from "../research/webarena/html.ts";
 import { WebArenaError } from "../research/webarena/sites.ts";
 import { UsageError } from "../src/args.ts";
@@ -420,4 +421,28 @@ describe("answerOf", () => {
       expect(answerOf(said)).toBeNull();
     },
   );
+});
+
+describe("per-run HAR files", () => {
+  test("uniqueHarPath stays in the task folder with a run-unique network name", () => {
+    const dir = tmpPath();
+    const first = uniqueHarPath(dir, "network.har");
+    const second = uniqueHarPath(dir, "network.har");
+    expect(first.startsWith(dir)).toBe(true);
+    expect(first).not.toBe(second);
+    expect(first).toMatch(/\/network-[^/]+\.har$/);
+  });
+
+  test("materializeHar copies the newest per-run file onto the canonical trace name", () => {
+    const dir = tmpPath();
+    writeFileSync(join(dir, "network-20260101-000000-aaaaaa.har"), "old");
+    writeFileSync(join(dir, "network-20260101-000001-bbbbbb.har"), "new");
+    expect(newestHarFile(dir, "network.har")).toBe(join(dir, "network-20260101-000001-bbbbbb.har"));
+    expect(materializeHar(dir, "network.har")).toBe(join(dir, "network.har"));
+    expect(readFileSync(join(dir, "network.har"), "utf8")).toBe("new");
+    // A pinned per-run file wins over the newest-by-mtime choice.
+    expect(materializeHar(dir, "network.har", "network-20260101-000000-aaaaaa.har")).toBe(join(dir, "network.har"));
+    expect(readFileSync(join(dir, "network.har"), "utf8")).toBe("old");
+    expect(materializeHar(tmpPath(), "network.har")).toBe(null);
+  });
 });

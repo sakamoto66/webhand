@@ -16,8 +16,14 @@ import { enablePersistentMode, stopAllActiveRecordings } from "../src/service/in
 import { executeInspect } from "../src/service/inspect.ts";
 import { executePlaybook } from "../src/service/playbook.ts";
 import { executeRead } from "../src/service/read.ts";
-import { compactElements, resolveEngine } from "../src/service/runtime.ts";
-import { executeSession } from "../src/service/session.ts";
+import {
+  attachDriver,
+  compactElements,
+  markPageClosed,
+  rememberSessionHooks,
+  resolveEngine,
+} from "../src/service/runtime.ts";
+import { closeOpenSessionsForShutdown, executeSession } from "../src/service/session.ts";
 import { executeVerify } from "../src/service/verify.ts";
 import { savePlaybook, saveSite } from "../src/storage/playbook.ts";
 import * as session from "../src/storage/session.ts";
@@ -341,6 +347,82 @@ test("resolveEngine resolves auto, compactElements surfaces scroll areas, act sc
   const hiddenEnd = hiddenLines.find((l) => l.type === "run_end");
   expect(hiddenEnd?.verified).toBe(false);
   expect(hiddenEnd?.evidence).toEqual({ placed: "no" });
+});
+
+test("MCP-exit fallback closes open sessions with captured verify hooks and records shutdown run_end", async () => {
+  const { readFileSync } = await import("node:fs");
+  const state = seedFakeSession("shutdown-fallback");
+  mockAttach({ observe: async () => state.page });
+  enablePersistentMode(true);
+  const { release } = await attachDriver(state, null, state.view);
+  await release();
+  rememberSessionHooks("shutdown-fallback", {
+    verify: async () => ({ success: true, evidence: { placed: "yes" } }) as never,
+  });
+
+  await closeOpenSessionsForShutdown();
+
+  session.use("shutdown-fallback");
+  expect(session.load()).toBe(null);
+  const lines = readFileSync(state.log, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  const end = lines.find((l) => l.type === "run_end");
+  expect(end?.status).toBe("shutdown");
+  expect(end?.reason).toBe("MCP exited without session close");
+  expect(end?.verified).toBe(true);
+  expect(end?.evidence).toEqual({ placed: "yes" });
+
+  // A second shutdown has no live sessions left to close.
+  await closeOpenSessionsForShutdown();
+});
+
+test("a page that closed itself is recorded in run_end evidence; shutdown fallback records closed_by_page", async () => {
+  const { readFileSync } = await import("node:fs");
+  const readEnd = (log: string) =>
+    readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l))
+      .find((l) => l.type === "run_end");
+
+  // Host-initiated close keeps the host's status; the self-close fact rides in evidence.
+  const hostState = seedFakeSession("page-closed-host");
+  mockAttach({ observe: async () => hostState.page });
+  markPageClosed("page-closed-host", "https://demo.test/popup");
+  const closed = await executeSession(
+    { action: "close", session: "page-closed-host", status: "done", reason: "ok" },
+    { verify: async () => ({ success: true, evidence: { placed: "yes" } }) as never },
+  );
+  expect(closed.status).toBe("done");
+  const hostEnd = readEnd(hostState.log);
+  expect(hostEnd?.status).toBe("done");
+  expect(hostEnd?.evidence).toEqual({
+    verify: { placed: "yes" },
+    page_closed: true,
+    pageClosedUrl: "https://demo.test/popup",
+    snapshotUrl: "https://demo.test/",
+    snapshotTitle: "Demo",
+  });
+
+  // Shutdown fallback after a self-close records closed_by_page instead of shutdown.
+  const shutState = seedFakeSession("page-closed-shutdown");
+  mockAttach({ observe: async () => shutState.page });
+  enablePersistentMode(true);
+  const { release } = await attachDriver(shutState, null, shutState.view);
+  await release();
+  // Even with verify hooks captured, a self-closed page is recorded without attempting verify.
+  rememberSessionHooks("page-closed-shutdown", {
+    verify: async () => ({ success: true, evidence: { placed: "yes" } }) as never,
+  });
+  markPageClosed("page-closed-shutdown", "https://demo.test/popup");
+  await closeOpenSessionsForShutdown();
+  const shutEnd = readEnd(shutState.log);
+  expect(shutEnd?.status).toBe("closed_by_page");
+  expect(shutEnd?.reason).toBe("Page closed itself");
+  expect(shutEnd?.verified).toBe(null);
+  expect(shutEnd?.evidence?.page_closed).toBe(true);
 });
 
 test("executePlaybook handles site CRUD, from_log, migrate, and recording lifecycle (record_start/stop & record)", async () => {

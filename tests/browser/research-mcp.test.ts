@@ -288,9 +288,10 @@ test("createWebArenaMcpHooks attaches preAuthenticate, HAR recording, and webhan
 
   const taskDir = join(outDir, "108");
   const logPath = join(taskDir, "webhand.jsonl");
-  const harPath = join(taskDir, "network.har");
+  const harFiles = readdirSync(taskDir).filter((name) => /^network.*\.har$/.test(name));
   expect(existsSync(logPath)).toBe(true);
-  expect(existsSync(harPath)).toBe(true);
+  expect(harFiles).toHaveLength(1);
+  const harPath = join(taskDir, harFiles[0]);
 
   const events = readEvents(logPath);
   const start = events.find((e) => e.type === "run_start");

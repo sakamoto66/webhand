@@ -4,8 +4,9 @@
  * abandoned interactive run), each browser a research command opens gets a watcher,
  * `node research/session-reaper.ts watch ...`, that stops the browser once the session has been idle for a while and
  * then exits. Only a process whose command line names the session's own profile folder or socket is stopped; the
- * session and its logs are left as they are. A HAR recorder is killed without saving: its path can be shared with
- * another run (WebArena's network.har), which a late save would overwrite.
+ * session and its logs are left as they are. A HAR recorder is asked to flush with SIGTERM first (it saves on
+ * SIGTERM and when its browser goes away): its path is unique to its run, so a late save cannot overwrite
+ * another run's file.
  *
  * A watcher stays for every open browser, so only light modules are imported up front, and the rest when needed.
  */
@@ -70,19 +71,26 @@ function recorders(state: State): { pid: number; socket: string }[] {
 }
 
 /**
- * Kills the session's HAR recorder, then stops its browser. SIGKILL, and first: the recorder saves its HAR on SIGTERM
- * and when the browser goes away.
+ * Asks the session's HAR recorder to flush (SIGTERM; it saves on SIGTERM and when the browser goes away), then
+ * stops its browser. SIGKILL only if the recorder does not exit after the flush grace period.
  */
 export async function reapSession(state: State): Promise<void> {
   const { stopChrome } = await import("../src/storage/session.ts");
   const { exited } = await import("../src/engines/process.ts");
   for (const { pid, socket } of recorders(state)) {
     try {
-      process.kill(-pid, "SIGKILL");
+      process.kill(-pid, "SIGTERM");
     } catch {
       // Already gone.
     }
-    await exited(pid, 2000);
+    if (!(await exited(pid, 5000))) {
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+      await exited(pid, 2000);
+    }
     rmSync(dirname(socket), { recursive: true, force: true });
   }
   if (ownsBrowser(state)) await stopChrome(state);

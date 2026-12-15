@@ -1,8 +1,9 @@
 /** Which processes research/session-reaper.ts may stop, with stand-in processes: no Chrome. */
 
-import { existsSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { reapSession } from "../research/session-reaper.ts";
 import { idleProcess, processAlive, processGone, tmpPath } from "./helpers.ts";
 
@@ -38,6 +39,39 @@ describe("research session reaper", () => {
     await reapSession({ ...stateOf(folder), pid: own });
     await processGone(own);
     expect(existsSync(folder)).toBe(false);
+  });
+
+  test("asks the HAR recorder to flush with SIGTERM before stopping the browser", async () => {
+    const profile = tmpPath();
+    const dir = tmpPath();
+    const marker = join(dir, "flushed.txt");
+    const ready = join(dir, "ready.txt");
+    const script = join(dir, "recorder.mjs");
+    writeFileSync(
+      script,
+      `import { writeFileSync } from "node:fs";\nprocess.on("SIGTERM", () => { writeFileSync(process.argv[3], "flushed"); process.exit(0); });\nwriteFileSync(process.argv[4], "ready");\nsetInterval(() => {}, 1000);\n`,
+    );
+    const socket = join(dir, "sock", "har.sock");
+    const recorder = spawn(process.execPath, [script, socket, marker, ready], { detached: true, stdio: "ignore" });
+    pids.push(recorder.pid as number);
+    await new Promise((done) => recorder.once("spawn", done));
+    recorder.unref();
+    await vi.waitFor(
+      () => {
+        if (!existsSync(ready)) throw new Error("recorder not ready");
+      },
+      { timeout: 10_000 },
+    );
+    const browser = await standIn(`--user-data-dir=${profile}`);
+
+    await reapSession({
+      pid: browser,
+      profile,
+      har: { pid: recorder.pid as number, socket, dir, path: join(dir, "network.har") },
+    });
+
+    await processGone(recorder.pid as number);
+    expect(existsSync(marker)).toBe(true);
   });
 
   test("leaves a process that has the HAR recorder's pid but not its socket, and a saved profile's folder", async () => {

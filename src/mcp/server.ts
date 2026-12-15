@@ -12,7 +12,7 @@ import {
   ListPromptsRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { closeAllPersistentSessions, enablePersistentMode, stopAllActiveRecordings } from "../service/index.ts";
+import { closeOpenSessionsForShutdown, enablePersistentMode, stopAllActiveRecordings } from "../service/index.ts";
 import { compactJson } from "./format.ts";
 import { getMcpPrompt, MCP_PROMPTS } from "./prompts.ts";
 import { dispatchMcpTool, MCP_TOOLS, type McpToolHooks, SERVER_INSTRUCTIONS } from "./tools.ts";
@@ -100,7 +100,7 @@ export async function runMcpStdioServer(options?: { toolHooks?: McpToolHooks }):
       shutdownPromise = (async () => {
         try {
           await stopAllActiveRecordings().catch(() => {});
-          await closeAllPersistentSessions().catch(() => {});
+          await closeOpenSessionsForShutdown().catch(() => {});
           await Promise.resolve(options?.toolHooks?.onShutdown?.()).catch(() => {});
           await server.close().catch(() => {});
         } finally {

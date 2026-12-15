@@ -60,6 +60,9 @@ export class Browser {
   private keepsTab = true;
   private tracksWindows = false;
   private compat = false;
+  private onPageClosed: ((url: string) => void) | null = null;
+  private closing = false;
+  private readonly watchedPages = new WeakSet<object>();
   private guarded: string[] | null = null;
   private readonly downloads: DownloadTracker;
   private readonly explorer = new ExploreWatcher();
@@ -83,6 +86,7 @@ export class Browser {
   static async open(url: string | null = null, options: OpenOptions = {}): Promise<Browser> {
     const attached = (options.port ?? null) !== null || (options.endpoint ?? null) !== null;
     const instance = new Browser(attached, options.view ?? null, options.downloadDir ?? null);
+    instance.onPageClosed = options.onPageClosed ?? null;
     instance.keepsTab = options.rememberTab ?? true;
     instance.tracksWindows = options.trackWindows ?? false;
     instance.compat = options.compat ?? false;
@@ -123,6 +127,19 @@ export class Browser {
     this.sending.watch(context);
     this.pending.watch(context);
     this.telemetry.watch(context);
+    if (this.onPageClosed) {
+      context.on("page", (page) => this.watchPageClose(page));
+      for (const page of context.pages()) this.watchPageClose(page);
+    }
+  }
+
+  /** Reports a page closing itself (e.g. `window.close()`), unless this Browser is closing on purpose. */
+  private watchPageClose(page: PlaywrightPage): void {
+    if (this.watchedPages.has(page)) return;
+    this.watchedPages.add(page);
+    page.on("close", () => {
+      if (!this.closing) this.onPageClosed?.(page.url());
+    });
   }
 
   getConsoleMessages(filter?: string): ConsoleEntry[] {
@@ -357,6 +374,7 @@ export class Browser {
   }
 
   async close(): Promise<void> {
+    this.closing = true;
     if (!this.browser) return;
     if (this.attached) await this.cdp?.detach().catch(() => {});
     await this.browser.close().catch(() => {});

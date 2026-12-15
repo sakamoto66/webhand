@@ -17,6 +17,8 @@ export interface OpenOptions {
   port?: number | null;
   /** With port: close tabs that never loaded when they time the connection out, say how many, and connect once more. */
   onStuckTabsClosed?: (count: number) => void;
+  /** Called with a page's URL when a page closes itself (not via this Browser's own close). */
+  onPageClosed?: (url: string) => void;
   /** Attach to a Chrome on another host (Browser Run) by its CDP URL, with the headers it asks for. Instead of port. */
   endpoint?: { url: string; headers: Record<string, string>; timeout?: number } | null;
   /** Claude's choice of regions to focus on or skip when observing. */

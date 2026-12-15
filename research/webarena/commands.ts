@@ -1,7 +1,7 @@
 /** Subcommand handlers for the WebArena-Verified research wrapper. */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { freemem, totalmem } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { UsageError } from "../../src/args.ts";
@@ -15,6 +15,7 @@ import { spawnWatcher, startWatched } from "../session-reaper.ts";
 import { preAuthenticate } from "./auth.ts";
 import { inspectSiteConfigs, loadConfig, resolveAutoLoginTargets, type WebArenaConfig } from "./config.ts";
 import { listTasksPublic, loadTaskPublic, resolveDatasetPath } from "./dataset.ts";
+import { materializeHar, uniqueHarPath } from "./har.ts";
 import { writeHtmlReport } from "./html.ts";
 import { formatReportMarkdown, summarizeRunDir } from "./report.ts";
 import { validateAgentResponse } from "./response.ts";
@@ -29,6 +30,8 @@ interface WebArenaSessionMeta {
   config_path: string | null;
   agent_response_file_name: string;
   eval_result_file_name: string;
+  trace_file_name: string;
+  har_file_name: string;
 }
 
 /** Extracts named string options and boolean flags from argv, returning them and the remaining args. */
@@ -137,7 +140,19 @@ function runEvalTasks(
   },
   io: IO,
 ): string {
-  const cliArgs = ["webarena-verified", "eval-tasks", "--output-dir", resolve(options.outputDir)];
+  // The external evaluator reads the canonical trace name; put each run's unique HAR there first.
+  const outDir = resolve(options.outputDir);
+  const { config } = loadConfig(options.configPath);
+  const taskIds = options.taskIds
+    ? options.taskIds
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean)
+    : existsSync(outDir)
+      ? readdirSync(outDir).filter((name) => /^\d+$/.test(name))
+      : [];
+  for (const id of taskIds) materializeHar(join(outDir, id), config.trace_file_name);
+  const cliArgs = ["webarena-verified", "eval-tasks", "--output-dir", outDir];
   if (options.taskIds) cliArgs.push("--task-ids", options.taskIds);
   if (options.sites) cliArgs.push("--sites", options.sites);
   if (options.configPath) cliArgs.push("--config", resolve(options.configPath));
@@ -336,7 +351,7 @@ export function prepareWebArenaSession(
   const taskDir = join(outDir, String(taskId));
   mkdirSync(taskDir, { recursive: true });
   updateRunMeta(outDir, datasetPath, task.sites);
-  const harPath = join(taskDir, config.trace_file_name);
+  const harPath = uniqueHarPath(taskDir, config.trace_file_name);
   const autoLoginTargets = options?.explicitAuth ? [] : resolveAutoLoginTargets(config, task.sites);
 
   const meta: WebArenaSessionMeta = {
@@ -348,6 +363,8 @@ export function prepareWebArenaSession(
     config_path: configPath,
     agent_response_file_name: config.agent_response_file_name,
     eval_result_file_name: config.eval_result_file_name,
+    trace_file_name: config.trace_file_name,
+    har_file_name: basename(harPath),
   };
 
   const beforeStartHooks: Array<(chromeState: session.State) => Promise<void>> = [];
@@ -461,7 +478,11 @@ async function commandFinish(args: string[], io: IO): Promise<number> {
 
   // Allow abandoning an interrupted WebArena session cleanly without requiring a FinalAgentResponse.
   if (statusOption(rest) === "abandoned" && !hasWaOptions) {
-    return main(["session", "close", ...rest], io);
+    const code = await main(["session", "close", ...rest], io);
+    if (code === OK && meta.har_file_name && meta.trace_file_name) {
+      materializeHar(meta.task_dir, meta.trace_file_name, meta.har_file_name);
+    }
+    return code;
   }
 
   // Validate agent_response.json BEFORE closing Chrome so a malformed answer never loses the session.
@@ -474,6 +495,11 @@ async function commandFinish(args: string[], io: IO): Promise<number> {
 
   const code = await main(["session", "close", ...rest], io);
   if (code !== OK) return code;
+
+  // The recorder flushed to this run's unique HAR file; put it under the canonical name eval expects.
+  if (meta.har_file_name && meta.trace_file_name) {
+    materializeHar(meta.task_dir, meta.trace_file_name, meta.har_file_name);
+  }
 
   // The reason for an error goes to the log, not the response: webarena-verified 1.2.3 never compares its value, yet
   // fails a response that holds it ("Extra keys") when the task's expected response names the key.

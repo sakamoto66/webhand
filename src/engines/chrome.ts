@@ -133,10 +133,12 @@ export async function attachLocal(
   url: string | null,
   view?: ViewChoice | null,
   onStuckTabsClosed?: (count: number) => void,
+  onPageClosed?: (pageUrl: string) => void,
 ): Promise<Driver> {
   return await Browser.open(url, {
     port: state.port,
     onStuckTabsClosed,
+    onPageClosed,
     view,
     downloadDir: state.download_dir ?? null,
     explore: state.explore ?? null,

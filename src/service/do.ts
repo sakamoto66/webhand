@@ -35,6 +35,7 @@ import {
   jevDiagnostic,
   loadCheckedPlaybook,
   recordFindings,
+  rememberSessionHooks,
   sessionArtifacts,
   useSession,
   withPolicyRecorder,
@@ -190,6 +191,7 @@ function buildDoResult(
 export async function executeDo(input: DoInput, hooksOverride?: Hooks): Promise<DoResult> {
   const sid = useSession(input.session);
   const hooks = getHooks(hooksOverride);
+  rememberSessionHooks(sid, hooks);
   let state = session.load();
   const { matchedPb, matchedSite, domainFacts, allowedDomains, viewport } = resolvePlaybookContext(
     input,

@@ -36,6 +36,7 @@ Architectural design record kept as an unimplemented exploratory note (Japanese)
 | Document | Topic |
 | --- | --- |
 | [design-shared-browser.md](design/design-shared-browser.md) | Exploratory design note on shared browser vs. per-session contexts (unimplemented; referenced by `research/shared.ts`) |
+| [session-close-fallback.md](design/session-close-fallback.md) | MCP-exit fallback close (verify/HAR/memory/run_end), page self-close recording, and per-run HAR paths |
 
 ---
 
