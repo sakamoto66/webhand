@@ -1,9 +1,16 @@
-/** Jev checks the plan's expectations before its DONE reaches Claude. */
+/**
+ * Completion is checked against the page before a DONE reaches Claude: deterministic state predicates
+ * (`field:`, `checked:`, `count:`, `url:`, `title:`, `text:`, `no-text:` expectations, plus the numeric
+ * mismatch behind ValueGuard) are evaluated in code first, and only the remaining bare claims go to Jev.
+ * A claim Jev cannot judge is unknown and never rejects on its own; a failed predicate always does.
+ */
 
+import { type Expectation, evaluate, parseExpectation } from "../check/index.ts";
 import { CLAIM_MET, CLAIM_NOT_MET } from "../policies/prompts.ts";
 import type { Attempt } from "./attempt.ts";
+import { labelKey, mismatch } from "./value-guard.ts";
 
-/** Max Jev self-verification rejections per attempt before letting GOAL_REPORTED reach Claude. */
+/** Max self-verification rejections per attempt before letting GOAL_REPORTED reach Claude. */
 const MAX_SELF_VERIFY_REJECTIONS = 2;
 
 export class SelfVerify {
@@ -18,20 +25,64 @@ export class SelfVerify {
   async rejectsDone(): Promise<boolean> {
     const run = this.run;
     const { plan, policy } = run;
-    if (!plan.expects?.length || !policy.verifyClaims || this.rejections >= MAX_SELF_VERIFY_REJECTIONS) return false;
-    const verdicts = await policy.verifyClaims(run.page, run.activePlan(), plan.expects);
-    run.throwIfAborted();
-    run.flushCalls();
-    const met = [...verdicts.entries()].filter(([, v]) => v === CLAIM_MET).map(([c]) => c);
-    const unmet = [...verdicts.entries()].filter(([, v]) => v === CLAIM_NOT_MET).map(([c]) => c);
-    const unknown = [...verdicts.entries()].filter(([, v]) => v !== CLAIM_MET && v !== CLAIM_NOT_MET).map(([c]) => c);
+    if (this.rejections >= MAX_SELF_VERIFY_REJECTIONS) return false;
+    const expects = plan.expects ?? [];
+
+    const unmet: string[] = [];
+    let met = 0;
+    let unknown = 0;
+    const jevClaims: string[] = [];
+    const coveredFields = new Set<string>();
+    for (const raw of expects) {
+      let parsed: Expectation;
+      try {
+        parsed = parseExpectation(raw);
+      } catch {
+        jevClaims.push(raw);
+        continue;
+      }
+      const outcome = evaluate(run.page, parsed);
+      if (outcome.verdict === "PASS") {
+        met++;
+        if (parsed.kind === "field") coveredFields.add(labelKey(parsed.subject));
+      } else if (outcome.verdict === "FAIL") {
+        unmet.push(`${raw} (${outcome.evidence})`);
+        if (parsed.kind === "field") coveredFields.add(labelKey(parsed.subject));
+      } else {
+        unknown++;
+      }
+    }
+
+    // The numeric mismatch behind ValueGuard, as a completion predicate: a plan value the page shows
+    // differently is unmet even when the only expectation is a bare display claim such as "Order placed".
+    const found = mismatch(run.page, plan.values ?? []);
+    const mismatchUnmet =
+      found && !coveredFields.has(labelKey(found.label))
+        ? `"${found.label}" shows ${found.shown}, but the plan's value is ${found.wanted}`
+        : null;
+    if (mismatchUnmet) unmet.push(mismatchUnmet);
+
+    if (!expects.length && !mismatchUnmet) return false;
+
+    if (!unmet.length && jevClaims.length && policy.verifyClaims) {
+      const verdicts = await policy.verifyClaims(run.page, run.activePlan(), jevClaims);
+      run.throwIfAborted();
+      run.flushCalls();
+      for (const claim of jevClaims) {
+        const verdict = verdicts.get(claim);
+        if (verdict === CLAIM_MET) met++;
+        else if (verdict === CLAIM_NOT_MET) unmet.push(claim);
+        else unknown++;
+      }
+    }
+
     run.recorder.event("self_verify", {
       attempt: run.number,
-      met: met.length,
+      met,
       unmet: unmet.length,
-      unknown: unknown.length,
+      unknown,
     });
-    if (unmet.length === 0) return false;
+    if (!unmet.length) return false;
     this.rejections += 1;
     run.tacticalHints.push(
       `Self-verification rejected premature DONE. Complete these unmet expectations before choosing DONE: ${unmet.join("; ")}`,
