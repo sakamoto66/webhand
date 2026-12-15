@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { Browser, type ViewChoice } from "../../src/browser/index.ts";
 import { render } from "../../src/output.ts";
 import { actionSpace } from "../../src/policies/base.ts";
+import { compactElements } from "../../src/service/runtime.ts";
 import { ROOT } from "../helpers.ts";
 import { find, fixture, task } from "./support.ts";
 
@@ -422,6 +423,10 @@ test("a text field keeps its format hints even when a label names it", async () 
   const [elements] = actionSpace(page.actions);
   expect(render(page)).toContain('placeholder="DD/MM/YYYY"');
   expect(elements.find((e) => e.label === "Delivery date")?.placeholder).toBe("DD/MM/YYYY");
+  // The host-facing MCP elements carry the same format hints, not only Jev and the CLI render.
+  const hostItems = compactElements(page, { all: true }).items;
+  expect(hostItems.find((item) => item.includes('"Delivery date"'))).toContain('placeholder="DD/MM/YYYY"');
+  expect(hostItems.find((item) => item.includes('"Delivery date"'))).toContain('pattern="\\\\d{2}/\\\\d{2}/\\\\d{4}"');
 });
 
 test("unlabeled inputs and selects inside table filter rows inherit column header labels without overriding explicit names", async () => {

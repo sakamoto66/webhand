@@ -356,6 +356,53 @@ test("resolveEngine resolves auto, compactElements surfaces scroll areas, act sc
   expect(hiddenEnd?.evidence).toEqual({ placed: "no" });
 });
 
+test("compactElements shows the format hints and states actionSpace carries, and leaves plain elements unchanged", () => {
+  const page = {
+    url: "https://demo.test/delivery",
+    title: "Delivery",
+    text: "Delivery",
+    w: 1280,
+    h: 720,
+    actions: [
+      {
+        id: "d1",
+        kind: "fill",
+        node: 1,
+        role: "textbox",
+        label: "Delivery date",
+        value: "",
+        placeholder: "DD/MM/YYYY",
+        pattern: "\\d{2}/\\d{2}/\\d{4}",
+      },
+      {
+        id: "d2",
+        kind: "click",
+        node: 2,
+        role: "button",
+        label: "Schedule delivery",
+        value: "",
+        context: "Order of 1 Notebook",
+      },
+      { id: "d3", kind: "click", node: 3, role: "tab", label: "Details", value: "", selected: true, expanded: false },
+      { id: "d4", kind: "fill", node: 4, role: "textbox", label: "Notes", value: "", placeholder: "" },
+    ],
+  };
+  const { items } = compactElements(page, { all: true });
+  expect(items[0]).toContain('placeholder="DD/MM/YYYY"');
+  expect(items[0]).toContain('pattern="\\\\d{2}/\\\\d{2}/\\\\d{4}"');
+  expect(items[1]).toContain('context="Order of 1 Notebook"');
+  expect(items[2]).toContain("selected=true");
+  expect(items[2]).toContain("expanded=false");
+  // No hints on the element: nothing extra is printed.
+  expect(items[3]).not.toContain("placeholder=");
+  expect(items[3]).not.toContain("pattern=");
+  expect(items[3]).not.toContain("selected=");
+  // Searching by a placeholder finds the element and now shows why it matched.
+  const found = compactElements(page, { all: true, query: "DD/MM/YYYY" }).items;
+  expect(found).toHaveLength(1);
+  expect(found[0]).toContain('placeholder="DD/MM/YYYY"');
+});
+
 test("MCP-exit fallback closes open sessions via resolver, checks SiteMemory confirmation rules, and deduplicates concurrent close", async () => {
   const readEnd = (log: string) =>
     readFileSync(log, "utf8")
