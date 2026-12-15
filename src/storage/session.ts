@@ -7,12 +7,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { resolveViewport, type Viewport } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
-import { quote, sleep } from "../core/format.ts";
+import { quote, sleepAbortable } from "../core/format.ts";
 import { writeFileAtomic } from "../core/fs.ts";
 import { PROFILE_NAME } from "../engines/chrome.ts";
 import { engineFor } from "../engines/index.ts";
 import { alive, childExited, reachable } from "../engines/process.ts";
-import { DEFAULT_ID, file, home, id, tabPath, use } from "./session-paths.ts";
+import { DEFAULT_ID, file, fileFor, home, id, tabPath, tabPathFor, use } from "./session-paths.ts";
 import type { State } from "./state.ts";
 
 /** How long a browser may take to start. Tests set WEBHAND_STARTUP_MS higher: several suites at once load the machine. */
@@ -30,12 +30,13 @@ export function idFrom(argv: string[]): string {
   return DEFAULT_ID;
 }
 
-function path(): string {
-  return file("session", ".json");
+function path(sid?: string): string {
+  return sid !== undefined ? fileFor(sid, "session", ".json") : file("session", ".json");
 }
 
-export function load(): State | null {
-  return existsSync(path()) ? JSON.parse(readFileSync(path(), "utf8")) : null;
+export function load(sid?: string): State | null {
+  const filePath = path(sid);
+  return existsSync(filePath) ? JSON.parse(readFileSync(filePath, "utf8")) : null;
 }
 
 /** Every session that is open, by id. */
@@ -78,13 +79,13 @@ export function lock(): () => void {
   }
 }
 
-export function save(state: State): void {
-  writeFileAtomic(path(), JSON.stringify(state), { mode: 0o600 });
+export function save(state: State, sid?: string): void {
+  writeFileAtomic(path(sid), JSON.stringify(state), { mode: 0o600 });
 }
 
-export function clear(): void {
-  rmSync(path(), { force: true });
-  rmSync(tabPath(), { force: true });
+export function clear(sid?: string): void {
+  rmSync(path(sid), { force: true });
+  rmSync(sid !== undefined ? tabPathFor(sid) : tabPath(), { force: true });
 }
 
 /** 'new' gives null; 'profile:NAME' gives NAME. */
@@ -103,7 +104,13 @@ export function parseSession(spec: string): string | null {
 
 /** profile=null makes a new temporary folder. A saved profile is kept when the run ends. */
 export async function startChrome(
-  options: { headed?: boolean; profile?: string | null; engine?: string; viewport?: Viewport } = {},
+  options: {
+    headed?: boolean;
+    profile?: string | null;
+    engine?: string;
+    viewport?: Viewport;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<State> {
   const viewport = options.viewport ?? resolveViewport();
   return engineFor(options.engine).start({
@@ -111,6 +118,7 @@ export async function startChrome(
     profile: options.profile ?? null,
     startupMs: STARTUP_MS,
     viewport,
+    signal: options.signal,
   });
 }
 
@@ -119,14 +127,14 @@ export async function stopChrome(state: State): Promise<void> {
 }
 
 /** For `profile login`: returns when the person closes the window, or until() is true. */
-export async function waitUntilClosed(state: State, until: () => boolean): Promise<void> {
-  while (!until()) {
+export async function waitUntilClosed(state: State, until: () => boolean, signal?: AbortSignal): Promise<void> {
+  while (!until() && !signal?.aborted) {
     if (state.chrome === "windows") {
       if (!(await reachable(state.port))) return;
     } else if (childExited(state.pid) !== false) {
       return;
     }
-    await sleep(500);
+    await sleepAbortable(500, signal);
   }
 }
 

@@ -32,6 +32,8 @@ export interface OpenOptions {
   view?: ViewChoice | null;
   /** Keep the current tab in the session's tab file so later commands return to it. Off for a browser that is never re-attached. */
   rememberTab?: boolean;
+  /** Session ID used to scope remembered tab files (`tabPathFor(sessionId)`) without relying on global `currentId`. */
+  sessionId?: string;
   /** Note the pages that ask for a new window. For an engine that opens none (Lightpanda, Obscura), so the log shows it. */
   trackWindows?: boolean;
   /** Where Chrome saves files the page downloads. Absolute; made if missing. Local Chrome only. */

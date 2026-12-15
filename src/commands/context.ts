@@ -34,7 +34,7 @@ export class CliExit extends Error {
 
 /** What tests replace: Jev, and how Chrome starts. */
 export const deps = {
-  policy: (): Policy & { close?(): Promise<void> } => new JevPolicy(),
+  policy: (options?: { signal?: AbortSignal }): Policy & { close?(): Promise<void> } => new JevPolicy(options),
   startChrome: session.startChrome,
 };
 
@@ -48,7 +48,7 @@ export interface Hooks {
   /** Custom run log path supplied by a research wrapper (overrides defaultLog without mutating env). */
   log?: string;
   /** Runs after Chrome starts and before HAR recording and start URL navigation (research only). */
-  beforeStart?: (chromeState: session.State) => Promise<void>;
+  beforeStart?: (chromeState: session.State, sessionId?: string) => Promise<void>;
   /** Extra metadata persisted in session state by a research wrapper. */
   meta?: Record<string, unknown>;
   /** Checks the final page before Chrome closes. */

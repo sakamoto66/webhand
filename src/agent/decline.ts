@@ -26,6 +26,7 @@ export class Decline {
     if (!actions.length) return null;
     const controls = actions.map((action, i) => ({ key: String(i + 1), label: String(action.label) }));
     const answer = await policy.decline(run.page, run.activePlan(), controls);
+    run.throwIfAborted();
     run.flushCalls();
     const action = actions[Number(answer.key) - 1];
     const pressed = answer.noul >= DECLINE_AT;

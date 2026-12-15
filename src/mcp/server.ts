@@ -14,10 +14,15 @@ import {
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { sleep } from "../core/format.ts";
-import { closeOpenSessionsForShutdown, enablePersistentMode, stopAllActiveRecordings } from "../service/index.ts";
+import {
+  abortInteractiveOps,
+  closeOpenSessionsForShutdown,
+  enablePersistentMode,
+  stopAllActiveRecordings,
+} from "../service/index.ts";
 import { compactJson } from "./format.ts";
 import { getMcpPrompt, MCP_PROMPTS } from "./prompts.ts";
-import { dispatchMcpTool, MCP_TOOLS, type McpToolHooks, SERVER_INSTRUCTIONS } from "./tools.ts";
+import { dispatchMcpTool, isCloseToolCall, MCP_TOOLS, type McpToolHooks, SERVER_INSTRUCTIONS } from "./tools.ts";
 
 function packageVersion(): string {
   try {
@@ -30,7 +35,14 @@ function packageVersion(): string {
   }
 }
 
-export function createMcpServer(options?: { toolHooks?: McpToolHooks; inFlight?: Set<Promise<unknown>> }): Server {
+const inFlightClosesFor = new WeakMap<Set<Promise<unknown>>, Set<Promise<unknown>>>();
+
+export function createMcpServer(options?: {
+  toolHooks?: McpToolHooks;
+  inFlight?: Set<Promise<unknown>>;
+  isShuttingDown?: () => boolean;
+  isAbortingShutdown?: () => boolean;
+}): Server {
   const server = new Server(
     { name: "webhand", version: packageVersion() },
     {
@@ -53,10 +65,27 @@ export function createMcpServer(options?: { toolHooks?: McpToolHooks; inFlight?:
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    if (options?.isShuttingDown?.()) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: JSON.stringify({ error: "MCP server is shutting down" }) }],
+      };
+    }
     const { name, arguments: rawArgs } = request.params;
-    const run = (async () => {
+    const args = (rawArgs ?? {}) as Record<string, unknown>;
+    const closeSet = options?.inFlight ? inFlightClosesFor.get(options.inFlight) : undefined;
+    let isClose = isCloseToolCall(name, args);
+    let run!: Promise<{ isError?: boolean; content: Array<{ type: string; text: string }> }>;
+    run = (async () => {
       try {
-        const result = await dispatchMcpTool(name, (rawArgs ?? {}) as Record<string, unknown>, options?.toolHooks);
+        const result = await dispatchMcpTool(name, args, options?.toolHooks, {
+          isAbortingShutdown: options?.isAbortingShutdown,
+          onPrepared: (preparedArgs) => {
+            isClose = isCloseToolCall(name, preparedArgs);
+            if (isClose) closeSet?.add(run);
+            else closeSet?.delete(run);
+          },
+        });
         return {
           content: [{ type: "text", text: compactJson(result) }],
         };
@@ -69,10 +98,12 @@ export function createMcpServer(options?: { toolHooks?: McpToolHooks; inFlight?:
       }
     })();
     options?.inFlight?.add(run);
+    if (isClose) closeSet?.add(run);
     try {
       return await run;
     } finally {
       options?.inFlight?.delete(run);
+      closeSet?.delete(run);
     }
   });
 
@@ -88,7 +119,16 @@ export async function runMcpStdioServer(options?: {
   const stdin = options?.stdin ?? process.stdin;
   const stdout = options?.stdout ?? process.stdout;
   const inFlight = new Set<Promise<unknown>>();
-  const server = createMcpServer({ toolHooks: options?.toolHooks, inFlight });
+  const inFlightCloses = new Set<Promise<unknown>>();
+  inFlightClosesFor.set(inFlight, inFlightCloses);
+  let shuttingDown = false;
+  let abortingShutdown = false;
+  const server = createMcpServer({
+    toolHooks: options?.toolHooks,
+    inFlight,
+    isShuttingDown: () => shuttingDown,
+    isAbortingShutdown: () => abortingShutdown,
+  });
   const transport = new StdioServerTransport(stdin, stdout);
 
   let shutdownPromise: Promise<void> | null = null;
@@ -116,6 +156,7 @@ export async function runMcpStdioServer(options?: {
 
   const shutdown = (): Promise<void> => {
     if (!shutdownPromise) {
+      shuttingDown = true;
       cleanupInputListeners();
       // Keep SIGINT/SIGTERM handlers armed until shutdown completes so a client SIGTERM
       // sent shortly after stdin closes does not kill the fallback close mid-flight.
@@ -124,8 +165,19 @@ export async function runMcpStdioServer(options?: {
           if (inFlight.size > 0) {
             await Promise.race([Promise.allSettled([...inFlight]), sleep(500)]);
           }
-          await stopAllActiveRecordings().catch(() => {});
-          await closeOpenSessionsForShutdown(options?.toolHooks?.onCloseFallback).catch(() => {});
+          abortingShutdown = true;
+          abortInteractiveOps();
+          const [, fallbackReport] = await Promise.all([
+            stopAllActiveRecordings().catch(() => false),
+            closeOpenSessionsForShutdown(options?.toolHooks?.onCloseFallback).catch(() => ({
+              waitedForInProgressClose: false,
+              abortedInFlight: false,
+            })),
+          ]);
+          if (inFlight.size > 0) {
+            const waitMs = fallbackReport.waitedForInProgressClose || inFlightCloses.size > 0 ? 2000 : 500;
+            await Promise.race([Promise.allSettled([...inFlight]), sleep(waitMs)]);
+          }
           await Promise.resolve(options?.toolHooks?.onShutdown?.()).catch(() => {});
           await server.close().catch(() => {});
         } finally {

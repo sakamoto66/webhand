@@ -1,7 +1,9 @@
 /** One run through acpx, and the small guards around it. */
 
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { sleep } from "../../src/core/format.ts";
 import {
   acpxArgs,
   childEnv,
@@ -68,6 +70,42 @@ async function startManagedBrowser(job: Job, task: TaskSource, env: Record<strin
 }
 
 const FALLBACK_STATUSES = new Set(["shutdown", "closed_by_page"]);
+
+function hasLiveMcpForRunDir(runDir: string): boolean {
+  try {
+    const out = execFileSync("ps", ["-ww", "-eo", "args="], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return out.split(/\r?\n/).some((line) => line.includes(runDir) && /(?:^|\s)mcp(?:\s|$)/.test(line));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Waits briefly for a detached MCP server referencing `runDir` to finish fallback close, `after()` hooks,
+ * and `onShutdown()` before removing `runDir` or releasing resources.
+ */
+export async function waitForOpenMcpShutdown(
+  runDir: string,
+  options: {
+    maxMs?: number;
+    hasLiveMcp?: (runDir: string) => boolean;
+    sleep?: (ms: number) => Promise<unknown>;
+    now?: () => number;
+  } = {},
+): Promise<void> {
+  const hasLive = options.hasLiveMcp ?? hasLiveMcpForRunDir;
+  if (!hasLive(runDir)) return;
+  const sleepFn = options.sleep ?? sleep;
+  const nowFn = options.now ?? Date.now;
+  const deadline = nowFn() + (options.maxMs ?? 5000);
+  while (nowFn() < deadline) {
+    await sleepFn(100);
+    if (!hasLive(runDir)) return;
+  }
+}
 
 /** Why a run with no host-initiated run_end stopped, from how acpx ended, untracked logs, and what the host said last. */
 function whyStopped(
@@ -160,6 +198,13 @@ export async function runTask(
   } catch (caught) {
     error = caught instanceof Error ? caught.message : String(caught);
   } finally {
+    if (dir) {
+      await waitForOpenMcpShutdown(dir.dir, {
+        hasLiveMcp: deps.hasLiveMcpForRunDir,
+        sleep: deps.sleep,
+        now: deps.now,
+      });
+    }
     // Before the browser goes: a host still working would act on it.
     dir?.remove();
     if (managedBrowser) await managedBrowser.stop();
@@ -168,7 +213,7 @@ export async function runTask(
   const end = runEnds(job, task, home, options.out)[before] ?? null;
   const untracked = end ? [] : untrackedLogs(job, task, home, options.out);
   const said = readAcpxLog(acpxLog);
-  const asked = said.stopReason === "end_turn" && endsWithQuestion(said.lastText);
+  const asked = said.stopReason === "end_turn" && endsWithQuestion(said.lastText) && end?.verified !== true;
   const reason = whyStopped(
     exit.code,
     exit.killed,

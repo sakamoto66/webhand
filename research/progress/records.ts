@@ -322,7 +322,7 @@ export function describe(event: Event): string | null {
     case "page_closed": {
       const url = typeof event.url === "string" && event.url ? ` ${clip(event.url, 80)}` : "";
       const left = num(event.remaining_tabs) === null ? "" : ` (remaining tabs: ${event.remaining_tabs})`;
-      return `page closed itself:${url}${left}`;
+      return url ? `page closed itself:${url}${left}` : `page closed itself${left}`;
     }
     case "tactical_recovery":
       return `recovery${at}: ${clip(event.strategy, 30)}`;

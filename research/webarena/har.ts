@@ -1,9 +1,8 @@
 /** Per-run HAR files for WebArena tasks: unique names while recording, canonical name for the external evaluator. */
 
 import { randomBytes } from "node:crypto";
-import { chmodSync, copyFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
-import { stamp } from "../../src/core/format.ts";
 
 function stemAndExt(traceName: string): { stem: string; ext: string } {
   const ext = extname(traceName);
@@ -11,8 +10,12 @@ function stemAndExt(traceName: string): { stem: string; ext: string } {
 }
 
 function uniqueStamp(date = new Date()): string {
-  const ms = String(date.getMilliseconds()).padStart(3, "0");
-  return `${stamp(date)}-${ms}`;
+  const pad = (n: number, len = 2) => String(n).padStart(len, "0");
+  return (
+    `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}` +
+    `T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}` +
+    `-${pad(date.getUTCMilliseconds(), 3)}`
+  );
 }
 
 /** A fresh HAR path in the task folder, unique to this run so a late flush can never overwrite another run's file. */
@@ -24,7 +27,7 @@ export function uniqueHarPath(taskDir: string, traceName: string): string {
 /** Extracts a lexicographically comparable start timestamp key (YYYYMMDDHHMMSSmmm) from a per-run filename. */
 function startStampKey(name: string, stem: string): string {
   const tail = name.slice(stem.length + 1);
-  const match = /^(\d{8})[T-](\d{6})(?:-(\d{3}))?/.exec(tail);
+  const match = /^(\d{8})[T-](\d{6})(?:-(\d{3})(?=-|\.|$))?/.exec(tail);
   return match ? `${match[1]}${match[2]}${match[3] ?? "000"}` : "";
 }
 
@@ -45,10 +48,11 @@ export function newestHarFile(taskDir: string, traceName: string, onlyFileName?:
   for (const name of names) {
     if (name === traceName || !name.startsWith(`${stem}-`) || !name.endsWith(ext)) continue;
     if (/\.tmp-\d+(?:-[0-9a-f]+)?$/.test(name)) continue;
+    const startKey = startStampKey(name, stem);
+    if (!startKey) continue;
     const path = join(taskDir, name);
     const stat = statSync(path, { throwIfNoEntry: false });
     if (!stat?.isFile()) continue;
-    const startKey = startStampKey(name, stem);
     const mtimeMs = stat.mtimeMs;
     if (
       !best ||
@@ -73,15 +77,17 @@ export function materializeHar(taskDir: string, traceName: string, onlyFileName?
   if (!source) return null;
   const canonical = join(taskDir, traceName);
   if (source !== canonical) {
+    mkdirSync(taskDir, { recursive: true, mode: 0o700 });
     const temp = `${canonical}.tmp-${process.pid}-${randomBytes(3).toString("hex")}`;
     try {
-      copyFileSync(source, temp);
-      chmodSync(temp, 0o600);
+      writeFileSync(temp, readFileSync(source), { flag: "wx", mode: 0o600 });
       renameSync(temp, canonical);
     } catch (error) {
       rmSync(temp, { force: true });
       throw error;
     }
+  } else {
+    chmodSync(canonical, 0o600);
   }
   return canonical;
 }

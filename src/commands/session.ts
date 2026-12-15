@@ -44,11 +44,11 @@ export const sessionCommand: CommandDef = {
     const result = await executeSession({
       action: args.action as SessionAction,
       session: args.id,
-      status: args.status,
-      reason: args.reason,
-      name: args.name,
-      url: args.url,
-      chrome: args.chrome,
+      status: args.status ?? undefined,
+      reason: args.reason ?? undefined,
+      name: args.name ?? undefined,
+      url: args.url ?? undefined,
+      chrome: args.chrome ?? undefined,
     });
     print(compactJson(result));
     return OK;

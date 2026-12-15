@@ -4,6 +4,7 @@ export { executeInspect } from "./inspect.ts";
 export { executePlaybook, stopAllActiveRecordings } from "./playbook.ts";
 export { executeRead } from "./read.ts";
 export {
+  abortInteractiveOps,
   closeAllPersistentSessions,
   enablePersistentMode,
 } from "./runtime.ts";

@@ -12,6 +12,8 @@ export interface StartOptions {
   startupMs: number;
   /** Resolved page viewport for the session. */
   viewport?: Viewport;
+  /** Optional abort signal to cancel startup and tear down spawned resources early. */
+  signal?: AbortSignal;
 }
 
 interface EngineCapabilities {
@@ -43,6 +45,7 @@ export interface Engine {
     view?: ViewChoice | null,
     onStuckTabsClosed?: (count: number) => void,
     onPageClosed?: (info: PageClosedInfo) => void,
+    sessionId?: string,
   ): Promise<Driver>;
   /** Printed by `start`. */
   notes?: { start?: string; auth?: string };

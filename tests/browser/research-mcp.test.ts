@@ -11,13 +11,14 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readSessions } from "../../research/batch/sessions.ts";
 import { loadTask } from "../../research/tasks.ts";
+import { acquireResearchWeb, downResearchWeb } from "../../research/web.ts";
 import { createWebArenaMcpHooks } from "../../research/webarena-webhand.ts";
 import { createResearchMcpHooks } from "../../research/webhand.ts";
 import type { Browser } from "../../src/browser/index.ts";
 import type { HarDocument } from "../../src/har/index.ts";
 import { createMcpServer, runMcpStdioServer } from "../../src/mcp/server.ts";
 import type { McpToolHooks } from "../../src/mcp/tools.ts";
-import { closeAllPersistentSessions, enablePersistentMode } from "../../src/service/index.ts";
+import { closeAllPersistentSessions, enablePersistentMode, executeDo } from "../../src/service/index.ts";
 import { liveDriverFor } from "../../src/service/runtime.ts";
 import * as session from "../../src/storage/session.ts";
 import { processGone, ROOT, readEvents, tmpPath } from "../helpers.ts";
@@ -151,11 +152,15 @@ test("browser_session(close) records run_end.verified in <task>.jsonl while hidi
     });
     expect(closeMet.status).toBe("done");
     expect("verified" in closeMet).toBe(false);
+
+    const sessions = readSessions(home, "hotel_filter");
+    expect(sessions).toHaveLength(2);
+    expect(sessions.find((s) => s.log === doUnmet.log)?.verified).toBe(false);
+    expect(sessions.find((s) => s.log === closeMet.log)?.verified).toBe(true);
   });
 
   const logs = findRunLogs(home);
   expect(logs.map((l) => l.file)).toEqual(["hotel_filter.jsonl", "hotel_filter.jsonl"]);
-  expect(readSessions(home, "hotel_filter").map((s) => s.verified)).toEqual([false, true]);
 });
 
 test("multiple sessions in one MCP server record sequential hotel_filter.jsonl files with [false, true]", async () => {
@@ -164,7 +169,7 @@ test("multiple sessions in one MCP server record sequential hotel_filter.jsonl f
 
   await withMcpClient(createResearchMcpHooks("hotel_filter"), async (call) => {
     ScriptedJev.moves = [["DONE", null, null]];
-    await call("browser_do", {
+    const first = await call("browser_do", {
       session: "s1",
       goal: "First session",
       url: task.startUrl(ROOT),
@@ -180,12 +185,16 @@ test("multiple sessions in one MCP server record sequential hotel_filter.jsonl f
       close: true,
     });
     expect(second.closed).toBe(true);
+
+    const sessions = readSessions(home, "hotel_filter");
+    expect(sessions).toHaveLength(2);
+    expect(sessions.find((s) => s.log === first.log)?.verified).toBe(false);
+    expect(sessions.find((s) => s.log === second.log)?.verified).toBe(true);
   });
 
   const logs = findRunLogs(home);
   expect(logs).toHaveLength(2);
   expect(logs.every((l) => l.file === "hotel_filter.jsonl")).toBe(true);
-  expect(readSessions(home, "hotel_filter").map((s) => s.verified)).toEqual([false, true]);
 });
 
 test("research/webhand.ts mcp runs cleanly over stdio with WEBHAND_TASK set", async () => {
@@ -569,4 +578,288 @@ test("popup self-close during session logs page_closed (remaining_tabs: 1) witho
   const end = events.find((e) => e.type === "run_end");
   expect(end?.status).toBe("shutdown");
   expect(end?.verified).toBe(true);
+});
+
+test("real StdioClientTransport subprocess (research/webhand.ts mcp) closes open session with status=shutdown on client.close()", async () => {
+  const task = await loadTask("hotel_filter");
+  const home = process.env.WEBHAND_HOME as string;
+  enablePersistentMode(false);
+  ScriptedJev.moves = [...HOTEL_FILTER_MOVES];
+  const doRes = await executeDo(
+    {
+      session: "stdio-subproc",
+      goal: "Filter hotels",
+      url: task.startUrl(ROOT),
+      values: { Destination: "Lisbon" },
+    },
+    { task: "hotel_filter" },
+  );
+  const pid = Number(session.load("stdio-subproc")?.pid);
+  expect(pid).toBeGreaterThan(0);
+
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["research/webhand.ts", "mcp"],
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: process.env.HOME ?? "",
+      WEBHAND_HOME: home,
+      WEBHAND_TASK: "hotel_filter",
+      TYPESAFE_API_KEY: "",
+      CLOUDFLARE_API_TOKEN: "",
+      VITEST: "1",
+    },
+    stderr: "pipe",
+  });
+  const client = new Client({ name: "stdio-fallback-client", version: "1.0.0" });
+  await client.connect(transport);
+  try {
+    // browser_read attaches the live driver in the subprocess without invoking Jev.
+    const readRes = await client.callTool({
+      name: "browser_read",
+      arguments: { session: "stdio-subproc", mode: "summary" },
+    });
+    expect(readRes.isError).not.toBe(true);
+  } finally {
+    await client.close();
+  }
+
+  await processGone(pid);
+  expect(session.load("stdio-subproc")).toBeNull();
+  const end = readEvents(String(doRes.log)).find((e) => e.type === "run_end");
+  expect(end?.status).toBe("shutdown");
+  expect(end?.reason).toBe("MCP exited without session close");
+  expect(end?.verified).toBe(true);
+});
+
+test("browser_do(close: true) releases existing research_web lease when closing the session", async () => {
+  const task = await loadTask("hotel_filter");
+  const isolatedWebRoot = tmpPath();
+  mkdirSync(isolatedWebRoot, { recursive: true });
+  vi.spyOn(process, "cwd").mockReturnValue(isolatedWebRoot);
+  const lease = await acquireResearchWeb(isolatedWebRoot);
+  try {
+    enablePersistentMode(false);
+    ScriptedJev.moves = [["ESCALATE", null, null]];
+    await executeDo(
+      {
+        session: "lease-do-close",
+        goal: "Filter hotels",
+        url: task.startUrl(ROOT),
+        values: { Destination: "Lisbon" },
+      },
+      { task: "hotel_filter", meta: { research_web: { pid: lease.pid, base: lease.base } } },
+    );
+    expect(existsSync(join(isolatedWebRoot, "runs", "research-web", "server.json"))).toBe(true);
+
+    enablePersistentMode(true);
+    ScriptedJev.moves = [...HOTEL_FILTER_MOVES];
+    await withMcpClient(createResearchMcpHooks("hotel_filter"), async (call) => {
+      const res = await call("browser_do", {
+        session: "lease-do-close",
+        goal: "Filter hotels",
+        close: true,
+      });
+      expect(res.status).toBe("done");
+      expect(res.closed).toBe(true);
+    });
+
+    await processGone(lease.pid);
+    expect(session.load("lease-do-close")).toBeNull();
+    expect(existsSync(join(isolatedWebRoot, "runs", "research-web", "server.json"))).toBe(false);
+  } finally {
+    await downResearchWeb(isolatedWebRoot).catch(() => {});
+  }
+});
+
+test("research_web lease is released at most once even when browser_do(close: true) >500ms overlaps MCP shutdown", async () => {
+  const task = await loadTask("hotel_filter");
+  const isolatedWebRoot = tmpPath();
+  mkdirSync(isolatedWebRoot, { recursive: true });
+  vi.spyOn(process, "cwd").mockReturnValue(isolatedWebRoot);
+  const lease1 = await acquireResearchWeb(isolatedWebRoot);
+  const lease2 = await acquireResearchWeb(isolatedWebRoot);
+  try {
+    enablePersistentMode(false);
+    ScriptedJev.moves = [["ESCALATE", null, null]];
+    await executeDo(
+      {
+        session: "lease-race",
+        goal: "Filter hotels",
+        url: task.startUrl(ROOT),
+        values: { Destination: "Lisbon" },
+      },
+      { task: "hotel_filter", meta: { research_web: { pid: lease1.pid, base: lease1.base } } },
+    );
+    const serverStatePath = join(isolatedWebRoot, "runs", "research-web", "server.json");
+    expect(JSON.parse(readFileSync(serverStatePath, "utf8")).leases).toBe(2);
+
+    enablePersistentMode(true);
+    const fakeIn = new PassThrough();
+    const fakeOut = new PassThrough();
+    let buf = "";
+    const responses: Array<{ id?: number }> = [];
+    fakeOut.on("data", (chunk: Buffer) => {
+      buf += chunk.toString("utf8");
+      for (;;) {
+        const nl = buf.indexOf("\n");
+        if (nl < 0) break;
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (line) responses.push(JSON.parse(line));
+      }
+    });
+
+    const baseHooks = createResearchMcpHooks("hotel_filter");
+    let doEntered = false;
+    const running = runMcpStdioServer({
+      stdin: fakeIn,
+      stdout: fakeOut,
+      toolHooks: {
+        ...baseHooks,
+        async beforeTool(name, args) {
+          if (name === "browser_do") doEntered = true;
+          if (!baseHooks.beforeTool) return { args };
+          return baseHooks.beforeTool(name, args);
+        },
+      },
+    });
+    fakeIn.write(
+      `${JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "1.0.0" } },
+      })}\n`,
+    );
+    await vi.waitFor(() => expect(responses.some((r) => r.id === 1)).toBe(true));
+    fakeIn.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+
+    const { deps } = await import("../../src/commands/context.ts");
+    const realPolicyFactory = deps.policy;
+    deps.policy = () => {
+      const p = realPolicyFactory();
+      const origFn = p.choose.bind(p);
+      p.choose = async (...args) => {
+        await new Promise((r) => setTimeout(r, 650));
+        return origFn(...args);
+      };
+      return p;
+    };
+
+    try {
+      ScriptedJev.moves = [...HOTEL_FILTER_MOVES];
+      fakeIn.write(
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: {
+            name: "browser_do",
+            arguments: { session: "lease-race", goal: "Finish", close: true },
+          },
+        })}\n`,
+      );
+      await vi.waitFor(() => expect(doEntered).toBe(true));
+      await new Promise((r) => setTimeout(r, 50));
+      fakeIn.end();
+      await running;
+    } finally {
+      deps.policy = realPolicyFactory;
+    }
+
+    expect(session.load("lease-race")).toBeNull();
+    // Only lease1 was released (1 time, not 2), so lease2 still keeps leases === 1.
+    expect(JSON.parse(readFileSync(serverStatePath, "utf8")).leases).toBe(1);
+    await lease2.release();
+    await processGone(lease1.pid);
+    expect(existsSync(serverStatePath)).toBe(false);
+  } finally {
+    await downResearchWeb(isolatedWebRoot).catch(() => {});
+  }
+});
+
+test("WebArena two-turn MCP close, continuing do(close: true), and startup-failure stale-HAR protection", async () => {
+  activeServer = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(
+      "<!doctype html><html><head><title>WA</title></head><body><button onclick=\"this.textContent='Ok'\">Go</button></body></html>",
+    );
+  });
+  await new Promise<void>((resolve) => activeServer?.listen(0, "127.0.0.1", resolve));
+  const { port } = activeServer.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}/`;
+
+  const waRoot = tmpPath();
+  const outDir = join(waRoot, "out");
+  mkdirSync(waRoot, { recursive: true });
+  const datasetPath = join(waRoot, "dataset.json");
+  const configPath = join(waRoot, "config.json");
+  writeFileSync(
+    datasetPath,
+    JSON.stringify([
+      {
+        task_id: 110,
+        sites: ["reddit"],
+        start_urls: ["__REDDIT__/task"],
+        intent: "Two-turn WA",
+        intent_template_id: 1,
+        eval: [],
+      },
+    ]),
+  );
+  writeFileSync(configPath, JSON.stringify({ environments: { reddit: { urls: [baseUrl], use_header_login: false } } }));
+  vi.stubEnv("WEBARENA_DATASET", datasetPath);
+  vi.stubEnv("WEBARENA_CONFIG", configPath);
+
+  const taskDir = join(outDir, "110");
+  const canonicalHar = join(taskDir, "network.har");
+
+  // 1. Two-turn: browser_do (no close) -> browser_session(close) materializes canonical HAR (0600).
+  ScriptedJev.moves = [["DONE", null, null]];
+  await withMcpClient(createWebArenaMcpHooks("110", outDir), async (call) => {
+    const r1 = await call("browser_do", { session: "wa-two-turn", url: `${baseUrl}task`, goal: "Start" });
+    expect(r1.status).toBe("done");
+    expect(existsSync(canonicalHar)).toBe(false);
+    const closed = await call("browser_session", { action: "close", session: "wa-two-turn", status: "done" });
+    expect(closed.status).toBe("done");
+  });
+  expect(existsSync(canonicalHar)).toBe(true);
+  expect(statSync(canonicalHar).mode & 0o777).toBe(0o600);
+
+  // 2. Continuing existing session with browser_do(close: true) materializes newer HAR (0600).
+  writeFileSync(canonicalHar, "older-canonical");
+  ScriptedJev.moves = [
+    ["ESCALATE", null, null],
+    ["DONE", null, null],
+  ];
+  await withMcpClient(createWebArenaMcpHooks("110", outDir), async (call) => {
+    const r1 = await call("browser_do", { session: "wa-resume-close", url: `${baseUrl}task`, goal: "Part 1" });
+    expect(r1.status).toBe("escalate");
+    const r2 = await call("browser_do", { session: "wa-resume-close", goal: "Part 2", close: true });
+    expect(r2.status).toBe("done");
+    expect(r2.closed).toBe(true);
+  });
+  expect(readFileSync(canonicalHar, "utf8")).not.toBe("older-canonical");
+  expect(statSync(canonicalHar).mode & 0o777).toBe(0o600);
+
+  // 3. Failed new-session browser_do(close: true) before recording does NOT overwrite canonical HAR with stale HAR.
+  writeFileSync(canonicalHar, "preserve-me");
+  writeFileSync(join(taskDir, "network-20990101T000000-000-abcdef.har"), "stale-har-should-not-win");
+  const server = createMcpServer({ toolHooks: createWebArenaMcpHooks("110", outDir) });
+  const client = new Client({ name: "wa-fail-client", version: "1.0.0" });
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(st), client.connect(ct)]);
+  try {
+    vi.stubEnv("TYPESAFE_API_KEY", "");
+    const failed = await client.callTool({
+      name: "browser_do",
+      arguments: { session: "wa-fail-new", url: `${baseUrl}task`, goal: "Fail startup", close: true },
+    });
+    expect(failed.isError).toBe(true);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+  expect(readFileSync(canonicalHar, "utf8")).toBe("preserve-me");
 });

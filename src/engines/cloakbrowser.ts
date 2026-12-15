@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { SessionError } from "../core/errors.ts";
+import { sleepAbortable } from "../core/format.ts";
 import { dockerEngine } from "./docker.ts";
 import { alive } from "./process.ts";
 
@@ -22,14 +23,15 @@ export const MIN_STARTUP_MS = 60_000;
 
 /** Host probes replaced in unit tests so CloakBrowser seat waiting never hits the network. */
 export const cloakbrowserProbes = {
-  async querySeats(licenseKey: string): Promise<{ active: number; limit: number } | null> {
+  async querySeats(licenseKey: string, signal?: AbortSignal): Promise<{ active: number; limit: number } | null> {
     if (process.env.VITEST) return null;
     try {
+      const timeoutSignal = AbortSignal.timeout(10_000);
       const response = await fetch(SESSION_COUNT_URL, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ license_key: licenseKey }),
-        signal: AbortSignal.timeout(10_000),
+        signal: signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal,
       });
       if (!response.ok) return null;
       const body = (await response.json()) as { active?: unknown; limit?: unknown };
@@ -39,8 +41,8 @@ export const cloakbrowserProbes = {
       return null;
     }
   },
-  sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+  sleep(ms: number, signal?: AbortSignal): Promise<void> {
+    return sleepAbortable(ms, signal);
   },
   now(): number {
     return Date.now();
@@ -68,13 +70,14 @@ export const cloakbrowserProbes = {
       await cloakbrowserProbes.sleep(READY_POLL_MS);
     }
   },
-  async withStartLock<T>(fn: () => Promise<T>): Promise<T> {
+  async withStartLock<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     if (process.env.VITEST) return fn();
     const lockDir = join(homedir(), ".webhand", "state");
     mkdirSync(lockDir, { recursive: true, mode: 0o700 });
     const lockPath = join(lockDir, "cloakbrowser-start.lock");
     const deadline = cloakbrowserProbes.now() + seatWaitMs() + 120_000;
     for (;;) {
+      if (signal?.aborted) throw new SessionError("CloakBrowser (Docker) startup aborted");
       try {
         writeFileSync(lockPath, String(process.pid), { flag: "wx" });
         break;
@@ -94,7 +97,7 @@ export const cloakbrowserProbes = {
         if (cloakbrowserProbes.now() >= deadline) {
           throw new SessionError("CloakBrowser (Docker) timed out waiting for another local start to finish");
         }
-        await cloakbrowserProbes.sleep(START_LOCK_POLL_MS);
+        await cloakbrowserProbes.sleep(START_LOCK_POLL_MS, signal);
       }
     }
     try {
@@ -116,12 +119,14 @@ function seatWaitMs(): number {
  * Waits until a CloakBrowser license seat is available, or throws a SessionError on timeout.
  * Returns `true` if a seat was initially full and subsequently freed; `false` if no wait occurred.
  */
-export async function waitForAvailableSeat(): Promise<boolean> {
+export async function waitForAvailableSeat(signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) throw new SessionError("CloakBrowser (Docker) startup aborted");
   const key = process.env.CLOAKBROWSER_LICENSE_KEY?.trim();
   const waitMs = seatWaitMs();
   if (!key || waitMs <= 0) return false;
 
-  let seats = await cloakbrowserProbes.querySeats(key);
+  let seats = await cloakbrowserProbes.querySeats(key, signal);
+  if (signal?.aborted) throw new SessionError("CloakBrowser (Docker) startup aborted");
   if (!seats || seats.active < seats.limit) return false;
 
   let lastSeats = seats;
@@ -130,16 +135,18 @@ export async function waitForAvailableSeat(): Promise<boolean> {
   );
 
   const deadline = cloakbrowserProbes.now() + waitMs;
-  while (cloakbrowserProbes.now() < deadline) {
+  while (cloakbrowserProbes.now() < deadline && !signal?.aborted) {
     const remaining = Math.max(0, deadline - cloakbrowserProbes.now());
     const delay = Math.min(SEAT_POLL_MS + cloakbrowserProbes.jitterMs(), remaining);
-    if (delay > 0) await cloakbrowserProbes.sleep(delay);
-    seats = await cloakbrowserProbes.querySeats(key);
+    if (delay > 0) await cloakbrowserProbes.sleep(delay, signal);
+    if (signal?.aborted) throw new SessionError("CloakBrowser (Docker) startup aborted");
+    seats = await cloakbrowserProbes.querySeats(key, signal);
     if (seats) {
       lastSeats = seats;
       if (seats.active < seats.limit) return true;
     }
   }
+  if (signal?.aborted) throw new SessionError("CloakBrowser (Docker) startup aborted");
 
   throw new SessionError(
     `CloakBrowser (Docker) session limit reached (${lastSeats.active}/${lastSeats.limit}); no seat freed within ${Math.round(waitMs / 1000)}s`,
@@ -155,11 +162,11 @@ export const cloakbrowser = dockerEngine({
   command: ["cloakserve"],
   gracefulStopSeconds: GRACEFUL_STOP_SECONDS,
   minStartupMs: MIN_STARTUP_MS,
-  wrapStart: (fn) => cloakbrowserProbes.withStartLock(fn),
-  beforeStart: async () => {
-    await waitForAvailableSeat();
+  wrapStart: (fn, signal) => cloakbrowserProbes.withStartLock(fn, signal),
+  beforeStart: async (signal) => {
+    await waitForAvailableSeat(signal);
   },
-  onStartFailure: async () => waitForAvailableSeat(),
+  onStartFailure: async (_error, signal) => waitForAvailableSeat(signal),
   defaultDockerArgs: CLOAKBROWSER_DEFAULT_DOCKER_ARGS,
   passEnv: ["CLOAKBROWSER_LICENSE_KEY"],
   endpoint: (port) => `http://127.0.0.1:${port}`,

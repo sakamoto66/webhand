@@ -159,7 +159,12 @@ function judge(run: Run, end: Event | null): Pick<Run, "result" | "kind"> {
   }
   if (end.verified === true) return { result: "ok", kind: null };
   if (end.verified === false) return { result: "ng", kind: end.status === "done" ? `${why} (verify NG)` : why };
-  if (end.status === "closed_by_page") return { result: "ng", kind: why };
+  const pageClosed =
+    end.status === "closed_by_page" ||
+    (typeof end.evidence === "object" &&
+      end.evidence !== null &&
+      (end.evidence as { page_closed?: unknown }).page_closed === true);
+  if (pageClosed) return { result: "ng", kind: end.status === "closed_by_page" ? why : `${why} (page_closed)` };
   return { result: "no_verify", kind: `${why} no verify()` };
 }
 

@@ -8,7 +8,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import * as agent from "../agent/index.ts";
 import { Browser, type PageClosedInfo, type ViewChoice } from "../browser/index.ts";
 import { CliExit, deps, getContext, type Hooks } from "../commands/context.ts";
-import { stamp } from "../core/format.ts";
+import { sleep, stamp } from "../core/format.ts";
 import { isDir } from "../core/fs.ts";
 import { logOnce, Recorder, safeUrl } from "../core/metrics.ts";
 import { type Page, type Policy, PolicyError, type Value } from "../core/types.ts";
@@ -24,11 +24,33 @@ import * as session from "../storage/session.ts";
 const liveDrivers = new Map<string, Driver>();
 let persistentMode = false;
 
-/** First page whose self-close left zero open tabs in the session, for `run_end` evidence. */
+/** Latest page whose self-close left zero open tabs in the session, for `run_end` evidence. */
 const allPagesClosedInfo = new Map<string, { url: string }>();
 
+/** Sessions currently executing `performClose`, guarded against late `saveActiveSession` writes. */
+const closingSessionIds = new Set<string>();
+const closingQueuedIds = new Set<string>();
+
+interface PendingOpening {
+  controller: AbortController;
+  cancelResources: () => Promise<void>;
+  done: Promise<void>;
+}
+
+interface ActiveSessionOp {
+  controller: AbortController;
+  closing: boolean;
+  releasedForClose: Promise<void>;
+  releaseForClose: () => void;
+  done: Promise<void>;
+}
+
+const pendingOpenings = new Map<string, Set<PendingOpening>>();
+const activeSessionOps = new Map<string, Set<ActiveSessionOp>>();
+const interactiveAbortFns = new Set<() => void>();
+
 export function markAllPagesClosed(id: string, url: string): void {
-  if (!allPagesClosedInfo.has(id)) allPagesClosedInfo.set(id, { url });
+  allPagesClosedInfo.set(id, { url });
 }
 
 export function allPagesClosedFor(id: string): { url: string } | undefined {
@@ -37,6 +59,210 @@ export function allPagesClosedFor(id: string): { url: string } | undefined {
 
 export function forgetAllPagesClosed(id: string): void {
   allPagesClosedInfo.delete(id);
+}
+
+export function markSessionClosing(id: string, closing: boolean): void {
+  if (closing) closingSessionIds.add(id);
+  else closingSessionIds.delete(id);
+}
+
+export function markCloseQueued(id: string, queued: boolean): void {
+  if (queued) closingQueuedIds.add(id);
+  else closingQueuedIds.delete(id);
+}
+
+export function isSessionClosing(id: string): boolean {
+  return closingSessionIds.has(id);
+}
+
+export function throwIfOpAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  throw signal.reason instanceof Error ? signal.reason : new CliExit("Session operation aborted by MCP shutdown");
+}
+
+export function canWriteRecorder(signal?: AbortSignal, sid?: string): (() => boolean) | undefined {
+  if (!signal && sid === undefined) return undefined;
+  return () => !(signal?.aborted || (sid !== undefined && isSessionClosing(sid)));
+}
+
+export function registerInteractiveAbort(fn: () => void): () => void {
+  interactiveAbortFns.add(fn);
+  return () => {
+    interactiveAbortFns.delete(fn);
+  };
+}
+
+export function abortInteractiveOps(): void {
+  for (const fn of [...interactiveAbortFns]) {
+    try {
+      fn();
+    } catch {
+      // Best-effort abort.
+    }
+  }
+}
+
+export function registerPendingOpening(
+  sid: string,
+  parentSignal: AbortSignal | undefined,
+  cancelResources: () => Promise<void>,
+): { signal: AbortSignal; commit: () => void; finish: () => void } {
+  const controller = new AbortController();
+  const onParentAbort = () => controller.abort(parentSignal?.reason);
+  if (parentSignal) {
+    if (parentSignal.aborted) controller.abort(parentSignal.reason);
+    else parentSignal.addEventListener("abort", onParentAbort, { once: true });
+  }
+  let resolveDone!: () => void;
+  const done = new Promise<void>((resolve) => {
+    resolveDone = resolve;
+  });
+  const entry: PendingOpening = { controller, cancelResources, done };
+  let set = pendingOpenings.get(sid);
+  if (!set) {
+    set = new Set();
+    pendingOpenings.set(sid, set);
+  }
+  set.add(entry);
+  const remove = () => {
+    parentSignal?.removeEventListener("abort", onParentAbort);
+    const current = pendingOpenings.get(sid);
+    if (!current) return;
+    current.delete(entry);
+    if (current.size === 0) pendingOpenings.delete(sid);
+  };
+  return {
+    signal: controller.signal,
+    commit: () => {
+      remove();
+    },
+    finish: () => {
+      remove();
+      resolveDone();
+    },
+  };
+}
+
+export function getPendingOpeningIds(): string[] {
+  return [...pendingOpenings.keys()];
+}
+
+export async function runSessionOp<T>(
+  sid: string,
+  fn: (op: { signal: AbortSignal; markClosing: () => void }) => Promise<T>,
+  parentSignal?: AbortSignal,
+): Promise<T> {
+  if (!parentSignal && (closingSessionIds.has(sid) || closingQueuedIds.has(sid))) {
+    throw new CliExit(`Session "${sid}" is closing.`);
+  }
+  const controller = new AbortController();
+  const onParentAbort = () => controller.abort(parentSignal?.reason);
+  if (parentSignal) {
+    if (parentSignal.aborted) controller.abort(parentSignal.reason);
+    else parentSignal.addEventListener("abort", onParentAbort, { once: true });
+  }
+  let resolveDone!: () => void;
+  const done = new Promise<void>((resolve) => {
+    resolveDone = resolve;
+  });
+  let releaseForClose!: () => void;
+  const releasedForClose = new Promise<void>((resolve) => {
+    releaseForClose = resolve;
+  });
+  const op: ActiveSessionOp = { controller, closing: false, releasedForClose, releaseForClose, done };
+  let set = activeSessionOps.get(sid);
+  if (!set) {
+    set = new Set();
+    activeSessionOps.set(sid, set);
+  }
+  set.add(op);
+  try {
+    return await fn({
+      signal: controller.signal,
+      markClosing: () => {
+        op.closing = true;
+        op.releaseForClose();
+      },
+    });
+  } finally {
+    parentSignal?.removeEventListener("abort", onParentAbort);
+    set.delete(op);
+    if (set.size === 0) activeSessionOps.delete(sid);
+    op.releaseForClose();
+    resolveDone();
+  }
+}
+
+export function getActiveSessionOpIds(): string[] {
+  return [...activeSessionOps.keys()];
+}
+
+export async function waitForNonClosingSessionOps(sid: string): Promise<void> {
+  while (true) {
+    const pending = [...(activeSessionOps.get(sid) ?? [])].filter((o) => !o.closing && !o.controller.signal.aborted);
+    if (pending.length === 0) return;
+    await Promise.allSettled(pending.map((o) => o.releasedForClose));
+  }
+}
+
+export async function abortSessionForShutdown(
+  sid: string,
+  budgetMs = 1500,
+): Promise<{ waitedForClosing: boolean; abortedInFlight: boolean }> {
+  const openings = [...(pendingOpenings.get(sid) ?? [])];
+  const ops = [...(activeSessionOps.get(sid) ?? [])];
+  const closingOps = ops.filter((o) => o.closing);
+  const nonClosingOps = ops.filter((o) => !o.closing);
+
+  let abortedInFlight = false;
+  const deadline = performance.now() + budgetMs;
+
+  for (const entry of openings) {
+    abortedInFlight = true;
+    entry.controller.abort(new CliExit("Session startup aborted by MCP shutdown"));
+  }
+  for (const op of nonClosingOps) {
+    abortedInFlight = true;
+    op.controller.abort(new CliExit("Session operation aborted by MCP shutdown"));
+  }
+
+  const openingCleanups = openings.map((entry) => entry.cancelResources().catch(() => {}));
+  const nonClosingDone = nonClosingOps.length > 0 ? Promise.allSettled(nonClosingOps.map((o) => o.done)) : null;
+
+  if (nonClosingDone) {
+    await Promise.race([nonClosingDone, sleep(50)]);
+  }
+
+  // If non-closing ops are still blocked (e.g. on Playwright I/O), flush page-close timers and
+  // update/preserve allPagesClosedInfo from live Browser state before detaching the driver.
+  const stillRunning = nonClosingOps.some((o) => activeSessionOps.get(sid)?.has(o));
+  if (stillRunning) {
+    const live = liveDriverFor(sid);
+    if (live instanceof Browser) {
+      await live.flushPendingPageCloses();
+      if (live.disconnectedUnexpectedly() || live.hasOpenTabs()) {
+        forgetAllPagesClosed(sid);
+      }
+    }
+    await detachPersistentDriver(sid).catch(() => {});
+  }
+
+  const waitTargets: Promise<unknown>[] = [
+    ...openingCleanups,
+    ...openings.map((e) => e.done),
+    ...(nonClosingDone ? [nonClosingDone] : []),
+  ];
+  const remainingMs = Math.max(0, deadline - performance.now());
+  if (waitTargets.length > 0 && remainingMs > 0) {
+    await Promise.race([Promise.allSettled(waitTargets), sleep(remainingMs)]);
+  }
+
+  let waitedForClosing = false;
+  if (closingOps.length > 0) {
+    waitedForClosing = true;
+    await Promise.allSettled(closingOps.map((o) => o.done));
+  }
+  return { waitedForClosing, abortedInFlight };
 }
 
 export function liveDriverFor(id: string): Driver | undefined {
@@ -67,12 +293,17 @@ export function useSession(given?: string): string {
 
 export function requireActiveSession(given?: string): session.State {
   const id = useSession(given);
-  const state = session.load();
+  const state = session.load(id);
   if (!state) {
     throw new CliExit(`No active session "${id}". Start one with browser_do / webhand do.`);
   }
   getContext().log = state.log;
   return state;
+}
+
+/** Persists updated state for an existing session without recreating a cleared or closing session file. */
+export function saveActiveSession(sid: string, state: session.State): void {
+  if (!closingSessionIds.has(sid) && session.load(sid)) session.save(state, sid);
 }
 
 export function defaultLog(name: string): string {
@@ -133,8 +364,9 @@ export async function attachDriver(
   state: session.State,
   url: string | null = null,
   view?: ViewChoice | null,
+  sid?: string,
 ): Promise<{ driver: Driver; release: () => Promise<void> }> {
-  const id = session.id();
+  const id = sid ?? session.id();
   if (persistentMode && liveDrivers.has(id)) {
     const existing = liveDrivers.get(id) as Driver;
     if (view !== undefined) existing.view = view;
@@ -161,6 +393,7 @@ export async function attachDriver(
       logOnce(state.log, "stuck_tabs_closed", { count });
     },
     onPageClosed,
+    id,
   );
   if (persistentMode) {
     liveDrivers.set(id, driver);
@@ -186,14 +419,15 @@ export async function closeAllPersistentSessions(): Promise<void> {
   for (const id of entries) {
     await detachPersistentDriver(id);
     forgetAllPagesClosed(id);
-    session.use(id);
-    const state = session.load();
+    const state = session.load(id);
     if (state) {
       await session.stopChrome(state).catch(() => {});
-      session.clear();
+      session.clear(id);
     }
   }
   allPagesClosedInfo.clear();
+  closingSessionIds.clear();
+  closingQueuedIds.clear();
 }
 
 export function recordFindings(state: session.State, browser: Driver, recorder: Recorder): Finding[] {
@@ -293,17 +527,18 @@ export function validateUploadPath(rawPath: string, cwd = process.cwd()): string
   return real;
 }
 
-export function createPolicy(): Policy {
-  return deps.policy();
+export function createPolicy(signal?: AbortSignal): Policy {
+  return deps.policy(signal ? { signal } : undefined);
 }
 
 /** Runs `fn` with a fresh policy and log Recorder, guaranteeing cleanup in `finally`. */
 export async function withPolicyRecorder<T>(
   logPath: string,
   fn: (policy: Policy, recorder: Recorder) => Promise<T>,
+  options?: { signal?: AbortSignal; sessionId?: string },
 ): Promise<T> {
-  const policy = createPolicy();
-  const recorder = new Recorder(logPath);
+  const policy = createPolicy(options?.signal);
+  const recorder = new Recorder(logPath, canWriteRecorder(options?.signal, options?.sessionId));
   try {
     return await fn(policy, recorder);
   } finally {

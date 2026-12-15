@@ -133,11 +133,13 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 - batch の kill（上限の 2 分後、SIGTERM のあと SIGKILL）、SIGINT・SIGTERM での後始末（実行の停止、作業ディレクトリの削除、終了コード 130・143）、固定したアダプタを実行前に1回取得する処理は、ユニットテストだけで、実プロセスでは未確認です。
 - `run_end` がなく、`end_turn` で止まり、最後の発言が `?` か `？` で終わる実行は `needs_input` として記録し、成功に数えません（成功の判定は `verify()` だけです）。
 
-`end_reason` は次のいずれかです。`run_end` があれば終了コードが非 0 でも `run_end` です。
+`end_reason` は次のいずれかです。ホスト主導の `run_end` があれば終了コードが非 0 でも `run_end` です。フォールバック status（`shutdown` / `closed_by_page`）の場合は acpx の異常終了（`timeout` / `interrupted` / `permission_denied` / `acpx_error`）や `needs_input` を優先し、正常終了（exit 0 かつ質問終了でない）のときのみ `shutdown` / `closed_by_page` になります。また `runTask` 終了時は作業ディレクトリや管理サーバーを片付ける前に `waitForOpenMcpShutdown` で当該実行ディレクトリを参照する MCP プロセスの終了完了を短時間待ちます。
 
 | `end_reason` | 意味 |
 | --- | --- |
-| `run_end` | `run_end` がある（終了コードが非 0 でも） |
+| `run_end` | ホスト主導で `run_end` まで完了（終了コードが非 0 でも） |
+| `shutdown` | ホストが close せず MCP 終了時のフォールバックで `run_end` を記録（`verify()` は通常通り実行） |
+| `closed_by_page` | セッションの全タブが自己 close し、フォールバック close が `verify()` なしで記録 |
 | `timeout` | acpx の終了コード 3、または上限の 2 分後に batch が kill |
 | `interrupted` | 終了コード 130 |
 | `permission_denied` | 終了コード 5 |

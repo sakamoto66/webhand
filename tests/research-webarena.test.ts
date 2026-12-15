@@ -1,10 +1,21 @@
-import { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { answerOf } from "../research/webarena/answer.ts";
 import {
   COMMANDS,
   maybeResetShoppingAdminBookmarks,
+  prepareWebArenaSession,
   resetShoppingAdminBookmarks,
   resetSiteContainer,
   stripTaskSuppliedStartOptions,
@@ -14,7 +25,9 @@ import { materializeHar, newestHarFile, uniqueHarPath } from "../research/webare
 import { writeHtmlReport } from "../research/webarena/html.ts";
 import { summarizeRunDir } from "../research/webarena/report.ts";
 import { WebArenaError } from "../research/webarena/sites.ts";
+import { run as runWebArenaWebhand } from "../research/webarena-webhand.ts";
 import { UsageError } from "../src/args.ts";
+import * as session from "../src/storage/session.ts";
 import { tmpPath } from "./helpers.ts";
 
 describe("stripTaskSuppliedStartOptions", () => {
@@ -461,6 +474,33 @@ describe("per-run HAR files", () => {
     mkdirSync(legacyDir, { recursive: true });
     writeFileSync(join(legacyDir, "network.har"), "legacy");
     expect(newestHarFile(legacyDir, "network.har")).toBe(join(legacyDir, "network.har"));
+
+    // Non-timestamped files like network-backup.har must not beat canonical network.har.
+    const backupDir = tmpPath();
+    mkdirSync(backupDir, { recursive: true });
+    writeFileSync(join(backupDir, "network.har"), "canonical");
+    writeFileSync(join(backupDir, "network-backup.har"), "backup");
+    utimesSync(
+      join(backupDir, "network-backup.har"),
+      new Date("2026-01-01T02:00:00Z"),
+      new Date("2026-01-01T02:00:00Z"),
+    );
+    expect(newestHarFile(backupDir, "network.har")).toBe(join(backupDir, "network.har"));
+
+    // uniqueHarPath formats UTC timestamps deterministically regardless of local timezone, and materializeHar leaves no temp files.
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-11-01T01:30:45.678Z"));
+      const utcPath = uniqueHarPath(backupDir, "network.har");
+      expect(utcPath).toMatch(/\/network-20261101T013045-678-[0-9a-f]{6}\.har$/);
+      writeFileSync(utcPath, "utc-run");
+      expect(materializeHar(backupDir, "network.har")).toBe(join(backupDir, "network.har"));
+      expect(readFileSync(join(backupDir, "network.har"), "utf8")).toBe("utc-run");
+      expect(statSync(join(backupDir, "network.har")).mode & 0o777).toBe(0o600);
+      expect(readdirSync(backupDir).some((n) => n.includes(".tmp-"))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("summarizeRunDir and writeHtmlReport resolve per-run HAR paths and render page_closed events", () => {
@@ -486,5 +526,211 @@ describe("per-run HAR files", () => {
     const taskHtml = readFileSync(join(taskDir, "12.html"), "utf8");
     expect(taskHtml).toContain("network-20261215T110000-123-abcdef.har");
     expect(taskHtml).toContain("Page closed itself: https://shop.test/done (remaining tabs: 0)");
+  });
+
+  test("reverse-order finish/abandoned close keeps the newest per-run HAR instead of reverting to older meta.har_file_name", async () => {
+    const outDir = tmpPath();
+    const taskDir = join(outDir, "15");
+    mkdirSync(taskDir, { recursive: true, mode: 0o700 });
+    const olderHar = "network-20261215T100000-000-aaaaaa.har";
+    const newerHar = "network-20261215T110000-000-bbbbbb.har";
+    writeFileSync(join(taskDir, olderHar), "older-har");
+    writeFileSync(join(taskDir, newerHar), "newer-har");
+    writeFileSync(join(taskDir, "network.har"), "newer-har");
+
+    const seedWaSession = (id: string, harFileName: string) => {
+      session.use(id);
+      session.save(
+        {
+          id,
+          engine: "chrome",
+          start_url: "http://127.0.0.1:7780/",
+          page: { url: "http://127.0.0.1:7780/", title: "WA", text: "ok", w: 1280, h: 720, actions: [] },
+          plan: { goal: "WA", steps: [], values: [], notes: [], attempt: 1 },
+          history: [],
+          decisions: 0,
+          max_attempts: 2,
+          max_actions: 30,
+          max_decisions: 60,
+          log: join(taskDir, "webhand.jsonl"),
+          meta: {
+            webarena: {
+              task_id: 15,
+              out_dir: outDir,
+              task_dir: taskDir,
+              sites: ["shopping"],
+              start_urls: ["http://127.0.0.1:7780/"],
+              config_path: null,
+              agent_response_file_name: "agent_response.json",
+              eval_result_file_name: "eval_result.json",
+              trace_file_name: "network.har",
+              har_file_name: harFileName,
+            },
+          },
+        },
+        id,
+      );
+    };
+
+    const { io } = captureIO();
+    seedWaSession("old-abandoned", olderHar);
+    expect(await COMMANDS.finish(["--id", "old-abandoned", "--status", "abandoned"], io)).toBe(0);
+    expect(readFileSync(join(taskDir, "network.har"), "utf8")).toBe("newer-har");
+
+    seedWaSession("old-finish", olderHar);
+    expect(await COMMANDS.finish(["--id", "old-finish", "--task-type", "NAVIGATE", "--wa-status", "SUCCESS"], io)).toBe(
+      0,
+    );
+    expect(readFileSync(join(taskDir, "network.har"), "utf8")).toBe("newer-har");
+  });
+
+  test("research CLI wrappers format SessionError cleanly without stack trace", () => {
+    for (const entry of ["research/webhand.ts", "research/webarena-webhand.ts"]) {
+      const res = spawnSync(process.execPath, [entry, "finish", "--id", "bad/id"], {
+        encoding: "utf8",
+      });
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain("Expected --id");
+      expect(res.stderr).not.toContain("\n    at ");
+    }
+  });
+
+  test("Round 3 hardening: 0600 overwrite enforcement, startStampKey suffix boundary, and webarena-webhand finish & stale-HAR protection", async () => {
+    const outDir = tmpPath();
+    const taskDir = join(outDir, "15");
+    mkdirSync(taskDir, { recursive: true });
+
+    // 1. Pre-existing 0644 files are tightened to 0600 on overwrite/legacy canonical materializeHar.
+    const metaPath = join(outDir, "run_meta.json");
+    const responsePath = join(taskDir, "agent_response.json");
+    const legacyHar = join(taskDir, "network.har");
+    writeFileSync(metaPath, "{}", { mode: 0o644 });
+    chmodSync(metaPath, 0o644);
+    writeFileSync(responsePath, "{}", { mode: 0o644 });
+    chmodSync(responsePath, 0o644);
+    writeFileSync(legacyHar, "legacy", { mode: 0o644 });
+    chmodSync(legacyHar, 0o644);
+
+    expect(materializeHar(taskDir, "network.har")).toBe(legacyHar);
+    expect(statSync(legacyHar).mode & 0o777).toBe(0o600);
+
+    // 2. startStampKey does not misread leading 3 digits of a 6-hex legacy suffix as milliseconds.
+    const noMsWithDigits = join(taskDir, "network-20261215T010203-999abc.har");
+    const withMs = join(taskDir, "network-20261215T010203-100-abcdef.har");
+    writeFileSync(noMsWithDigits, "no-ms");
+    writeFileSync(withMs, "with-ms");
+    expect(newestHarFile(taskDir, "network.har")).toBe(withMs);
+
+    // 3. COMMANDS.finish overwrites pre-existing 0644 agent_response.json with 0600 mode.
+    const datasetPath = join(tmpPath(), "dataset.json");
+    const configPath = join(tmpPath(), "config.json");
+    writeFileSync(
+      datasetPath,
+      JSON.stringify([
+        {
+          task_id: 15,
+          sites: ["shopping"],
+          start_urls: ["http://127.0.0.1:7780/"],
+          intent: "Check",
+          intent_template_id: 1,
+          eval: [],
+        },
+      ]),
+    );
+    writeFileSync(configPath, JSON.stringify({ environments: { shopping: { urls: ["http://127.0.0.1:7780/"] } } }));
+    vi.stubEnv("WEBARENA_DATASET", datasetPath);
+    vi.stubEnv("WEBARENA_CONFIG", configPath);
+
+    prepareWebArenaSession("15", outDir, { dataset: datasetPath, config: configPath, io: captureIO().io });
+    expect(statSync(metaPath).mode & 0o777).toBe(0o600);
+
+    session.use("wa-perm-test");
+    session.save(
+      {
+        id: "wa-perm-test",
+        engine: "chrome",
+        start_url: "http://127.0.0.1:7780/",
+        page: { url: "http://127.0.0.1:7780/", title: "WA", text: "ok", w: 1280, h: 720, actions: [] },
+        plan: { goal: "WA", steps: [], values: [], notes: [], attempt: 1 },
+        history: [],
+        decisions: 0,
+        max_attempts: 2,
+        max_actions: 30,
+        max_decisions: 60,
+        log: join(taskDir, "webhand.jsonl"),
+        meta: {
+          webarena: {
+            task_id: 15,
+            out_dir: outDir,
+            task_dir: taskDir,
+            sites: ["shopping"],
+            start_urls: ["http://127.0.0.1:7780/"],
+            config_path: configPath,
+            agent_response_file_name: "agent_response.json",
+            eval_result_file_name: "eval_result.json",
+            trace_file_name: "network.har",
+            har_file_name: "network-20261215T010203-100-abcdef.har",
+          },
+        },
+      },
+      "wa-perm-test",
+    );
+    const { io } = captureIO();
+    expect(
+      await COMMANDS.finish(["--id", "wa-perm-test", "--task-type", "NAVIGATE", "--wa-status", "SUCCESS"], io),
+    ).toBe(0);
+    expect(statSync(responsePath).mode & 0o777).toBe(0o600);
+    expect(statSync(metaPath).mode & 0o777).toBe(0o600);
+
+    // 4. research/webarena-webhand.ts `finish` translates cleanly to `session close` and materializes HAR.
+    writeFileSync(legacyHar, "stale");
+    const newerHar = join(taskDir, "network-20261215T020000-000-111111.har");
+    writeFileSync(newerHar, "from-finish-cli");
+    session.use("wa-finish-cli");
+    session.save(
+      {
+        id: "wa-finish-cli",
+        engine: "chrome",
+        start_url: "http://127.0.0.1:7780/",
+        page: { url: "http://127.0.0.1:7780/", title: "WA", text: "ok", w: 1280, h: 720, actions: [] },
+        plan: { goal: "WA", steps: [], values: [], notes: [], attempt: 1 },
+        history: [],
+        decisions: 0,
+        max_attempts: 2,
+        max_actions: 30,
+        max_decisions: 60,
+        log: join(taskDir, "webhand.jsonl"),
+        meta: {
+          webarena: {
+            task_id: 15,
+            out_dir: outDir,
+            task_dir: taskDir,
+            sites: ["shopping"],
+            start_urls: ["http://127.0.0.1:7780/"],
+            config_path: configPath,
+            agent_response_file_name: "agent_response.json",
+            eval_result_file_name: "eval_result.json",
+            trace_file_name: "network.har",
+            har_file_name: "network-20261215T020000-000-111111.har",
+          },
+        },
+      },
+      "wa-finish-cli",
+    );
+    expect(await runWebArenaWebhand(["finish", "--id", "wa-finish-cli", "--status", "abandoned"], io)).toBe(0);
+    expect(readFileSync(legacyHar, "utf8")).toBe("from-finish-cli");
+
+    // 5. Failed new-session do --close (missing TYPESAFE_API_KEY) does NOT overwrite canonical network.har with stale HAR.
+    writeFileSync(legacyHar, "keep-untouched");
+    const staleInTask = join(taskDir, "network-20261215T030000-000-222222.har");
+    writeFileSync(staleInTask, "stale-earlier-run");
+    vi.stubEnv("TYPESAFE_API_KEY", "");
+    vi.stubEnv("WEBHAND_WEBARENA_TASK", "15");
+    vi.stubEnv("WEBHAND_WEBARENA_OUT", outDir);
+    await expect(runWebArenaWebhand(["do", "--id", "wa-fail-start", "--close"], io)).rejects.toThrow(
+      /TYPESAFE_API_KEY/,
+    );
+    expect(readFileSync(legacyHar, "utf8")).toBe("keep-untouched");
+    expect(existsSync(legacyHar)).toBe(true);
   });
 });

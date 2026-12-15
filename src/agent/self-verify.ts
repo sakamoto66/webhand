@@ -20,6 +20,7 @@ export class SelfVerify {
     const { plan, policy } = run;
     if (!plan.expects?.length || !policy.verifyClaims || this.rejections >= MAX_SELF_VERIFY_REJECTIONS) return false;
     const verdicts = await policy.verifyClaims(run.page, run.activePlan(), plan.expects);
+    run.throwIfAborted();
     run.flushCalls();
     const met = [...verdicts.entries()].filter(([, v]) => v === CLAIM_MET).map(([c]) => c);
     const unmet = [...verdicts.entries()].filter(([, v]) => v === CLAIM_NOT_MET).map(([c]) => c);

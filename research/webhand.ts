@@ -16,6 +16,7 @@ import { UsageError } from "../src/args.ts";
 import type { Browser } from "../src/browser/index.ts";
 import { type IO, main } from "../src/cli.ts";
 import { CliExit, type Hooks, OK } from "../src/commands/context.ts";
+import { WebhandError } from "../src/core/errors.ts";
 import { runMcpStdioServer } from "../src/mcp/server.ts";
 import type { McpToolHooks } from "../src/mcp/tools.ts";
 import * as session from "../src/storage/session.ts";
@@ -147,6 +148,19 @@ function sessionIdArg(args: Record<string, unknown>): string {
  * without altering the host's `goal` or `url`.
  */
 export function createResearchMcpHooks(taskName: string | null): McpToolHooks {
+  const releasedLeases = new Set<string>();
+  const releaseLeaseOnce = async (
+    sid: string,
+    state: session.State | null,
+    researchWeb: ResearchWebMeta | undefined,
+  ) => {
+    if (!researchWeb || session.load(sid)) return;
+    const key = `${sid}:${researchWeb.pid}:${state?.log ?? ""}`;
+    if (releasedLeases.has(key)) return;
+    releasedLeases.add(key);
+    await releaseResearchWeb(process.cwd(), researchWeb.pid);
+  };
+
   const closeHooksFor = (sid: string, state: session.State | null) => {
     const activeTask = state?.task ?? null;
     const researchWeb = state?.meta?.research_web as ResearchWebMeta | undefined;
@@ -157,19 +171,17 @@ export function createResearchMcpHooks(taskName: string | null): McpToolHooks {
             verify: async (browser: Browser) => (await loadTask(activeTask)).verify(await withContext(browser)),
           }
         : {},
-      after: async () => {
-        session.use(sid);
-        if (researchWeb && !session.load()) await releaseResearchWeb(process.cwd(), researchWeb.pid);
-      },
+      after: () => releaseLeaseOnce(sid, state, researchWeb),
     };
   };
 
   return {
     async beforeTool(name, args) {
       if (name === "browser_do") {
-        session.use(sessionIdArg(args));
-        const existing = session.load();
-        const activeTask = existing ? (existing.task ?? taskName) : taskName;
+        const sid = sessionIdArg(args);
+        const existing = session.load(sid);
+        const activeTask = existing ? (existing.task ?? null) : taskName;
+        const researchWeb = existing?.meta?.research_web as ResearchWebMeta | undefined;
         const hooks: Hooks = {
           ...(activeTask
             ? {
@@ -178,16 +190,23 @@ export function createResearchMcpHooks(taskName: string | null): McpToolHooks {
                 verify: async (browser) => (await loadTask(activeTask)).verify(await withContext(browser)),
               }
             : {}),
-          beforeStart: async (launched) => {
-            spawnWatcher(launched);
+          beforeStart: async (launched, attachedSid) => {
+            spawnWatcher(launched, attachedSid ?? sid);
           },
         };
-        return { args, hooks };
+        return {
+          args,
+          hooks,
+          ...(args.close && researchWeb
+            ? {
+                after: () => releaseLeaseOnce(sid, existing, researchWeb),
+              }
+            : {}),
+        };
       }
       if (name === "browser_session" && args.action === "close") {
         const sid = sessionIdArg(args);
-        session.use(sid);
-        const { hooks, after } = closeHooksFor(sid, session.load());
+        const { hooks, after } = closeHooksFor(sid, session.load(sid));
         return { args, hooks, after };
       }
       return { args };
@@ -314,7 +333,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   try {
     code = await run(process.argv.slice(2));
   } catch (error) {
-    const known = error instanceof CliExit || error instanceof UsageError;
+    const known = error instanceof CliExit || error instanceof UsageError || error instanceof WebhandError;
     process.stderr.write(
       `${known ? error.message : error instanceof Error ? (error.stack ?? error.message) : error}\n`,
     );

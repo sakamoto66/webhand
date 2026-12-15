@@ -32,10 +32,14 @@ import {
   compactPageText,
   exploreActionsLeft,
   getHooks,
+  isSessionClosing,
   jevDiagnostic,
   loadCheckedPlaybook,
   recordFindings,
+  runSessionOp,
+  saveActiveSession,
   sessionArtifacts,
+  throwIfOpAborted,
   useSession,
   withPolicyRecorder,
 } from "./runtime.ts";
@@ -187,118 +191,155 @@ function buildDoResult(
   };
 }
 
-export async function executeDo(input: DoInput, hooksOverride?: Hooks): Promise<DoResult> {
+export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSignal?: AbortSignal): Promise<DoResult> {
   const sid = useSession(input.session);
   const hooks = getHooks(hooksOverride);
-  let state = session.load();
-  const { matchedPb, matchedSite, domainFacts, allowedDomains, viewport } = resolvePlaybookContext(
-    input,
-    Boolean(state),
-  );
+  return await runSessionOp(
+    sid,
+    async ({ signal, markClosing }) => {
+      let state = session.load(sid);
+      const { matchedPb, matchedSite, domainFacts, allowedDomains, viewport } = resolvePlaybookContext(
+        input,
+        Boolean(state),
+      );
 
-  if (!state) {
-    state = await openNewSession(input, hooks, matchedPb, matchedSite, domainFacts, allowedDomains, viewport);
-  } else applySessionUpdates(state, input);
+      if (!state) {
+        state = await openNewSession(
+          sid,
+          input,
+          hooks,
+          matchedPb,
+          matchedSite,
+          domainFacts,
+          allowedDomains,
+          viewport,
+          signal,
+        );
+      } else applySessionUpdates(state, input);
 
-  const beforeCount = state.history.length;
-  const rawTargetUrl = input.restart ? state.start_url : input.url && input.url !== state.page?.url ? input.url : null;
-  const targetUrl =
-    rawTargetUrl && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(rawTargetUrl)
-      ? resolvePlaybookUrl(rawTargetUrl, process.cwd(), { mustExist: true })
-      : rawTargetUrl;
-  const { driver, release } = await attachDriver(state, targetUrl, state.view);
-  const memory = memoryEnabled() ? new SiteMemory(undefined, memoryUseEnabled()) : undefined;
-  const captureShots =
-    typeof state.screenshots === "boolean" ? state.screenshots : process.env.WEBHAND_SCREENSHOTS === "1";
+      const beforeCount = state.history.length;
+      const rawTargetUrl = input.restart
+        ? state.start_url
+        : input.url && input.url !== state.page?.url
+          ? input.url
+          : null;
+      const targetUrl =
+        rawTargetUrl && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(rawTargetUrl)
+          ? resolvePlaybookUrl(rawTargetUrl, process.cwd(), { mustExist: true })
+          : rawTargetUrl;
+      const { driver, release } = await attachDriver(state, targetUrl, state.view, sid);
+      const memory = memoryEnabled() ? new SiteMemory(undefined, memoryUseEnabled()) : undefined;
+      const captureShots =
+        typeof state.screenshots === "boolean" ? state.screenshots : process.env.WEBHAND_SCREENSHOTS === "1";
 
-  let agentResult: agent.AgentResult;
-  try {
-    agentResult = await withPolicyRecorder(state.log, async (policy, recorder) => {
+      let agentResult: agent.AgentResult;
       try {
-        if (targetUrl) state.page = await driver.observe();
-        if (input.restart && captureShots) {
-          await agent.captureScreenshot(
-            driver,
-            recorder,
-            state.history.length,
-            state.plan.attempt ?? 1,
-            "restart",
-            state.page?.url,
-            0,
-            true,
-          );
-        }
-        const collectedOnly = await runListScans(state, driver, policy, recorder);
-        const res: agent.AgentResult =
-          collectedOnly && !state.plan.steps?.length
-            ? {
-                outcome: agent.GOAL_REPORTED,
-                detail: "Collected matching list items",
-                page: state.page,
-                actions: 0,
-                decisions: 0,
-                elapsed_ms: 0,
+        throwIfOpAborted(signal);
+        agentResult = await withPolicyRecorder(
+          state.log,
+          async (policy, recorder) => {
+            try {
+              if (targetUrl) {
+                state.page = await driver.observe();
+                throwIfOpAborted(signal);
               }
-            : await agent.runAgent(
-                driver,
-                policy,
-                state.plan,
-                recorder,
-                new agent.Budget(
-                  exploreActionsLeft(state) !== null
-                    ? Math.min(state.max_actions, exploreActionsLeft(state) as number)
-                    : state.max_actions,
-                  state.max_decisions,
-                ),
-                {
-                  history: state.history,
-                  page: state.page,
-                  decisions: state.decisions,
-                  onChange: (p: Page) => {
-                    state.page = p;
-                  },
-                  onDecision: (count: number) => {
-                    state.decisions = count;
-                  },
-                  memory,
-                  readOnly: readonly.inForce(state),
-                  screenshots: captureShots,
-                },
-              );
+              if (input.restart && captureShots) {
+                await agent.captureScreenshot(
+                  driver,
+                  recorder,
+                  state.history.length,
+                  state.plan.attempt ?? 1,
+                  "restart",
+                  state.page?.url,
+                  0,
+                  true,
+                );
+                throwIfOpAborted(signal);
+              }
+              const collectedOnly = await runListScans(state, driver, policy, recorder);
+              throwIfOpAborted(signal);
+              const res: agent.AgentResult =
+                collectedOnly && !state.plan.steps?.length
+                  ? {
+                      outcome: agent.GOAL_REPORTED,
+                      detail: "Collected matching list items",
+                      page: state.page,
+                      actions: 0,
+                      decisions: 0,
+                      elapsed_ms: 0,
+                    }
+                  : await agent.runAgent(
+                      driver,
+                      policy,
+                      state.plan,
+                      recorder,
+                      new agent.Budget(
+                        exploreActionsLeft(state) !== null
+                          ? Math.min(state.max_actions, exploreActionsLeft(state) as number)
+                          : state.max_actions,
+                        state.max_decisions,
+                      ),
+                      {
+                        history: state.history,
+                        page: state.page,
+                        decisions: state.decisions,
+                        onChange: (p: Page) => {
+                          state.page = p;
+                        },
+                        onDecision: (count: number) => {
+                          state.decisions = count;
+                        },
+                        memory,
+                        readOnly: readonly.inForce(state),
+                        screenshots: captureShots,
+                        signal,
+                      },
+                    );
 
-        state.page = res.page;
-        state.ran = true;
-        recordFindings(state, driver, recorder);
-        if (agent.CHECKED_OUTCOMES.includes(res.outcome)) {
-          await agent.checkPage(driver, recorder, "escalation", state.plan.attempt ?? 1, state.page.url);
-        }
-        if (res.jev) recorder.event("jev_failed", { attempt: state.plan.attempt ?? 1, ...res.jev });
-        return res;
-      } catch (error) {
-        const err = error instanceof Error ? error : new Error(String(error));
-        recorder.event("error", { message: err.message, ...jevDiagnostic(err) });
-        // Persist progress made before the error (e.g. StalePage("Every tab is closed")),
-        // unless a concurrent shutdown already cleared the session file.
-        session.use(sid);
-        if (session.load()) session.save(state);
-        throw error;
+              throwIfOpAborted(signal);
+              state.page = res.page;
+              state.ran = true;
+              recordFindings(state, driver, recorder);
+              if (agent.CHECKED_OUTCOMES.includes(res.outcome)) {
+                await agent.checkPage(driver, recorder, "escalation", state.plan.attempt ?? 1, state.page.url);
+                throwIfOpAborted(signal);
+              }
+              if (res.jev) recorder.event("jev_failed", { attempt: state.plan.attempt ?? 1, ...res.jev });
+              return res;
+            } catch (error) {
+              if (!signal.aborted && !isSessionClosing(sid) && session.load(sid)) {
+                const err = error instanceof Error ? error : new Error(String(error));
+                recorder.event("error", { message: err.message, ...jevDiagnostic(err) });
+              }
+              // Persist progress made before the error (e.g. StalePage("Every tab is closed")),
+              // unless a concurrent shutdown already cleared or is closing the session.
+              saveActiveSession(sid, state);
+              throw error;
+            }
+          },
+          { signal, sessionId: sid },
+        );
+      } finally {
+        await release();
       }
-    });
-  } finally {
-    await release();
-  }
 
-  session.save(state);
-  const result = buildDoResult(state, sid, beforeCount, agentResult);
-  if (input.close && result.status === "done") {
-    const closed = await executeSession(
-      { action: "close", session: sid, status: "done", reason: agentResult.detail ?? "Goal completed" },
-      hooks,
-    );
-    result.closed = true;
-    result.log = closed.log ?? result.log;
-    if (closed.har) result.har = closed.har;
-    if (closed.screenshots) result.screenshots = closed.screenshots;
-  }
-  return result;
+      saveActiveSession(sid, state);
+      const result = buildDoResult(state, sid, beforeCount, agentResult);
+      if (input.close && result.status === "done" && !signal.aborted && !isSessionClosing(sid)) {
+        markClosing();
+        const closed = await executeSession(
+          { action: "close", session: sid, status: "done", reason: agentResult.detail ?? "Goal completed" },
+          hooks,
+        );
+        if (closed.status !== "already_closed") {
+          result.closed = true;
+        }
+        result.log = closed.log ?? result.log;
+        if (closed.har) result.har = closed.har;
+        if (closed.screenshots) result.screenshots = closed.screenshots;
+      }
+      return result;
+    },
+    parentSignal,
+  );
 }

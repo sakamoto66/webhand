@@ -120,7 +120,7 @@ export const webarenaSource: TaskSource = {
     rmSync(path, { force: true });
     const answer = answerOf(said);
     if (answer) {
-      mkdirSync(dir, { recursive: true });
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
       writeFileSync(path, `${JSON.stringify(answer, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
     }
     return { answered: Boolean(answer) };

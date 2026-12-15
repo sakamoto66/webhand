@@ -974,3 +974,25 @@ test("JevPolicy selects observed nested scroll controls and rejects unobserved s
     await expect(invalidPolicy.policy.choose(page, PLAN, [])).rejects.toThrow(PolicyError);
   }
 });
+
+test("JevPolicy aborts in-flight fetch immediately when AbortSignal aborts", async () => {
+  vi.stubEnv("TYPESAFE_API_KEY", "test");
+  const controller = new AbortController();
+  let seenSignalAborted = false;
+  const fetch: Fetch = (_url, init) =>
+    new Promise((_resolve, reject) => {
+      init.signal.addEventListener(
+        "abort",
+        () => {
+          seenSignalAborted = true;
+          reject(new Error("aborted"));
+        },
+        { once: true },
+      );
+    });
+  const policy = new JevPolicy({ fetch, signal: controller.signal });
+  const pending = policy.choose(PAGE, PLAN, []);
+  controller.abort(new Error("shutdown-abort"));
+  await expect(pending).rejects.toThrow("shutdown-abort");
+  expect(seenSignalAborted).toBe(true);
+});

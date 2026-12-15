@@ -90,7 +90,9 @@ This page is for people who *run* research experiments: batches, the dashboard, 
 - The batch's kill (2 minutes past the limit, SIGTERM then SIGKILL), its clean-up on SIGINT / SIGTERM (stop the runs, remove their working directories, exit 130 / 143) and the one-time fetch of the pinned adapter before the runs are only unit-tested, not seen on a real process.
 - A run with no `run_end`, stopped by `end_turn`, whose last message ends in `?` or `？` is recorded as `needs_input` and not counted as a success (success is `verify()` only).
 - `end_reason` is one of:
-  - `run_end`
+  - `run_end` (host-initiated close with `run_end`)
+  - `shutdown` (MCP exited without host close and fallback close wrote `run_end`; `verified` is checked normally)
+  - `closed_by_page` (the session's last open tab closed itself and fallback close recorded `closed_by_page` without `verify()`)
   - `timeout` (acpx exit 3, or the batch killed it 2 minutes after the limit)
   - `interrupted` (130)
   - `permission_denied` (5)
@@ -100,7 +102,7 @@ This page is for people who *run* research experiments: batches, the dashboard, 
   - `no_run_end` (exit 0 without `run_end` or untracked logs)
   - `launch_failed`
 
-  A `run_end` wins over a non-zero exit code.
+  A host-initiated `run_end` wins over a non-zero exit code; when `run_end` has a fallback status (`shutdown` or `closed_by_page`), non-zero acpx exits (`timeout` / `interrupted` / `permission_denied` / `acpx_error`) and `needs_input` take precedence over the fallback `end_reason`. Before tearing down a run's temp directory or managed servers, `runTask` calls `waitForOpenMcpShutdown` to wait briefly for any still-exiting MCP process referencing that run directory.
 - A run without `run_end` after 20 minutes is recorded and not retried.
 
 ### Results (`results.jsonl`)

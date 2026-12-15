@@ -19,13 +19,24 @@ import {
 } from "../scans/drilldown.ts";
 import { loadMore } from "../scans/more.ts";
 import * as session from "../storage/session.ts";
-import { attachDriver, compactElements, compactPageText, requireActiveSession, withPolicyRecorder } from "./runtime.ts";
+import {
+  attachDriver,
+  compactElements,
+  compactPageText,
+  requireActiveSession,
+  runSessionOp,
+  saveActiveSession,
+  throwIfOpAborted,
+  withPolicyRecorder,
+} from "./runtime.ts";
 import type { ReadInput, ReadMode, ReadResult } from "./types.ts";
 
 interface ReadContext {
   state: session.State;
+  sid: string;
   driver: Driver;
   input: ReadInput;
+  signal: AbortSignal;
   base: Pick<ReadResult, "session" | "url" | "title" | "mode">;
 }
 
@@ -76,68 +87,79 @@ async function readExtract({ driver, input, base }: ReadContext): Promise<ReadRe
   };
 }
 
-async function readDrilldown({ state, driver, input, base }: ReadContext): Promise<ReadResult> {
-  return await withPolicyRecorder(state.log, async (policy, recorder) => {
-    const more = input.more
-      ? loadMore(
-          driver,
-          policy as unknown as Parameters<typeof loadMore>[1],
-          state.plan,
-          input.more,
-          recorder,
-          state.plan.attempt ?? 1,
-        )
-      : null;
-    const maxItems = Math.min(HARD_MAX_ITEMS, Math.max(1, input.max_items ?? DEFAULT_MAX_ITEMS));
-    const res = await drilldownScan(
-      driver,
-      policy as unknown as Collector,
-      state.plan,
-      {
-        match: input.match ?? null,
-        linkText: input.link_text ?? null,
-        linkChooser: policy as unknown as LinkChooser,
-        fields: input.fields ?? null,
-        fieldJudge: policy as unknown as FieldJudge,
-        maxItems,
-        allowedDomains: state.allowed_domains ?? null,
-        loadMore: more,
-        attempt: state.plan.attempt ?? 1,
-      },
-      recorder,
-    );
-    return {
-      ...base,
-      drilldown: {
-        matched: res.matched,
-        visited: res.visited,
-        items: res.items,
-        notes: res.truncated ? ["truncated at max_items"] : [],
-      },
-      exit_code: OK,
-    };
-  });
+async function readDrilldown({ state, sid, driver, input, signal, base }: ReadContext): Promise<ReadResult> {
+  return await withPolicyRecorder(
+    state.log,
+    async (policy, recorder) => {
+      const more = input.more
+        ? loadMore(
+            driver,
+            policy as unknown as Parameters<typeof loadMore>[1],
+            state.plan,
+            input.more,
+            recorder,
+            state.plan.attempt ?? 1,
+          )
+        : null;
+      const maxItems = Math.min(HARD_MAX_ITEMS, Math.max(1, input.max_items ?? DEFAULT_MAX_ITEMS));
+      const res = await drilldownScan(
+        driver,
+        policy as unknown as Collector,
+        state.plan,
+        {
+          match: input.match ?? null,
+          linkText: input.link_text ?? null,
+          linkChooser: policy as unknown as LinkChooser,
+          fields: input.fields ?? null,
+          fieldJudge: policy as unknown as FieldJudge,
+          maxItems,
+          allowedDomains: state.allowed_domains ?? null,
+          loadMore: more,
+          attempt: state.plan.attempt ?? 1,
+        },
+        recorder,
+      );
+      throwIfOpAborted(signal);
+      return {
+        ...base,
+        drilldown: {
+          matched: res.matched,
+          visited: res.visited,
+          items: res.items,
+          notes: res.truncated ? ["truncated at max_items"] : [],
+        },
+        exit_code: OK,
+      };
+    },
+    { signal, sessionId: sid },
+  );
 }
 
-async function readVisual({ state, driver, input, base }: ReadContext): Promise<ReadResult> {
+async function readVisual({ state, sid, driver, input, signal, base }: ReadContext): Promise<ReadResult> {
   if (!input.question?.trim()) throw new CliExit('`question` is required for mode="visual".');
   if (!driver.screenshotJpeg) {
     throw new CliExit("Current browser engine does not support JPEG screenshots for visual queries.");
   }
   const screenshotJpeg = driver.screenshotJpeg.bind(driver);
   const question = input.question.trim();
-  return await withPolicyRecorder(state.log, async (policy, recorder) => {
-    if (!policy.askVisual) throw new CliExit("Active policy does not support visual queries.");
-    const jpeg = await screenshotJpeg(70);
-    const ans = await policy.askVisual(jpeg, question, input.choices);
-    recorder.flushCalls(policy);
-    const answer = ans.choice !== undefined ? ans.choice : (ans.noul ?? 0) >= 0.5;
-    return {
-      ...base,
-      visual: { answer, confidence: ans.confidence, ...(ans.noul !== undefined ? { noul: ans.noul } : {}) },
-      exit_code: OK,
-    };
-  });
+  return await withPolicyRecorder(
+    state.log,
+    async (policy, recorder) => {
+      if (!policy.askVisual) throw new CliExit("Active policy does not support visual queries.");
+      const jpeg = await screenshotJpeg(70);
+      throwIfOpAborted(signal);
+      const ans = await policy.askVisual(jpeg, question, input.choices);
+      throwIfOpAborted(signal);
+      recorder.flushCalls(policy);
+      const answer = ans.choice !== undefined ? ans.choice : (ans.noul ?? 0) >= 0.5;
+      return {
+        ...base,
+        visual: { answer, confidence: ans.confidence, ...(ans.noul !== undefined ? { noul: ans.noul } : {}) },
+        exit_code: OK,
+      };
+    },
+    { signal, sessionId: sid },
+  );
 }
 
 const READ_HANDLERS: Record<ReadMode, (ctx: ReadContext) => ReadResult | Promise<ReadResult>> = {
@@ -155,13 +177,17 @@ export async function executeRead(input: ReadInput): Promise<ReadResult> {
   const handler = READ_HANDLERS[mode];
   if (!handler) throw new CliExit(`Unknown read mode: ${mode}`);
   const view = input.read_kinds?.length ? { ...(state.view ?? {}), read: input.read_kinds } : state.view;
-  const { driver, release } = await attachDriver(state, null, view);
-  try {
-    state.page = await driver.observe();
-    session.save(state);
-    const base = { session: sid, url: String(state.page?.url ?? ""), title: String(state.page?.title ?? ""), mode };
-    return await handler({ state, driver, input, base });
-  } finally {
-    await release();
-  }
+  return await runSessionOp(sid, async ({ signal }) => {
+    const { driver, release } = await attachDriver(state, null, view, sid);
+    try {
+      throwIfOpAborted(signal);
+      state.page = await driver.observe();
+      throwIfOpAborted(signal);
+      saveActiveSession(sid, state);
+      const base = { session: sid, url: String(state.page?.url ?? ""), title: String(state.page?.title ?? ""), mode };
+      return await handler({ state, sid, driver, input, signal, base });
+    } finally {
+      await release();
+    }
+  });
 }

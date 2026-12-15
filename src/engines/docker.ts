@@ -17,9 +17,9 @@ import { type Engine, rejectWindowAndProfile, type StartOptions } from "./types.
 
 export { parseDockerArgs, usesHostNetwork };
 
-function runDockerCommand(binary: string, args: string[], timeoutMs: number): Promise<string> {
+function runDockerCommand(binary: string, args: string[], timeoutMs: number, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(binary, args, { timeout: timeoutMs }, (error, stdout, stderr) => {
+    execFile(binary, args, { timeout: timeoutMs, ...(signal ? { signal } : {}) }, (error, stdout, stderr) => {
       if (error) {
         const detail = stderr.trim() || error.message;
         reject(new Error(detail));
@@ -35,9 +35,9 @@ export const dockerProbes = {
   binary(): string | null {
     return which("docker");
   },
-  async runContainer(binary: string, args: string[], timeoutMs: number): Promise<string> {
+  async runContainer(binary: string, args: string[], timeoutMs: number, signal?: AbortSignal): Promise<string> {
     try {
-      return await runDockerCommand(binary, args, timeoutMs);
+      return await runDockerCommand(binary, args, timeoutMs, signal);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new SessionError(`Docker container failed to start: ${message}`);
@@ -74,11 +74,11 @@ export interface DockerEngineSpec {
   /** Minimum startup timeout in ms for managed containers (e.g. cold binary download on first launch). */
   minStartupMs?: number;
   /** Optional wrapper around managed container startup (e.g. a host-local mutex to serialize cold downloads and seat acquisition). */
-  wrapStart?: <T>(fn: () => Promise<T>) => Promise<T>;
+  wrapStart?: <T>(fn: () => Promise<T>, signal?: AbortSignal) => Promise<T>;
   /** Optional hook called before starting a managed container (e.g. to wait for a license seat). */
-  beforeStart?: () => Promise<void>;
+  beforeStart?: (signal?: AbortSignal) => Promise<void>;
   /** Optional hook called when a managed container fails to attach; returns true to retry starting. */
-  onStartFailure?: (error: unknown) => Promise<boolean>;
+  onStartFailure?: (error: unknown, signal?: AbortSignal) => Promise<boolean>;
   passEnv?: string[];
   endpoint: (hostPort: number) => string;
   dedupeTargets?: boolean;
@@ -104,6 +104,7 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
     },
     async start(options: StartOptions): Promise<State> {
       rejectWindowAndProfile(spec.label, options);
+      if (options.signal?.aborted) throw new SessionError(`${spec.label} startup aborted`);
       const viewport = options.viewport ?? DEFAULT_VIEWPORT;
 
       let externalUrl: string | null = null;
@@ -125,6 +126,7 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
           startupMs,
           passStartupMs: true,
           start: dockerProbes.startSidecar,
+          signal: options.signal,
         });
 
       if (externalUrl) return connect(externalUrl, options.startupMs);
@@ -160,10 +162,13 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
       const useUserHostNetwork = !hostArgsFn && usesHostNetwork(extraArgs);
 
       const launch = async (): Promise<State> => {
-        if (spec.beforeStart) await spec.beforeStart();
+        if (options.signal?.aborted) throw new SessionError(`${spec.label} startup aborted`);
+        if (spec.beforeStart) await spec.beforeStart(options.signal);
 
         for (;;) {
+          if (options.signal?.aborted) throw new SessionError(`${spec.label} startup aborted`);
           const hostPort = await freePort();
+          if (options.signal?.aborted) throw new SessionError(`${spec.label} startup aborted`);
           const safeId = spec.id.replace(/[^a-zA-Z0-9_.-]/g, "-");
           const container = `webhand-${safeId}-${randomBytes(4).toString("hex")}`;
           const commandArgs = commandOverride ? parseDockerArgs(commandOverride) : (spec.command ?? []);
@@ -187,20 +192,22 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
             ...commandArgs,
           ];
 
-          await dockerProbes.runContainer(dockerBin, runArgs, Math.max(startupMs, 60_000));
+          await dockerProbes.runContainer(dockerBin, runArgs, Math.max(startupMs, 60_000), options.signal);
 
           const cdpUrl = spec.endpoint(endpointPort);
           try {
+            if (options.signal?.aborted) throw new SessionError(`${spec.label} startup aborted`);
             return { ...(await connect(cdpUrl, startupMs)), container };
           } catch (error) {
             await dockerProbes.removeContainer(dockerBin, container);
-            if (spec.onStartFailure && (await spec.onStartFailure(error))) continue;
+            if (options.signal?.aborted) throw new SessionError(`${spec.label} startup aborted`);
+            if (spec.onStartFailure && (await spec.onStartFailure(error, options.signal))) continue;
             throw error;
           }
         }
       };
 
-      return spec.wrapStart ? spec.wrapStart(launch) : launch();
+      return spec.wrapStart ? spec.wrapStart(launch, options.signal) : launch();
     },
     async stop(state: State): Promise<void> {
       await stopLocal(state);

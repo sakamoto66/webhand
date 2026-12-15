@@ -174,6 +174,8 @@ export interface Deps {
   startCloakBrowser?: (options?: {
     fixtureDirs?: { hostPath: string; mountPath: string }[];
   }) => Promise<{ url: string; fixtureBaseUrl?: string; stop(): Promise<void> }>;
+  /** Checks whether a detached MCP server process referencing `runDir` is still alive during run teardown. */
+  hasLiveMcpForRunDir?: (runDir: string) => boolean;
   git(...args: string[]): string;
   out(text: string): void;
 }

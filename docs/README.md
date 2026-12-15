@@ -31,7 +31,7 @@ Documentation map for **webhand 1.0** — organized by audience so you can jump 
 
 ## Design records / 設計記録 (`docs/design/`)
 
-Architectural design record kept as an unimplemented exploratory note (Japanese):
+Architectural design records (exploratory notes and implemented design specs, in Japanese):
 
 | Document | Topic |
 | --- | --- |

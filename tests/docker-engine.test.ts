@@ -373,3 +373,19 @@ test("startCloakBrowserContainer runs a disposable container, hides the license 
   expect(fixtureArgs.at(-1)).toContain("exec cloakserve");
   expect(fixtureHandle.fixtureBaseUrl).toBe("http://127.0.0.1:18080");
 });
+
+test("startChrome forwards AbortSignal to docker:cloakbrowser seat wait and sidecar startup", async () => {
+  vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
+  vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_abort_key");
+  vi.stubEnv("WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS", "20000");
+
+  const controller = new AbortController();
+  vi.spyOn(cloakbrowserProbes, "querySeats").mockResolvedValue({ active: 1, limit: 1 });
+  vi.spyOn(cloakbrowserProbes, "sleep").mockImplementation(async () => {
+    controller.abort();
+  });
+
+  await expect(session.startChrome({ engine: "docker:cloakbrowser", signal: controller.signal })).rejects.toThrow(
+    /aborted/i,
+  );
+});

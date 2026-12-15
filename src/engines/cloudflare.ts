@@ -36,15 +36,19 @@ export function cloudflareEngine(spec: { id: string; label: string; query: strin
     notes: spec.notes,
     async start(options: StartOptions): Promise<State> {
       rejectWindowAndProfile(spec.label, options);
+      if (options.signal?.aborted) throw new SessionError(`${spec.label} startup aborted`);
       const { id } = account();
+      const timeoutSignal = AbortSignal.timeout(options.startupMs);
+      const signal = options.signal ? AbortSignal.any([timeoutSignal, options.signal]) : timeoutSignal;
       let response: Response;
       try {
         response = await fetch(`${API}/${id}/browser-run/devtools/browser?${spec.query}`, {
           method: "POST",
           headers: browserRunHeaders(),
-          signal: AbortSignal.timeout(options.startupMs),
+          signal,
         });
       } catch {
+        if (options.signal?.aborted) throw new SessionError(`${spec.label} startup aborted`);
         throw new SessionError(`${spec.label} did not start: the API could not be reached`);
       }
       if (!response.ok) {
@@ -91,11 +95,12 @@ export function cloudflareEngine(spec: { id: string; label: string; query: strin
         // Gone already, or the key is not set here: it closes after its idle time.
       }
     },
-    async attach(state, url, view) {
+    async attach(state, url, view, _onStuckTabsClosed, _onPageClosed, sessionId) {
       return await Browser.open(url, {
         endpoint: { url: state.cdp, headers: browserRunHeaders() },
         view,
         viewport: state.viewport ?? null,
+        sessionId,
       });
     },
   };

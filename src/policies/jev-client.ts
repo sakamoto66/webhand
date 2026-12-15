@@ -1,6 +1,6 @@
 /** HTTP transport, retry, and strict choice-probability validation for the Jev (TypeSafe) API. */
 
-import { sleep, toJson } from "../core/format.ts";
+import { sleepAbortable, toJson } from "../core/format.ts";
 import { type NormalizedBox, PolicyError } from "../core/types.ts";
 
 const URL = "https://api.typesafe.ai/v1/systemone";
@@ -40,17 +40,27 @@ async function errorBody(response: Awaited<ReturnType<Fetch>>): Promise<string |
   }
 }
 
-export async function postJson(fetchJson: Fetch, key: string, body: unknown): Promise<Json> {
+function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error ? signal.reason : new PolicyError("Jev request aborted by shutdown.");
+}
+
+export async function postJson(fetchJson: Fetch, key: string, body: unknown, signal?: AbortSignal): Promise<Json> {
   const request = toJson(body);
   const headers: Record<string, string> = {
     Authorization: `Bearer ${key}`,
     "Content-Type": "application/json",
   };
-  return sendWithRetry(fetchJson, headers, request, request.length);
+  return sendWithRetry(fetchJson, headers, request, request.length, undefined, signal);
 }
 
 /** Sends a System One request with image binary parts over RFC-7578 multipart/form-data (`TypeSafe-Danger-Zone-Images: true`). */
-export async function postMultipart(fetchJson: Fetch, key: string, body: unknown, parts: BinaryPart[]): Promise<Json> {
+export async function postMultipart(
+  fetchJson: Fetch,
+  key: string,
+  body: unknown,
+  parts: BinaryPart[],
+  signal?: AbortSignal,
+): Promise<Json> {
   const request = toJson(body);
   const boundary = `----webhand${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
   const chunks: Buffer[] = [
@@ -74,7 +84,7 @@ export async function postMultipart(fetchJson: Fetch, key: string, body: unknown
     "Content-Type": `multipart/form-data; boundary=${boundary}`,
     [IMAGES_HEADER]: "true",
   };
-  return sendWithRetry(fetchJson, headers, request, request.length, rawBody);
+  return sendWithRetry(fetchJson, headers, request, request.length, rawBody, signal);
 }
 
 async function sendWithRetry(
@@ -83,22 +93,30 @@ async function sendWithRetry(
   body: string,
   requestChars: number,
   rawBody?: Uint8Array,
+  externalSignal?: AbortSignal,
 ): Promise<Json> {
   for (let attempt = 0; attempt < 3; attempt++) {
+    if (externalSignal?.aborted) throw abortError(externalSignal);
     let response: Awaited<ReturnType<Fetch>>;
+    const signal = externalSignal
+      ? AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), externalSignal])
+      : AbortSignal.timeout(TIMEOUT_MS);
     try {
       response = await fetchJson(URL, {
         method: "POST",
         headers,
         body,
         ...(rawBody ? { rawBody } : {}),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal,
       });
     } catch {
+      if (externalSignal?.aborted) throw abortError(externalSignal);
       throw new PolicyError("Jev connection failed; no action executed.");
     }
+    if (externalSignal?.aborted) throw abortError(externalSignal);
     if ([429, 503, 529].includes(response.status) && attempt < 2) {
-      await sleep(500 * 2 ** attempt);
+      await sleepAbortable(500 * 2 ** attempt, externalSignal);
+      if (externalSignal?.aborted) throw abortError(externalSignal);
       continue;
     }
     if (response.status >= 400) {
@@ -111,6 +129,7 @@ async function sendWithRetry(
     try {
       return await response.json();
     } catch {
+      if (externalSignal?.aborted) throw abortError(externalSignal);
       throw new PolicyError("Invalid Jev response; no action executed.");
     }
   }

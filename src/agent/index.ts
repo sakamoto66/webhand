@@ -89,6 +89,13 @@ interface RunOptions {
   /** A read-only session: an action it refuses ends the attempt as READ_ONLY, before anything runs. */
   readOnly?: ReadOnly | null;
   screenshots?: boolean;
+  /** Optional abort signal used to interrupt the agent loop cleanly on MCP shutdown. */
+  signal?: AbortSignal;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  throw signal.reason instanceof Error ? signal.reason : new Error("Session aborted by shutdown");
 }
 
 /** What the steps of one attempt share. */
@@ -117,8 +124,21 @@ export async function runAgent(
   const onChange = options.onChange ?? (() => {});
   const decisions = options.decisions ?? 0;
   const started = performance.now();
+  throwIfAborted(options.signal);
   const page = options.page || (await browser.observe());
-  const run = new Attempt({ browser, policy, plan, recorder, history, onChange, page, decisions, started });
+  throwIfAborted(options.signal);
+  const run = new Attempt({
+    browser,
+    policy,
+    plan,
+    recorder,
+    history,
+    onChange,
+    page,
+    decisions,
+    started,
+    signal: options.signal,
+  });
   const loop: Loop = {
     run,
     recovery: new Recovery(run),
@@ -132,6 +152,7 @@ export async function runAgent(
   };
 
   while (true) {
+    throwIfAborted(options.signal);
     const stop = stopReason(history, run.page, run.number, budget, run.decisions);
     if (stop) {
       if (stop[0] === STUCK && loop.vision.canTry(run)) {
@@ -140,10 +161,12 @@ export async function runAgent(
           memory: options.memory,
           screenshots: options.screenshots,
         });
+        throwIfAborted(options.signal);
         if (visual.result) return visual.result;
         if (visual.handled) continue;
       }
       const stopped = await loop.recovery.stopOrRecover(...stop);
+      throwIfAborted(options.signal);
       if (stopped) return stopped;
       continue;
     }
@@ -153,6 +176,7 @@ export async function runAgent(
       const ended = await step(loop);
       if (ended) return ended;
     } catch (error) {
+      if (options.signal?.aborted) throw error;
       if (error instanceof StalePage) {
         await noteStale(run, error, executedBefore);
         continue;
@@ -171,6 +195,7 @@ async function step(loop: Loop): Promise<AgentResult | null> {
   const { run, options } = loop;
   const { browser, recorder, history, number: attempt } = run;
   if (!(await browser.fresh(run.page))) run.page = await browser.observe();
+  throwIfAborted(options.signal);
   run.decisions += 1;
   options.onDecision?.(run.decisions);
   const known = options.memory?.hints(run.page.url) ?? [];
@@ -181,6 +206,7 @@ async function step(loop: Loop): Promise<AgentResult | null> {
       ? { ...run.page, ...(known.length ? { known } : {}), ...(lessons.length ? { lessons } : {}) }
       : run.page;
   const decision = await run.policy.choose(markForGuard(shown, run.plan.values ?? []), run.activePlan(), history);
+  throwIfAborted(options.signal);
   run.decision = decision;
   run.flushCalls();
   if (decision.operation === "NOT_VISIBLE") {
@@ -191,11 +217,14 @@ async function step(loop: Loop): Promise<AgentResult | null> {
         wanted: decision.wanted,
         screenshots: options.screenshots,
       });
+      throwIfAborted(options.signal);
       if (visual.result) return visual.result;
       if (visual.handled) return null;
     }
     await noteNotVisible(browser, recorder, history, run.page, decision, attempt);
+    throwIfAborted(options.signal);
     run.page = await browser.observe();
+    throwIfAborted(options.signal);
     run.onChange(run.page);
     return null;
   }
@@ -205,19 +234,32 @@ async function step(loop: Loop): Promise<AgentResult | null> {
 
 /** A choice without an action: DONE, a request to Claude, or nothing to do. */
 async function conclude(loop: Loop, decision: Decision): Promise<AgentResult | null> {
-  const { run } = loop;
+  const { run, options } = loop;
   if (!(await run.browser.fresh(run.page))) {
+    throwIfAborted(options.signal);
     // The parts are asked for again, for the log only: a browser that cannot name them, or a failure, leaves them out.
     const changed = await run.browser.staleParts?.(run.page).catch(() => undefined);
+    throwIfAborted(options.signal);
     noteDropped(run.recorder, run.number, decision.operation, "page changed after the choice", changed);
     return null;
   }
-  if (decision.operation === "DONE" && (await loop.selfVerify.rejectsDone())) return null;
-  if (decision.operation === "BLOCKED" && (await loop.deadEnd.leaves())) return null;
+  throwIfAborted(options.signal);
+  if (decision.operation === "DONE") {
+    const rejected = await loop.selfVerify.rejectsDone();
+    throwIfAborted(options.signal);
+    if (rejected) return null;
+  }
+  if (decision.operation === "BLOCKED") {
+    const left = await loop.deadEnd.leaves();
+    throwIfAborted(options.signal);
+    if (left) return null;
+  }
   if (decision.operation === ESCALATE) {
     const declined = await loop.decline.choose();
+    throwIfAborted(options.signal);
     if (declined) return perform(loop, declined);
   }
+  throwIfAborted(options.signal);
   return run.finish(TERMINAL_OUTCOMES[decision.operation] ?? BLOCKED, `Jev chose ${decision.operation}`);
 }
 
@@ -242,11 +284,13 @@ async function perform(loop: Loop, chosenDecision: Decision): Promise<AgentResul
   if (guarded) return guarded === "refused" ? null : guarded;
   if (action.offscreen) {
     const moved = await intoView(browser, run.page, decision, recorder, attempt);
+    throwIfAborted(options.signal);
     run.page = moved.page;
     decision = moved.decision;
     run.decision = decision;
   }
   const chosen = decision.action as Action;
+  throwIfAborted(options.signal);
   const before = run.page;
   run.page = await execute(browser, run.page, decision, history, recorder, {
     decidedBy: policy.name,
@@ -256,9 +300,11 @@ async function perform(loop: Loop, chosenDecision: Decision): Promise<AgentResul
     memory: options.memory,
     screenshots: options.screenshots,
   });
+  throwIfAborted(options.signal);
   // Asked only when it matters: a click that left the page as it was.
   const ran = history[history.length - 1];
   const sent = chosen.kind === "click" && !ran.page_changed && Boolean(await browser.sentRequest?.());
+  throwIfAborted(options.signal);
   noEffect.note(chosen, ran, before, sent);
   return null;
 }

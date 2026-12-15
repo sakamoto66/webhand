@@ -46,16 +46,19 @@ export class Recorder {
   readonly path: string;
   readonly calls: ModelCall[] = [];
   private fd: number | null;
+  private readonly canWrite?: () => boolean;
 
-  constructor(path: string) {
+  constructor(path: string, canWrite?: () => boolean) {
     // Logs hold page text: a new folder and log are the person's alone.
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     this.path = path;
     this.fd = openSync(path, "a", 0o600);
+    this.canWrite = canWrite;
   }
 
   event(type: string, fields: Record<string, unknown> = {}): void {
     if (this.fd === null) throw new Error(`Recorder for ${this.path} is closed`);
+    if (this.canWrite && !this.canWrite()) return;
     writeSync(this.fd, `${toJson({ type, ...fields })}\n`);
   }
 
@@ -71,6 +74,7 @@ export class Recorder {
     url: unknown,
     displayStep = step,
   ): void {
+    if (this.canWrite && !this.canWrite()) return;
     const name = basename(this.path, ".jsonl");
     const file = join(`${name}-screenshots`, `step-${String(displayStep).padStart(4, "0")}-attempt-${attempt}.png`);
     mkdirSync(join(dirname(this.path), `${name}-screenshots`), { recursive: true, mode: 0o700 });
@@ -79,6 +83,7 @@ export class Recorder {
   }
 
   call(call: ModelCall): void {
+    if (this.canWrite && !this.canWrite()) return;
     this.calls.push(call);
     this.event("call", { ...call });
   }
@@ -110,6 +115,8 @@ export function safeUrl(url: unknown): string | null {
   if (typeof url !== "string") return null;
   try {
     const parsed = new URL(url);
+    parsed.username = "";
+    parsed.password = "";
     for (const key of [...parsed.searchParams.keys()]) parsed.searchParams.set(key, "<redacted>");
     if (parsed.hash.includes("=")) parsed.hash = "<redacted>";
     return parsed.href;

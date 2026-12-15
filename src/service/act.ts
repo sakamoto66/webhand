@@ -5,6 +5,7 @@
 
 import * as agent from "../agent/index.ts";
 import * as readonly from "../agent/readonly.ts";
+import { Browser } from "../browser/index.ts";
 import { CliExit, OK, STALE, UNCERTAIN } from "../commands/context.ts";
 import { Recorder } from "../core/metrics.ts";
 import { type Action, Decision, MutationUncertain, type Page, StalePage } from "../core/types.ts";
@@ -14,13 +15,19 @@ import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.t
 import * as session from "../storage/session.ts";
 import { executeDo } from "./do.ts";
 import {
+  allPagesClosedFor,
   attachDriver,
+  canWriteRecorder,
   compactElements,
   compactPageText,
   createPolicy,
+  isSessionClosing,
   loggable,
   recordFindings,
   requireActiveSession,
+  runSessionOp,
+  saveActiveSession,
+  throwIfOpAborted,
   validateUploadPath,
 } from "./runtime.ts";
 import type { ActInput, ActResult } from "./types.ts";
@@ -50,14 +57,17 @@ async function buildVisualDecision(
   input: ActInput,
   recorder: Recorder,
   memory: SiteMemory | undefined,
+  signal?: AbortSignal,
 ): Promise<ResolvedAct> {
   if (!driver.screenshotJpeg) throw new CliExit("Engine does not support JPEG screenshots for visual_target.");
   const target = input.visual_target as string;
-  const policy = createPolicy();
+  const policy = createPolicy(signal);
   try {
     if (!policy.locateBox) throw new CliExit("Active policy does not support visual box grounding.");
     const jpeg = await driver.screenshotJpeg(70);
+    throwIfOpAborted(signal);
     const located = await policy.locateBox(jpeg, target);
+    throwIfOpAborted(signal);
     recorder.flushCalls(policy);
     if (!located.box || located.visible < 0.5) {
       throw new CliExit(`Visual target not found on screen: "${target}" (visible=${located.visible.toFixed(2)})`);
@@ -67,6 +77,7 @@ async function buildVisualDecision(
     const cx = Math.round(((located.box.left + located.box.right) / 2) * w);
     const cy = Math.round(((located.box.top + located.box.bottom) / 2) * h);
     const pointInfo = driver.inspectPoint ? await driver.inspectPoint(cx, cy).catch(() => null) : null;
+    throwIfOpAborted(signal);
     const change = pointInfo?.change ?? (pointInfo?.tag === "a" ? null : "visual");
     const kind = input.action === "fill" ? "fill_box" : "click_box";
     const actionObj: Action = { kind, label: target, box: located.box, x: cx, y: cy, ...(change ? { change } : {}) };
@@ -128,9 +139,10 @@ async function resolveDecision(
   input: ActInput,
   recorder: Recorder,
   memory: SiteMemory | undefined,
+  signal?: AbortSignal,
 ): Promise<ResolvedAct> {
   if (input.visual_target && (input.action === "click" || input.action === "fill")) {
-    return await buildVisualDecision(state, driver, input, recorder, memory);
+    return await buildVisualDecision(state, driver, input, recorder, memory, signal);
   }
   if (input.action === "scroll") return buildScrollDecision(state.page, input);
   if (input.action === "wait") return { decision: resolveDomAction(state.page, "WAIT", null), summary: "WAIT" };
@@ -151,87 +163,127 @@ async function resolveDecision(
 export async function executeAct(input: ActInput): Promise<ActResult> {
   const state = requireActiveSession(input.session);
   const sid = session.id();
-  const { driver, release } = await attachDriver(state, null, state.view);
-  const recorder = new Recorder(state.log);
-  const memory = memoryEnabled() ? new SiteMemory(undefined, memoryUseEnabled()) : undefined;
+  return await runSessionOp<ActResult>(sid, async ({ signal }) => {
+    const { driver, release } = await attachDriver(state, null, state.view, sid);
+    const recorder = new Recorder(state.log, canWriteRecorder(signal, sid));
+    const memory = memoryEnabled() ? new SiteMemory(undefined, memoryUseEnabled()) : undefined;
 
-  let summary: string = input.action;
-  try {
-    if (input.action === "navigate") {
-      if (!input.url?.trim()) throw new CliExit('`url` is required for action="navigate".');
-      if (!driver.goto) throw new CliExit("Current driver does not support navigation.");
-      await driver.goto(input.url.trim());
-      state.page = await driver.observe();
-      summary = `NAVIGATE ${input.url.trim()}`;
-    } else {
-      if (!state.page) state.page = await driver.observe();
-      const resolved = await resolveDecision(state, driver, input, recorder, memory);
-      summary = resolved.summary;
-      let decision = resolved.decision;
-      if (decision.action?.offscreen) {
-        const { intoView } = await import("../agent/execute.ts");
-        const moved = await intoView(driver, state.page, decision, recorder, state.plan.attempt ?? 1);
-        state.page = moved.page;
-        decision = moved.decision;
+    let summary: string = input.action;
+    try {
+      throwIfOpAborted(signal);
+      if (input.action === "navigate") {
+        if (!input.url?.trim()) throw new CliExit('`url` is required for action="navigate".');
+        if (!driver.goto) throw new CliExit("Current driver does not support navigation.");
+        await driver.goto(input.url.trim());
+        throwIfOpAborted(signal);
+        state.page = await driver.observe();
+        throwIfOpAborted(signal);
+        summary = `NAVIGATE ${input.url.trim()}`;
+      } else {
+        if (!state.page) {
+          state.page = await driver.observe();
+          throwIfOpAborted(signal);
+        }
+        const resolved = await resolveDecision(state, driver, input, recorder, memory, signal);
+        summary = resolved.summary;
+        let decision = resolved.decision;
+        if (decision.action?.offscreen) {
+          const { intoView } = await import("../agent/execute.ts");
+          const moved = await intoView(driver, state.page, decision, recorder, state.plan.attempt ?? 1);
+          throwIfOpAborted(signal);
+          state.page = moved.page;
+          decision = moved.decision;
+        }
+        state.page = await agent.execute(driver, state.page, decision, state.history, recorder, {
+          decidedBy: "host",
+          attempt: state.plan.attempt ?? 1,
+          values: loggable(state.plan),
+          memory,
+          screenshots:
+            typeof state.screenshots === "boolean" ? state.screenshots : process.env.WEBHAND_SCREENSHOTS === "1",
+        });
+        throwIfOpAborted(signal);
+        state.ran = true;
+        recordFindings(state, driver, recorder);
       }
-      state.page = await agent.execute(driver, state.page, decision, state.history, recorder, {
-        decidedBy: "host",
-        attempt: state.plan.attempt ?? 1,
-        values: loggable(state.plan),
-        memory,
-        screenshots:
-          typeof state.screenshots === "boolean" ? state.screenshots : process.env.WEBHAND_SCREENSHOTS === "1",
-      });
-      state.ran = true;
-      recordFindings(state, driver, recorder);
+      saveActiveSession(sid, state);
+    } catch (error) {
+      if (signal.aborted) {
+        saveActiveSession(sid, state);
+        throw error;
+      }
+      if (error instanceof StalePage) {
+        if (driver instanceof Browser) await driver.flushPendingPageCloses();
+        const isAllClosed = (err: unknown) =>
+          err instanceof StalePage &&
+          (err.message === "Every tab is closed" ||
+            (Boolean(allPagesClosedFor(sid)) && !(driver instanceof Browser && driver.hasOpenTabs())));
+        if (isAllClosed(error)) {
+          saveActiveSession(sid, state);
+          throw error;
+        }
+        try {
+          state.page = await driver.observe();
+        } catch (observeError) {
+          if (
+            isAllClosed(observeError) ||
+            !(observeError instanceof StalePage) ||
+            (driver instanceof Browser && driver.disconnectedUnexpectedly())
+          ) {
+            saveActiveSession(sid, state);
+            throw observeError;
+          }
+        }
+        if (isAllClosed(error)) {
+          saveActiveSession(sid, state);
+          throw error;
+        }
+        saveActiveSession(sid, state);
+        return {
+          session: sid,
+          ok: false,
+          stale: true,
+          action_summary: summary,
+          url: String(state.page?.url ?? ""),
+          title: String(state.page?.title ?? ""),
+          text: compactPageText(state.page),
+          elements: compactElements(state.page).items,
+          exit_code: STALE,
+        };
+      }
+      if (error instanceof MutationUncertain) {
+        saveActiveSession(sid, state);
+        return {
+          session: sid,
+          ok: false,
+          uncertain: true,
+          action_summary: summary,
+          url: String(state.page?.url ?? ""),
+          title: String(state.page?.title ?? ""),
+          text: error.message,
+          exit_code: UNCERTAIN,
+        };
+      }
+      saveActiveSession(sid, state);
+      throw error;
+    } finally {
+      recorder.close();
+      await release();
     }
-    session.save(state);
-  } catch (error) {
-    if (error instanceof StalePage) {
-      state.page = await driver.observe().catch(() => state.page);
-      session.save(state);
-      return {
-        session: sid,
-        ok: false,
-        stale: true,
-        action_summary: summary,
-        url: String(state.page?.url ?? ""),
-        title: String(state.page?.title ?? ""),
-        text: compactPageText(state.page),
-        elements: compactElements(state.page).items,
-        exit_code: STALE,
-      };
-    }
-    if (error instanceof MutationUncertain) {
-      return {
-        session: sid,
-        ok: false,
-        uncertain: true,
-        action_summary: summary,
-        url: String(state.page?.url ?? ""),
-        title: String(state.page?.title ?? ""),
-        text: error.message,
-        exit_code: UNCERTAIN,
-      };
-    }
-    throw error;
-  } finally {
-    recorder.close();
-    await release();
-  }
 
-  const baseResult: ActResult = {
-    session: sid,
-    ok: true,
-    action_summary: summary,
-    url: String(state.page?.url ?? ""),
-    title: String(state.page?.title ?? ""),
-    text: compactPageText(state.page),
-    exit_code: OK,
-  };
-  if (input.resume) {
-    baseResult.resumed = await executeDo({ session: sid });
-    baseResult.exit_code = baseResult.resumed.exit_code ?? OK;
-  }
-  return baseResult;
+    const baseResult: ActResult = {
+      session: sid,
+      ok: true,
+      action_summary: summary,
+      url: String(state.page?.url ?? ""),
+      title: String(state.page?.title ?? ""),
+      text: compactPageText(state.page),
+      exit_code: OK,
+    };
+    if (input.resume && !signal.aborted && !isSessionClosing(sid) && session.load(sid)) {
+      baseResult.resumed = await executeDo({ session: sid }, undefined, signal);
+      baseResult.exit_code = baseResult.resumed.exit_code ?? OK;
+    }
+    return baseResult;
+  });
 }
