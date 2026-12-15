@@ -3,7 +3,7 @@
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { type Actor, runAgent } from "../src/agent/index.ts";
-import { mismatch } from "../src/agent/value-guard.ts";
+import { credentialRefusal, hostActRefusal, mismatch, missingNumericValue } from "../src/agent/value-guard.ts";
 import { Recorder } from "../src/core/metrics.ts";
 import { Decision, type ModelCall, type Page, type Plan } from "../src/core/types.ts";
 import { chooseQuestions, parseChoice } from "../src/policies/tasks/choose.ts";
@@ -91,6 +91,89 @@ test("nothing is asked when the numbers agree", async () => {
   const { acts, marked } = await run(0.9, "3");
   expect(acts).toHaveLength(3);
   expect(marked).not.toContain(true);
+});
+
+test("a numeric field in a goal with a number but no plan value is asked for up front", () => {
+  const page: Page = { text: "", actions: [FIELD, ORDER] };
+  const goal = "Order 3 Notebooks: set the quantity to 3 and press Place order";
+  const missing = missingNumericValue(page, { goal, steps: [], values: [] });
+  expect(missing?.field).toMatchObject({ label: "Quantity", value: "1" });
+  expect(missing?.detail).toContain('"Quantity" shows 1');
+  expect(missingNumericValue(page, { goal, steps: [], values: values("Quantity", "3") })).toBeNull();
+  // A non-numeric plan value does not count: the guard only compares numbers.
+  expect(missingNumericValue(page, { goal, steps: [], values: values("Quantity", "three") })).not.toBeNull();
+  // No number in the goal: nothing is asked.
+  expect(missingNumericValue(page, { goal: "Order Notebooks", steps: [], values: [] })).toBeNull();
+  // A spinbutton qualifies even while empty; an empty text field (a date) does not.
+  const spin: Page = {
+    text: "",
+    actions: [{ id: "s", kind: "fill", label: "Guests", node: 3, role: "spinbutton", value: "" }],
+  };
+  expect(missingNumericValue(spin, { goal: "Book for 2 guests", steps: [], values: [] })?.field.label).toBe("Guests");
+  const date: Page = {
+    text: "",
+    actions: [
+      { id: "d", kind: "fill", label: "Delivery date", node: 4, role: "textbox", value: "", placeholder: "DD/MM/YYYY" },
+    ],
+  };
+  expect(missingNumericValue(date, { goal: "Schedule for March 4, 2026", steps: [], values: [] })).toBeNull();
+});
+
+test("the host-act guard refuses a finalizing press at the wrong number and password-form submits", () => {
+  const page: Page = { text: "", actions: [FIELD, ORDER] };
+  const plan = { goal: "g", steps: [], values: values("Quantity", "3") };
+  const click = (label: string, extra: Record<string, unknown> = {}) =>
+    new Decision("CLICK", { id: "x", kind: "click", label, node: 9, ...extra });
+  expect(hostActRefusal(page, click("Place order"), plan)?.kind).toBe("value");
+  expect(hostActRefusal(page, click("Place order"), plan)?.detail).toContain('"Quantity" shows 1');
+  // Adjusting the mismatched field itself is the fix, not a refusal.
+  expect(hostActRefusal(page, click("Increase quantity"), plan)).toBeNull();
+  expect(hostActRefusal(page, click("+"), plan)).toBeNull();
+  expect(hostActRefusal(page, click("Quantity"), plan)).toBeNull();
+  // Numbers agree: nothing is refused.
+  expect(hostActRefusal({ text: "", actions: [{ ...FIELD, value: "3" }] }, click("Place order"), plan)).toBeNull();
+  // Fills are not presses.
+  expect(hostActRefusal(page, new Decision("TYPE_TEXT", FIELD), plan)).toBeNull();
+
+  const submit = { id: "p", kind: "click", label: "Sign in and place order", node: 5, password_submit: true };
+  expect(credentialRefusal(submit, { steps: [] })?.kind).toBe("credential");
+  // An ordinary submit in a form that merely contains a password field is not a sign-in attempt.
+  expect(credentialRefusal({ ...submit, label: "Book" }, { steps: [] })).toBeNull();
+  expect(hostActRefusal(page, new Decision("CLICK", submit), plan)?.kind).toBe("credential");
+  expect(credentialRefusal(submit, { steps: [{ actor: "human", instruction: "Sign in" }] })).toBeNull();
+  expect(
+    credentialRefusal(submit, { steps: [], instructions: ["The user completed the manual step in the browser."] }),
+  ).toBeNull();
+});
+
+test("the loop does not press a password-form submit unless the plan hands sign-in to a person", async () => {
+  const submit = { id: "p", kind: "click", label: "Sign in and place order", node: 5, password_submit: true };
+  async function runWithSubmit(steps: Plan["steps"]) {
+    const acts: string[] = [];
+    const policy = {
+      name: "jev",
+      calls: [] as ModelCall[],
+      config: () => ({}),
+      choose: async () => (acts.length === 0 ? new Decision("CLICK", submit) : new Decision("DONE")),
+    };
+    const browser: Actor = {
+      observe: async () => ({ url: "u", title: "t", text: "x", actions: [submit], marker: acts.length }) as Page,
+      fresh: async () => true,
+      act: async (action: Page) => {
+        acts.push(action.label);
+      },
+    };
+    const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
+    const result = await runAgent(browser, policy, { goal: "g", steps, values: [] }, recorder);
+    recorder.close();
+    return { result, acts };
+  }
+  const refused = await runWithSubmit([]);
+  expect(refused.acts).toEqual([]);
+  expect(refused.result.outcome).toBe("NEEDS_HUMAN");
+  const allowed = await runWithSubmit([{ actor: "human", instruction: "Sign in" }]);
+  expect(allowed.acts).toEqual(["Sign in and place order"]);
+  expect(allowed.result.outcome).toBe("GOAL_REPORTED");
 });
 
 test("the choose request asks about each click only on a marked page, and reads the chosen one's answer", () => {

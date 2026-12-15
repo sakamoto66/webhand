@@ -403,6 +403,116 @@ test("compactElements shows the format hints and states actionSpace carries, and
   expect(found[0]).toContain('placeholder="DD/MM/YYYY"');
 });
 
+test("executeAct refuses a finalizing press at the wrong number and a password-form submit, but allows the fix", async () => {
+  const acts: string[] = [];
+  const page = {
+    url: "https://demo.test/shop",
+    title: "Shop",
+    text: "Notebook Quantity Place order",
+    w: 1280,
+    h: 720,
+    actions: [
+      { id: "q", kind: "fill", node: 1, role: "spinbutton", label: "Quantity", value: "1" },
+      { id: "inc", kind: "click", node: 2, role: "button", label: "Increase quantity", value: "" },
+      { id: "place", kind: "click", node: 3, role: "button", label: "Place order", value: "" },
+      {
+        id: "signin",
+        kind: "click",
+        node: 4,
+        role: "button",
+        label: "Sign in and place order",
+        value: "",
+        password_submit: true,
+      },
+    ],
+  };
+  const plan = {
+    goal: "Order 3 Notebooks: set the quantity to 3 and press Place order",
+    steps: [{ instruction: "Set quantity to 3" }],
+    values: [{ label: "Quantity", value: "3" }],
+    notes: [],
+    attempt: 1,
+  };
+  seedFakeSession("act-guard", { page, plan });
+  mockAttach({
+    observe: async () => session.load()?.page,
+    fresh: async () => true,
+    act: async (action: { label?: string }) => {
+      acts.push(String(action.label ?? ""));
+      return { page_changed: true };
+    },
+  });
+
+  const place = await executeAct({ session: "act-guard", action: "click", target: "3" });
+  expect(place.ok).toBe(false);
+  expect(place.refused).toContain('"Quantity" shows 1');
+  expect(place.refused).toContain("but the plan's value is 3");
+  expect(acts).toEqual([]);
+
+  const inc = await executeAct({ session: "act-guard", action: "click", target: "2" });
+  expect(inc.ok).toBe(true);
+  expect(acts).toEqual(["Increase quantity"]);
+
+  const signin = await executeAct({ session: "act-guard", action: "click", target: "4" });
+  expect(signin.ok).toBe(false);
+  expect(signin.refused).toContain("password field");
+  expect(acts).toEqual(["Increase quantity"]);
+
+  // With a [person] sign-in step the same submit is allowed.
+  seedFakeSession("act-guard-person", {
+    page,
+    plan: { ...plan, values: [], steps: [{ actor: "human", instruction: "Sign in" }] },
+  });
+  const person = await executeAct({ session: "act-guard-person", action: "click", target: "4" });
+  expect(person.ok).toBe(true);
+  expect(acts).toEqual(["Increase quantity", "Sign in and place order"]);
+});
+
+test("browser_do asks for a numeric field's value up front, then runs once the host supplies it", async () => {
+  seedFakeSession("numeric-missing", {
+    page: {
+      url: "https://demo.test/notebook",
+      title: "Notebook",
+      text: "Notebook Quantity Place order",
+      w: 1280,
+      h: 720,
+      actions: [
+        { id: "q", kind: "fill", node: 1, role: "spinbutton", label: "Quantity", value: "1" },
+        { id: "place", kind: "click", node: 2, role: "button", label: "Place order", value: "" },
+      ],
+    },
+    plan: {
+      goal: "Order 3 Notebooks: set the quantity to 3 and press Place order",
+      steps: [{ instruction: "Set the quantity to 3" }],
+      values: [],
+      notes: [],
+      attempt: 1,
+    },
+  });
+  mockAttach({ observe: async () => session.load()?.page, fresh: async () => true });
+  let chooseCalls = 0;
+  deps.policy = () =>
+    ({
+      name: "stub",
+      calls: [],
+      config: () => ({ chooser: "stub" }),
+      choose: async () => {
+        chooseCalls++;
+        return new Decision("DONE");
+      },
+    }) as never;
+
+  const missing = await executeDo({ session: "numeric-missing" });
+  expect(missing.status).toBe("needs_value");
+  expect(missing.needs?.field).toMatchObject({ label: "Quantity", value: "1" });
+  expect(missing.needs?.why).toContain("no value for it");
+  expect(chooseCalls).toBe(0);
+
+  const supplied = await executeDo({ session: "numeric-missing", values: { Quantity: "3" } });
+  expect(supplied.status).toBe("done");
+  expect(chooseCalls).toBeGreaterThan(0);
+});
+
 test("MCP-exit fallback closes open sessions via resolver, checks SiteMemory confirmation rules, and deduplicates concurrent close", async () => {
   const readEnd = (log: string) =>
     readFileSync(log, "utf8")

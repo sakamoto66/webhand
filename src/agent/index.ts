@@ -49,7 +49,7 @@ import { type ReadOnly, refusal } from "./readonly.ts";
 import { Recovery } from "./recovery.ts";
 import { NoEffectClicks } from "./repeat.ts";
 import { SelfVerify } from "./self-verify.ts";
-import { markForGuard, ValueGuard } from "./value-guard.ts";
+import { credentialRefusal, markForGuard, ValueGuard } from "./value-guard.ts";
 import { VisionFallback } from "./vision-fallback.ts";
 
 export {
@@ -282,6 +282,11 @@ async function perform(loop: Loop, chosenDecision: Decision): Promise<AgentResul
   }
   const guarded = loop.values.check(decision);
   if (guarded) return guarded === "refused" ? null : guarded;
+  const credential = credentialRefusal(action, plan);
+  if (credential) {
+    recorder.event("value_guard", { attempt, kind: "credential", target: action.label, refused: true });
+    return run.finish(NEEDS_HUMAN, credential.detail);
+  }
   if (action.offscreen) {
     const moved = await intoView(browser, run.page, decision, recorder, attempt);
     throwIfAborted(options.signal);

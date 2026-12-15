@@ -186,6 +186,8 @@ export interface ActResult {
   ok: boolean;
   stale?: boolean;
   uncertain?: boolean;
+  /** A deterministic guard (numeric mismatch or password-form submit) refused the press; nothing ran. */
+  refused?: string;
   action_summary: string;
   url: string;
   title: string;

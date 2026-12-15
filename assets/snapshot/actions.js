@@ -41,6 +41,14 @@
     if (["checkbox", "radio"].includes(element.type)) base.checked = String(element.checked);
     const change = changeOf(element, role);
     if (change) base.change = change;
+    // A submit control in a form that also holds an empty password field: pressing it attempts a sign-in
+    // with no credentials. Presence and emptiness only are read; the value itself never leaves the page
+    // (a prefilled password field means the submit is some other form's, e.g. a booking form).
+    const form = element.form || null;
+    if (form && element.matches(C.SUBMIT_SELECTOR)) {
+      const passwords = [...form.querySelectorAll('input[type="password"]')];
+      if (passwords.some((input) => !input.value)) base.password_submit = true;
+    }
     return base;
   };
 
