@@ -35,7 +35,6 @@ import {
   jevDiagnostic,
   loadCheckedPlaybook,
   recordFindings,
-  rememberSessionHooks,
   sessionArtifacts,
   useSession,
   withPolicyRecorder,
@@ -191,7 +190,6 @@ function buildDoResult(
 export async function executeDo(input: DoInput, hooksOverride?: Hooks): Promise<DoResult> {
   const sid = useSession(input.session);
   const hooks = getHooks(hooksOverride);
-  rememberSessionHooks(sid, hooks);
   let state = session.load();
   const { matchedPb, matchedSite, domainFacts, allowedDomains, viewport } = resolvePlaybookContext(
     input,
@@ -279,6 +277,10 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks): Promise<
       } catch (error) {
         const err = error instanceof Error ? error : new Error(String(error));
         recorder.event("error", { message: err.message, ...jevDiagnostic(err) });
+        // Persist progress made before the error (e.g. StalePage("Every tab is closed")),
+        // unless a concurrent shutdown already cleared the session file.
+        session.use(sid);
+        if (session.load()) session.save(state);
         throw error;
       }
     });

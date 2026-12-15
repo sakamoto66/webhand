@@ -1,6 +1,6 @@
 # 設計書: session close のフォールバック（MCP終了時・ページ自己close時）
 
-Status: `feat/session-close-fallback` ブランチで実装（レビュー待ち）
+Status: `feat/session-close-fallback` ブランチで実装（レビュー指摘対応済み）
 日付: 2026-12-15
 
 ## 1. 背景
@@ -37,7 +37,7 @@ Status: `feat/session-close-fallback` ブランチで実装（レビュー待ち
 - commit `17393c02` でSKILL.mdに「session closeはダイアログの閉じるボタンを押さない。タスクがダイアログを閉じるなと言っても必ず実行せよ」と明記した直後の r3 では、同モデル・同タスクで5/5成功した。
 - その後 commit `92b7553`（2026-12-15 07:49）で `skills/` が削除され、ガイダンスはMCPの `SERVER_INSTRUCTIONS` とツール説明に集約された（「does not click page dialogs」等の文面は残っているが、"even if the task says..." の一節は落ちた）。今回のバッチはその約10分後に始まっている。
 
-### 1.4 確定した事実と推 measurements
+### 1.4 確定した事実と推測
 
 確定した事実:
 
@@ -51,9 +51,9 @@ Status: `feat/session-close-fallback` ブランチで実装（レビュー待ち
 
 ## 2. 決定事項（レビューで合意した方針）
 
-1. **汎用ガイダンスの文面追加はしない（旧P1は不要）**。今回の問題は検証の問題であり、文面誘導ではなく仕組み側で保証する。「閉じないでほしい」という要望は、該当タスクの指示文（GOAL）に書くのが責務とする（§6）。
-2. **「継続中（A）」と「放置（B）」は区別しない**ことを許容する。サーバからは次にコマンドが来るかどうか分からないため、トリガーはホストのターン終了ではなく **MCPプロセス終了時** とする。
-3. **ページが自ら閉じた場合は、結果に残すが verified のための努力はしない**。発生した場合はテストケース側を修正する（§4）。
+1. **汎用ガイダンスの文面追加はしない（旧P1は不要）**。今回の問題は検証の問題であり、文面誘導ではなく仕組み側で保証する。「閉じないでほしい」という要望は、該当タスクの指示文（GOAL）に書くのが責務とする（§6、ただし実験分離のため別コミットで対応）。
+2. **「継続中（A）」と「放置（B）」は区別しない**ことを許容する。サーバからは次にコマンドが来るかどうか分からないため、トリガーはホストのターン終了ではなく **MCPプロセス終了時** とする。長時間常駐する通常の対話型MCPセッションでは、即時の後片付けは従来通りホストの明示 close に依存する。
+3. **ページが自ら閉じた場合（セッションの全タブが消滅した場合）は、結果に残すが verified のための努力はしない**。発生した場合はテストケース側を修正する（§4）。
 4. **HARパスはrun毎に一意化する**（§5）。
 5. 不変の方針: 成功判定はタスクの `verify()` のみ（ホストのDONE申告を証拠にしない）。`verify()` を緩めて `filepath` 等の成功条件を変えない。
 
@@ -66,12 +66,21 @@ Status: `feat/session-close-fallback` ブランチで実装（レビュー待ち
 
 ### 3.2 設計
 
-- `closeAllPersistentSessions` を「live sessionごとに `handleClose` 相当を実行してからChrome停止する」形に寄せる（`src/service/session.ts` に shutdown 用の公開関数を置き、`runtime.ts` からは live session の一覧と driver detach だけを受け持つ）。
-- **hooksの保持**：verify hookはツール呼び出しごとに `beforeTool` から渡されるため、sessionを新規に作る `browser_do`（および `browser_session(close)`）の呼び出し時に、そのhooksをsession IDとともに `runtime` のマップへ記憶する。以後の `browser_act` 等はhooksを持たないが、記憶したhooksをshutdown時に使う。明示closeが走ったら記憶を消去する。
-- **status**：ホストのdone宣言が無い状態で `status=done` と偽らず、`status="shutdown"`、`reason="MCP exited without session close"` として記録する（`SessionInput.status` の内部語彙に追加。ホスト向けMCPスキーマのenumは変更しない）。
-- **memory確定の条件**：従来は `status="done"` のみ。shutdown時は `verified===true` の場合のみ確定する（通常のdone時の確定は従来通り。誤ってokが付いてもヒントのノイズに留まる）。
-- **HAR**：`handleClose` の順序通り `stopHarRecorder` をChrome停止の前に呼ぶ（現行の「CDP切断でHAR daemonがflush」よりも確実で、entries数も返せる）。
-- **適用範囲**：persistent mode（MCP）専用。CLI単発コマンドではプロセス終了時にセッションを閉じない（現行通り、Chromeとstateを残して次回コマンドから再開できる設計を維持する）。
+- **`closeOpenSessionsForShutdown` と `McpToolHooks.onCloseFallback`**:
+  - `src/service/session.ts` にシャットダウン用の公開関数 `closeOpenSessionsForShutdown(resolveHooks?)` を置き、`src/mcp/server.ts` のシャットダウンから呼ぶ。
+  - 研究用フック（`verify`、`hideVerified`）や終了後処理（`research/webhand.ts` の `research_web` リース解放、`research/webarena-webhand.ts` の HAR materialize）は、`src/service/` 内にグローバルマップを持たず、`McpToolHooks.onCloseFallback(sessionId, state)` コールバック経由で解決する。これにより `src/service/` へ研究フック依存を持ち込まず、`browser_do` を別プロセスで開始して再開したケースでもセッション状態（`state.task` / `state.meta`）から確実に検証・後片付けを実行できる。
+- **シグナル耐性と並行ツール呼び出しとの直列化**:
+  - 標準の `StdioClientTransport.close()` は `stdin.end()` の2秒後に `SIGTERM` を送るため、`SIGINT` / `SIGTERM` ハンドラは `shutdown()` 開始時に外さず `shutdownPromise` の `finally` まで保持し、`verify()` や HAR flush の途中で即死するのを防ぐ。
+  - `createMcpServer` は実行中のツール呼び出し（`inFlight`）を追跡し、`shutdown()` は最大500msその完了を待ってからフォールバックへ進む。さらに `src/service/session.ts` の `closingSessions` マップにより同一セッションへの明示 close とフォールバック close が重複した場合でも、`verify()` / `run_end` は1回だけ実行される。
+- **status・入力検証**:
+  - ホストのdone宣言が無い状態で `status=done` と偽らず、`status="shutdown"`、`reason="MCP exited without session close"` として記録する。
+  - `shutdown` / `closed_by_page` は公開型 `SessionInput.status` には含めず内部フラグでのみ指定し、外部呼び出し（MCP/CLI）からの指定は実行時バリデーション（`ALLOWED_CLOSE_STATUSES`）で拒否する（`verify()` バイパスを許さない）。
+- **memory確定の条件**: 従来は `status="done"` のみ。shutdown時は `verified===true` の場合のみ確定する（通常のdone時の確定は従来通り。誤ってokが付いてもヒントのノイズに留まる）。
+- **HAR**: `handleClose` の順序通り `stopHarRecorder` を Chrome 停止の前に呼び、成功時は `har_entries` を `run_end` に記録する。
+- **batch / progress との連携**:
+  - `research/batch/runner.ts` の `whyStopped()` は、`run_end.status` がフォールバック値（`shutdown` / `closed_by_page`）の場合は `acpx` の終了結果（`timeout` / `interrupted` / `permission_denied` / `acpx_error` / `needs_input`）を優先し、正常終了（exit=0 かつ質問終了でない）の場合のみ `end_reason="shutdown"` または `"closed_by_page"` を返す。これによりタイムアウトや質問停止が `end_reason="run_end"` に化けない。
+  - `research/batch/sessions.ts` では、`status="shutdown"` かつ `verified=true` の run は `task_verified=true`（`VERIFIED` 集計は成功）、`run_clean=false`（`RUN_NOT_CLEAN`、ホストが close し忘れた事実を保持）として扱われる。
+- **適用範囲**: persistent mode（MCP）専用。CLI単発コマンドではプロセス終了時にセッションを閉じない（現行通り、Chromeとstateを残して次回コマンドから再開できる設計を維持する）。
 
 ### 3.3 既存挙動との関係
 
@@ -88,11 +97,19 @@ Status: `feat/session-close-fallback` ブランチで実装（レビュー待ち
 
 ### 4.2 設計（記録のみ。verifyはしない）
 
-- 既存の `watchContext` 機構（`context.on('page')` で各ページにwatcherを付ける形）に `page.on('close')` を足し、コールバック（`onStuckTabsClosed` と同型の `OpenOptions` 追加）でservice層へ通知する。v1では **in-process Browser（local Chrome系）** のみを対象とし、daemon系engineは対象外とする（daemon側リスナとIPC通知は将来課題。遅延回復は従来通り働く）。
-- 通知を受けたservice層は、対象sessionのログへ `page_closed` イベント（URLは `safeUrl` 処理済み）を即時記録し、`runtime` のregistryにsession IDを残す。
-- 自分のclose（`handleClose` / driver切断）で発火するcloseイベントは、Browser側の `closing` フラグで除外する（daemonの `stopping` フラグと同型）。
-- **`run_end` への反映**：registryに印がある場合、`handleClose` はevidenceへ `page_closed: true` と閉じたURL・直前スナップショットの出典（`state.page` のurl/titleとstep）をマージする。呼び出し側のstatusが `shutdown`（改善1のフォールバック）の場合は、statusを `"closed_by_page"`、`reason="Page closed itself"` に置き換える。ホストが明示的にcloseした場合はホストのstatusを尊重し、事実だけをevidenceに残す。
-- **verifyは実行しない**。Playwrightの `close` イベントはpost-closeであり、発火時点でそのページのDOMは読めない。スナップショット（直前observeの表示分テキスト・上限付きactions）で既存 `verify()` を再実行することはできず（全41タスクがライブ `evaluate` 前提）、「頑張ってverifiedにする」ことはしない。batch集計も従来通り `verified=true` のみを成功とするため、記録だけでは誤って成功にはならない。
+- 既存の `watchContext` 機構（`context.on('page')` で各ページにwatcherを付ける形）に `page.on('close')` を足し、コールバック（`onPageClosed?: (info: PageClosedInfo) => void`、`{ url, remainingTabs }`）で service 層へ通知する。v1では **local Chrome系（`attachLocal`）** のみを対象とし、daemon系engineやリモートCDP（`cloudflare:*`）は対象外とする（遅延回復は従来通り働く）。
+- **意図的close・ポップアップ・ブラウザ異常終了の分離**:
+  - `Browser.close()`（`this.closing`）および `Browser.closeTab()`（`intentionallyClosingPages` `WeakSet`）で意図的に閉じたタブは `onPageClosed` を発火させない。
+  - `about:blank` かつ残タブがある場合（`remainingTabs > 0`）は無視する。
+  - 通知を受けた service 層は、`page_closed` イベント（`url` は `safeUrl` 処理済み、`remaining_tabs` を記録）をログへ書く（リスナ内の書き込みエラーは `try/catch` で握り、未処理例外を防ぐ）。
+  - **`allPagesClosedInfo` への標記は `remainingTabs === 0` の場合のみ**行う（ポップアップ1枚が閉じただけでセッション全体を `closed_by_page` 扱いして `verify()` を潰さない）。
+  - Chrome プロセスのクラッシュや外部 `SIGKILL` でも Playwright は `disconnected` 直前に `page.on('close')` を発火するため、`Browser` が `disconnected`（`!closing`）を検知した場合は `disconnectedUnexpectedly() === true` とし、`close` 時に生存タブが残っている場合（`hasOpenTabs()`）と合わせて `effectivePageClosed` から除外する（外部強制終了を `closed_by_page` と誤記録しない）。
+- **`executeDo` 例外時の進捗保存**:
+  - `browser_do` 中に唯一タブが自己 close すると、`observe()` が `StalePage("Every tab is closed")` を投げて `executeDo` の末尾 `session.save(state)` をスキップし得る。`withPolicyRecorder` の `catch` でセッションファイルがまだ存在すれば `session.save(state)` してから再送出し、後続の close 記録（`actions`・`decisions`・`snapshot_step`）が欠落しないようにする。
+- **`run_end` への反映**:
+  - `effectivePageClosed` が有効な場合、evidence へ `{ page_closed: true, page_closed_url, snapshot_url, snapshot_title, snapshot_step }`（snake_case統一）を残し、**明示 close・フォールバック close とも `verify()` は実行しない**（`verified: null`）。
+  - フォールバック close（`shutdownFallback: true`）の場合は status を `"closed_by_page"`、reason を `"Page closed itself"` とする。ホストが明示 close した場合はホストの status を尊重し、evidence に自己 close の事実を残す。
+- **verifyは実行しない理由**: Playwrightの `close` イベントはpost-closeであり、発火時点でそのページのDOMは読めない。スナップショット（直前observeの表示分テキスト・上限付きactions）で既存 `verify()` を再実行することはできず（全41タスクがライブ `evaluate` 前提）、「頑張ってverifiedにする」ことはしない。`research/progress/board.ts` も `status="closed_by_page"` を `no_verify` ではなく `ng` として扱う。
 - このケースに当たったタスクがあれば、**テストケース側を修正する**（自己closeを前提にした作りや期待値に合わせる）。
 
 ### 4.3 トリガーと実行中コマンドの競合
@@ -108,52 +125,64 @@ Status: `feat/session-close-fallback` ブランチで実装（レビュー待ち
 
 ### 5.2 設計
 
-- recorderの書込み先をrun毎に一意な名前にする：`network-<stamp>-<乱数>.har`（`taskDir` 内。既定形 `harPathForLog` と同じ発想）。
-- 外部評価器との契約は維持する：評価の直前（`runEvalTasks` の前段）と `finish` 時に、taskDir内の最新の `network*.har` を正準名 `network.har` へ複製（materialize）する。batchのMCP経路（`browser_session close` で終わる）でも評価前に複製される。
-- report/htmlは最新の `network*.har` を指すようにする。
+- recorderの書込み先をrun毎に一意な名前にする：`network-YYYYMMDDTHHMMSS-mmm-<hex>.har`（ミリ秒まで含む開始タイムスタンプ + 乱数、`taskDir` 内）。
+- 外部評価器との契約は維持する：評価の直前（`runEvalTasks` の前段）、CLI `finish` 時、および **MCP 経路（`research/webarena-webhand.ts` の `browser_session(close)`・`browser_do(close: true)`・`onCloseFallback`）** 終了後に、`materializeHar` で正準名 `network.har` へアトミック（一時ファイル経由 + `0600` 権限）に複製する。
+- `newestHarFile` は **ファイル名に含まれる開始タイムスタンプを第一基準** として一意 HAR（`network-<stamp>-...har`）から最新を選び、`.tmp-*` ファイルを除外し、一意 HAR が1つも無い古いディレクトリでのみ正準名 `network.har` へフォールバックする（`mtime` 比較のみだと古い放置 run が30分後に reaper で遅延 flush された際に最新 run に勝ってしまう問題と、同一 ms で ASCII `'.' > '-'` により `network.har` が勝ってしまう問題を防ぐ）。
+- report/htmlは `newestHarFile` が選ぶ最新ファイルを指すようにし、html は `page_closed` イベントもフローに表示する。
 - recorderが遅延flushしても自分のファイルにしか書かないため、reaperはSIGKILLせず **SIGTERMでflushしてから終了を待つ**（HAR daemonはSIGTERMでもflushする）。タイムアウト時のみSIGKILLへフォールバックする。
 - `tasks/` 側の既定HAR（ログフォルダ直下の一意名）は既にこの形のため変更なし。
 
-## 6. 改善4: タスク指示文の整備
+## 6. 改善4: タスク指示文の整備（別コミットへ分離）
 
 - 「閉じないでほしい」旨はタスクのGOALに明示する（汎用ガイダンスには入れない）。
-- `hotel_reserve` の現行文「Do not close that dialog.」はセッションcloseとの混同を招くため、対象をボタンに限定する形に直す：
-
-  > Stop when 予約を完了しました is shown. Do not press that dialog's close button.
-
-- `verify()` 自体は変更しない（モーダルが表示されたままであることを検証する条件は維持する）。
+- `hotel_reserve` の現行文「Do not close that dialog.」はセッションcloseとの混同を招くため、対象をボタンに限定する文面（`Do not press that dialog's close button.`）が望ましい。
+- ただし `AGENTS.md` の「変える変数は実験ごとに1つ」に従い、本ブランチでは**フォールバックclose（改善1〜3）の効果を独立に検証するため、`tasks/hotel_reserve.ts` および `.webhand/playbooks/hotel-site/reserve.toml` の文面変更は本変更から分離し、後続コミット／別実験で実施する**。
 
 ## 7. 影響範囲
 
 | ファイル | 変更 |
 |---|---|
-| `src/mcp/server.ts` | shutdown時にフォールバックcloseを呼ぶ |
-| `src/service/do.ts` | `browser_do` 時のhooksをsession単位で記憶 |
-| `src/service/runtime.ts` | hooks記憶マップ、pageClosedレジストリ、live session一覧の公開 |
-| `src/service/session.ts` | フォールバックclose関数、memory確定条件の拡張、page_closed evidenceのマージ、status語彙追加 |
-| `src/service/types-ops.ts` | `SessionInput.status` へ内部status（`shutdown` / `closed_by_page`）を追加 |
-| `src/browser/index.ts` / `src/browser/open.ts` / `src/browser/types.ts` | `page.on('close')` リスナとコールバック（local engineのみ） |
-| `src/engines/chrome.ts` | `attachLocal` からcloseコールバックをBrowser.openへ渡す |
-| `tasks/hotel_reserve.ts` | GOAL末尾の文面を明確化 |
+| `src/mcp/server.ts` | shutdown時に `SIGTERM`/`SIGINT` を完了まで保持し、実行中ツール待機後に `closeOpenSessionsForShutdown` を呼ぶ |
+| `src/mcp/tools.ts` | `McpToolHooks.onCloseFallback`（`McpToolCloseFallback`）を追加 |
+| `src/service/do.ts` | 実行エラー時にも既存セッションがあれば `session.save(state)` して進捗を保持 |
+| `src/service/do-session.ts` | `openNewSession` 失敗時に persistent driver を確実にデタッチ |
+| `src/service/index.ts` | `closeOpenSessionsForShutdown` を再エクスポート |
+| `src/service/runtime.ts` | `allPagesClosedInfo`（全タブ消滅のみ標記）、`liveDriverFor`、`closeAllPersistentSessions` のクリーンアップ |
+| `src/service/session.ts` | `closeOpenSessionsForShutdown`、セッション単位close直列化、外部status実行時検証、memory確定条件拡張、snake_case `page_closed` evidence、`har_entries` 記録 |
+| `src/browser/index.ts` / `src/browser/tabs.ts` / `src/browser/types.ts` | `page.on('close')`（`PageClosedInfo`）・`closeTab` 除外・`hasOpenTabs()`・`disconnectedUnexpectedly()` |
+| `src/engines/chrome.ts` / `src/engines/types.ts` | `attachLocal` から `onPageClosed` を `Browser.open` へ渡す |
+| `research/webhand.ts` / `research/webarena-webhand.ts` | `onCloseFallback` で研究 `verify`・`research_web` 解放・WebArena HAR materialize を提供 |
 | `research/webarena/commands.ts` | HARパス一意化、finish時materialize、`runEvalTasks` 前のmaterialize |
-| `research/webarena/har.ts`（新規） | 一意HARパスの生成、最新ファイル選択、正準名への複製 |
-| `research/webarena/report.ts` / `research/webarena/html.ts` | 最新の `network*.har` を参照 |
+| `research/webarena/har.ts`（新規） | ミリ秒付き一意HARパス生成、開始時刻基準の最新選択、アトミック `0600` 複製 |
+| `research/webarena/report.ts` / `research/webarena/html.ts` | `newestHarFile` 参照、`page_closed` イベント描画 |
 | `research/session-reaper.ts` | recorderをSIGTERMでflush（SIGKILLはフォールバックのみに） |
-| `docs/research-tools.md` / `docs/research-tools.ja.md` | 「HARは保存しない」の記述を更新 |
+| `research/batch/runner.ts` | `whyStopped` でフォールバックstatus時の `timeout`/`needs_input`/`acpx_error` 等を保持 |
+| `research/progress/board.ts` / `research/progress/records.ts` | `closed_by_page`（16文字clip）を `ng` 扱いし、`page_closed` イベントを表示 |
+| `docs/research-tools.md` / `docs/research-tools.ja.md` / `docs/research/webarena-verified.md` | HAR一意化・reap時flush・`0600` 複製の記述を更新 |
 | `docs/README.md` | 本設計書へのリンク追加 |
 
-golden（CLI出力・MCP instructions・Jevへのstate）には、意図しない変更を入れない。`run_end` の新フィールドは該当ケース（shutdownフォールバック／ページ自己close）のみに現れる。
+※ `tasks/hotel_reserve.ts` / `.webhand/playbooks/hotel-site/reserve.toml` は§6の通り本変更では据え置き（別コミット）。
+golden（CLI出力・MCP instructions・Jevへのstate）には変更を入れない。`run_end` の新フィールドは該当ケース（shutdownフォールバック／全タブ自己close／`har_entries`）のみに現れる。
 
 ## 8. テスト計画
 
-- 単体: フォールバックclose時の `run_end`（status/reason/verified）、hooks記憶と消去、memory確定条件（done / verified=true の両経路）、page_closed evidenceのマージ（既定closeではevidence形状が従来通りであること）。
-- ブラウザ: MCPサーバを終了させてshutdownフォールバックが走ること（研究フック付き＝verifyが記録されること／フック無し＝verified=nullで `run_end` が残ること）、ページ自己close時の `page_closed` イベントと `closed_by_page` の記録。
-- WebArena: 一意HARのmaterialize（正準名への複製）、report/htmlの参照先、reaperのSIGTERM flush（stand-inプロセスで検証）。
-- 既存の回帰: `npm run check`、`npm run test:unit`、対象ブラウザテスト（research-mcp / webarena / v2-service / har）。
+- 単体:
+  - `tests/mcp-server.test.ts`: stdin 終了後の `onShutdown` 実行中に `SIGTERM` を受けても完走すること、外部からの `status="closed_by_page"` / `"shutdown"` が拒否されること。
+  - `tests/service-branches.test.ts`: `closeOpenSessionsForShutdown(resolveHooks)` の `run_end`（status/reason/verified）、`SiteMemory.confirm()` 条件（`verified=true` のみ確定、false/null では非確定）、明示 close とフォールバック close の競合直列化、外部の不正 status 拒否、全タブ自己 close 時（明示・shutdown とも `verify()` 非実行 + snake_case evidence）、`executeDo` 中の全タブ消滅時 `state` 保存、`closeAllPersistentSessions()` でのレジストリ消去。
+  - `tests/research-batch.test.ts`: `status="shutdown"` / `"closed_by_page"` 時の `whyStopped` 分類（`timeout` / `needs_input` / `acpx_error` / `shutdown` / `closed_by_page`）。
+  - `tests/research-progress.test.ts`: `page_closed` 表示と `closed_by_page` の `ng` 判定・非切り詰め。
+  - `tests/research-webarena.test.ts`: 一意HARの開始タイムスタンプ優先（遅延 flush との逆転防止）、正準名フォールバック、`0600` アトミック複製、`summarizeRunDir` / `writeHtmlReport` の最新 HAR 参照と `page_closed` 描画。
+  - `tests/research-reaper.test.ts`: reaperのSIGTERM flush（stand-inプロセスで検証）。
+- ブラウザ（実Chrome）:
+  - `tests/browser/page-close.test.ts`: ポップアップ自己close（`remainingTabs: 1`）と `browser.closeTab()` の除外、唯一タブ自己close（`remainingTabs: 0`）での `page_closed` + `closed_by_page` 記録、Chrome 強制終了（`SIGKILL`）が `disconnectedUnexpectedly()` により `shutdown` 扱いになること。
+  - `tests/browser/research-mcp.test.ts`: `runMcpStdioServer` 実プロトコル + `SIGTERM` 中断耐性でのフォールバック close（研究フック付き `verified=true`／フック無し `verified=null`／WebArena HAR flush + 正準 `network.har` 複製／ポップアップ自己close後に `verify()` がスキップされず `verified=true` になること）。
+  - `tests/browser/research-reaper.test.ts` / `tests/browser/webarena.test.ts` / `tests/browser/v2-service.test.ts`: reaper flush と WebArena HAR 一意化＋materialize。
+- 既存の回帰: `npm run check`、`npm run test:unit`、対象ブラウザテスト（`page-close` / `research-mcp` / `research-reaper` / `webarena` / `v2-service`）。
 
 ## 9. リスクと未解決事項
 
-- shutdown時にホスト側がMCPプロセスへSIGTERM後の猶予を与えるかはホスト実装依存。SIGKILLされればフォールバックは途中で切れる（その場合は従来通り `no_run_end` として記録される）。
-- daemon系engineではページ自己closeの即時検知はv1対象外（従来の遅延回復のみ）。
+- shutdown時にホスト側がMCPプロセスへ `SIGTERM` 後に与える猶予時間には上限がある（例: MCP SDK `StdioClientTransport.close()` は `SIGTERM` 2秒後に `SIGKILL` を送る）。本設計は `SIGTERM` で落ちずに猶予時間を使い切れるようにするが、`SIGKILL` まで間に合わない重い `verify()` の場合は途中で切れる（その場合は従来通り `no_run_end` として記録される）。
+- 長時間常駐する対話型MCPセッションでは、ホストが `browser_session(close)` を呼ばない限りセッション終了までフォールバックは発火しない。
+- daemon系engineおよびリモートCDP（`cloudflare:*`）ではページ自己closeの即時検知はv1対象外（従来の遅延回復のみ）。
 - スナップショットによるverifyは採用しない。将来、特定タスクで必要になった場合はタスク側の任意実装として出典を明示する形を取る。
-- WebArena評価器は外部仕様（固定名 `network.har`）前提のため、materialize方式を維持する。一意ファイル名の選択はtaskDir内の最新mtime基準であり、同一taskDirへの連続再実行時はsession activeガードにより前runのrecorderが残留しないことを前提とする。
+- WebArena評価器は外部仕様（固定名 `network.har`）前提のため、materialize方式を維持する。一意ファイル名の選択はファイル名の開始タイムスタンプ優先であり、古い放置 run の reaper が後から `SIGTERM` flush しても新しい run の結果に勝つことはない。

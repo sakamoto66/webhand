@@ -219,11 +219,13 @@ export class TabManager {
     attached: boolean,
     keepsTab: boolean,
     index?: number,
+    onBeforeClose?: (page: PlaywrightPage) => void,
   ): Promise<{ closed: boolean; next?: { page: PlaywrightPage; cdp: CDPSession } }> {
     const pages = this.openTabs(context);
     if (pages.length <= 1) return { closed: false };
     const target = index !== undefined ? pages[index - 1] : currentPage;
     if (!target) return { closed: false };
+    onBeforeClose?.(target);
     await target.close();
     const remaining = this.openTabs(context);
     if (target === currentPage && remaining.length > 0) {

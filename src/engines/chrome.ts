@@ -12,7 +12,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Browser, DEFAULT_VIEWPORT, type ViewChoice, type Viewport } from "../browser/index.ts";
+import { Browser, DEFAULT_VIEWPORT, type PageClosedInfo, type ViewChoice, type Viewport } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import { quote, sleep } from "../core/format.ts";
 import * as workspace from "../core/workspace.ts";
@@ -133,7 +133,7 @@ export async function attachLocal(
   url: string | null,
   view?: ViewChoice | null,
   onStuckTabsClosed?: (count: number) => void,
-  onPageClosed?: (pageUrl: string) => void,
+  onPageClosed?: (info: PageClosedInfo) => void,
 ): Promise<Driver> {
   return await Browser.open(url, {
     port: state.port,

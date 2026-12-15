@@ -15,7 +15,15 @@ import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.t
 import { fillParams, type Playbook, resolvePlaybookUrl, type SiteProfile } from "../storage/playbook.ts";
 import { autoPrune } from "../storage/runs.ts";
 import * as session from "../storage/session.ts";
-import { attachDriver, createPolicy, defaultLog, harPathForLog, resolveEngine, validateUploadPath } from "./runtime.ts";
+import {
+  attachDriver,
+  createPolicy,
+  defaultLog,
+  detachPersistentDriver,
+  harPathForLog,
+  resolveEngine,
+  validateUploadPath,
+} from "./runtime.ts";
 import type { DoInput, SessionMode } from "./types.ts";
 
 const DEFAULT_MAX_ATTEMPTS = 3;
@@ -229,6 +237,7 @@ export async function openNewSession(
     page: null,
   };
 
+  const sid = session.id();
   const { driver, release } = await attachDriver(state, input.auth ? null : startUrl, state.view);
   try {
     if (input.auth) await driver.restore(authStore.load(input.auth).state, startUrl);
@@ -252,6 +261,7 @@ export async function openNewSession(
     }
   } catch (error) {
     await release();
+    await detachPersistentDriver(sid).catch(() => {});
     if (harState) await stopHarRecorder(harState).catch(() => {});
     await session.stopChrome(state).catch(() => {});
     throw error;

@@ -1,5 +1,5 @@
 id = "hotel-site/reserve"
-title = "Reserve the お得な特典付きプラン: check-in {check_in}, {term} nights, {head_count} guests, with 朝食バイキング and no other additional plans. Name {username}. Confirmation by email to {email}. Leave the request field empty. Review the confirmation page, then press この内容で予約する. Stop when 予約を完了しました is shown. Do not press that dialog's close button."
+title = "Reserve the お得な特典付きプラン: check-in {check_in}, {term} nights, {head_count} guests, with 朝食バイキング and no other additional plans. Name {username}. Confirmation by email to {email}. Leave the request field empty. Review the confirmation page, then press この内容で予約する. Stop when 予約を完了しました is shown. Do not close that dialog."
 status = "approved"
 domains = ["hotel-example-site.takeyaqa.dev"]
 start_url = "https://hotel-example-site.takeyaqa.dev/ja/reserve.html?plan-id=0"

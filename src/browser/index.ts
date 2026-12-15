@@ -37,7 +37,7 @@ import { asset, READ_STATE, readState, type ViewChoice } from "./snapshot.ts";
 import { readStorageState, restoreStorageState } from "./storage.ts";
 import { TabManager } from "./tabs.ts";
 import { type ConsoleEntry, type NetworkEntry, TelemetryTracker } from "./telemetry.ts";
-import type { OpenOptions, PageCheck } from "./types.ts";
+import type { OpenOptions, PageCheck, PageClosedInfo } from "./types.ts";
 import { DEFAULT_VIEWPORT, resolveViewport, type Viewport } from "./viewport.ts";
 
 export {
@@ -47,6 +47,7 @@ export {
   type NetworkEntry,
   type OpenOptions,
   type PageCheck,
+  type PageClosedInfo,
   type PointInfo,
   READ_STATE,
   resolveViewport,
@@ -60,9 +61,11 @@ export class Browser {
   private keepsTab = true;
   private tracksWindows = false;
   private compat = false;
-  private onPageClosed: ((url: string) => void) | null = null;
+  private onPageClosed: ((info: PageClosedInfo) => void) | null = null;
   private closing = false;
+  private browserDisconnected = false;
   private readonly watchedPages = new WeakSet<object>();
+  private readonly intentionallyClosingPages = new WeakSet<PlaywrightPage>();
   private guarded: string[] | null = null;
   private readonly downloads: DownloadTracker;
   private readonly explorer = new ExploreWatcher();
@@ -115,6 +118,9 @@ export class Browser {
       instance.context = opened.context;
       instance.page = opened.page;
       instance.cdp = opened.cdp;
+      opened.browser.on("disconnected", () => {
+        if (!instance.closing) instance.browserDisconnected = true;
+      });
       return instance;
     } catch (error) {
       await instance.close();
@@ -138,8 +144,20 @@ export class Browser {
     if (this.watchedPages.has(page)) return;
     this.watchedPages.add(page);
     page.on("close", () => {
-      if (!this.closing) this.onPageClosed?.(page.url());
+      if (this.closing || this.intentionallyClosingPages.has(page)) return;
+      const remainingTabs = this.tabs.openTabs(this.context).length;
+      this.onPageClosed?.({ url: page.url(), remainingTabs });
     });
+  }
+
+  /** True when the browser is still connected and at least one non-placeholder tab is open. */
+  hasOpenTabs(): boolean {
+    return Boolean(this.browser?.isConnected()) && this.tabs.openTabs(this.context).length > 0;
+  }
+
+  /** True when the browser disconnected without our own `Browser.close()` (e.g. crash or external kill). */
+  disconnectedUnexpectedly(): boolean {
+    return this.browserDisconnected;
   }
 
   getConsoleMessages(filter?: string): ConsoleEntry[] {
@@ -161,7 +179,9 @@ export class Browser {
   }
 
   async closeTab(index?: number): Promise<boolean> {
-    const res = await this.tabs.closeTab(this.context, this.page, this.attached, this.keepsTab, index);
+    const res = await this.tabs.closeTab(this.context, this.page, this.attached, this.keepsTab, index, (page) => {
+      this.intentionallyClosingPages.add(page);
+    });
     if (res.next) {
       this.page = res.next.page;
       this.cdp = res.next.cdp;

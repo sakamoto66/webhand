@@ -108,10 +108,19 @@ test("MCP server exposes exactly 7 compact browser_* tools and concise instructi
       expect(res.isError, name).toBe(true);
     }
 
-    // Exercise session profile_list / auth_list / close already_closed
+    // Exercise session profile_list / auth_list / close already_closed, and reject internal close statuses
     for (const action of ["profile_list", "auth_list", "close"] as const) {
       const res = await client.callTool({ name: "browser_session", arguments: { action } });
       expect(res.isError, action).not.toBe(true);
+    }
+
+    for (const internalStatus of ["shutdown", "closed_by_page"]) {
+      const rejected = await client.callTool({
+        name: "browser_session",
+        arguments: { action: "close", status: internalStatus },
+      });
+      expect(rejected.isError, internalStatus).toBe(true);
+      expect((rejected.content as { text: string }[])[0].text).toContain("Invalid close status");
     }
 
     // Enforce boolean-only `har` and `screenshots` on MCP client inputs
@@ -232,24 +241,34 @@ test("createMcpServer toolHooks transform args, inject hooks, and run after() ev
   }
 });
 
-test("runMcpStdioServer runs onShutdown hook when stdin closes", async () => {
+test("runMcpStdioServer runs onShutdown hook when stdin closes and survives SIGTERM during shutdown", async () => {
   const { PassThrough } = await import("node:stream");
-  const origStdin = process.stdin;
+  let resolveStarted = () => {};
+  const started = new Promise<void>((resolve) => {
+    resolveStarted = resolve;
+  });
+  let completed = 0;
+  let finishHook = () => {};
   const fakeIn = new PassThrough();
-  Object.defineProperty(process, "stdin", { value: fakeIn, configurable: true });
-  let shutDown = 0;
-  try {
-    const running = runMcpStdioServer({
-      toolHooks: {
-        onShutdown: () => {
-          shutDown++;
-        },
+  const fakeOut = new PassThrough();
+  const running = runMcpStdioServer({
+    stdin: fakeIn,
+    stdout: fakeOut,
+    toolHooks: {
+      onShutdown: async () => {
+        completed++;
+        resolveStarted();
+        await new Promise<void>((done) => {
+          finishHook = done;
+        });
       },
-    });
-    fakeIn.end();
-    await running;
-    expect(shutDown).toBe(1);
-  } finally {
-    Object.defineProperty(process, "stdin", { value: origStdin, configurable: true });
-  }
+    },
+  });
+  fakeIn.end();
+  await started;
+  // Simulate StdioClientTransport sending SIGTERM after stdin closes while shutdown is still running.
+  process.emit("SIGTERM", "SIGTERM");
+  finishHook();
+  await running;
+  expect(completed).toBe(1);
 });

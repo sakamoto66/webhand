@@ -1,9 +1,10 @@
 /** Real headless Chrome E2E tests for MCP-only research & WebArena runs (`research/webhand.ts`, `research/webarena-webhand.ts`). */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -12,11 +13,14 @@ import { readSessions } from "../../research/batch/sessions.ts";
 import { loadTask } from "../../research/tasks.ts";
 import { createWebArenaMcpHooks } from "../../research/webarena-webhand.ts";
 import { createResearchMcpHooks } from "../../research/webhand.ts";
+import type { Browser } from "../../src/browser/index.ts";
 import type { HarDocument } from "../../src/har/index.ts";
-import { createMcpServer } from "../../src/mcp/server.ts";
+import { createMcpServer, runMcpStdioServer } from "../../src/mcp/server.ts";
 import type { McpToolHooks } from "../../src/mcp/tools.ts";
 import { closeAllPersistentSessions, enablePersistentMode } from "../../src/service/index.ts";
-import { ROOT, readEvents, tmpPath } from "../helpers.ts";
+import { liveDriverFor } from "../../src/service/runtime.ts";
+import * as session from "../../src/storage/session.ts";
+import { processGone, ROOT, readEvents, tmpPath } from "../helpers.ts";
 import { isolate, type Move, ScriptedJev } from "../jev.ts";
 
 const HOTEL_FILTER_MOVES: Move[] = [
@@ -288,9 +292,12 @@ test("createWebArenaMcpHooks attaches preAuthenticate, HAR recording, and webhan
 
   const taskDir = join(outDir, "108");
   const logPath = join(taskDir, "webhand.jsonl");
-  const harFiles = readdirSync(taskDir).filter((name) => /^network.*\.har$/.test(name));
+  const harFiles = readdirSync(taskDir).filter((name) => /^network-[^/]+\.har$/.test(name));
+  const canonicalHarPath = join(taskDir, "network.har");
   expect(existsSync(logPath)).toBe(true);
   expect(harFiles).toHaveLength(1);
+  expect(existsSync(canonicalHarPath)).toBe(true);
+  expect(statSync(canonicalHarPath).mode & 0o777).toBe(0o600);
   const harPath = join(taskDir, harFiles[0]);
 
   const events = readEvents(logPath);
@@ -308,4 +315,258 @@ test("createWebArenaMcpHooks attaches preAuthenticate, HAR recording, and webhan
   const taskHit = seenHeaders.find((h) => h.url === "/task");
   expect(authHit?.authHeader).toBe("secret-user");
   expect(taskHit?.cookie).toContain("wa_auth=ok");
+});
+
+async function driveStdioMcp(
+  toolHooks: McpToolHooks | undefined,
+  fn: (
+    call: (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>,
+    shutdownAndEmitSigterm: () => Promise<void>,
+  ) => Promise<void>,
+): Promise<void> {
+  const fakeIn = new PassThrough();
+  const fakeOut = new PassThrough();
+  const pending = new Map<number, { resolve: (val: unknown) => void; reject: (err: Error) => void }>();
+  let buf = "";
+  fakeOut.on("data", (chunk: Buffer) => {
+    buf += chunk.toString("utf8");
+    for (;;) {
+      const nl = buf.indexOf("\n");
+      if (nl < 0) break;
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      const msg = JSON.parse(line) as { id?: number; result?: unknown; error?: { message?: string } };
+      if (typeof msg.id === "number" && pending.has(msg.id)) {
+        const entry = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.error) entry?.reject(new Error(msg.error.message ?? JSON.stringify(msg.error)));
+        else entry?.resolve(msg.result);
+      }
+    }
+  });
+  let nextId = 1;
+  const request = (method: string, params?: Record<string, unknown>) => {
+    const id = nextId++;
+    return new Promise<unknown>((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      fakeIn.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) })}\n`);
+    });
+  };
+  const notify = (method: string, params?: Record<string, unknown>) => {
+    fakeIn.write(`${JSON.stringify({ jsonrpc: "2.0", method, ...(params ? { params } : {}) })}\n`);
+  };
+  const running = runMcpStdioServer({ toolHooks, stdin: fakeIn, stdout: fakeOut });
+  await request("initialize", {
+    protocolVersion: "2024-11-05",
+    capabilities: {},
+    clientInfo: { name: "stdio-driver", version: "1.0.0" },
+  });
+  notify("notifications/initialized");
+  let closed = false;
+  const shutdownAndEmitSigterm = async () => {
+    if (closed) return;
+    closed = true;
+    fakeIn.end();
+    await new Promise((r) => setTimeout(r, 20));
+    process.emit("SIGTERM", "SIGTERM");
+    await running;
+  };
+  try {
+    await fn(async (name, args) => {
+      const res = (await request("tools/call", { name, arguments: args })) as {
+        isError?: boolean;
+        content: Array<{ text: string }>;
+      };
+      expect(res.isError, `${name} failed: ${JSON.stringify(res)}`).not.toBe(true);
+      return JSON.parse(res.content[0].text) as Record<string, unknown>;
+    }, shutdownAndEmitSigterm);
+  } finally {
+    await shutdownAndEmitSigterm();
+  }
+}
+
+test("MCP-exit fallback closes open sessions with research verify() even when SIGTERM arrives mid-shutdown", async () => {
+  const task = await loadTask("hotel_filter");
+  const home = process.env.WEBHAND_HOME as string;
+  ScriptedJev.moves = [...HOTEL_FILTER_MOVES];
+
+  let pid = 0;
+  await driveStdioMcp(createResearchMcpHooks("hotel_filter"), async (call, shutdownAndEmitSigterm) => {
+    const res = await call("browser_do", {
+      session: "mcp-exit-research",
+      goal: "Custom host goal",
+      url: task.startUrl(ROOT),
+      values: { Destination: "Lisbon" },
+    });
+    expect(res.status).toBe("done");
+    session.use("mcp-exit-research");
+    pid = Number(session.load()?.pid);
+    expect(pid).toBeGreaterThan(0);
+
+    await shutdownAndEmitSigterm();
+  });
+
+  await processGone(pid);
+  session.use("mcp-exit-research");
+  expect(session.load()).toBeNull();
+  const logs = findRunLogs(home);
+  expect(logs).toHaveLength(1);
+  const end = readEvents(logs[0].path).find((e) => e.type === "run_end");
+  expect(end?.status).toBe("shutdown");
+  expect(end?.reason).toBe("MCP exited without session close");
+  expect(end?.verified).toBe(true);
+});
+
+test("MCP-exit fallback without verify hooks records status=shutdown and verified=null", async () => {
+  ScriptedJev.moves = [["DONE", null, null]];
+  let pid = 0;
+  let logPath = "";
+
+  await driveStdioMcp(undefined, async (call, shutdownAndEmitSigterm) => {
+    const res = await call("browser_do", {
+      session: "mcp-exit-plain",
+      goal: "Open page",
+      url: "data:text/html,<title>Plain</title><p>Hello</p>",
+    });
+    expect(res.status).toBe("done");
+    logPath = String(res.log);
+    session.use("mcp-exit-plain");
+    pid = Number(session.load()?.pid);
+    expect(pid).toBeGreaterThan(0);
+
+    await shutdownAndEmitSigterm();
+  });
+
+  await processGone(pid);
+  session.use("mcp-exit-plain");
+  expect(session.load()).toBeNull();
+  const end = readEvents(logPath).find((e) => e.type === "run_end");
+  expect(end?.status).toBe("shutdown");
+  expect(end?.reason).toBe("MCP exited without session close");
+  expect(end?.verified).toBe(null);
+});
+
+test("MCP-exit fallback flushes WebArena HAR and materializes canonical network.har (0600)", async () => {
+  activeServer = createServer((req, res) => {
+    if (req.url === "/") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "set-cookie": "wa_auth=ok; Path=/" });
+      res.end("<h1>Pre-auth</h1>");
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(
+      "<!doctype html><html><head><title>WA</title></head><body><button onclick=\"this.textContent='Done'\">Finish</button></body></html>",
+    );
+  });
+  await new Promise<void>((resolve) => activeServer?.listen(0, "127.0.0.1", resolve));
+  const { port } = activeServer.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}/`;
+
+  const waRoot = tmpPath();
+  const outDir = join(waRoot, "out");
+  mkdirSync(waRoot, { recursive: true });
+  const datasetPath = join(waRoot, "dataset.json");
+  const configPath = join(waRoot, "config.json");
+  writeFileSync(
+    datasetPath,
+    JSON.stringify([
+      {
+        task_id: 109,
+        sites: ["reddit"],
+        start_urls: ["__REDDIT__/task"],
+        intent: "Fallback WA",
+        intent_template_id: 1,
+        eval: [],
+      },
+    ]),
+  );
+  writeFileSync(
+    configPath,
+    JSON.stringify({
+      environments: {
+        reddit: {
+          urls: [baseUrl],
+          use_header_login: false,
+          extra: { auto_login_header: { name: "x-test-auto-login", value: "secret-user" } },
+        },
+      },
+    }),
+  );
+  vi.stubEnv("WEBARENA_DATASET", datasetPath);
+  vi.stubEnv("WEBARENA_CONFIG", configPath);
+
+  ScriptedJev.moves = [
+    ["CLICK", "Finish", null],
+    ["DONE", null, null],
+  ];
+
+  let pid = 0;
+  await driveStdioMcp(createWebArenaMcpHooks("109", outDir), async (call, shutdownAndEmitSigterm) => {
+    const res = await call("browser_do", {
+      session: "mcp-exit-wa",
+      url: `${baseUrl}task`,
+      goal: "Fallback WA goal",
+    });
+    expect(res.status).toBe("done");
+    session.use("mcp-exit-wa");
+    pid = Number(session.load()?.pid);
+    await shutdownAndEmitSigterm();
+  });
+
+  await processGone(pid);
+  session.use("mcp-exit-wa");
+  expect(session.load()).toBeNull();
+  const taskDir = join(outDir, "109");
+  const end = readEvents(join(taskDir, "webhand.jsonl")).find((e) => e.type === "run_end");
+  expect(end?.status).toBe("shutdown");
+  expect(end?.har_entries).toBeGreaterThan(0);
+
+  const perRunHars = readdirSync(taskDir).filter((name) => /^network-[^/]+\.har$/.test(name));
+  const canonicalHar = join(taskDir, "network.har");
+  expect(perRunHars).toHaveLength(1);
+  expect(existsSync(canonicalHar)).toBe(true);
+  expect(statSync(canonicalHar).mode & 0o777).toBe(0o600);
+  const harText = readFileSync(canonicalHar, "utf8");
+  expect(harText).toContain("/task");
+  expect(harText).not.toContain("secret-user");
+});
+
+test("popup self-close during session logs page_closed (remaining_tabs: 1) without skipping research verify() on MCP exit", async () => {
+  const task = await loadTask("hotel_filter");
+  const home = process.env.WEBHAND_HOME as string;
+  ScriptedJev.moves = [...HOTEL_FILTER_MOVES];
+
+  let pid = 0;
+  await driveStdioMcp(createResearchMcpHooks("hotel_filter"), async (call, shutdownAndEmitSigterm) => {
+    const res = await call("browser_do", {
+      session: "mcp-exit-popup",
+      goal: "Custom host goal",
+      url: task.startUrl(ROOT),
+      values: { Destination: "Lisbon" },
+    });
+    expect(res.status).toBe("done");
+    session.use("mcp-exit-popup");
+    pid = Number(session.load()?.pid);
+
+    const driver = liveDriverFor("mcp-exit-popup") as Browser;
+    const popup = await driver.context.newPage();
+    await popup.goto("data:text/html,<title>popup</title>pop");
+    await popup.close();
+    await vi.waitFor(() => {
+      const events = readEvents(String(res.log));
+      expect(events.some((e) => e.type === "page_closed" && e.remaining_tabs === 1)).toBe(true);
+    });
+
+    await shutdownAndEmitSigterm();
+  });
+
+  await processGone(pid);
+  const logs = findRunLogs(home);
+  expect(logs).toHaveLength(1);
+  const events = readEvents(logs[0].path);
+  expect(events.some((e) => e.type === "page_closed" && e.remaining_tabs === 1)).toBe(true);
+  const end = events.find((e) => e.type === "run_end");
+  expect(end?.status).toBe("shutdown");
+  expect(end?.verified).toBe(true);
 });

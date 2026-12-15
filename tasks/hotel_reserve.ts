@@ -69,7 +69,7 @@ export const GOAL =
   `${HEAD_COUNT} guests, with 朝食バイキング and no other additional plans. ` +
   `Name ${USERNAME}. Confirmation by email to ${EMAIL}. Leave the request field empty. ` +
   "Review the confirmation page, then press この内容で予約する. " +
-  "Stop when 予約を完了しました is shown. Do not press that dialog's close button.";
+  "Stop when 予約を完了しました is shown. Do not close that dialog.";
 
 export const SCRIPT: ScriptStep[] = [
   { operation: "TYPE_TEXT", label: "宿泊日", text: slashDate(CHECK_IN) },

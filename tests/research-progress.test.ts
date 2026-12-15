@@ -224,6 +224,19 @@ describe("progress", () => {
     expect(
       describeEvent({ type: "check", results: [{ verdict: "PASS" }, { verdict: "FAIL" }, { verdict: "PASS" }] }),
     ).toBe("check: PASS 2, FAIL 1");
+    expect(describeEvent({ type: "page_closed", url: "https://example.test/popup", remaining_tabs: 1 })).toBe(
+      "page closed itself: https://example.test/popup (remaining tabs: 1)",
+    );
+    expect(
+      describeEvent({
+        type: "run_end",
+        status: "closed_by_page",
+        verified: null,
+        attempts: 1,
+        actions: 2,
+        decisions: 2,
+      }),
+    ).toContain("status=closed_by_page verified=-");
   });
 
   it("rejects unknown arguments", async () => {
@@ -363,6 +376,15 @@ describe("progress board", () => {
     expect(out).toMatch(/terms_scroll +NG done\/GOAL_REPORTED \(verify NG\).*\(not in plan\)/);
     // No run_end, no session, quiet: interrupted, and counted as done.
     expect(out).toMatch(/webarena_94 +INTERRUPTED unscored interrupted \(no run_end\)/);
+  });
+
+  it("counts closed_by_page with verified=null as ng without truncating its status", async () => {
+    const root = runs([
+      { task: "hotel_filter", started: ago(15), end: end("closed_by_page", "STALE", null, 1), quiet: 12 },
+    ]);
+    const out = await board(root, "--tasks", "hotel_filter");
+    expect(out).toMatch(/hotel_filter +NG closed_by_page\/STALE/);
+    expect(out).not.toContain("no verify()");
   });
 
   it("tells a command that runs without events from one that moves, and a gone browser", async () => {

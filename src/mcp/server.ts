@@ -4,6 +4,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import type { Readable, Writable } from "node:stream";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -12,6 +13,7 @@ import {
   ListPromptsRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import { sleep } from "../core/format.ts";
 import { closeOpenSessionsForShutdown, enablePersistentMode, stopAllActiveRecordings } from "../service/index.ts";
 import { compactJson } from "./format.ts";
 import { getMcpPrompt, MCP_PROMPTS } from "./prompts.ts";
@@ -28,7 +30,7 @@ function packageVersion(): string {
   }
 }
 
-export function createMcpServer(options?: { toolHooks?: McpToolHooks }): Server {
+export function createMcpServer(options?: { toolHooks?: McpToolHooks; inFlight?: Set<Promise<unknown>> }): Server {
   const server = new Server(
     { name: "webhand", version: packageVersion() },
     {
@@ -52,27 +54,42 @@ export function createMcpServer(options?: { toolHooks?: McpToolHooks }): Server 
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: rawArgs } = request.params;
+    const run = (async () => {
+      try {
+        const result = await dispatchMcpTool(name, (rawArgs ?? {}) as Record<string, unknown>, options?.toolHooks);
+        return {
+          content: [{ type: "text", text: compactJson(result) }],
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return {
+          isError: true,
+          content: [{ type: "text", text: JSON.stringify({ error: message }) }],
+        };
+      }
+    })();
+    options?.inFlight?.add(run);
     try {
-      const result = await dispatchMcpTool(name, (rawArgs ?? {}) as Record<string, unknown>, options?.toolHooks);
-      return {
-        content: [{ type: "text", text: compactJson(result) }],
-      };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return {
-        isError: true,
-        content: [{ type: "text", text: JSON.stringify({ error: message }) }],
-      };
+      return await run;
+    } finally {
+      options?.inFlight?.delete(run);
     }
   });
 
   return server;
 }
 
-export async function runMcpStdioServer(options?: { toolHooks?: McpToolHooks }): Promise<void> {
+export async function runMcpStdioServer(options?: {
+  toolHooks?: McpToolHooks;
+  stdin?: Readable;
+  stdout?: Writable;
+}): Promise<void> {
   enablePersistentMode(true);
-  const server = createMcpServer(options);
-  const transport = new StdioServerTransport();
+  const stdin = options?.stdin ?? process.stdin;
+  const stdout = options?.stdout ?? process.stdout;
+  const inFlight = new Set<Promise<unknown>>();
+  const server = createMcpServer({ toolHooks: options?.toolHooks, inFlight });
+  const transport = new StdioServerTransport(stdin, stdout);
 
   let shutdownPromise: Promise<void> | null = null;
   let resolveDone = () => {};
@@ -87,23 +104,32 @@ export async function runMcpStdioServer(options?: { toolHooks?: McpToolHooks }):
     void shutdown();
   };
 
-  const cleanupListeners = () => {
+  const cleanupInputListeners = () => {
+    stdin.off("end", onInputEnd);
+    stdin.off("close", onInputEnd);
+  };
+
+  const cleanupSignalListeners = () => {
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
-    process.stdin.off("end", onInputEnd);
-    process.stdin.off("close", onInputEnd);
   };
 
   const shutdown = (): Promise<void> => {
     if (!shutdownPromise) {
-      cleanupListeners();
+      cleanupInputListeners();
+      // Keep SIGINT/SIGTERM handlers armed until shutdown completes so a client SIGTERM
+      // sent shortly after stdin closes does not kill the fallback close mid-flight.
       shutdownPromise = (async () => {
         try {
+          if (inFlight.size > 0) {
+            await Promise.race([Promise.allSettled([...inFlight]), sleep(500)]);
+          }
           await stopAllActiveRecordings().catch(() => {});
-          await closeOpenSessionsForShutdown().catch(() => {});
+          await closeOpenSessionsForShutdown(options?.toolHooks?.onCloseFallback).catch(() => {});
           await Promise.resolve(options?.toolHooks?.onShutdown?.()).catch(() => {});
           await server.close().catch(() => {});
         } finally {
+          cleanupSignalListeners();
           resolveDone();
         }
       })();
@@ -111,10 +137,10 @@ export async function runMcpStdioServer(options?: { toolHooks?: McpToolHooks }):
     return shutdownPromise;
   };
 
-  process.once("SIGINT", onSignal);
-  process.once("SIGTERM", onSignal);
-  process.stdin.once("end", onInputEnd);
-  process.stdin.once("close", onInputEnd);
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  stdin.once("end", onInputEnd);
+  stdin.once("close", onInputEnd);
   server.onclose = () => {
     void shutdown();
   };
@@ -122,11 +148,12 @@ export async function runMcpStdioServer(options?: { toolHooks?: McpToolHooks }):
   try {
     await server.connect(transport);
   } catch (error) {
-    cleanupListeners();
+    cleanupInputListeners();
+    cleanupSignalListeners();
     throw error;
   }
 
-  if (process.stdin.readableEnded || process.stdin.destroyed) {
+  if (stdin.readableEnded || stdin.destroyed) {
     void shutdown();
   }
 

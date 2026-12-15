@@ -373,7 +373,7 @@ describe("research/batch.ts", () => {
     expect(host.output.some((line) => line.startsWith("NEEDS_INPUT"))).toBe(reason === "needs_input");
   });
 
-  it("takes a run_end as the end whatever the exit code says, and keeps acpx's error", async () => {
+  it("takes a host run_end as the end whatever the exit code says, and keeps acpx's error", async () => {
     const out = tmpPath();
     const host = fake({ hotel_filter: true }, () => ({ code: 1 }));
     await batch(args(out), host.deps);
@@ -382,6 +382,71 @@ describe("research/batch.ts", () => {
       exit_code: 1,
       verified: true,
     });
+  });
+
+  it.each([
+    [
+      "shutdown fallback on timeout keeps timeout end_reason",
+      { status: "shutdown", verified: false },
+      { code: 3, killed: true },
+      "timeout",
+      false,
+    ],
+    [
+      "shutdown fallback on question stop keeps needs_input end_reason",
+      { status: "shutdown", verified: null },
+      { code: 0, text: "Which hotel?" },
+      "needs_input",
+      true,
+    ],
+    [
+      "shutdown fallback on acpx error keeps acpx_error end_reason",
+      { status: "shutdown", verified: null },
+      { code: 1 },
+      "acpx_error",
+      false,
+    ],
+    [
+      "shutdown fallback on normal exit records shutdown end_reason while preserving verified",
+      { status: "shutdown", verified: true },
+      { code: 0, text: "Booked." },
+      "shutdown",
+      false,
+    ],
+    [
+      "closed_by_page fallback on normal exit records closed_by_page end_reason",
+      { status: "closed_by_page", verified: null },
+      { code: 0, text: "Tab closed." },
+      "closed_by_page",
+      false,
+    ],
+  ] as const)("for %s", async (_label, endFields, how, expectedReason, expectNeedsInput) => {
+    const out = tmpPath();
+    const base = fake({}, () => how);
+    const depsWithFallback: Deps = {
+      ...base.deps,
+      async acpx(argv, run) {
+        const res = await base.deps.acpx(argv, run);
+        write(join(run.env.WEBHAND_HOME, "runs", "now", "hotel_filter.jsonl"), {
+          type: "run_end",
+          attempts: 1,
+          ...endFields,
+        });
+        return res;
+      },
+    };
+    await batch(args(out), depsWithFallback);
+    const [row] = readEvents(join(out, "results.jsonl"));
+    expect(row).toMatchObject({
+      status: endFields.status,
+      verified: endFields.verified,
+      end_reason: expectedReason,
+    });
+    expect(base.output.some((line) => line.startsWith("NEEDS_INPUT"))).toBe(expectNeedsInput);
+    if (endFields.verified === true) {
+      expect(base.output).toContain("VERIFIED 1/1 (100%)");
+      expect(base.output).toContain("RUN_CLEAN 0/1 (all sessions ended done and verified)");
+    }
   });
 
   it("records a failure before the launch and goes on to the next run", async () => {

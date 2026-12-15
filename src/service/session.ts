@@ -4,7 +4,7 @@
 
 import { existsSync } from "node:fs";
 import * as agent from "../agent/index.ts";
-import type { Browser } from "../browser/index.ts";
+import { Browser } from "../browser/index.ts";
 import { CliExit, deps, type Hooks } from "../commands/context.ts";
 import { Recorder, safeUrl } from "../core/metrics.ts";
 import { listProfiles, profileDir, resolveChromeHost } from "../engines/chrome.ts";
@@ -13,20 +13,29 @@ import * as authStore from "../storage/auth.ts";
 import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
 import * as session from "../storage/session.ts";
 import {
+  allPagesClosedFor,
   attachDriver,
   detachPersistentDriver,
-  forgetPageClosed,
-  forgetSessionHooks,
+  forgetAllPagesClosed,
   getHooks,
+  liveDriverFor,
   liveSessionIds,
-  pageClosedFor,
   requireActiveSession,
   resolveEngine,
   sessionArtifacts,
-  sessionHooksFor,
   useSession,
 } from "./runtime.ts";
 import type { SessionAction, SessionInput, SessionResult } from "./types.ts";
+
+const ALLOWED_CLOSE_STATUSES = new Set<string>(["done", "blocked", "budget", "error", "abandoned"]);
+const closingSessions = new Map<string, Promise<SessionResult>>();
+
+type ShutdownCloseHooksResolver = (
+  sessionId: string,
+  state: session.State,
+) =>
+  | Promise<{ hooks?: Hooks; after?: () => Promise<void> | void }>
+  | { hooks?: Hooks; after?: () => Promise<void> | void };
 
 function handleList(): SessionResult {
   const sessions = session.active().map(([id, st]) => ({
@@ -57,14 +66,32 @@ async function runVerifyHook(
   }
 }
 
-async function handleClose(input: SessionInput, hooks: Hooks): Promise<SessionResult> {
-  const sid = useSession(input.session);
+async function performClose(
+  sid: string,
+  input: SessionInput,
+  hooks: Hooks,
+  internal?: { shutdownFallback?: boolean },
+): Promise<SessionResult> {
+  session.use(sid);
   const state = session.load();
   if (!state) {
+    forgetAllPagesClosed(sid);
     return { action: "close", session: sid, status: "already_closed", note: `No active session "${sid}".` };
   }
-  const closedInfo = pageClosedFor(sid);
-  const status = input.status === "shutdown" && closedInfo ? "closed_by_page" : (input.status ?? "done");
+  const rawClosed = allPagesClosedFor(sid);
+  const live = liveDriverFor(sid);
+  const effectivePageClosed =
+    rawClosed && live instanceof Browser
+      ? live.disconnectedUnexpectedly() || live.hasOpenTabs()
+        ? undefined
+        : rawClosed
+      : rawClosed;
+
+  const status = internal?.shutdownFallback
+    ? effectivePageClosed
+      ? "closed_by_page"
+      : "shutdown"
+    : (input.status ?? "done");
   const reason =
     input.reason ??
     (status === "done"
@@ -74,11 +101,13 @@ async function handleClose(input: SessionInput, hooks: Hooks): Promise<SessionRe
         : status === "shutdown"
           ? "MCP exited without session close"
           : status);
-  // A page that closed itself leaves nothing for verify() to read: record the fact, do not attempt it.
-  const { verified, evidence } =
-    status === "closed_by_page" ? { verified: null, evidence: undefined } : await runVerifyHook(state, hooks);
+  // Once all tabs have closed, verify() has no live page to read: record the fact, do not attempt it.
+  const { verified, evidence } = effectivePageClosed
+    ? { verified: null, evidence: undefined }
+    : await runVerifyHook(state, hooks);
 
-  if (state.har && typeof state.har === "object") await stopHarRecorder(state.har).catch(() => {});
+  const harResult =
+    state.har && typeof state.har === "object" ? await stopHarRecorder(state.har).catch(() => null) : null;
   if (
     (status === "done" || verified === true) &&
     memoryEnabled() &&
@@ -88,13 +117,14 @@ async function handleClose(input: SessionInput, hooks: Hooks): Promise<SessionRe
     new SiteMemory(undefined, memoryUseEnabled()).confirm(state.history);
   }
 
-  const runEvidence = closedInfo
+  const actionsCount = agent.executed(state.history ?? []).length;
+  const runEvidence = effectivePageClosed
     ? {
-        ...(evidence !== undefined ? { verify: evidence } : {}),
         page_closed: true,
-        pageClosedUrl: safeUrl(closedInfo.url),
-        snapshotUrl: safeUrl(state.page?.url),
-        snapshotTitle: state.page?.title ?? null,
+        page_closed_url: safeUrl(effectivePageClosed.url),
+        snapshot_url: safeUrl(state.page?.url),
+        snapshot_title: state.page?.title ?? null,
+        snapshot_step: actionsCount,
       }
     : evidence;
 
@@ -104,9 +134,10 @@ async function handleClose(input: SessionInput, hooks: Hooks): Promise<SessionRe
       status,
       reason,
       attempts: state.plan?.attempt ?? 1,
-      actions: agent.executed(state.history ?? []).length,
+      actions: actionsCount,
       decisions: state.decisions ?? 0,
       verified,
+      ...(harResult && !harResult.error ? { har_entries: harResult.entries } : {}),
       ...(runEvidence !== undefined ? { evidence: runEvidence } : {}),
     });
   } finally {
@@ -115,9 +146,9 @@ async function handleClose(input: SessionInput, hooks: Hooks): Promise<SessionRe
 
   await detachPersistentDriver(sid);
   await session.stopChrome(state).catch(() => {});
+  session.use(sid);
   session.clear();
-  forgetSessionHooks(sid);
-  forgetPageClosed(sid);
+  forgetAllPagesClosed(sid);
 
   return {
     action: "close",
@@ -130,39 +161,86 @@ async function handleClose(input: SessionInput, hooks: Hooks): Promise<SessionRe
   };
 }
 
+async function handleClose(
+  input: SessionInput,
+  hooks: Hooks,
+  internal?: { shutdownFallback?: boolean },
+): Promise<SessionResult> {
+  if (!internal?.shutdownFallback && input.status !== undefined && !ALLOWED_CLOSE_STATUSES.has(input.status)) {
+    throw new CliExit(
+      `Invalid close status "${input.status}". Expected one of: done, blocked, budget, error, abandoned.`,
+    );
+  }
+  const sid = useSession(input.session);
+  const inProgress = closingSessions.get(sid);
+  if (inProgress) {
+    await inProgress.catch(() => {});
+    if (!internal?.shutdownFallback || !session.load()) {
+      return { action: "close", session: sid, status: "already_closed", note: `No active session "${sid}".` };
+    }
+  }
+  const run = performClose(sid, input, hooks, internal);
+  closingSessions.set(sid, run);
+  try {
+    return await run;
+  } finally {
+    closingSessions.delete(sid);
+  }
+}
+
 /**
  * MCP-exit fallback: close every still-open persistent session through the full close sequence
- * (verify with the hooks captured at `browser_do`, HAR stop, memory confirm, `run_end`, cleanup)
- * instead of silently dropping the browser. A session whose page closed itself is recorded as
- * `closed_by_page`; verify is not attempted beyond what `handleClose` already does on a dead page.
+ * (verify with hooks resolved from `resolveHooks`, HAR stop, memory confirm, `run_end`, cleanup)
+ * instead of silently dropping the browser. A session whose tabs all closed themselves (while
+ * still connected) is recorded as `closed_by_page` without attempting verify.
  */
-export async function closeOpenSessionsForShutdown(): Promise<void> {
+export async function closeOpenSessionsForShutdown(resolveHooks?: ShutdownCloseHooksResolver): Promise<void> {
   for (const sid of liveSessionIds()) {
-    const closedInfo = pageClosedFor(sid);
+    session.use(sid);
+    const state = session.load();
+    if (!state) {
+      await detachPersistentDriver(sid).catch(() => {});
+      forgetAllPagesClosed(sid);
+      continue;
+    }
+    let resolved: { hooks?: Hooks; after?: () => Promise<void> | void } | undefined;
     try {
-      const result = await handleClose(
-        {
-          action: "close",
-          session: sid,
-          status: closedInfo ? "closed_by_page" : "shutdown",
-          reason: closedInfo ? "Page closed itself" : "MCP exited without session close",
-        },
-        sessionHooksFor(sid) ?? {},
-      );
-      if (result.status === "already_closed") await detachPersistentDriver(sid).catch(() => {});
+      resolved = resolveHooks ? await resolveHooks(sid, state) : undefined;
+    } catch {
+      resolved = undefined;
+    }
+    let closedByFallback = false;
+    try {
+      const result = await handleClose({ action: "close", session: sid }, resolved?.hooks ?? {}, {
+        shutdownFallback: true,
+      });
+      if (result.status === "already_closed") {
+        await detachPersistentDriver(sid).catch(() => {});
+        forgetAllPagesClosed(sid);
+      } else {
+        closedByFallback = true;
+      }
     } catch {
       // The full close could not run (e.g. the browser is already gone): fall back to raw cleanup.
+      if (state.har && typeof state.har === "object") await stopHarRecorder(state.har).catch(() => {});
       await detachPersistentDriver(sid).catch(() => {});
       try {
         session.use(sid);
-        const state = session.load();
-        if (state) await session.stopChrome(state).catch(() => {});
-        session.clear();
+        const latest = session.load();
+        if (latest) {
+          await session.stopChrome(latest).catch(() => {});
+          session.clear();
+          closedByFallback = true;
+        }
       } catch {
         // Nothing left to clean through the state file.
       }
-      forgetSessionHooks(sid);
-      forgetPageClosed(sid);
+      forgetAllPagesClosed(sid);
+    } finally {
+      if (closedByFallback) {
+        session.use(sid);
+        await Promise.resolve(resolved?.after?.()).catch(() => {});
+      }
     }
   }
 }

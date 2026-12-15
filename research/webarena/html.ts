@@ -160,6 +160,10 @@ function eventText(x: Event): string | null {
   if (x.type === "not_visible") return `Jev: the needed element is not listed (${x.wanted})`;
   if (x.type === "repeat_refused") return `Repeated click not run: ${x.target}`;
   if (x.type === "run_end") return `Run ended: ${x.status} — ${x.reason}`;
+  if (x.type === "page_closed") {
+    const left = typeof x.remaining_tabs === "number" ? ` (remaining tabs: ${x.remaining_tabs})` : "";
+    return `Page closed itself: ${x.url ?? "(unknown)"}${left}`;
+  }
   if (x.type === "webarena_error_details") return `Reported error details (not part of the answer): ${x.error_details}`;
   return null;
 }

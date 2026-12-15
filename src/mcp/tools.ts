@@ -20,6 +20,7 @@ import {
   type SessionInput,
   type VerifyInput,
 } from "../service/index.ts";
+import type * as session from "../storage/session.ts";
 import { MCP_TOOLS } from "./schemas.ts";
 
 export { MCP_TOOLS };
@@ -44,8 +45,14 @@ interface McpToolCall {
   after?: () => Promise<void> | void;
 }
 
+interface McpToolCloseFallback {
+  hooks?: Hooks;
+  after?: () => Promise<void> | void;
+}
+
 export interface McpToolHooks {
   beforeTool?: (name: string, args: Record<string, unknown>) => Promise<McpToolCall> | McpToolCall;
+  onCloseFallback?: (sessionId: string, state: session.State) => Promise<McpToolCloseFallback> | McpToolCloseFallback;
   onShutdown?: () => Promise<void> | void;
 }
 

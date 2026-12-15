@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import * as agent from "../agent/index.ts";
-import { Browser, type ViewChoice } from "../browser/index.ts";
+import { Browser, type PageClosedInfo, type ViewChoice } from "../browser/index.ts";
 import { CliExit, deps, getContext, type Hooks } from "../commands/context.ts";
 import { stamp } from "../core/format.ts";
 import { isDir } from "../core/fs.ts";
@@ -24,34 +24,23 @@ import * as session from "../storage/session.ts";
 const liveDrivers = new Map<string, Driver>();
 let persistentMode = false;
 
-/** Verify hooks captured at `browser_do` time per session, replayed by the MCP-exit fallback close. */
-const sessionHooks = new Map<string, Hooks>();
-/** First page a session saw close itself (not our own close), per session, for the run_end evidence. */
-const pageClosedInfo = new Map<string, { url: string }>();
+/** First page whose self-close left zero open tabs in the session, for `run_end` evidence. */
+const allPagesClosedInfo = new Map<string, { url: string }>();
 
-export function rememberSessionHooks(id: string, hooks?: Hooks): void {
-  if (!hooks?.verify && !hooks?.task) return;
-  sessionHooks.set(id, hooks);
+export function markAllPagesClosed(id: string, url: string): void {
+  if (!allPagesClosedInfo.has(id)) allPagesClosedInfo.set(id, { url });
 }
 
-export function sessionHooksFor(id: string): Hooks | undefined {
-  return sessionHooks.get(id);
+export function allPagesClosedFor(id: string): { url: string } | undefined {
+  return allPagesClosedInfo.get(id);
 }
 
-export function forgetSessionHooks(id: string): void {
-  sessionHooks.delete(id);
+export function forgetAllPagesClosed(id: string): void {
+  allPagesClosedInfo.delete(id);
 }
 
-export function markPageClosed(id: string, url: string): void {
-  if (!pageClosedInfo.has(id)) pageClosedInfo.set(id, { url });
-}
-
-export function pageClosedFor(id: string): { url: string } | undefined {
-  return pageClosedInfo.get(id);
-}
-
-export function forgetPageClosed(id: string): void {
-  pageClosedInfo.delete(id);
+export function liveDriverFor(id: string): Driver | undefined {
+  return liveDrivers.get(id);
 }
 
 export function liveSessionIds(): string[] {
@@ -153,10 +142,16 @@ export async function attachDriver(
     return { driver: existing, release: async () => {} };
   }
   const engineId = state.engine ?? (state.cdp ? "cloudflare:chrome" : state.socket ? "lightpanda" : "chrome");
-  const onPageClosed = (closedUrl: string) => {
-    if (closedUrl === "about:blank") return;
-    markPageClosed(id, closedUrl);
-    if (typeof state.log === "string" && state.log) logOnce(state.log, "page_closed", { url: safeUrl(closedUrl) });
+  const onPageClosed = ({ url: closedUrl, remainingTabs }: PageClosedInfo) => {
+    if (closedUrl === "about:blank" && remainingTabs > 0) return;
+    if (remainingTabs === 0) markAllPagesClosed(id, closedUrl);
+    if (typeof state.log === "string" && state.log) {
+      try {
+        logOnce(state.log, "page_closed", { url: safeUrl(closedUrl), remaining_tabs: remainingTabs });
+      } catch {
+        // Never throw from Playwright's synchronous close event emitter.
+      }
+    }
   };
   const driver = await engineFor(engineId).attach(
     state,
@@ -190,6 +185,7 @@ export async function closeAllPersistentSessions(): Promise<void> {
   const entries = [...liveDrivers.keys()];
   for (const id of entries) {
     await detachPersistentDriver(id);
+    forgetAllPagesClosed(id);
     session.use(id);
     const state = session.load();
     if (state) {
@@ -197,6 +193,7 @@ export async function closeAllPersistentSessions(): Promise<void> {
       session.clear();
     }
   }
+  allPagesClosedInfo.clear();
 }
 
 export function recordFindings(state: session.State, browser: Driver, recorder: Recorder): Finding[] {

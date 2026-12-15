@@ -167,8 +167,7 @@ export type SessionAction =
 export interface SessionInput {
   action: SessionAction;
   session?: string;
-  /** `shutdown` / `closed_by_page` are internal statuses written by the MCP-exit fallback, never passed by hosts. */
-  status?: "done" | "blocked" | "budget" | "error" | "abandoned" | "shutdown" | "closed_by_page";
+  status?: "done" | "blocked" | "budget" | "error" | "abandoned";
   reason?: string;
   name?: string;
   url?: string;

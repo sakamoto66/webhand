@@ -828,8 +828,9 @@ describe("research/webarena CLI integration", () => {
     const abandoned = await wa("session", "close", "--status", "abandoned");
     expect(abandoned.code).toBe(0);
     expect(session.load()).toBeNull();
-    // The recorder flushed to this run's unique HAR file; the canonical network.har is materialized at eval time.
+    // Both the unique per-run HAR file and the materialized canonical network.har exist.
     expect(readdirSync(join(outDir, "44")).some((name) => /^network-[^/]+\.har$/.test(name))).toBe(true);
+    expect(existsSync(join(outDir, "44", "network.har"))).toBe(true);
     expect(existsSync(join(outDir, "44", "agent_response.json"))).toBe(false);
 
     // The report reads what the CLI logged.

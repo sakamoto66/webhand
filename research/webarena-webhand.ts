@@ -12,6 +12,7 @@ import type { McpToolHooks } from "../src/mcp/tools.ts";
 import * as session from "../src/storage/session.ts";
 import { spawnWatcher, startWatched } from "./session-reaper.ts";
 import { COMMANDS, prepareWebArenaSession } from "./webarena/commands.ts";
+import { materializeHar } from "./webarena/har.ts";
 import { WebArenaError } from "./webarena/sites.ts";
 
 /** The lines `do --task-id` adds, which would tell the host of the benchmark. */
@@ -25,17 +26,43 @@ const quietMcpIO: IO = {
   },
 };
 
+interface WebArenaHarMeta {
+  task_dir?: string;
+  trace_file_name?: string;
+  har_file_name?: string;
+}
+
+function materializeFromMeta(meta: unknown): void {
+  const wa = (meta as { webarena?: WebArenaHarMeta } | null | undefined)?.webarena;
+  if (wa?.task_dir && wa.trace_file_name && wa.har_file_name) {
+    materializeHar(wa.task_dir, wa.trace_file_name, wa.har_file_name);
+  }
+}
+
 /**
  * MCP tool hooks for WebArena batch runs: keeps the host's `goal` and `url` while attaching
- * HAR recording, `webhand.jsonl` logging, pre-authentication, and idle-browser watching.
+ * HAR recording, `webhand.jsonl` logging, pre-authentication, idle-browser watching, and canonical HAR materialization.
  */
 export function createWebArenaMcpHooks(taskIdRaw?: string, outDirRaw?: string): McpToolHooks {
   return {
     async beforeTool(name, args) {
-      if (name !== "browser_do") return { args };
       const sid = typeof args.session === "string" && args.session.trim() ? args.session.trim() : session.DEFAULT_ID;
+      if (name === "browser_session" && args.action === "close") {
+        session.use(sid);
+        const meta = session.load()?.meta;
+        return {
+          args,
+          after: () => {
+            session.use(sid);
+            if (!session.load()) materializeFromMeta(meta);
+          },
+        };
+      }
+      if (name !== "browser_do") return { args };
       session.use(sid);
-      if (session.load() || !taskIdRaw || !outDirRaw) {
+      const existing = session.load();
+      if (existing || !taskIdRaw || !outDirRaw) {
+        const meta = existing?.meta;
         return {
           args,
           hooks: {
@@ -43,6 +70,14 @@ export function createWebArenaMcpHooks(taskIdRaw?: string, outDirRaw?: string): 
               spawnWatcher(chromeState);
             },
           },
+          ...(args.close
+            ? {
+                after: () => {
+                  session.use(sid);
+                  if (!session.load()) materializeFromMeta(meta);
+                },
+              }
+            : {}),
         };
       }
       const prepared = prepareWebArenaSession(taskIdRaw, outDirRaw, {
@@ -53,6 +88,22 @@ export function createWebArenaMcpHooks(taskIdRaw?: string, outDirRaw?: string): 
       return {
         args: { ...args, har: prepared.harPath },
         hooks: prepared.hooks,
+        ...(args.close
+          ? {
+              after: () => {
+                session.use(sid);
+                if (!session.load()) materializeFromMeta(prepared.hooks.meta);
+              },
+            }
+          : {}),
+      };
+    },
+    onCloseFallback(sid, state) {
+      return {
+        after: () => {
+          session.use(sid);
+          if (!session.load()) materializeFromMeta(state.meta);
+        },
       };
     },
   };

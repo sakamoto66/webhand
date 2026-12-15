@@ -1,6 +1,6 @@
 /** Fast unit tests exercising validation, error, and edge-case branches across `src/service/*` and `src/commands/*`. */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Browser } from "../src/browser/index.ts";
@@ -12,19 +12,14 @@ import { JevPolicy } from "../src/policies/jev.ts";
 import { textBlocks } from "../src/scans/text-blocks.ts";
 import { executeAct } from "../src/service/act.ts";
 import { executeDo } from "../src/service/do.ts";
-import { enablePersistentMode, stopAllActiveRecordings } from "../src/service/index.ts";
+import { closeAllPersistentSessions, enablePersistentMode, stopAllActiveRecordings } from "../src/service/index.ts";
 import { executeInspect } from "../src/service/inspect.ts";
 import { executePlaybook } from "../src/service/playbook.ts";
 import { executeRead } from "../src/service/read.ts";
-import {
-  attachDriver,
-  compactElements,
-  markPageClosed,
-  rememberSessionHooks,
-  resolveEngine,
-} from "../src/service/runtime.ts";
+import { attachDriver, compactElements, markAllPagesClosed, resolveEngine } from "../src/service/runtime.ts";
 import { closeOpenSessionsForShutdown, executeSession } from "../src/service/session.ts";
 import { executeVerify } from "../src/service/verify.ts";
+import { SiteMemory } from "../src/storage/memory.ts";
 import { savePlaybook, saveSite } from "../src/storage/playbook.ts";
 import * as session from "../src/storage/session.ts";
 import { cli, cliExit, tmpPath } from "./helpers.ts";
@@ -83,6 +78,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   enablePersistentMode(false);
+  await closeAllPersistentSessions();
   await stopAllActiveRecordings();
   vi.restoreAllMocks();
 });
@@ -349,80 +345,216 @@ test("resolveEngine resolves auto, compactElements surfaces scroll areas, act sc
   expect(hiddenEnd?.evidence).toEqual({ placed: "no" });
 });
 
-test("MCP-exit fallback closes open sessions with captured verify hooks and records shutdown run_end", async () => {
-  const { readFileSync } = await import("node:fs");
-  const state = seedFakeSession("shutdown-fallback");
-  mockAttach({ observe: async () => state.page });
-  enablePersistentMode(true);
-  const { release } = await attachDriver(state, null, state.view);
-  await release();
-  rememberSessionHooks("shutdown-fallback", {
-    verify: async () => ({ success: true, evidence: { placed: "yes" } }) as never,
-  });
-
-  await closeOpenSessionsForShutdown();
-
-  session.use("shutdown-fallback");
-  expect(session.load()).toBe(null);
-  const lines = readFileSync(state.log, "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l));
-  const end = lines.find((l) => l.type === "run_end");
-  expect(end?.status).toBe("shutdown");
-  expect(end?.reason).toBe("MCP exited without session close");
-  expect(end?.verified).toBe(true);
-  expect(end?.evidence).toEqual({ placed: "yes" });
-
-  // A second shutdown has no live sessions left to close.
-  await closeOpenSessionsForShutdown();
-});
-
-test("a page that closed itself is recorded in run_end evidence; shutdown fallback records closed_by_page", async () => {
-  const { readFileSync } = await import("node:fs");
+test("MCP-exit fallback closes open sessions via resolver, checks SiteMemory confirmation rules, and deduplicates concurrent close", async () => {
   const readEnd = (log: string) =>
     readFileSync(log, "utf8")
       .trim()
       .split("\n")
-      .map((l) => JSON.parse(l))
-      .find((l) => l.type === "run_end");
+      .map((l) => JSON.parse(l));
 
-  // Host-initiated close keeps the host's status; the self-close fact rides in evidence.
-  const hostState = seedFakeSession("page-closed-host");
+  // 1. verified=true confirms SiteMemory on shutdown fallback.
+  const mem = new SiteMemory();
+  mem.record({ from: "https://demo.test/", to: "https://demo.test/done", kind: "click", label: "Save", changed: true });
+  const state = seedFakeSession("shutdown-fallback", {
+    history: [{ step: 1, attempt: 1, kind: "click", action: "Save", url: "https://demo.test/", page_changed: true }],
+  });
+  mockAttach({ observe: async () => state.page });
+  enablePersistentMode(true);
+  const { release } = await attachDriver(state, null, state.view);
+  await release();
+
+  let afterRuns = 0;
+  await closeOpenSessionsForShutdown(async (sid) => {
+    expect(sid).toBe("shutdown-fallback");
+    return {
+      hooks: { verify: async () => ({ success: true, evidence: { placed: "yes" } }) as never },
+      after: () => {
+        afterRuns++;
+      },
+    };
+  });
+
+  session.use("shutdown-fallback");
+  expect(session.load()).toBe(null);
+  const end = readEnd(state.log).find((l) => l.type === "run_end");
+  expect(end?.status).toBe("shutdown");
+  expect(end?.reason).toBe("MCP exited without session close");
+  expect(end?.verified).toBe(true);
+  expect(end?.evidence).toEqual({ placed: "yes" });
+  expect(afterRuns).toBe(1);
+  expect(new SiteMemory().hosts().find((h) => h.host === "demo.test")?.worked).toBe(1);
+
+  // 2. verified=false does NOT confirm SiteMemory on shutdown fallback.
+  const mem2 = new SiteMemory();
+  mem2.record({
+    from: "https://other.test/",
+    to: "https://other.test/done",
+    kind: "click",
+    label: "Go",
+    changed: true,
+  });
+  const failState = seedFakeSession("shutdown-unverified", {
+    history: [{ step: 1, attempt: 1, kind: "click", action: "Go", url: "https://other.test/", page_changed: true }],
+  });
+  mockAttach({ observe: async () => failState.page });
+  const { release: releaseFail } = await attachDriver(failState, null, failState.view);
+  await releaseFail();
+  await closeOpenSessionsForShutdown(async () => ({
+    hooks: { verify: async () => ({ success: false, evidence: { placed: "no" } }) as never },
+  }));
+  expect(new SiteMemory().hosts().find((h) => h.host === "other.test")?.worked).toBe(0);
+
+  // 3. Concurrent explicit close + shutdown fallback deduplicate to one run_end and one verify call.
+  const dupState = seedFakeSession("concurrent-close");
+  mockAttach({ observe: async () => dupState.page });
+  const { release: releaseDup } = await attachDriver(dupState, null, dupState.view);
+  await releaseDup();
+  let verifyCalls = 0;
+  let fallbackAfterCalls = 0;
+  let releaseVerify!: () => void;
+  const verifyGate = new Promise<void>((resolve) => {
+    releaseVerify = resolve;
+  });
+  const explicitPromise = executeSession(
+    { action: "close", session: "concurrent-close", status: "done" },
+    {
+      verify: async () => {
+        verifyCalls++;
+        await verifyGate;
+        return { success: true, evidence: "ok" } as never;
+      },
+    },
+  );
+  const shutdownPromise = closeOpenSessionsForShutdown(async () => ({
+    hooks: {
+      verify: async () => {
+        verifyCalls++;
+        return { success: true, evidence: "dup" } as never;
+      },
+    },
+    after: () => {
+      fallbackAfterCalls++;
+    },
+  }));
+  releaseVerify();
+  const [explicitResult] = await Promise.all([explicitPromise, shutdownPromise]);
+  expect(explicitResult.status).toBe("done");
+  expect(verifyCalls).toBe(1);
+  expect(fallbackAfterCalls).toBe(0);
+  expect(readEnd(dupState.log).filter((l) => l.type === "run_end")).toHaveLength(1);
+
+  // 4. External callers cannot inject internal shutdown / closed_by_page statuses.
+  seedFakeSession("reject-internal-status");
+  await expect(
+    executeSession({ action: "close", session: "reject-internal-status", status: "closed_by_page" as never }),
+  ).rejects.toThrow("Invalid close status");
+  await expect(
+    executeSession({ action: "close", session: "reject-internal-status", status: "shutdown" as never }),
+  ).rejects.toThrow("Invalid close status");
+});
+
+test("a session whose tabs all closed is recorded with snake_case evidence and skips verify on both host close and shutdown; executeDo persists progress on StalePage; closeAllPersistentSessions clears registry", async () => {
+  const readEnds = (log: string) =>
+    readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l))
+      .filter((l) => l.type === "run_end");
+
+  // Host-initiated close keeps the host's status, skips verify, and writes snake_case self-close evidence.
+  const hostState = seedFakeSession("page-closed-host", {
+    history: [{ step: 1, attempt: 1, kind: "click", action: "Close", url: "https://demo.test/", page_changed: true }],
+  });
   mockAttach({ observe: async () => hostState.page });
-  markPageClosed("page-closed-host", "https://demo.test/popup");
+  markAllPagesClosed("page-closed-host", "https://demo.test/popup?token=secret");
+  let hostVerifyCalls = 0;
   const closed = await executeSession(
     { action: "close", session: "page-closed-host", status: "done", reason: "ok" },
-    { verify: async () => ({ success: true, evidence: { placed: "yes" } }) as never },
+    {
+      verify: async () => {
+        hostVerifyCalls++;
+        return { success: true, evidence: { placed: "yes" } } as never;
+      },
+    },
   );
   expect(closed.status).toBe("done");
-  const hostEnd = readEnd(hostState.log);
+  expect(hostVerifyCalls).toBe(0);
+  const hostEnd = readEnds(hostState.log)[0];
   expect(hostEnd?.status).toBe("done");
+  expect(hostEnd?.verified).toBe(null);
   expect(hostEnd?.evidence).toEqual({
-    verify: { placed: "yes" },
     page_closed: true,
-    pageClosedUrl: "https://demo.test/popup",
-    snapshotUrl: "https://demo.test/",
-    snapshotTitle: "Demo",
+    page_closed_url: "https://demo.test/popup?token=%3Credacted%3E",
+    snapshot_url: "https://demo.test/",
+    snapshot_title: "Demo",
+    snapshot_step: 1,
   });
 
-  // Shutdown fallback after a self-close records closed_by_page instead of shutdown.
-  const shutState = seedFakeSession("page-closed-shutdown");
-  mockAttach({ observe: async () => shutState.page });
-  enablePersistentMode(true);
-  const { release } = await attachDriver(shutState, null, shutState.view);
-  await release();
-  // Even with verify hooks captured, a self-closed page is recorded without attempting verify.
-  rememberSessionHooks("page-closed-shutdown", {
-    verify: async () => ({ success: true, evidence: { placed: "yes" } }) as never,
+  // executeDo throwing StalePage("Every tab is closed") after an action still saves state before rethrowing,
+  // so subsequent closeOpenSessionsForShutdown records accurate actions & snapshot_step.
+  const doState = seedFakeSession("do-self-closed");
+  let stepCount = 0;
+  mockAttach({
+    fresh: async () => true,
+    act: async () => {
+      stepCount++;
+    },
+    observe: async () => {
+      if (stepCount > 0) {
+        markAllPagesClosed("do-self-closed", "https://demo.test/");
+        throw new StalePage("Every tab is closed");
+      }
+      return doState.page;
+    },
   });
-  markPageClosed("page-closed-shutdown", "https://demo.test/popup");
-  await closeOpenSessionsForShutdown();
-  const shutEnd = readEnd(shutState.log);
+  deps.policy = () =>
+    ({
+      name: "stub",
+      calls: [],
+      config: () => ({ chooser: "stub" }),
+      choose: async () => new Decision("CLICK", doState.page.actions[0]),
+    }) as never;
+  enablePersistentMode(true);
+  await expect(executeDo({ session: "do-self-closed", goal: "Click Save" })).rejects.toThrow("Every tab is closed");
+  let shutVerifyCalls = 0;
+  await closeOpenSessionsForShutdown(async () => ({
+    hooks: {
+      verify: async () => {
+        shutVerifyCalls++;
+        return { success: true, evidence: { placed: "yes" } } as never;
+      },
+    },
+  }));
+  expect(shutVerifyCalls).toBe(0);
+  const shutEnd = readEnds(doState.log)[0];
   expect(shutEnd?.status).toBe("closed_by_page");
   expect(shutEnd?.reason).toBe("Page closed itself");
   expect(shutEnd?.verified).toBe(null);
-  expect(shutEnd?.evidence?.page_closed).toBe(true);
+  expect(shutEnd?.actions).toBe(1);
+  expect(shutEnd?.evidence).toEqual({
+    page_closed: true,
+    page_closed_url: "https://demo.test/",
+    snapshot_url: "https://demo.test/",
+    snapshot_title: "Demo",
+    snapshot_step: 1,
+  });
+
+  // closeAllPersistentSessions clears allPagesClosedInfo so a later session with the same id starts clean.
+  const leaked = seedFakeSession("reuse-id");
+  mockAttach({ observe: async () => leaked.page });
+  const { release } = await attachDriver(leaked, null, leaked.view);
+  await release();
+  markAllPagesClosed("reuse-id", "https://demo.test/old");
+  await closeAllPersistentSessions();
+
+  const reused = seedFakeSession("reuse-id");
+  mockAttach({ observe: async () => reused.page });
+  const closedReused = await executeSession(
+    { action: "close", session: "reuse-id", status: "done" },
+    { verify: async () => ({ success: true, evidence: { fresh: true } }) as never },
+  );
+  expect(closedReused.verified).toBe(true);
+  expect(readEnds(reused.log)[0]?.evidence).toEqual({ fresh: true });
 });
 
 test("executePlaybook handles site CRUD, from_log, migrate, and recording lifecycle (record_start/stop & record)", async () => {

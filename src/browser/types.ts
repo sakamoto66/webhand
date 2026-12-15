@@ -11,14 +11,21 @@ export interface PageCheck {
   text_chars: number; // Visible text length; near 0 is a blank or still-loading page.
 }
 
+/** Info passed to `onPageClosed` when a non-browser-initiated page close occurs. */
+export interface PageClosedInfo {
+  url: string;
+  /** Number of open tabs remaining in the context after this page closed. */
+  remainingTabs: number;
+}
+
 export interface OpenOptions {
   headless?: boolean;
   /** Attach to the session Chrome on this port instead of launching a throwaway one. */
   port?: number | null;
   /** With port: close tabs that never loaded when they time the connection out, say how many, and connect once more. */
   onStuckTabsClosed?: (count: number) => void;
-  /** Called with a page's URL when a page closes itself (not via this Browser's own close). */
-  onPageClosed?: (url: string) => void;
+  /** Called when a page closes itself (not via `Browser.close` or `Browser.closeTab`). */
+  onPageClosed?: (info: PageClosedInfo) => void;
   /** Attach to a Chrome on another host (Browser Run) by its CDP URL, with the headers it asks for. Instead of port. */
   endpoint?: { url: string; headers: Record<string, string>; timeout?: number } | null;
   /** Claude's choice of regions to focus on or skip when observing. */

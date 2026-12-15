@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { answerOf } from "../research/webarena/answer.ts";
@@ -9,8 +9,10 @@ import {
   resetSiteContainer,
   stripTaskSuppliedStartOptions,
 } from "../research/webarena/commands.ts";
+import { loadConfig } from "../research/webarena/config.ts";
 import { materializeHar, newestHarFile, uniqueHarPath } from "../research/webarena/har.ts";
 import { writeHtmlReport } from "../research/webarena/html.ts";
+import { summarizeRunDir } from "../research/webarena/report.ts";
 import { WebArenaError } from "../research/webarena/sites.ts";
 import { UsageError } from "../src/args.ts";
 import { tmpPath } from "./helpers.ts";
@@ -433,16 +435,56 @@ describe("per-run HAR files", () => {
     expect(first).toMatch(/\/network-[^/]+\.har$/);
   });
 
-  test("materializeHar copies the newest per-run file onto the canonical trace name", () => {
+  test("materializeHar copies the newest per-run file by start timestamp onto the canonical trace name with mode 0600", () => {
     const dir = tmpPath();
-    writeFileSync(join(dir, "network-20260101-000000-aaaaaa.har"), "old");
-    writeFileSync(join(dir, "network-20260101-000001-bbbbbb.har"), "new");
-    expect(newestHarFile(dir, "network.har")).toBe(join(dir, "network-20260101-000001-bbbbbb.har"));
+    const olderStart = join(dir, "network-20260101-000000-aaaaaa.har");
+    const newerStart = join(dir, "network-20260101-000001-bbbbbb.har");
+    writeFileSync(olderStart, "old");
+    writeFileSync(newerStart, "new");
+    // Simulate an older run flushed later (e.g. by session-reaper 30 min later): newer start timestamp still wins.
+    utimesSync(newerStart, new Date("2026-01-01T00:00:02Z"), new Date("2026-01-01T00:00:02Z"));
+    utimesSync(olderStart, new Date("2026-01-01T00:30:00Z"), new Date("2026-01-01T00:30:00Z"));
+    expect(newestHarFile(dir, "network.har")).toBe(newerStart);
     expect(materializeHar(dir, "network.har")).toBe(join(dir, "network.har"));
     expect(readFileSync(join(dir, "network.har"), "utf8")).toBe("new");
-    // A pinned per-run file wins over the newest-by-mtime choice.
+    expect(statSync(join(dir, "network.har")).mode & 0o777).toBe(0o600);
+    // Even if canonical network.har exists with a newer mtime, the per-run file wins.
+    utimesSync(join(dir, "network.har"), new Date("2026-01-01T01:00:00Z"), new Date("2026-01-01T01:00:00Z"));
+    expect(newestHarFile(dir, "network.har")).toBe(newerStart);
+    // A pinned per-run file wins over the newest choice.
     expect(materializeHar(dir, "network.har", "network-20260101-000000-aaaaaa.har")).toBe(join(dir, "network.har"));
     expect(readFileSync(join(dir, "network.har"), "utf8")).toBe("old");
     expect(materializeHar(tmpPath(), "network.har")).toBe(null);
+
+    // Legacy folder with only canonical network.har still falls back to it.
+    const legacyDir = tmpPath();
+    mkdirSync(legacyDir, { recursive: true });
+    writeFileSync(join(legacyDir, "network.har"), "legacy");
+    expect(newestHarFile(legacyDir, "network.har")).toBe(join(legacyDir, "network.har"));
+  });
+
+  test("summarizeRunDir and writeHtmlReport resolve per-run HAR paths and render page_closed events", () => {
+    const outDir = tmpPath();
+    const taskDir = join(outDir, "12");
+    mkdirSync(taskDir, { recursive: true });
+    const perRunHar = join(taskDir, "network-20261215T110000-123-abcdef.har");
+    writeFileSync(perRunHar, "{}");
+    writeFileSync(
+      join(taskDir, "webhand.jsonl"),
+      [
+        JSON.stringify({ type: "run_start", goal: "Close test" }),
+        JSON.stringify({ type: "page_closed", url: "https://shop.test/done", remaining_tabs: 0 }),
+        JSON.stringify({ type: "run_end", status: "closed_by_page", reason: "Page closed itself", attempts: 1 }),
+      ].join("\n"),
+    );
+    const { config } = loadConfig(null);
+    const summary = summarizeRunDir(outDir, config);
+    expect(summary.tasks[0]?.har_path).toBe(perRunHar);
+    expect(summary.tasks[0]?.status).toBe("closed_by_page");
+
+    writeHtmlReport(outDir, config);
+    const taskHtml = readFileSync(join(taskDir, "12.html"), "utf8");
+    expect(taskHtml).toContain("network-20261215T110000-123-abcdef.har");
+    expect(taskHtml).toContain("Page closed itself: https://shop.test/done (remaining tabs: 0)");
   });
 });

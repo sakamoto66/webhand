@@ -147,6 +147,23 @@ function sessionIdArg(args: Record<string, unknown>): string {
  * without altering the host's `goal` or `url`.
  */
 export function createResearchMcpHooks(taskName: string | null): McpToolHooks {
+  const closeHooksFor = (sid: string, state: session.State | null) => {
+    const activeTask = state?.task ?? null;
+    const researchWeb = state?.meta?.research_web as ResearchWebMeta | undefined;
+    return {
+      hooks: activeTask
+        ? {
+            hideVerified: true,
+            verify: async (browser: Browser) => (await loadTask(activeTask)).verify(await withContext(browser)),
+          }
+        : {},
+      after: async () => {
+        session.use(sid);
+        if (researchWeb && !session.load()) await releaseResearchWeb(process.cwd(), researchWeb.pid);
+      },
+    };
+  };
+
   return {
     async beforeTool(name, args) {
       if (name === "browser_do") {
@@ -168,24 +185,15 @@ export function createResearchMcpHooks(taskName: string | null): McpToolHooks {
         return { args, hooks };
       }
       if (name === "browser_session" && args.action === "close") {
-        session.use(sessionIdArg(args));
-        const state = session.load();
-        const activeTask = state?.task ?? null;
-        const researchWeb = state?.meta?.research_web as ResearchWebMeta | undefined;
-        return {
-          args,
-          hooks: activeTask
-            ? {
-                hideVerified: true,
-                verify: async (browser) => (await loadTask(activeTask)).verify(await withContext(browser)),
-              }
-            : {},
-          after: async () => {
-            if (researchWeb && !session.load()) await releaseResearchWeb(process.cwd(), researchWeb.pid);
-          },
-        };
+        const sid = sessionIdArg(args);
+        session.use(sid);
+        const { hooks, after } = closeHooksFor(sid, session.load());
+        return { args, hooks, after };
       }
       return { args };
+    },
+    onCloseFallback(sid, state) {
+      return closeHooksFor(sid, state);
     },
   };
 }
