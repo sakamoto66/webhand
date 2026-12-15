@@ -11,6 +11,7 @@ import { ACPX_VERSION, childEnv, makeRunDir } from "./acpx.ts";
 import { runAcpx } from "./acpx-run.ts";
 import { codexHookHash } from "./agents/codex/index.ts";
 import { opencodeParentModel } from "./agents/opencode/index.ts";
+import { piDefaultModel } from "./agents/pi/index.ts";
 import { detectCallerAgent } from "./detect.ts";
 import { registryFile } from "./registry.ts";
 import type { Deps } from "./types.ts";
@@ -66,6 +67,7 @@ export const defaults: Deps = {
   now: Date.now,
   defaultAgent: () => detectCallerAgent(),
   parentModel: () => opencodeParentModel(),
+  piDefaultModel: () => piDefaultModel(),
   webarenaIds: () => {
     const { config } = loadConfig(null);
     return listTasksPublic(resolveDatasetPath(config, null), config).tasks.map((task) => task.task_id);
