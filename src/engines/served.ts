@@ -38,6 +38,7 @@ export function servedEngine(spec: {
     serve: spec.serve,
     async start(options: StartOptions): Promise<State> {
       rejectWindowAndProfile(spec.label, options);
+      if (options.signal?.aborted) throw new SessionError(`${spec.label} startup aborted`);
       const executable = binary(spec.id, spec.binaryVariable);
       if (!executable) throw new SessionError(`${spec.id} was not found on PATH`);
       const viewport = options.viewport ?? DEFAULT_VIEWPORT;
@@ -48,6 +49,7 @@ export function servedEngine(spec: {
         target: [executable, String(port)],
         viewport,
         startupMs: options.startupMs,
+        signal: options.signal,
       });
     },
     stop: stopLocal,

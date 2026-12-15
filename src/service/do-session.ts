@@ -15,7 +15,17 @@ import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.t
 import { fillParams, type Playbook, resolvePlaybookUrl, type SiteProfile } from "../storage/playbook.ts";
 import { autoPrune } from "../storage/runs.ts";
 import * as session from "../storage/session.ts";
-import { attachDriver, createPolicy, defaultLog, harPathForLog, resolveEngine, validateUploadPath } from "./runtime.ts";
+import {
+  attachDriver,
+  createPolicy,
+  defaultLog,
+  detachPersistentDriver,
+  forgetAllPagesClosed,
+  harPathForLog,
+  registerPendingOpening,
+  resolveEngine,
+  validateUploadPath,
+} from "./runtime.ts";
 import type { DoInput, SessionMode } from "./types.ts";
 
 const DEFAULT_MAX_ATTEMPTS = 3;
@@ -111,6 +121,7 @@ function assertEngineCapabilities(input: DoInput, engine: string, effectiveAllow
 }
 
 export async function openNewSession(
+  sid: string,
   input: DoInput,
   hooks: Hooks,
   matchedPb: Playbook | null,
@@ -118,6 +129,7 @@ export async function openNewSession(
   domainFacts: string[],
   allowedDomains: string[],
   playbookViewport?: string,
+  signal?: AbortSignal,
 ): Promise<session.State> {
   if (input.auth && input.profile) throw new CliExit("Cannot use both `auth` and `profile` on the same session.");
   if (input.mode === "explore" && input.profile) {
@@ -149,90 +161,135 @@ export async function openNewSession(
 
   const rawViewport = playbookViewport ?? matchedPb?.viewport ?? matchedSite?.viewport;
   const viewport = rawViewport ? parseViewport(rawViewport, "playbook.viewport") : resolveViewport();
-  const chromeState = await deps.startChrome({
-    headed: Boolean(input.headed),
-    profile: input.profile ?? null,
-    engine,
-    viewport,
+  forgetAllPagesClosed(sid);
+
+  let chromeState: session.State | null = null;
+  let chromeStopPromise: Promise<void> | null = null;
+  const stopChromeOnce = () => {
+    if (!chromeState) return Promise.resolve();
+    const target = chromeState;
+    chromeStopPromise ??= session.stopChrome(target).catch(() => {});
+    return chromeStopPromise;
+  };
+  let harState: session.State["har"] = null;
+  let harStopPromise: Promise<void> | null = null;
+  const stopHarOnce = () => {
+    if (!harState) return Promise.resolve();
+    const target = harState;
+    harStopPromise ??= stopHarRecorder(target).then(
+      () => undefined,
+      () => undefined,
+    );
+    return harStopPromise;
+  };
+  let release: (() => Promise<void>) | undefined;
+
+  const pending = registerPendingOpening(sid, signal, async () => {
+    await stopHarOnce();
+    await detachPersistentDriver(sid).catch(() => {});
+    await stopChromeOnce();
   });
-  if (hooks.beforeStart) await hooks.beforeStart(chromeState);
-
-  const log = hooks.log ?? defaultLog(hooks.task ?? matchedPb?.id.replace(/\//g, "-") ?? matchedSite?.site ?? "do");
-  autoPrune();
-  const screenshots = input.screenshots ?? process.env.WEBHAND_SCREENSHOTS === "1";
-
-  let harState = null;
-  if (requestedHar) {
-    if (typeof chromeState.port !== "number") {
-      throw new CliExit("`har` recording requires a local Chrome engine with a debugging port.");
-    }
-    const harPath = typeof requestedHar === "string" ? resolve(requestedHar) : resolve(harPathForLog(log));
-    mkdirSync(dirname(harPath), { recursive: true, mode: 0o700 });
-    harState = await startHarRecorder(chromeState.port, harPath);
-  }
-  const files = valuesFromRecord(input.files).map((f) => ({ label: f.label, value: validateUploadPath(f.value) }));
-  const serviceDesc = matchedSite?.description || matchedPb?.title || matchedSite?.site || "";
-
-  const plan: Plan = {
-    goal,
-    steps,
-    values,
-    ...(files.length ? { files } : {}),
-    notes: [],
-    attempt: 1,
-    ...(facts.length ? { service: { description: serviceDesc, facts } } : {}),
-    ...(input.list_mode?.kind === "compare" ? { compare: input.list_mode.criterion } : {}),
-    ...(input.list_mode?.kind === "collect" ? { collect: input.list_mode.criterion } : {}),
-    ...(input.list_mode?.more ? { more: input.list_mode.more } : {}),
-    ...(input.expect?.length ? { expects: input.expect } : {}),
-    ...(input.recover ? { recover: true } : {}),
+  const throwIfAborted = () => {
+    if (!pending.signal.aborted) return;
+    throw pending.signal.reason instanceof Error
+      ? pending.signal.reason
+      : new CliExit("Session startup aborted by MCP shutdown");
   };
 
-  const viewInput: DoInput = matchedPb
-    ? {
-        ...input,
-        focus: input.focus?.length ? input.focus : matchedPb.focus,
-        skip: input.skip?.length ? input.skip : matchedPb.skip,
-      }
-    : input;
-
-  const state: session.State = {
-    ...chromeState,
-    engine,
-    log,
-    task: hooks.task ?? null,
-    meta: hooks.meta ?? null,
-    har: harState,
-    screenshots,
-    start_url: startUrl,
-    playbook: matchedPb?.id ?? null,
-    site: matchedSite?.site ?? null,
-    plan,
-    view: buildView(viewInput),
-    history: [],
-    decisions: 0,
-    ran: false,
-    max_attempts: DEFAULT_MAX_ATTEMPTS,
-    max_actions: input.max_actions ?? agent.Budget.MAX_ACTIONS,
-    max_decisions: agent.Budget.MAX_DECISIONS,
-    download_dir: input.download_dir ? resolve(input.download_dir) : null,
-    allowed_domains: effectiveAllowed.length ? effectiveAllowed : null,
-    read_only: mode === "read_only" ? { allow: input.allow_controls ?? [] } : null,
-    explore:
-      mode === "explore"
-        ? {
-            allow: input.allow_domains ?? [],
-            max_total: input.max_total_actions ?? DEFAULT_EXPLORE_MAX_TOTAL,
-            findings: [],
-          }
-        : null,
-    page: null,
-  };
-
-  const { driver, release } = await attachDriver(state, input.auth ? null : startUrl, state.view);
   try {
-    if (input.auth) await driver.restore(authStore.load(input.auth).state, startUrl);
-    state.page = await driver.observe();
+    throwIfAborted();
+    chromeState = await deps.startChrome({
+      headed: Boolean(input.headed),
+      profile: input.profile ?? null,
+      engine,
+      viewport,
+      signal: pending.signal,
+    });
+    throwIfAborted();
+    if (hooks.beforeStart) await hooks.beforeStart(chromeState, sid);
+    throwIfAborted();
+
+    const log = hooks.log ?? defaultLog(hooks.task ?? matchedPb?.id.replace(/\//g, "-") ?? matchedSite?.site ?? "do");
+    autoPrune();
+    const screenshots = input.screenshots ?? process.env.WEBHAND_SCREENSHOTS === "1";
+
+    if (requestedHar) {
+      if (typeof chromeState.port !== "number") {
+        throw new CliExit("`har` recording requires a local Chrome engine with a debugging port.");
+      }
+      const harPath = typeof requestedHar === "string" ? resolve(requestedHar) : resolve(harPathForLog(log));
+      mkdirSync(dirname(harPath), { recursive: true, mode: 0o700 });
+      harState = await startHarRecorder(chromeState.port, harPath);
+      throwIfAborted();
+    }
+    const files = valuesFromRecord(input.files).map((f) => ({ label: f.label, value: validateUploadPath(f.value) }));
+    const serviceDesc = matchedSite?.description || matchedPb?.title || matchedSite?.site || "";
+
+    const plan: Plan = {
+      goal,
+      steps,
+      values,
+      ...(files.length ? { files } : {}),
+      notes: [],
+      attempt: 1,
+      ...(facts.length ? { service: { description: serviceDesc, facts } } : {}),
+      ...(input.list_mode?.kind === "compare" ? { compare: input.list_mode.criterion } : {}),
+      ...(input.list_mode?.kind === "collect" ? { collect: input.list_mode.criterion } : {}),
+      ...(input.list_mode?.more ? { more: input.list_mode.more } : {}),
+      ...(input.expect?.length ? { expects: input.expect } : {}),
+      ...(input.recover ? { recover: true } : {}),
+    };
+
+    const viewInput: DoInput = matchedPb
+      ? {
+          ...input,
+          focus: input.focus?.length ? input.focus : matchedPb.focus,
+          skip: input.skip?.length ? input.skip : matchedPb.skip,
+        }
+      : input;
+
+    const state: session.State = {
+      ...chromeState,
+      engine,
+      log,
+      task: hooks.task ?? null,
+      meta: hooks.meta ?? null,
+      har: harState,
+      screenshots,
+      start_url: startUrl,
+      playbook: matchedPb?.id ?? null,
+      site: matchedSite?.site ?? null,
+      plan,
+      view: buildView(viewInput),
+      history: [],
+      decisions: 0,
+      ran: false,
+      max_attempts: DEFAULT_MAX_ATTEMPTS,
+      max_actions: input.max_actions ?? agent.Budget.MAX_ACTIONS,
+      max_decisions: agent.Budget.MAX_DECISIONS,
+      download_dir: input.download_dir ? resolve(input.download_dir) : null,
+      allowed_domains: effectiveAllowed.length ? effectiveAllowed : null,
+      read_only: mode === "read_only" ? { allow: input.allow_controls ?? [] } : null,
+      explore:
+        mode === "explore"
+          ? {
+              allow: input.allow_domains ?? [],
+              max_total: input.max_total_actions ?? DEFAULT_EXPLORE_MAX_TOTAL,
+              findings: [],
+            }
+          : null,
+      page: null,
+    };
+
+    const attached = await attachDriver(state, input.auth ? null : startUrl, state.view, sid);
+    release = attached.release;
+    throwIfAborted();
+    if (input.auth) {
+      await attached.driver.restore(authStore.load(input.auth).state, startUrl);
+      throwIfAborted();
+    }
+    state.page = await attached.driver.observe();
+    throwIfAborted();
     const recorder = new Recorder(state.log);
     try {
       recorder.event("run_start", {
@@ -243,22 +300,32 @@ export async function openNewSession(
         mode,
       });
       recorder.event("page", pageEvent(state.page, 1));
-      await agent.checkPage(driver, recorder, "start", 1, state.page.url);
+      await agent.checkPage(attached.driver, recorder, "start", 1, state.page.url);
+      throwIfAborted();
       if (state.screenshots) {
-        await agent.captureScreenshot(driver, recorder, 0, 1, "start", state.page.url, 0, true);
+        await agent.captureScreenshot(attached.driver, recorder, 0, 1, "start", state.page.url, 0, true);
+        throwIfAborted();
       }
     } finally {
       recorder.close();
     }
+    const releaseDriver = release;
+    release = undefined;
+    await releaseDriver();
+    throwIfAborted();
+    pending.commit();
+    session.save(state, sid);
+    return state;
   } catch (error) {
-    await release();
-    if (harState) await stopHarRecorder(harState).catch(() => {});
-    await session.stopChrome(state).catch(() => {});
+    await release?.().catch(() => {});
+    await detachPersistentDriver(sid).catch(() => {});
+    forgetAllPagesClosed(sid);
+    await stopHarOnce();
+    await stopChromeOnce();
     throw error;
+  } finally {
+    pending.finish();
   }
-  await release();
-  session.save(state);
-  return state;
 }
 
 export function applySessionUpdates(state: session.State, input: DoInput): void {

@@ -1,9 +1,11 @@
 /** Which processes research/session-reaper.ts may stop, with stand-in processes: no Chrome. */
 
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
-import { reapSession } from "../research/session-reaper.ts";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { reapSession, spawnWatcher } from "../research/session-reaper.ts";
+import { fileFor, use as useSession } from "../src/storage/session-paths.ts";
 import { idleProcess, processAlive, processGone, tmpPath } from "./helpers.ts";
 
 const pids: number[] = [];
@@ -40,6 +42,39 @@ describe("research session reaper", () => {
     expect(existsSync(folder)).toBe(false);
   });
 
+  test("asks the HAR recorder to flush with SIGTERM before stopping the browser", async () => {
+    const profile = tmpPath();
+    const dir = tmpPath();
+    const marker = join(dir, "flushed.txt");
+    const ready = join(dir, "ready.txt");
+    const script = join(dir, "recorder.mjs");
+    writeFileSync(
+      script,
+      `import { writeFileSync } from "node:fs";\nprocess.on("SIGTERM", () => { writeFileSync(process.argv[3], "flushed"); process.exit(0); });\nwriteFileSync(process.argv[4], "ready");\nsetInterval(() => {}, 1000);\n`,
+    );
+    const socket = join(dir, "sock", "har.sock");
+    const recorder = spawn(process.execPath, [script, socket, marker, ready], { detached: true, stdio: "ignore" });
+    pids.push(recorder.pid as number);
+    await new Promise((done) => recorder.once("spawn", done));
+    recorder.unref();
+    await vi.waitFor(
+      () => {
+        if (!existsSync(ready)) throw new Error("recorder not ready");
+      },
+      { timeout: 10_000 },
+    );
+    const browser = await standIn(`--user-data-dir=${profile}`);
+
+    await reapSession({
+      pid: browser,
+      profile,
+      har: { pid: recorder.pid as number, socket, dir, path: join(dir, "network.har") },
+    });
+
+    await processGone(recorder.pid as number);
+    expect(existsSync(marker)).toBe(true);
+  });
+
   test("leaves a process that has the HAR recorder's pid but not its socket, and a saved profile's folder", async () => {
     const profile = tmpPath();
     const unrelated = await standIn("something-else");
@@ -55,5 +90,51 @@ describe("research session reaper", () => {
     expect(processAlive(unrelated)).toBe(true);
     expect(existsSync(dir)).toBe(true);
     expect(existsSync(profile)).toBe(true);
+  });
+
+  test("falls back to SIGKILL when a HAR recorder ignores SIGTERM", async () => {
+    const profile = tmpPath();
+    const dir = tmpPath();
+    const ready = join(dir, "ready.txt");
+    const script = join(dir, "stubborn-recorder.mjs");
+    writeFileSync(
+      script,
+      `import { writeFileSync } from "node:fs";\nprocess.on("SIGTERM", () => {});\nwriteFileSync(process.argv[3], "ready");\nsetInterval(() => {}, 1000);\n`,
+    );
+    const socket = join(dir, "sock", "har.sock");
+    const recorder = spawn(process.execPath, [script, socket, ready], { detached: true, stdio: "ignore" });
+    pids.push(recorder.pid as number);
+    await new Promise((done) => recorder.once("spawn", done));
+    recorder.unref();
+    await vi.waitFor(() => expect(existsSync(ready)).toBe(true), { timeout: 10_000 });
+    const browser = await standIn(`--user-data-dir=${profile}`);
+
+    await reapSession(
+      {
+        pid: browser,
+        profile,
+        har: { pid: recorder.pid as number, socket, dir, path: join(dir, "network.har") },
+      },
+      { flushGraceMs: 100 },
+    );
+
+    await processGone(recorder.pid as number);
+    await processGone(browser);
+  });
+
+  test("spawnWatcher watches explicit sid session file even when global session.use() differs", async () => {
+    const profile = tmpPath();
+    const browser = await standIn(`--user-data-dir=${profile}`);
+    useSession("target-sid");
+    const launched = { pid: browser, profile };
+    // Write session-target-sid.json and switch global currentId before spawnWatcher runs.
+    const targetFile = fileFor("target-sid", "session", ".json");
+    mkdirSync(dirname(targetFile), { recursive: true });
+    writeFileSync(targetFile, JSON.stringify(launched));
+    useSession("other-sid");
+    vi.stubEnv("WEBHAND_RESEARCH_SESSION_IDLE_MS", "200");
+    spawnWatcher(launched, "target-sid");
+    await processGone(browser);
+    expect(readFileSync(targetFile, "utf8")).toBeTruthy();
   });
 });

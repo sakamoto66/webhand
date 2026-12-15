@@ -37,7 +37,7 @@ import { asset, READ_STATE, readState, type ViewChoice } from "./snapshot.ts";
 import { readStorageState, restoreStorageState } from "./storage.ts";
 import { TabManager } from "./tabs.ts";
 import { type ConsoleEntry, type NetworkEntry, TelemetryTracker } from "./telemetry.ts";
-import type { OpenOptions, PageCheck } from "./types.ts";
+import type { OpenOptions, PageCheck, PageClosedInfo } from "./types.ts";
 import { DEFAULT_VIEWPORT, resolveViewport, type Viewport } from "./viewport.ts";
 
 export {
@@ -47,6 +47,7 @@ export {
   type NetworkEntry,
   type OpenOptions,
   type PageCheck,
+  type PageClosedInfo,
   type PointInfo,
   READ_STATE,
   resolveViewport,
@@ -60,10 +61,18 @@ export class Browser {
   private keepsTab = true;
   private tracksWindows = false;
   private compat = false;
+  private onPageClosed: ((info: PageClosedInfo) => void) | null = null;
+  private closing = false;
+  private browserDisconnected = false;
+  private readonly watchedPages = new WeakSet<object>();
+  private readonly intentionallyClosingPages = new WeakSet<PlaywrightPage>();
+  private readonly pendingPageCloses = new Set<Promise<void>>();
+  private readonly pendingPageCloseTimers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly pendingPageCloseResolvers = new Set<() => void>();
   private guarded: string[] | null = null;
   private readonly downloads: DownloadTracker;
   private readonly explorer = new ExploreWatcher();
-  private readonly tabs = new TabManager();
+  private readonly tabs: TabManager;
   private readonly sending = new SentTracker();
   private readonly pending = new PendingTracker();
   private readonly frameRegistry = new FrameRegistry();
@@ -73,16 +82,18 @@ export class Browser {
   page!: PlaywrightPage;
   cdp!: CDPSession;
 
-  private constructor(attached: boolean, view: ViewChoice | null, downloadDir: string | null) {
+  private constructor(attached: boolean, view: ViewChoice | null, downloadDir: string | null, sessionId?: string) {
     this.attached = attached;
     this.view = view;
     this.downloads = new DownloadTracker(downloadDir);
+    this.tabs = new TabManager(sessionId);
   }
 
   /** Launch a throwaway Chrome for url, or attach to the session Chrome on port. */
   static async open(url: string | null = null, options: OpenOptions = {}): Promise<Browser> {
     const attached = (options.port ?? null) !== null || (options.endpoint ?? null) !== null;
-    const instance = new Browser(attached, options.view ?? null, options.downloadDir ?? null);
+    const instance = new Browser(attached, options.view ?? null, options.downloadDir ?? null, options.sessionId);
+    instance.onPageClosed = options.onPageClosed ?? null;
     instance.keepsTab = options.rememberTab ?? true;
     instance.tracksWindows = options.trackWindows ?? false;
     instance.compat = options.compat ?? false;
@@ -111,6 +122,11 @@ export class Browser {
       instance.context = opened.context;
       instance.page = opened.page;
       instance.cdp = opened.cdp;
+      opened.browser.on("disconnected", () => {
+        if (!instance.closing) instance.browserDisconnected = true;
+        instance.cancelPendingPageCloses();
+      });
+      instance.watchPageCloses();
       return instance;
     } catch (error) {
       await instance.close();
@@ -123,6 +139,107 @@ export class Browser {
     this.sending.watch(context);
     this.pending.watch(context);
     this.telemetry.watch(context);
+  }
+
+  private watchPageCloses(): void {
+    if (!this.onPageClosed) return;
+    const context = this.context;
+    context.on("page", (page) => this.watchPageClose(context, page));
+    for (const page of context.pages()) this.watchPageClose(context, page);
+  }
+
+  private cancelPendingPageCloses(): void {
+    for (const handle of this.pendingPageCloseTimers) clearTimeout(handle);
+    this.pendingPageCloseTimers.clear();
+    for (const resolve of [...this.pendingPageCloseResolvers]) resolve();
+  }
+
+  private async isBrowserResponsive(): Promise<boolean> {
+    if (this.closing || this.browserDisconnected || !this.browser?.isConnected()) return false;
+    if (typeof this.browser.newBrowserCDPSession !== "function") return true;
+    let cdp: CDPSession | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
+    try {
+      const probe = (async () => {
+        const session = await this.browser.newBrowserCDPSession();
+        if (timedOut) {
+          await session.detach().catch(() => {});
+          return;
+        }
+        cdp = session;
+        await session.send("Browser.getVersion");
+      })();
+      probe.catch(() => {});
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          reject(new Error("CDP probe timed out"));
+        }, 200);
+        timer.unref();
+      });
+      await Promise.race([probe, timeout]);
+      return !this.closing && !this.browserDisconnected && Boolean(this.browser?.isConnected());
+    } catch {
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
+      await cdp?.detach().catch(() => {});
+    }
+  }
+
+  /** Reports a page closing itself (e.g. `window.close()`), unless this Browser is closing on purpose. */
+  private watchPageClose(context: BrowserContext, page: PlaywrightPage): void {
+    if (this.watchedPages.has(page)) return;
+    this.watchedPages.add(page);
+    page.on("close", () => {
+      if (this.closing || this.browserDisconnected || this.intentionallyClosingPages.has(page)) return;
+      const closedUrl = page.url();
+      let resolveDone!: () => void;
+      const done = new Promise<void>((resolve) => {
+        resolveDone = resolve;
+      });
+      const finish = () => {
+        this.pendingPageCloses.delete(done);
+        this.pendingPageCloseResolvers.delete(finish);
+        resolveDone();
+      };
+      this.pendingPageCloses.add(done);
+      this.pendingPageCloseResolvers.add(finish);
+      // Defer past the SIGTERM/Browser.close target-detach window (~10-20ms in headless-shell)
+      // and confirm via CDP roundtrip that the browser itself is still alive before emitting.
+      const handle = setTimeout(() => {
+        this.pendingPageCloseTimers.delete(handle);
+        void (async () => {
+          try {
+            if (!(await this.isBrowserResponsive())) return;
+            const remainingTabs = this.tabs.openTabs(context).length;
+            this.onPageClosed?.({ url: closedUrl, remainingTabs });
+          } finally {
+            finish();
+          }
+        })();
+      }, 25);
+      this.pendingPageCloseTimers.add(handle);
+      handle.unref();
+    });
+  }
+
+  /** Waits for any deferred page-close notifications queued in the current event-loop turn. */
+  async flushPendingPageCloses(): Promise<void> {
+    while (this.pendingPageCloses.size > 0) {
+      await Promise.all([...this.pendingPageCloses]);
+    }
+  }
+
+  /** True when the browser is still connected and at least one non-placeholder tab is open. */
+  hasOpenTabs(): boolean {
+    return Boolean(this.browser?.isConnected()) && this.tabs.openTabs(this.context).length > 0;
+  }
+
+  /** True when the browser disconnected without our own `Browser.close()` (e.g. crash or external kill). */
+  disconnectedUnexpectedly(): boolean {
+    return this.browserDisconnected || (!this.closing && Boolean(this.browser) && !this.browser.isConnected());
   }
 
   getConsoleMessages(filter?: string): ConsoleEntry[] {
@@ -144,7 +261,19 @@ export class Browser {
   }
 
   async closeTab(index?: number): Promise<boolean> {
-    const res = await this.tabs.closeTab(this.context, this.page, this.attached, this.keepsTab, index);
+    const res = await this.tabs.closeTab(
+      this.context,
+      this.page,
+      this.attached,
+      this.keepsTab,
+      index,
+      (page) => {
+        this.intentionallyClosingPages.add(page);
+      },
+      (page) => {
+        this.intentionallyClosingPages.delete(page);
+      },
+    );
     if (res.next) {
       this.page = res.next.page;
       this.cdp = res.next.cdp;
@@ -222,12 +351,17 @@ export class Browser {
     return this.frameRegistry.evaluateFor(this.page, node, expression, (expr) => this.evaluate(expr));
   }
 
-  async observe(): Promise<Page> {
+  private async ensureOpenTab(): Promise<void> {
     const left = await this.tabs.leaveClosedTab(this.context, this.page, this.attached, this.keepsTab);
     if (left) {
+      await this.cdp?.detach().catch(() => {});
       this.page = left.page;
       this.cdp = left.cdp;
     }
+  }
+
+  async observe(): Promise<Page> {
+    await this.ensureOpenTab();
     for (let i = 0; i < 10; i++) {
       let state: Page | null;
       try {
@@ -277,6 +411,7 @@ export class Browser {
   }
 
   async goto(url: string): Promise<void> {
+    await this.ensureOpenTab();
     await this.page.goto(url, { waitUntil: "load" });
   }
 
@@ -357,6 +492,8 @@ export class Browser {
   }
 
   async close(): Promise<void> {
+    this.closing = true;
+    this.cancelPendingPageCloses();
     if (!this.browser) return;
     if (this.attached) await this.cdp?.detach().catch(() => {});
     await this.browser.close().catch(() => {});

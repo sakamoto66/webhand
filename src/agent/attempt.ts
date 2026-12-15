@@ -22,6 +22,7 @@ export class Attempt {
   readonly number: number;
   readonly history: HistoryEntry[];
   readonly onChange: OnChange;
+  readonly signal?: AbortSignal;
   /** The last observed page. */
   page: Page;
   decisions: number;
@@ -41,6 +42,7 @@ export class Attempt {
     page: Page;
     decisions: number;
     started: number;
+    signal?: AbortSignal;
   }) {
     this.browser = init.browser;
     this.policy = init.policy;
@@ -52,6 +54,12 @@ export class Attempt {
     this.page = init.page;
     this.decisions = init.decisions;
     this.started = init.started;
+    this.signal = init.signal;
+  }
+
+  throwIfAborted(): void {
+    if (!this.signal?.aborted) return;
+    throw this.signal.reason instanceof Error ? this.signal.reason : new Error("Session aborted by shutdown");
   }
 
   activePlan(): Plan {
@@ -61,6 +69,7 @@ export class Attempt {
 
   /** Logs the Jev calls and events gathered since the last flush. */
   flushCalls(): void {
+    if (this.signal?.aborted) return;
     this.recorder.flushCalls(this.policy);
     if (this.policy.events?.length) {
       for (const ev of this.policy.events) this.recorder.event(ev.type, { attempt: this.number, ...ev.fields });

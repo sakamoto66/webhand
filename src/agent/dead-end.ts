@@ -42,8 +42,10 @@ export class DeadEnd {
     try {
       await browser.goto(way);
     } catch {
+      run.throwIfAborted();
       return false;
     }
+    run.throwIfAborted();
     run.recorder.event("dead_end", { attempt: run.number, opened: new URL(way).pathname });
     run.tacticalHints.push(
       "The start link led to a page with nothing to operate, so another page of the same site was opened. Find what the goal names from here.",
@@ -59,6 +61,7 @@ export class DeadEnd {
       page_changed: true,
     });
     run.page = await browser.observe();
+    run.throwIfAborted();
     run.onChange(run.page);
     return true;
   }

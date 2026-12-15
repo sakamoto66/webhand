@@ -8,7 +8,15 @@ import { CHECK_FAIL, CHECK_INCONCLUSIVE, CliExit, OK } from "../commands/context
 import type { Driver } from "../ipc/remote.ts";
 import { fillParams, loadCheckRecord, type Playbook, saveCheckRecord } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
-import { attachDriver, loadCheckedPlaybook, requireActiveSession, withPolicyRecorder } from "./runtime.ts";
+import {
+  attachDriver,
+  loadCheckedPlaybook,
+  requireActiveSession,
+  runSessionOp,
+  saveActiveSession,
+  throwIfOpAborted,
+  withPolicyRecorder,
+} from "./runtime.ts";
 import type { CheckItemResult, VerifyInput, VerifyResult } from "./types.ts";
 
 const VISUAL_PREFIX = "visual:";
@@ -45,29 +53,41 @@ function inconclusiveVisualItems(claims: string[], evidence: string): CheckItemR
   return claims.map((claim) => ({ check: `${VISUAL_PREFIX}${claim}`, verdict: "INCONCLUSIVE", evidence }));
 }
 
-async function runVisualChecks(driver: Driver, logPath: string, claims: string[]): Promise<CheckItemResult[]> {
+async function runVisualChecks(
+  driver: Driver,
+  logPath: string,
+  claims: string[],
+  signal: AbortSignal,
+  sid: string,
+): Promise<CheckItemResult[]> {
   if (!claims.length) return [];
   if (!driver.screenshotJpeg) {
     return inconclusiveVisualItems(claims, "Engine does not support JPEG screenshots for visual checks");
   }
   const screenshotJpeg = driver.screenshotJpeg.bind(driver);
-  return await withPolicyRecorder(logPath, async (policy, recorder) => {
-    if (!policy.verifyVisualClaims) {
-      return inconclusiveVisualItems(claims, "Active policy does not support visual checks");
-    }
-    const jpeg = await screenshotJpeg(70);
-    const verdicts = await policy.verifyVisualClaims(jpeg, claims);
-    recorder.flushCalls(policy);
-    return claims.map((claim) => {
-      const v = verdicts.get(claim);
-      const verdict = v?.verdict === "MET" ? "PASS" : v?.verdict === "NOT_MET" ? "FAIL" : "INCONCLUSIVE";
-      return {
-        check: `${VISUAL_PREFIX}${claim}`,
-        verdict,
-        evidence: v ? `Jev vision noul=${v.confidence.toFixed(2)}` : "no visual response",
-      };
-    });
-  });
+  return await withPolicyRecorder(
+    logPath,
+    async (policy, recorder) => {
+      if (!policy.verifyVisualClaims) {
+        return inconclusiveVisualItems(claims, "Active policy does not support visual checks");
+      }
+      const jpeg = await screenshotJpeg(70);
+      throwIfOpAborted(signal);
+      const verdicts = await policy.verifyVisualClaims(jpeg, claims);
+      throwIfOpAborted(signal);
+      recorder.flushCalls(policy);
+      return claims.map((claim) => {
+        const v = verdicts.get(claim);
+        const verdict = v?.verdict === "MET" ? "PASS" : v?.verdict === "NOT_MET" ? "FAIL" : "INCONCLUSIVE";
+        return {
+          check: `${VISUAL_PREFIX}${claim}`,
+          verdict,
+          evidence: v ? `Jev vision noul=${v.confidence.toFixed(2)}` : "no visual response",
+        };
+      });
+    },
+    { signal, sessionId: sid },
+  );
 }
 
 function applyRegression(pb: Playbook, items: CheckItemResult[]): VerifyResult["overall"] {
@@ -106,20 +126,23 @@ export async function executeVerify(input: VerifyInput): Promise<VerifyResult> {
 
   const { domChecks, visualChecks } = splitChecks(rawChecks);
   const view = input.read_whole ? { ...(state.view ?? {}), read: ["text"] } : state.view;
-  const { driver, release } = await attachDriver(state, null, view);
-
   const items: CheckItemResult[] = [];
-  try {
-    state.page = await driver.observe();
-    session.save(state);
-    for (const raw of domChecks) {
-      const outcome = check.evaluate(state.page, check.parseExpectation(raw));
-      items.push({ check: raw, verdict: outcome.verdict, evidence: outcome.evidence || outcome.reason || "" });
+  await runSessionOp(sid, async ({ signal }) => {
+    const { driver, release } = await attachDriver(state, null, view, sid);
+    try {
+      throwIfOpAborted(signal);
+      state.page = await driver.observe();
+      throwIfOpAborted(signal);
+      saveActiveSession(sid, state);
+      for (const raw of domChecks) {
+        const outcome = check.evaluate(state.page, check.parseExpectation(raw));
+        items.push({ check: raw, verdict: outcome.verdict, evidence: outcome.evidence || outcome.reason || "" });
+      }
+      items.push(...(await runVisualChecks(driver, state.log, visualChecks, signal, sid)));
+    } finally {
+      await release();
     }
-    items.push(...(await runVisualChecks(driver, state.log, visualChecks)));
-  } finally {
-    await release();
-  }
+  });
 
   const overall: VerifyResult["overall"] = pb
     ? applyRegression(pb, items)

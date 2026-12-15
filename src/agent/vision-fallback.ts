@@ -63,9 +63,11 @@ export class VisionFallback {
     };
 
     const jpeg = await run.browser.screenshotJpeg?.(70);
+    run.throwIfAborted();
     if (!jpeg || !run.policy.locateBox) return { handled: false };
 
     const located = await run.policy.locateBox(jpeg, targetDesc, context);
+    run.throwIfAborted();
     run.flushCalls();
     run.recorder.event("vision_fallback", {
       attempt: run.number,
@@ -87,6 +89,7 @@ export class VisionFallback {
 
     // Inspect underlying DOM element at point (if any) to enforce read-only safety!
     const pointInfo = run.browser.inspectPoint ? await run.browser.inspectPoint(cx, cy).catch(() => null) : null;
+    run.throwIfAborted();
     const label = pointInfo?.label || options.wanted || `visual(${cx},${cy})`;
     const change = pointInfo?.change ?? (pointInfo?.tag === "a" ? null : "visual");
 
@@ -117,6 +120,7 @@ export class VisionFallback {
       memory: options.memory,
       screenshots: options.screenshots,
     });
+    run.throwIfAborted();
 
     const ran = run.history[run.history.length - 1];
     if (ran?.page_changed && options.memory) {

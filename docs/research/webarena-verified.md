@@ -116,7 +116,7 @@ npm run batch -- --tasks webarena/0,webarena/11,webarena/423 --serial webarena/4
 
 出力ディレクトリには実行メタデータ（`run_meta.json`）と、タスクごとに以下が生成されます。
 
-- `runs/webarena/round1/<task_id>/network.har`（権限 `0600`）
+- `runs/webarena/round1/<task_id>/network.har`（権限 `0600`。記録時は run ごとに一意な `network-<stamp>-<乱数>.har` に書かれ、終了／評価時に正準名へ複製される）
 - `runs/webarena/round1/<task_id>/agent_response.json`（権限 `0600`）
 - `runs/webarena/round1/<task_id>/webhand.jsonl`（webhand 実行ログ）
 - `runs/webarena/round1/<task_id>/eval_result.json`（採点後）

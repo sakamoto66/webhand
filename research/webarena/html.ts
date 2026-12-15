@@ -14,6 +14,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { readJsonLines } from "../../src/core/fs.ts";
 import type { WebArenaConfig } from "./config.ts";
+import { newestHarFile } from "./har.ts";
 import { summarizeRunDir } from "./report.ts";
 import { WebArenaError } from "./sites.ts";
 
@@ -159,6 +160,10 @@ function eventText(x: Event): string | null {
   if (x.type === "not_visible") return `Jev: the needed element is not listed (${x.wanted})`;
   if (x.type === "repeat_refused") return `Repeated click not run: ${x.target}`;
   if (x.type === "run_end") return `Run ended: ${x.status} — ${x.reason}`;
+  if (x.type === "page_closed") {
+    const left = typeof x.remaining_tabs === "number" ? ` (remaining tabs: ${x.remaining_tabs})` : "";
+    return `Page closed itself: ${x.url ?? "(unknown)"}${left}`;
+  }
   if (x.type === "webarena_error_details") return `Reported error details (not part of the answer): ${x.error_details}`;
   return null;
 }
@@ -431,7 +436,7 @@ function taskPage(
     link(config.eval_result_file_name),
     link("webhand.jsonl"),
     link(config.agent_response_file_name),
-    link(config.trace_file_name),
+    link(basename(newestHarFile(taskDir, config.trace_file_name) ?? config.trace_file_name)),
     link("webhand-screenshots", "Screenshots"),
   ].join(" | ");
   const hostPlans = events.filter((x) => x.type === "host_plan");

@@ -1,7 +1,9 @@
 /** One run through acpx, and the small guards around it. */
 
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { sleep } from "../../src/core/format.ts";
 import {
   acpxArgs,
   childEnv,
@@ -67,7 +69,45 @@ async function startManagedBrowser(job: Job, task: TaskSource, env: Record<strin
   return browser;
 }
 
-/** Why a run with no run_end stopped, from how acpx ended, untracked logs, and what the host said last. */
+const FALLBACK_STATUSES = new Set(["shutdown", "closed_by_page"]);
+
+function hasLiveMcpForRunDir(runDir: string): boolean {
+  try {
+    const out = execFileSync("ps", ["-ww", "-eo", "args="], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return out.split(/\r?\n/).some((line) => line.includes(runDir) && /(?:^|\s)mcp(?:\s|$)/.test(line));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Waits briefly for a detached MCP server referencing `runDir` to finish fallback close, `after()` hooks,
+ * and `onShutdown()` before removing `runDir` or releasing resources.
+ */
+export async function waitForOpenMcpShutdown(
+  runDir: string,
+  options: {
+    maxMs?: number;
+    hasLiveMcp?: (runDir: string) => boolean;
+    sleep?: (ms: number) => Promise<unknown>;
+    now?: () => number;
+  } = {},
+): Promise<void> {
+  const hasLive = options.hasLiveMcp ?? hasLiveMcpForRunDir;
+  if (!hasLive(runDir)) return;
+  const sleepFn = options.sleep ?? sleep;
+  const nowFn = options.now ?? Date.now;
+  const deadline = nowFn() + (options.maxMs ?? 5000);
+  while (nowFn() < deadline) {
+    await sleepFn(100);
+    if (!hasLive(runDir)) return;
+  }
+}
+
+/** Why a run with no host-initiated run_end stopped, from how acpx ended, untracked logs, and what the host said last. */
 function whyStopped(
   code: number | null,
   killed: boolean,
@@ -75,15 +115,18 @@ function whyStopped(
   asked: boolean,
   error?: string,
   bypassed = false,
+  endStatus?: string | null,
 ): string {
-  if (ended) return "run_end";
+  const isFallback = ended && typeof endStatus === "string" && FALLBACK_STATUSES.has(endStatus);
+  if (ended && !isFallback) return "run_end";
   if (error) return "launch_failed";
   if (killed || code === EXIT.timeout) return "timeout";
   if (code === EXIT.interrupted) return "interrupted";
   if (code === EXIT.denied) return "permission_denied";
   if (code !== EXIT.ok) return "acpx_error";
   if (bypassed) return "wrapper_bypassed";
-  return asked ? "needs_input" : "no_run_end";
+  if (asked) return "needs_input";
+  return isFallback ? (endStatus as string) : "no_run_end";
 }
 
 /** The web server of a run whose prompt names a start URL; null when the run needs none of its own. */
@@ -155,6 +198,13 @@ export async function runTask(
   } catch (caught) {
     error = caught instanceof Error ? caught.message : String(caught);
   } finally {
+    if (dir) {
+      await waitForOpenMcpShutdown(dir.dir, {
+        hasLiveMcp: deps.hasLiveMcpForRunDir,
+        sleep: deps.sleep,
+        now: deps.now,
+      });
+    }
     // Before the browser goes: a host still working would act on it.
     dir?.remove();
     if (managedBrowser) await managedBrowser.stop();
@@ -163,8 +213,16 @@ export async function runTask(
   const end = runEnds(job, task, home, options.out)[before] ?? null;
   const untracked = end ? [] : untrackedLogs(job, task, home, options.out);
   const said = readAcpxLog(acpxLog);
-  const asked = said.stopReason === "end_turn" && endsWithQuestion(said.lastText);
-  const reason = whyStopped(exit.code, exit.killed, Boolean(end), asked, error, untracked.length > 0);
+  const asked = said.stopReason === "end_turn" && endsWithQuestion(said.lastText) && end?.verified !== true;
+  const reason = whyStopped(
+    exit.code,
+    exit.killed,
+    Boolean(end),
+    asked,
+    error,
+    untracked.length > 0,
+    typeof end?.status === "string" ? end.status : null,
+  );
   const answered = task.afterRun?.(job, options.out, exit.said ?? said.lastText) ?? {};
   return {
     ...answered,

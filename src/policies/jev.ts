@@ -60,16 +60,18 @@ export class JevPolicy implements Policy {
   readonly model: string;
   private readonly fetchJson: Fetch;
   private readonly agent: Agent | null;
+  private readonly signal?: AbortSignal;
   /** Addresses where the viewport alone did not serve, asked about whole from then on. */
   private readonly missedViewport = new Set<unknown>();
   /** Lowered for the rest of the run when Jev refuses a request over its limit. */
   private budget = TOKEN_BUDGET;
 
-  constructor(options: { fetch?: Fetch } = {}) {
+  constructor(options: { fetch?: Fetch; signal?: AbortSignal } = {}) {
     const key = process.env.TYPESAFE_API_KEY;
     if (!key) throw new PolicyError("TYPESAFE_API_KEY is not set.");
     this.key = key;
     this.model = process.env.TYPESAFE_MODEL ?? "jev-latest";
+    this.signal = options.signal;
     if (options.fetch) {
       this.fetchJson = options.fetch;
       this.agent = null;
@@ -216,8 +218,8 @@ export class JevPolicy implements Policy {
   ): Promise<Json> {
     const started = performance.now();
     const result = parts?.length
-      ? await postMultipart(this.fetchJson, this.key, body, parts)
-      : await postJson(this.fetchJson, this.key, body);
+      ? await postMultipart(this.fetchJson, this.key, body, parts, this.signal)
+      : await postJson(this.fetchJson, this.key, body, this.signal);
     const isObject = result && typeof result === "object" && !Array.isArray(result);
     const usage = (isObject && result.usage) || {};
     this.servedModel = isObject && "model" in result ? result.model : this.model;

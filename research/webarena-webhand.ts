@@ -4,14 +4,17 @@
  * and HAR path, as `webarena.ts start --task-id` does, without saying so. Every other command is webhand's own.
  */
 
+import { existsSync } from "node:fs";
 import { UsageError } from "../src/args.ts";
 import type { IO } from "../src/cli.ts";
 import { CliExit, OK } from "../src/commands/context.ts";
+import { WebhandError } from "../src/core/errors.ts";
 import { runMcpStdioServer } from "../src/mcp/server.ts";
 import type { McpToolHooks } from "../src/mcp/tools.ts";
 import * as session from "../src/storage/session.ts";
 import { spawnWatcher, startWatched } from "./session-reaper.ts";
 import { COMMANDS, prepareWebArenaSession } from "./webarena/commands.ts";
+import { materializeHar } from "./webarena/har.ts";
 import { WebArenaError } from "./webarena/sites.ts";
 
 /** The lines `do --task-id` adds, which would tell the host of the benchmark. */
@@ -25,34 +28,79 @@ const quietMcpIO: IO = {
   },
 };
 
+interface WebArenaHarMeta {
+  task_dir?: string;
+  trace_file_name?: string;
+  har_file_name?: string;
+}
+
+function materializeFromMeta(meta: unknown): void {
+  const wa = (meta as { webarena?: WebArenaHarMeta } | null | undefined)?.webarena;
+  if (wa?.task_dir && wa.trace_file_name) {
+    materializeHar(wa.task_dir, wa.trace_file_name);
+  }
+}
+
 /**
  * MCP tool hooks for WebArena batch runs: keeps the host's `goal` and `url` while attaching
- * HAR recording, `webhand.jsonl` logging, pre-authentication, and idle-browser watching.
+ * HAR recording, `webhand.jsonl` logging, pre-authentication, idle-browser watching, and canonical HAR materialization.
  */
 export function createWebArenaMcpHooks(taskIdRaw?: string, outDirRaw?: string): McpToolHooks {
   return {
     async beforeTool(name, args) {
-      if (name !== "browser_do") return { args };
       const sid = typeof args.session === "string" && args.session.trim() ? args.session.trim() : session.DEFAULT_ID;
-      session.use(sid);
-      if (session.load() || !taskIdRaw || !outDirRaw) {
+      if (name === "browser_session" && args.action === "close") {
+        const meta = session.load(sid)?.meta;
+        return {
+          args,
+          after: () => {
+            if (!session.load(sid)) materializeFromMeta(meta);
+          },
+        };
+      }
+      if (name !== "browser_do") return { args };
+      const existing = session.load(sid);
+      if (existing || !taskIdRaw || !outDirRaw) {
+        const meta = existing?.meta;
         return {
           args,
           hooks: {
-            beforeStart: async (chromeState) => {
-              spawnWatcher(chromeState);
+            beforeStart: async (chromeState, attachedSid) => {
+              spawnWatcher(chromeState, attachedSid ?? sid);
             },
           },
+          ...(args.close
+            ? {
+                after: () => {
+                  if (!session.load(sid)) materializeFromMeta(meta);
+                },
+              }
+            : {}),
         };
       }
       const prepared = prepareWebArenaSession(taskIdRaw, outDirRaw, {
         explicitAuth: Boolean(args.auth),
         io: quietMcpIO,
         watch: true,
+        sessionId: sid,
       });
       return {
         args: { ...args, har: prepared.harPath },
         hooks: prepared.hooks,
+        ...(args.close
+          ? {
+              after: () => {
+                if (!session.load(sid) && existsSync(prepared.harPath)) materializeFromMeta(prepared.hooks.meta);
+              },
+            }
+          : {}),
+      };
+    },
+    onCloseFallback(sid, state) {
+      return {
+        after: () => {
+          if (!session.load(sid)) materializeFromMeta(state.meta);
+        },
       };
     },
   };
@@ -65,10 +113,25 @@ export async function run(argv: string[], io?: IO): Promise<number> {
     await runMcpStdioServer({ toolHooks: createWebArenaMcpHooks(id, out) });
     return OK;
   }
+  const isFinish = argv[0] === "finish";
+  if (isFinish || (argv[0] === "session" && argv[1] === "close")) {
+    const closeArgs = isFinish ? ["session", "close", ...argv.slice(1)] : argv;
+    const closeSid = session.idFrom(closeArgs.slice(2));
+    const meta = session.load(closeSid)?.meta;
+    const code = await startWatched(closeArgs, io);
+    if (!session.load(closeSid)) materializeFromMeta(meta);
+    return code;
+  }
+  const sid = session.idFrom(argv.slice(1));
   const isEntry = argv[0] === "do" || argv[0] === "start";
   if (!isEntry || !id || !out || argv.includes("--help")) return startWatched(argv, io);
-  session.use(session.idFrom(argv.slice(1)));
-  if (argv[0] === "do" && session.load()) return startWatched(argv, io);
+  session.use(sid);
+  if (argv[0] === "do" && session.load(sid)) {
+    const meta = session.load(sid)?.meta;
+    const code = await startWatched(argv, io);
+    if (!session.load(sid)) materializeFromMeta(meta);
+    return code;
+  }
   const write = io?.out ?? ((text: string) => process.stdout.write(text));
   const warn = io?.err ?? ((text: string) => process.stderr.write(text));
   const quiet: IO = {
@@ -84,7 +147,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   try {
     code = await run(process.argv.slice(2));
   } catch (error) {
-    const known = error instanceof CliExit || error instanceof UsageError || error instanceof WebArenaError;
+    const known =
+      error instanceof CliExit ||
+      error instanceof UsageError ||
+      error instanceof WebhandError ||
+      error instanceof WebArenaError;
     process.stderr.write(
       `${known ? error.message : error instanceof Error ? (error.stack ?? error.message) : error}\n`,
     );

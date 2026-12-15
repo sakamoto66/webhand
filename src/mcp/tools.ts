@@ -20,6 +20,7 @@ import {
   type SessionInput,
   type VerifyInput,
 } from "../service/index.ts";
+import type * as session from "../storage/session.ts";
 import { MCP_TOOLS } from "./schemas.ts";
 
 export { MCP_TOOLS };
@@ -44,8 +45,14 @@ interface McpToolCall {
   after?: () => Promise<void> | void;
 }
 
+interface McpToolCloseFallback {
+  hooks?: Hooks;
+  after?: () => Promise<void> | void;
+}
+
 export interface McpToolHooks {
   beforeTool?: (name: string, args: Record<string, unknown>) => Promise<McpToolCall> | McpToolCall;
+  onCloseFallback?: (sessionId: string, state: session.State) => Promise<McpToolCloseFallback> | McpToolCloseFallback;
   onShutdown?: () => Promise<void> | void;
 }
 
@@ -59,10 +66,18 @@ const MCP_DISPATCH: Record<string, (args: Record<string, unknown>, hooks?: Hooks
   browser_session: (args, hooks) => executeSession(args as unknown as SessionInput, hooks),
 };
 
+export function isCloseToolCall(name: string, args: Record<string, unknown>): boolean {
+  return (name === "browser_session" && args.action === "close") || (name === "browser_do" && Boolean(args.close));
+}
+
 export async function dispatchMcpTool(
   name: string,
   args: Record<string, unknown> = {},
   toolHooks?: McpToolHooks,
+  options?: {
+    onPrepared?: (preparedArgs: Record<string, unknown>) => void;
+    isAbortingShutdown?: () => boolean;
+  },
 ): Promise<unknown> {
   const fn = MCP_DISPATCH[name];
   if (!fn) throw new Error(`Unknown webhand MCP tool: ${name}`);
@@ -74,9 +89,14 @@ export async function dispatchMcpTool(
       throw new CliExit("`screenshots` must be a boolean.");
     }
   }
-  if (!toolHooks?.beforeTool) return await fn(args);
+  if (!toolHooks?.beforeTool) {
+    if (options?.isAbortingShutdown?.()) throw new Error("MCP server is shutting down");
+    return await fn(args);
+  }
   const prepared = await toolHooks.beforeTool(name, args);
+  options?.onPrepared?.(prepared.args);
   try {
+    if (options?.isAbortingShutdown?.()) throw new Error("MCP server is shutting down");
     return await fn(prepared.args, prepared.hooks);
   } finally {
     await prepared.after?.();

@@ -6,6 +6,7 @@
 import type { Browser } from "../browser/index.ts";
 import { CliExit, deps } from "../commands/context.ts";
 import { PlaybookError } from "../core/errors.ts";
+import { sleep } from "../core/format.ts";
 import { gitState, Recorder, safeUrl } from "../core/metrics.ts";
 import { browserUrl, resolveChromeHost } from "../engines/chrome.ts";
 import { memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
@@ -32,7 +33,13 @@ import {
   validateSiteId,
 } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
-import { defaultLog, isPersistentMode, requireActiveSession, resolveEngine } from "./runtime.ts";
+import {
+  defaultLog,
+  isPersistentMode,
+  registerInteractiveAbort,
+  requireActiveSession,
+  resolveEngine,
+} from "./runtime.ts";
 import type { PlaybookAction, PlaybookInput, PlaybookResult } from "./types.ts";
 
 const DEFAULT_RECORD_MAX_MINUTES = 30;
@@ -54,7 +61,13 @@ interface ActiveRecording {
   done: Promise<void>;
 }
 
+interface PendingRecording {
+  abort: () => Promise<void>;
+  done: Promise<void>;
+}
+
 const activeRecordings = new Map<string, ActiveRecording>();
+const pendingRecordings = new Map<string, PendingRecording>();
 
 function handleList(): PlaybookResult {
   const memory = new SiteMemory(undefined, memoryUseEnabled());
@@ -356,20 +369,26 @@ async function handleRecord(input: PlaybookInput): Promise<PlaybookResult> {
   const deadline = performance.now() + maxMinutes * 60_000;
 
   let stopSignal = false;
+  const controller = new AbortController();
   const onStop = () => {
     stopSignal = true;
+    controller.abort(new CliExit("Recording aborted by shutdown"));
   };
+  const unregisterAbort = registerInteractiveAbort(onStop);
   process.on("SIGINT", onStop);
   process.on("SIGTERM", onStop);
 
   const recorder = new Recorder(log);
-  const chromeState = await deps.startChrome({
-    headed: true,
-    profile: input.profile ?? null,
-    engine,
-  });
+  let chromeState: session.State | null = null;
   let counts: Record<string, number> = {};
   try {
+    chromeState = await deps.startChrome({
+      headed: true,
+      profile: input.profile ?? null,
+      engine,
+      signal: controller.signal,
+    });
+    if (stopSignal) throw new CliExit("Recording aborted by MCP shutdown");
     const browser = await Browser.open(null, { port: chromeState.port, rememberTab: false });
     try {
       recorder.event("record_start", {
@@ -389,10 +408,11 @@ async function handleRecord(input: PlaybookInput): Promise<PlaybookResult> {
       await browser.close().catch(() => {});
     }
   } finally {
+    unregisterAbort();
     process.off("SIGINT", onStop);
     process.off("SIGTERM", onStop);
     recorder.close();
-    await session.stopChrome(chromeState).catch(() => {});
+    if (chromeState) await session.stopChrome(chromeState).catch(() => {});
   }
 
   const { summary, saved } = distillRecordedOutput(id, log, counts, input, Boolean(input.save));
@@ -416,7 +436,7 @@ async function handleRecordStart(input: PlaybookInput): Promise<PlaybookResult> 
     throw new CliExit("`record_start` requires persistent MCP mode. Use `webhand playbook record` on the CLI.");
   }
   const { id, chromeHost, engine, resolvedUrl, targetUrl, log } = prepareRecordingTarget(input);
-  if (activeRecordings.has(id)) {
+  if (activeRecordings.has(id) || pendingRecordings.has(id)) {
     throw new CliExit(`Recording already active for "${id}". Stop it with \`record_stop\` first.`);
   }
   const { startRecording } = await import("../record.ts");
@@ -424,16 +444,51 @@ async function handleRecordStart(input: PlaybookInput): Promise<PlaybookResult> 
   const maxMinutes = input.max_minutes && input.max_minutes > 0 ? input.max_minutes : DEFAULT_RECORD_MAX_MINUTES;
   const deadline = performance.now() + maxMinutes * 60_000;
 
-  const recorder = new Recorder(log);
-  const chromeState = await deps.startChrome({
-    headed: true,
-    profile: input.profile ?? null,
-    engine,
+  let aborted = false;
+  const controller = new AbortController();
+  let chromeState: session.State | null = null;
+  let chromeStopPromise: Promise<void> | null = null;
+  const stopChromeOnce = () => {
+    if (!chromeState) return Promise.resolve();
+    const target = chromeState;
+    chromeStopPromise ??= session.stopChrome(target).catch(() => {});
+    return chromeStopPromise;
+  };
+  let browser: Browser | null = null;
+  let browserClosePromise: Promise<void> | null = null;
+  const closeBrowserOnce = () => {
+    if (!browser) return Promise.resolve();
+    const target = browser;
+    browserClosePromise ??= target.close().catch(() => {});
+    return browserClosePromise;
+  };
+  let recorder: Recorder | null = null;
+  let resolveDone!: () => void;
+  const done = new Promise<void>((resolve) => {
+    resolveDone = resolve;
+  });
+  pendingRecordings.set(id, {
+    abort: async () => {
+      aborted = true;
+      controller.abort(new CliExit("Recording startup aborted by MCP shutdown"));
+      await closeBrowserOnce();
+      await stopChromeOnce();
+    },
+    done,
   });
 
-  let browser: Browser | null = null;
   try {
+    if (aborted) throw new CliExit("Recording startup aborted by MCP shutdown");
+    recorder = new Recorder(log);
+    chromeState = await deps.startChrome({
+      headed: true,
+      profile: input.profile ?? null,
+      engine,
+      signal: controller.signal,
+    });
+    if (aborted) throw new CliExit("Recording startup aborted by MCP shutdown");
     browser = await Browser.open(null, { port: chromeState.port, rememberTab: false });
+    if (aborted) throw new CliExit("Recording startup aborted by MCP shutdown");
     recorder.event("record_start", {
       name: id,
       url: safeUrl(resolvedUrl) ?? resolvedUrl,
@@ -445,7 +500,8 @@ async function handleRecordStart(input: PlaybookInput): Promise<PlaybookResult> 
       started_at: new Date().toISOString(),
     });
     const rec = await startRecording(browser, targetUrl, recorder);
-    const activeBrowser = browser;
+    if (aborted) throw new CliExit("Recording startup aborted by MCP shutdown");
+    const activeRecorder = recorder;
     const entry: ActiveRecording = {
       id,
       log,
@@ -465,19 +521,23 @@ async function handleRecordStart(input: PlaybookInput): Promise<PlaybookResult> 
     entry.done = (async () => {
       try {
         await rec.wait(() => entry.stopRequested || performance.now() >= deadline);
-        recorder.event("record_end", { counts: entry.counts });
+        activeRecorder.event("record_end", { counts: entry.counts });
       } finally {
-        await activeBrowser.close().catch(() => {});
-        await session.stopChrome(chromeState).catch(() => {});
-        recorder.close();
+        await closeBrowserOnce();
+        await stopChromeOnce();
+        activeRecorder.close();
       }
     })();
+    pendingRecordings.delete(id);
     activeRecordings.set(id, entry);
   } catch (error) {
-    await browser?.close().catch(() => {});
-    recorder.close();
-    await session.stopChrome(chromeState).catch(() => {});
+    await closeBrowserOnce();
+    recorder?.close();
+    await stopChromeOnce();
     throw error;
+  } finally {
+    pendingRecordings.delete(id);
+    resolveDone();
   }
 
   return {
@@ -535,13 +595,22 @@ async function handleRecordStop(input: PlaybookInput): Promise<PlaybookResult> {
   };
 }
 
-export async function stopAllActiveRecordings(): Promise<void> {
+export async function stopAllActiveRecordings(): Promise<boolean> {
   const entries = [...activeRecordings.values()];
   activeRecordings.clear();
-  for (const entry of entries) {
-    entry.stopRequested = true;
-    await entry.done.catch(() => {});
-  }
+  const pending = [...pendingRecordings.values()];
+  if (entries.length === 0 && pending.length === 0) return false;
+  await Promise.allSettled([
+    ...entries.map((entry) => {
+      entry.stopRequested = true;
+      return Promise.race([entry.done, sleep(1500)]);
+    }),
+    ...pending.map(async (p) => {
+      await p.abort();
+      await Promise.race([p.done, sleep(1500)]);
+    }),
+  ]);
+  return true;
 }
 
 function handleMigrate(input: PlaybookInput): PlaybookResult {

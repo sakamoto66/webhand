@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -828,6 +828,8 @@ describe("research/webarena CLI integration", () => {
     const abandoned = await wa("session", "close", "--status", "abandoned");
     expect(abandoned.code).toBe(0);
     expect(session.load()).toBeNull();
+    // Both the unique per-run HAR file and the materialized canonical network.har exist.
+    expect(readdirSync(join(outDir, "44")).some((name) => /^network-[^/]+\.har$/.test(name))).toBe(true);
     expect(existsSync(join(outDir, "44", "network.har"))).toBe(true);
     expect(existsSync(join(outDir, "44", "agent_response.json"))).toBe(false);
 

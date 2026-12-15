@@ -29,12 +29,14 @@ export class Recovery {
       try {
         if (await this.recover()) return null;
       } catch (error) {
+        if (this.run.signal?.aborted) throw error;
         this.run.flushCalls();
         const failed = this.run.failure(error);
         if (failed) return failed;
         // Non-fatal recovery failure falls through to normal STUCK escalation.
       }
     }
+    this.run.throwIfAborted();
     return this.run.finish(stopOutcome, stopDetail);
   }
 
@@ -43,6 +45,7 @@ export class Recovery {
     const run = this.run;
     if (!run.policy.recover) return false;
     const picked = await run.policy.recover(run.page, run.activePlan(), run.history);
+    run.throwIfAborted();
     run.flushCalls();
     run.recorder.event("tactical_recovery", {
       attempt: run.number,
@@ -53,7 +56,9 @@ export class Recovery {
     this.used += 1;
     if (picked.strategy === "SCROLL_TO_TOP" && (run.page.scroll?.y ?? 0) > 0) {
       await run.browser.act(scroll(-run.page.scroll.y), run.page);
+      run.throwIfAborted();
       run.page = await run.browser.observe();
+      run.throwIfAborted();
     }
     const guidance = RECOVERY_STRATEGIES[picked.strategy] ?? picked.strategy;
     run.tacticalHints.push(`Tactical recovery (${picked.strategy}): ${guidance}`);

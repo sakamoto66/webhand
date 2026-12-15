@@ -224,6 +224,22 @@ describe("progress", () => {
     expect(
       describeEvent({ type: "check", results: [{ verdict: "PASS" }, { verdict: "FAIL" }, { verdict: "PASS" }] }),
     ).toBe("check: PASS 2, FAIL 1");
+    expect(describeEvent({ type: "page_closed", url: "https://example.test/popup", remaining_tabs: 1 })).toBe(
+      "page closed itself: https://example.test/popup (remaining tabs: 1)",
+    );
+    expect(describeEvent({ type: "page_closed", url: null, remaining_tabs: 0 })).toBe(
+      "page closed itself (remaining tabs: 0)",
+    );
+    expect(
+      describeEvent({
+        type: "run_end",
+        status: "closed_by_page",
+        verified: null,
+        attempts: 1,
+        actions: 2,
+        decisions: 2,
+      }),
+    ).toContain("status=closed_by_page verified=-");
   });
 
   it("rejects unknown arguments", async () => {
@@ -363,6 +379,36 @@ describe("progress board", () => {
     expect(out).toMatch(/terms_scroll +NG done\/GOAL_REPORTED \(verify NG\).*\(not in plan\)/);
     // No run_end, no session, quiet: interrupted, and counted as done.
     expect(out).toMatch(/webarena_94 +INTERRUPTED unscored interrupted \(no run_end\)/);
+  });
+
+  it("counts closed_by_page with verified=null as ng without truncating its status", async () => {
+    const root = runs([
+      { task: "hotel_filter", started: ago(15), end: end("closed_by_page", "STALE", null, 1), quiet: 12 },
+    ]);
+    const out = await board(root, "--tasks", "hotel_filter");
+    expect(out).toMatch(/hotel_filter +NG closed_by_page\/STALE/);
+    expect(out).not.toContain("no verify()");
+  });
+
+  it("counts status=done with verified=null and evidence.page_closed=true as ng, not no_verify", async () => {
+    const root = runs([
+      {
+        task: "hotel_filter",
+        started: ago(15),
+        end: {
+          type: "run_end",
+          status: "done",
+          verified: null,
+          attempts: 1,
+          elapsed_ms: 60_000,
+          evidence: { page_closed: true },
+        },
+        quiet: 12,
+      },
+    ]);
+    const out = await board(root, "--tasks", "hotel_filter");
+    expect(out).toMatch(/hotel_filter +NG done\/\? \(page_closed\)/);
+    expect(out).not.toContain("no verify()");
   });
 
   it("tells a command that runs without events from one that moves, and a gone browser", async () => {
@@ -555,5 +601,28 @@ describe("progress board", () => {
     expect(mixedOut).toMatch(/qty_stepper --id k1 .* \[docker:kitesurf\]$/m);
     expect(mixedOut).toMatch(/hotel_filter .* \[docker:kitesurf\]$/m);
     expect(mixedOut).toMatch(/search_exact .* \[chrome\]$/m);
+  });
+
+  it("handles status=shutdown on progress board (verified=true -> OK, verified=null -> no_verify)", async () => {
+    const root = tmpPath();
+    const makeRun = (task: string, verified: boolean | null) => {
+      const log = join(root, "runs", task, `${task}.jsonl`);
+      mkdirSync(dirname(log), { recursive: true });
+      writeFileSync(
+        log,
+        [
+          line({ ...START, task, started_at: new Date(ago(2)).toISOString() }),
+          line({ type: "run_end", status: "shutdown", verified, attempts: 1 }),
+        ].join(""),
+      );
+    };
+    makeRun("shut_ok", true);
+    makeRun("shut_null", null);
+    const { io, text } = capture();
+    expect(await progress(["--dir", join(root, "runs"), "--since", "2h", "--once"], io, fixed)).toBe(0);
+    const out = text();
+    expect(out).toContain("shut_ok");
+    expect(out).toContain("shut_null");
+    expect(out).toContain("no verify()");
   });
 });

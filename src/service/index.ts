@@ -4,9 +4,10 @@ export { executeInspect } from "./inspect.ts";
 export { executePlaybook, stopAllActiveRecordings } from "./playbook.ts";
 export { executeRead } from "./read.ts";
 export {
+  abortInteractiveOps,
   closeAllPersistentSessions,
   enablePersistentMode,
 } from "./runtime.ts";
-export { executeSession } from "./session.ts";
+export { closeOpenSessionsForShutdown, executeSession } from "./session.ts";
 export * from "./types.ts";
 export { executeVerify } from "./verify.ts";

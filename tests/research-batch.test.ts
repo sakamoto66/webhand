@@ -24,6 +24,7 @@ import { CLAUDE_ADAPTER, claudeSettings } from "../research/batch/agents/claude/
 import { CODEX_ADAPTER, CODEX_MCP_ENV_VARS } from "../research/batch/agents/codex/index.ts";
 import { defaults } from "../research/batch/deps.ts";
 import { register } from "../research/batch/registry.ts";
+import { waitForOpenMcpShutdown } from "../research/batch/runner.ts";
 import { runCleanOf, taskVerifiedOf } from "../research/batch/sessions.ts";
 import type { Json, RunFile } from "../research/batch/types.ts";
 import { batch, type Deps, detectCallerAgent } from "../research/batch.ts";
@@ -373,7 +374,7 @@ describe("research/batch.ts", () => {
     expect(host.output.some((line) => line.startsWith("NEEDS_INPUT"))).toBe(reason === "needs_input");
   });
 
-  it("takes a run_end as the end whatever the exit code says, and keeps acpx's error", async () => {
+  it("takes a host run_end as the end whatever the exit code says, and keeps acpx's error", async () => {
     const out = tmpPath();
     const host = fake({ hotel_filter: true }, () => ({ code: 1 }));
     await batch(args(out), host.deps);
@@ -382,6 +383,78 @@ describe("research/batch.ts", () => {
       exit_code: 1,
       verified: true,
     });
+  });
+
+  it.each([
+    [
+      "shutdown fallback on timeout keeps timeout end_reason",
+      { status: "shutdown", verified: false },
+      { code: 3, killed: true },
+      "timeout",
+      false,
+    ],
+    [
+      "shutdown fallback on question stop keeps needs_input end_reason",
+      { status: "shutdown", verified: null },
+      { code: 0, text: "Which hotel?" },
+      "needs_input",
+      true,
+    ],
+    [
+      "shutdown fallback on acpx error keeps acpx_error end_reason",
+      { status: "shutdown", verified: null },
+      { code: 1 },
+      "acpx_error",
+      false,
+    ],
+    [
+      "shutdown fallback on normal exit records shutdown end_reason while preserving verified",
+      { status: "shutdown", verified: true },
+      { code: 0, text: "Booked." },
+      "shutdown",
+      false,
+    ],
+    [
+      "shutdown fallback with verified=true and trailing question records shutdown end_reason without NEEDS_INPUT",
+      { status: "shutdown", verified: true },
+      { code: 0, text: "Booked! Anything else you need?" },
+      "shutdown",
+      false,
+    ],
+    [
+      "closed_by_page fallback on normal exit records closed_by_page end_reason",
+      { status: "closed_by_page", verified: null },
+      { code: 0, text: "Tab closed." },
+      "closed_by_page",
+      false,
+    ],
+  ] as const)("for %s", async (_label, endFields, how, expectedReason, expectNeedsInput) => {
+    const out = tmpPath();
+    const base = fake({}, () => how);
+    const depsWithFallback: Deps = {
+      ...base.deps,
+      async acpx(argv, run) {
+        const res = await base.deps.acpx(argv, run);
+        write(join(run.env.WEBHAND_HOME, "runs", "now", "hotel_filter.jsonl"), {
+          type: "run_end",
+          attempts: 1,
+          ...endFields,
+        });
+        return res;
+      },
+    };
+    await batch(args(out), depsWithFallback);
+    const [row] = readEvents(join(out, "results.jsonl"));
+    expect(row).toMatchObject({
+      status: endFields.status,
+      verified: endFields.verified,
+      end_reason: expectedReason,
+    });
+    expect(base.output.some((line) => line.startsWith("NEEDS_INPUT"))).toBe(expectNeedsInput);
+    if (endFields.verified === true) {
+      expect(base.output).toContain("VERIFIED 1/1 (100%)");
+      expect(base.output).toContain("RUN_CLEAN 0/1 (all sessions ended done and verified)");
+    }
   });
 
   it("records a failure before the launch and goes on to the next run", async () => {
@@ -630,6 +703,29 @@ describe("research/batch.ts", () => {
     ]);
     expect(host.scored.map((args) => args[0])).toEqual(["eval", "report"]);
     expect(events).toContain("RUNS 3/3");
+
+    // RUNS X/Y reached run_end excludes shutdown / closed_by_page fallback statuses.
+    const waFallbackOut = tmpPath();
+    const waHost = fake({});
+    let waIndex = 0;
+    const waEvents: string[] = [];
+    const waDeps: Deps = {
+      ...waHost.deps,
+      out(text) {
+        waEvents.push(text.trim());
+      },
+      async acpx(argv, run) {
+        const res = await waHost.deps.acpx(argv, run);
+        const taskId = run.env.WEBHAND_WEBARENA_TASK;
+        const logPath = join(waFallbackOut, String(taskId), "webhand.jsonl");
+        mkdirSync(dirname(logPath), { recursive: true });
+        const status = waIndex++ === 0 ? "shutdown" : "closed_by_page";
+        write(logPath, { type: "run_end", status, verified: null, attempts: 1 });
+        return res;
+      },
+    };
+    await batch(["--webarena", "0,11", "--model", "m", "--out", waFallbackOut], waDeps);
+    expect(waEvents).toContain("RUNS 0/2 reached run_end");
   });
 
   it("keeps a WebArena run from the answer files with permissions.deny in its settings, and asks nothing", async () => {
@@ -2046,6 +2142,60 @@ describe("research/batch/acpx-run.ts", () => {
       expect(sent).toEqual(["SIGTERM"]);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("waitForOpenMcpShutdown waits for live MCP process even after session.json is deleted, and runTask defers cleanup until it exits", async () => {
+    const out = tmpPath();
+    const order: string[] = [];
+    let mcpChecks = 0;
+    const base = fake({ hotel_filter: true });
+    const depsWithLiveMcp: Deps = {
+      ...base.deps,
+      runDir(settings, files) {
+        const created = base.deps.runDir(settings, files);
+        return {
+          dir: created.dir,
+          remove: () => {
+            order.push("dir.remove");
+            created.remove();
+          },
+        };
+      },
+      researchWeb: async () => ({
+        base: "http://127.0.0.1:9",
+        release: async () => {
+          order.push("web.release");
+        },
+      }),
+      hasLiveMcpForRunDir: () => {
+        mcpChecks++;
+        order.push(`mcpCheck:${mcpChecks}`);
+        return mcpChecks < 3;
+      },
+    };
+    vi.stubEnv("WEBHAND_RESEARCH_WEB", "1");
+    await batch(args(out), depsWithLiveMcp);
+    // MCP was still running on checks 1 and 2 (after acpx ended and session.json was never present/already cleared),
+    // so dir.remove and web.release only ran after check 3 saw MCP exit.
+    expect(order).toEqual(["mcpCheck:1", "mcpCheck:2", "mcpCheck:3", "dir.remove", "web.release"]);
+
+    // Direct test with real idleProcess matching `<runDir>/bin/webhand mcp`, verifying maxMs cap and ps detection.
+    const runDir = tmpPath();
+    const fakeMcp = await idleProcess(`${runDir}/bin/webhand`, "mcp");
+    try {
+      let time = 0;
+      await waitForOpenMcpShutdown(runDir, {
+        maxMs: 250,
+        sleep: async (ms) => {
+          time += ms;
+        },
+        now: () => time,
+      });
+      expect(time).toBe(300);
+    } finally {
+      if (processAlive(fakeMcp)) process.kill(fakeMcp, "SIGKILL");
+      await processGone(fakeMcp);
     }
   });
 });

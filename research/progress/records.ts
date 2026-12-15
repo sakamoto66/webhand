@@ -311,13 +311,18 @@ export function describe(event: Event): string | null {
       return `stale${at}: ${clip(event.wanted, 12)} "${clip(event.target, 60)}" was refused`;
     case "run_end": {
       const parts = [
-        `END    status=${clip(event.status, 12)} verified=${event.verified === true ? "true" : event.verified === false ? "false" : "-"}`,
+        `END    status=${clip(event.status, 16)} verified=${event.verified === true ? "true" : event.verified === false ? "false" : "-"}`,
         ` attempts=${event.attempts ?? "?"} actions=${event.actions ?? "?"} decisions=${event.decisions ?? "?"}`,
         num(event.elapsed_ms) === null ? "" : ` elapsed=${duration(event.elapsed_ms)}`,
         num(event.har_entries) === null ? "" : ` har_entries=${event.har_entries}`,
       ];
       // Not the evidence: verify() may put the expected answer there, and finish does not print it either.
       return parts.join("");
+    }
+    case "page_closed": {
+      const url = typeof event.url === "string" && event.url ? ` ${clip(event.url, 80)}` : "";
+      const left = num(event.remaining_tabs) === null ? "" : ` (remaining tabs: ${event.remaining_tabs})`;
+      return url ? `page closed itself:${url}${left}` : `page closed itself${left}`;
     }
     case "tactical_recovery":
       return `recovery${at}: ${clip(event.strategy, 30)}`;

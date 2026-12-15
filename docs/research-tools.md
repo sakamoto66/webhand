@@ -25,7 +25,7 @@ This page is for people who *run* research experiments: batches, the dashboard, 
 - `node research/webhand.ts do --task NAME` (`start` / `finish` remain supported as aliases alongside `session close` and `do --close`) serves repository-local task pages over loopback HTTP automatically, so engines that cannot open `file:` URLs can run the same task. The OS chooses a free port; `/` lists the HTML pages under `tasks/fixtures/` and `research/sites/`. The server stops after the last active task finishes. `research/batch.ts` also releases the server for sessions a run left without `session close` / `finish`, after the run's acpx process has ended, and an automatically started server that gets no request for 30 minutes stops by itself even with a session still open (`WEBHAND_RESEARCH_WEB_IDLE_MS` shortens the limit for tests; batch runs do not get it). Use `npm run research-web up` / `npm run research-web down` to manage it manually; an already-running manual server is reused and left running.
 ### Watcher for runs that never finish
 
-- A research run that never reaches `session close` (or `finish` / `do --close`) does not keep its browser: `research/batch.ts` stops the browsers (and HAR recorders) of the sessions a run left, after the run's acpx process has ended, and every browser a research command opens (`do`, `start`) gets a watcher (`research/session-reaper.ts`) that stops the browser when the session and its log have not changed for 30 minutes and no command is running (`WEBHAND_RESEARCH_SESSION_IDLE_MS` shortens the limit for tests; batch runs do not get it). Session records and run logs stay. No HAR is saved for such a run: its path can be shared with another run's `network.har`. Closing a session after the watcher stopped the browser (a run left alone for over 30 minutes) records `verified=false`, because `verify()` cannot reach the page.
+- A research run that never reaches `session close` (or `finish` / `do --close`) does not keep its browser: `research/batch.ts` stops the browsers (and HAR recorders) of the sessions a run left, after the run's acpx process has ended, and every browser a research command opens (`do`, `start`) gets a watcher (`research/session-reaper.ts`) that stops the browser when the session and its log have not changed for 30 minutes and no command is running (`WEBHAND_RESEARCH_SESSION_IDLE_MS` shortens the limit for tests; batch runs do not get it). Session records and run logs stay. The HAR recorder is asked to flush (SIGTERM) before its browser stops: HAR paths are unique per run, so a late save cannot overwrite another run's file; the canonical `network.har` is materialized from the newest per-run file at eval/finish time. Closing a session after the watcher stopped the browser (a run left alone for over 30 minutes) records `verified=false`, because `verify()` cannot reach the page.
 
 ## Running tasks in a batch
 
@@ -90,7 +90,9 @@ This page is for people who *run* research experiments: batches, the dashboard, 
 - The batch's kill (2 minutes past the limit, SIGTERM then SIGKILL), its clean-up on SIGINT / SIGTERM (stop the runs, remove their working directories, exit 130 / 143) and the one-time fetch of the pinned adapter before the runs are only unit-tested, not seen on a real process.
 - A run with no `run_end`, stopped by `end_turn`, whose last message ends in `?` or `？` is recorded as `needs_input` and not counted as a success (success is `verify()` only).
 - `end_reason` is one of:
-  - `run_end`
+  - `run_end` (host-initiated close with `run_end`)
+  - `shutdown` (MCP exited without host close and fallback close wrote `run_end`; `verified` is checked normally)
+  - `closed_by_page` (the session's last open tab closed itself and fallback close recorded `closed_by_page` without `verify()`)
   - `timeout` (acpx exit 3, or the batch killed it 2 minutes after the limit)
   - `interrupted` (130)
   - `permission_denied` (5)
@@ -100,7 +102,7 @@ This page is for people who *run* research experiments: batches, the dashboard, 
   - `no_run_end` (exit 0 without `run_end` or untracked logs)
   - `launch_failed`
 
-  A `run_end` wins over a non-zero exit code.
+  A host-initiated `run_end` wins over a non-zero exit code; when `run_end` has a fallback status (`shutdown` or `closed_by_page`), non-zero acpx exits (`timeout` / `interrupted` / `permission_denied` / `acpx_error`) and `needs_input` take precedence over the fallback `end_reason`. Before tearing down a run's temp directory or managed servers, `runTask` calls `waitForOpenMcpShutdown` to wait briefly for any still-exiting MCP process referencing that run directory.
 - A run without `run_end` after 20 minutes is recorded and not retried.
 
 ### Results (`results.jsonl`)

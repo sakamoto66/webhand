@@ -1,6 +1,6 @@
 /** Shared filesystem, JSONL, and package metadata helpers. */
 
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 export function isFile(path: string): boolean {
@@ -27,7 +27,9 @@ export function writeFileAtomic(
 ): void {
   mkdirSync(dirname(target), { recursive: true, ...(options.dirMode !== undefined ? { mode: options.dirMode } : {}) });
   const temp = `${target}.tmp-${process.pid}`;
+  rmSync(temp, { force: true });
   writeFileSync(temp, content, { encoding: "utf8", ...(options.mode !== undefined ? { mode: options.mode } : {}) });
+  if (options.mode !== undefined) chmodSync(temp, options.mode);
   renameSync(temp, target);
 }
 

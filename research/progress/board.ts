@@ -149,7 +149,7 @@ function judge(run: Run, end: Event | null): Pick<Run, "result" | "kind"> {
   if (!end) return { result: null, kind: null };
   if (end.type === "start_failed")
     return { result: run.skill === "webarena" ? "unscored" : "ng", kind: "start_failed" };
-  const why = `${clip(end.status ?? "?", 12)}/${clip(lastOutcome(end) ?? "?", 20)}`;
+  const why = `${clip(end.status ?? "?", 16)}/${clip(lastOutcome(end) ?? "?", 20)}`;
   if (run.skill === "webarena") {
     const score = scoreOf(dirname(run.log));
     if (!score || (score.score === null && score.status === null))
@@ -159,6 +159,12 @@ function judge(run: Run, end: Event | null): Pick<Run, "result" | "kind"> {
   }
   if (end.verified === true) return { result: "ok", kind: null };
   if (end.verified === false) return { result: "ng", kind: end.status === "done" ? `${why} (verify NG)` : why };
+  const pageClosed =
+    end.status === "closed_by_page" ||
+    (typeof end.evidence === "object" &&
+      end.evidence !== null &&
+      (end.evidence as { page_closed?: unknown }).page_closed === true);
+  if (pageClosed) return { result: "ng", kind: end.status === "closed_by_page" ? why : `${why} (page_closed)` };
   return { result: "no_verify", kind: `${why} no verify()` };
 }
 

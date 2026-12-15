@@ -16,6 +16,7 @@ export async function startDaemonSession(options: {
   /** Also tells the daemon how long it may take to attach (an endpoint can be slow to answer). */
   passStartupMs?: boolean;
   start?: typeof startSidecar;
+  signal?: AbortSignal;
 }): Promise<State> {
   const { engine, viewport, startupMs } = options;
   const sidecar = await (options.start ?? startSidecar)({
@@ -32,6 +33,7 @@ export async function startDaemonSession(options: {
     socketName: "rpc.sock",
     startupMs,
     failureMessage: `${options.label} did not start`,
+    ...(options.signal ? { signal: options.signal } : {}),
   });
   return {
     pid: sidecar.pid,

@@ -8,7 +8,16 @@ import { Recorder } from "../core/metrics.ts";
 import type { Driver } from "../ipc/remote.ts";
 import { resolve as resolveDomAction } from "../policies/base.ts";
 import * as session from "../storage/session.ts";
-import { attachDriver, recordFindings, requireActiveSession } from "./runtime.ts";
+import {
+  attachDriver,
+  canWriteRecorder,
+  forgetAllPagesClosed,
+  recordFindings,
+  requireActiveSession,
+  runSessionOp,
+  saveActiveSession,
+  throwIfOpAborted,
+} from "./runtime.ts";
 import type { InspectInput, InspectResult, InspectWhat } from "./types.ts";
 
 interface InspectContext {
@@ -16,13 +25,20 @@ interface InspectContext {
   sid: string;
   driver: Driver;
   input: InspectInput;
+  signal: AbortSignal;
 }
 
-async function applyLocalTabAction(state: session.State, driver: Browser, input: InspectInput): Promise<void> {
+async function applyLocalTabAction(
+  state: session.State,
+  sid: string,
+  driver: Browser,
+  input: InspectInput,
+): Promise<void> {
   const action = input.tab_action ?? "list";
   if (action === "list") return;
   if (action === "new") {
     await driver.openTab(input.url);
+    forgetAllPagesClosed(sid);
   } else if (action === "close") {
     const closed = await driver.closeTab(input.tab_index);
     if (!closed) throw new CliExit("Cannot close tab (only one tab open or invalid tab_index).");
@@ -35,12 +51,12 @@ async function applyLocalTabAction(state: session.State, driver: Browser, input:
     if (decision.action) await driver.act(decision.action, page);
   }
   state.page = await driver.observe();
-  session.save(state);
+  saveActiveSession(sid, state);
 }
 
 async function inspectTabs({ state, sid, driver, input }: InspectContext): Promise<InspectResult> {
   if (driver instanceof Browser) {
-    await applyLocalTabAction(state, driver, input);
+    await applyLocalTabAction(state, sid, driver, input);
     return { session: sid, what: "tabs", tabs: await driver.listTabs(), exit_code: OK };
   }
   const page = await driver.observe();
@@ -73,14 +89,15 @@ function inspectLocalStream(
   return { session: ctx.sid, what, [what]: read(ctx.driver), exit_code: OK };
 }
 
-function inspectFindings({ state, sid, driver }: InspectContext): InspectResult {
-  const recorder = new Recorder(state.log);
+function inspectFindings({ state, sid, driver, signal }: InspectContext): InspectResult {
+  throwIfOpAborted(signal);
+  const recorder = new Recorder(state.log, canWriteRecorder(signal, sid));
   try {
     recordFindings(state, driver, recorder);
   } finally {
     recorder.close();
   }
-  session.save(state);
+  saveActiveSession(sid, state);
   const findings = state.explore?.findings ?? [];
   return { session: sid, what: "findings", findings, exit_code: findings.length > 0 ? FINDINGS : OK };
 }
@@ -103,10 +120,13 @@ export async function executeInspect(input: InspectInput): Promise<InspectResult
   const sid = session.id();
   const handler = INSPECT_HANDLERS[input.what];
   if (!handler) throw new CliExit(`Unknown inspect target: ${input.what}`);
-  const { driver, release } = await attachDriver(state, null, state.view);
-  try {
-    return await handler({ state, sid, driver, input });
-  } finally {
-    await release();
-  }
+  return await runSessionOp(sid, async ({ signal }) => {
+    const { driver, release } = await attachDriver(state, null, state.view, sid);
+    try {
+      throwIfOpAborted(signal);
+      return await handler({ state, sid, driver, input, signal });
+    } finally {
+      await release();
+    }
+  });
 }

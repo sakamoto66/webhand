@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { BrowserContext, CDPSession, Page as PlaywrightPage } from "playwright-core";
 import { sleep } from "../core/format.ts";
 import { type Action, type Page, StalePage } from "../core/types.ts";
-import { home as sessionHome, tabPath } from "../storage/session-paths.ts";
+import { home as sessionHome, tabPath, tabPathFor } from "../storage/session-paths.ts";
 
 const MAX_TAB_TITLE = 60;
 /** The longest an observation waits for a new tab that is not listed yet. Tests that only need such a tab shorten it. */
@@ -22,6 +22,15 @@ export class TabManager {
   private readonly ids = new WeakMap<PlaywrightPage, string>();
   /** Unlisted tabs that are not waited for again. */
   private readonly givenUp = new Set<string>();
+  private readonly sessionId?: string;
+
+  constructor(sessionId?: string) {
+    this.sessionId = sessionId;
+  }
+
+  private tabFile(): string {
+    return this.sessionId !== undefined ? tabPathFor(this.sessionId) : tabPath();
+  }
 
   async findPlaceholder(context: BrowserContext): Promise<void> {
     for (const page of context.pages()) {
@@ -95,10 +104,11 @@ export class TabManager {
     return true;
   }
 
-  /** The tab the last command left the run on; the first tab when none was kept or it is gone. */
+  /** The tab the last command left the run on; throws StalePage when no tab remains open. */
   async rememberedTab(context: BrowserContext): Promise<PlaywrightPage> {
     const pages = this.openTabs(context);
-    const file = tabPath();
+    if (pages.length === 0) throw new StalePage("Every tab is closed");
+    const file = this.tabFile();
     if (pages.length > 1 && existsSync(file)) {
       const wanted = readFileSync(file, "utf8").trim();
       for (const page of pages) if ((await this.tabId(context, page)) === wanted) return page;
@@ -116,7 +126,7 @@ export class TabManager {
     const id = await this.tabId(context, page);
     if (id === null) return;
     mkdirSync(sessionHome(), { recursive: true });
-    writeFileSync(tabPath(), id, { encoding: "utf8", mode: 0o600 });
+    writeFileSync(this.tabFile(), id, { encoding: "utf8", mode: 0o600 });
   }
 
   /** The other tabs, as controls Jev can choose by number. Offered only when more than one tab is open. */
@@ -179,7 +189,13 @@ export class TabManager {
     const open = this.openTabs(context);
     if (open.length === 0) throw new StalePage("Every tab is closed");
     const nextPage = open[open.length - 1];
-    const nextCdp = await context.newCDPSession(nextPage);
+    let nextCdp: CDPSession;
+    try {
+      nextCdp = await context.newCDPSession(nextPage);
+    } catch {
+      if (this.openTabs(context).length === 0) throw new StalePage("Every tab is closed");
+      throw new StalePage("Tab closed while switching", ["tab_gone"]);
+    }
     await this.rememberTab(context, nextPage, attached, keepsTab);
     return { page: nextPage, cdp: nextCdp };
   }
@@ -219,12 +235,20 @@ export class TabManager {
     attached: boolean,
     keepsTab: boolean,
     index?: number,
+    onBeforeClose?: (page: PlaywrightPage) => void,
+    onCloseFailed?: (page: PlaywrightPage) => void,
   ): Promise<{ closed: boolean; next?: { page: PlaywrightPage; cdp: CDPSession } }> {
     const pages = this.openTabs(context);
     if (pages.length <= 1) return { closed: false };
     const target = index !== undefined ? pages[index - 1] : currentPage;
     if (!target) return { closed: false };
-    await target.close();
+    onBeforeClose?.(target);
+    try {
+      await target.close();
+    } catch (error) {
+      if (!target.isClosed()) onCloseFailed?.(target);
+      throw error;
+    }
     const remaining = this.openTabs(context);
     if (target === currentPage && remaining.length > 0) {
       const page = remaining[remaining.length - 1];

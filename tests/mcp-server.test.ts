@@ -3,10 +3,24 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { Browser } from "../src/browser/index.ts";
+import { deps } from "../src/commands/context.ts";
+import { sleep } from "../src/core/format.ts";
+import { Decision } from "../src/core/types.ts";
+import * as engines from "../src/engines/index.ts";
 import { compactJson } from "../src/mcp/format.ts";
 import { createMcpServer, runMcpStdioServer } from "../src/mcp/server.ts";
-import { MCP_TOOLS, SERVER_INSTRUCTIONS } from "../src/mcp/tools.ts";
+import { MCP_TOOLS, type McpToolHooks, SERVER_INSTRUCTIONS } from "../src/mcp/tools.ts";
+import { closeAllPersistentSessions, enablePersistentMode, stopAllActiveRecordings } from "../src/service/index.ts";
+import * as session from "../src/storage/session.ts";
+import { readEvents, tmpPath } from "./helpers.ts";
+
+afterEach(async () => {
+  enablePersistentMode(false);
+  await stopAllActiveRecordings();
+  await closeAllPersistentSessions();
+});
 
 test("MCP server exposes exactly 7 compact browser_* tools and concise instructions", async () => {
   const server = createMcpServer();
@@ -108,10 +122,19 @@ test("MCP server exposes exactly 7 compact browser_* tools and concise instructi
       expect(res.isError, name).toBe(true);
     }
 
-    // Exercise session profile_list / auth_list / close already_closed
+    // Exercise session profile_list / auth_list / close already_closed, and reject internal close statuses
     for (const action of ["profile_list", "auth_list", "close"] as const) {
       const res = await client.callTool({ name: "browser_session", arguments: { action } });
       expect(res.isError, action).not.toBe(true);
+    }
+
+    for (const internalStatus of ["shutdown", "closed_by_page"]) {
+      const rejected = await client.callTool({
+        name: "browser_session",
+        arguments: { action: "close", status: internalStatus },
+      });
+      expect(rejected.isError, internalStatus).toBe(true);
+      expect((rejected.content as { text: string }[])[0].text).toContain("Invalid close status");
     }
 
     // Enforce boolean-only `har` and `screenshots` on MCP client inputs
@@ -232,24 +255,646 @@ test("createMcpServer toolHooks transform args, inject hooks, and run after() ev
   }
 });
 
-test("runMcpStdioServer runs onShutdown hook when stdin closes", async () => {
+test("runMcpStdioServer runs onShutdown hook when stdin closes and survives SIGTERM during shutdown", async () => {
   const { PassThrough } = await import("node:stream");
-  const origStdin = process.stdin;
+  let resolveStarted = () => {};
+  const started = new Promise<void>((resolve) => {
+    resolveStarted = resolve;
+  });
+  let completed = 0;
+  let finishHook = () => {};
   const fakeIn = new PassThrough();
-  Object.defineProperty(process, "stdin", { value: fakeIn, configurable: true });
-  let shutDown = 0;
-  try {
-    const running = runMcpStdioServer({
-      toolHooks: {
-        onShutdown: () => {
-          shutDown++;
+  const fakeOut = new PassThrough();
+  const running = runMcpStdioServer({
+    stdin: fakeIn,
+    stdout: fakeOut,
+    toolHooks: {
+      onShutdown: async () => {
+        completed++;
+        resolveStarted();
+        await new Promise<void>((done) => {
+          finishHook = done;
+        });
+      },
+    },
+  });
+  fakeIn.end();
+  await started;
+  // Simulate StdioClientTransport sending SIGTERM after stdin closes while shutdown is still running.
+  process.emit("SIGTERM", "SIGTERM");
+  finishHook();
+  await running;
+  expect(completed).toBe(1);
+});
+
+test("runMcpStdioServer rejects new tool calls once shutdown has started", async () => {
+  const { PassThrough } = await import("node:stream");
+  const fakeIn = new PassThrough();
+  const fakeOut = new PassThrough();
+  const responses: Array<{ id?: number; result?: { isError?: boolean; content?: Array<{ text: string }> } }> = [];
+  let buf = "";
+  fakeOut.on("data", (chunk: Buffer) => {
+    buf += chunk.toString("utf8");
+    for (;;) {
+      const nl = buf.indexOf("\n");
+      if (nl < 0) break;
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (line) responses.push(JSON.parse(line));
+    }
+  });
+  let resolveShutdownStarted = () => {};
+  const shutdownStarted = new Promise<void>((resolve) => {
+    resolveShutdownStarted = resolve;
+  });
+  let finishShutdown = () => {};
+  let beforeToolCalls = 0;
+  const running = runMcpStdioServer({
+    stdin: fakeIn,
+    stdout: fakeOut,
+    toolHooks: {
+      beforeTool(name, args) {
+        beforeToolCalls++;
+        return { args, ...(name ? {} : {}) };
+      },
+      onShutdown: async () => {
+        resolveShutdownStarted();
+        await new Promise<void>((resolve) => {
+          finishShutdown = resolve;
+        });
+      },
+    },
+  });
+
+  fakeIn.write(
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "1.0.0" } },
+    })}\n`,
+  );
+  await vi.waitFor(() => expect(responses.some((r) => r.id === 1)).toBe(true));
+  fakeIn.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+
+  process.emit("SIGTERM", "SIGTERM");
+  await shutdownStarted;
+
+  fakeIn.write(
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "browser_session", arguments: { action: "list" } },
+    })}\n`,
+  );
+  await vi.waitFor(() => expect(responses.some((r) => r.id === 2)).toBe(true));
+  const rejected = responses.find((r) => r.id === 2)?.result;
+  expect(rejected?.isError).toBe(true);
+  expect(rejected?.content?.[0]?.text).toContain("MCP server is shutting down");
+  expect(beforeToolCalls).toBe(0);
+
+  finishShutdown();
+  fakeIn.end();
+  await running;
+});
+
+test("runMcpStdioServer waits for explicit browser_session(close) >500ms and its beforeTool after() hook before resolving", async () => {
+  const { PassThrough } = await import("node:stream");
+  const dir = tmpPath();
+  session.use("slow-close");
+  session.save(
+    {
+      id: "slow-close",
+      engine: "chrome",
+      start_url: "https://demo.test/",
+      page: { url: "https://demo.test/", title: "Demo", text: "ok", w: 1280, h: 720, actions: [] },
+      plan: { goal: "Demo", steps: [], values: [], notes: [], attempt: 1 },
+      history: [],
+      decisions: 0,
+      max_attempts: 2,
+      max_actions: 30,
+      max_decisions: 60,
+      log: `${dir}/run.jsonl`,
+    },
+    "slow-close",
+  );
+  const realChrome = engines.engineFor("chrome");
+  vi.spyOn(engines, "engineFor").mockReturnValue({
+    ...realChrome,
+    attach: async () => ({ close: async () => {}, observe: async () => session.load("slow-close")?.page }) as never,
+  });
+
+  const fakeIn = new PassThrough();
+  const fakeOut = new PassThrough();
+  const responses: Array<{ id?: number }> = [];
+  let buf = "";
+  fakeOut.on("data", (chunk: Buffer) => {
+    buf += chunk.toString("utf8");
+    for (;;) {
+      const nl = buf.indexOf("\n");
+      if (nl < 0) break;
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (line) responses.push(JSON.parse(line));
+    }
+  });
+
+  let verifyEntered = () => {};
+  const verifyStarted = new Promise<void>((resolve) => {
+    verifyEntered = resolve;
+  });
+  let afterCompleted = false;
+
+  const running = runMcpStdioServer({
+    stdin: fakeIn,
+    stdout: fakeOut,
+    toolHooks: {
+      beforeTool(name, args) {
+        if (name === "browser_session" && args.action === "close") {
+          return {
+            args,
+            hooks: {
+              verify: async () => {
+                verifyEntered();
+                await sleep(650);
+                return { success: true, evidence: "ok" } as never;
+              },
+            },
+            after: async () => {
+              await sleep(100);
+              afterCompleted = true;
+            },
+          };
+        }
+        return { args };
+      },
+    },
+  });
+
+  fakeIn.write(
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "1.0.0" } },
+    })}\n`,
+  );
+  await vi.waitFor(() => expect(responses.some((r) => r.id === 1)).toBe(true));
+  fakeIn.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+  fakeIn.write(
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "browser_session", arguments: { action: "close", session: "slow-close", status: "done" } },
+    })}\n`,
+  );
+
+  await verifyStarted;
+  fakeIn.end();
+  await running;
+  expect(afterCompleted).toBe(true);
+  expect(session.load("slow-close")).toBeNull();
+});
+
+async function startFakeStdioMcp(toolHooks?: McpToolHooks) {
+  const { PassThrough } = await import("node:stream");
+  const fakeIn = new PassThrough();
+  const fakeOut = new PassThrough();
+  const responses: Array<{ id?: number; result?: { isError?: boolean; content?: Array<{ text: string }> } }> = [];
+  let buf = "";
+  fakeOut.on("data", (chunk: Buffer) => {
+    buf += chunk.toString("utf8");
+    for (;;) {
+      const nl = buf.indexOf("\n");
+      if (nl < 0) break;
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (line) responses.push(JSON.parse(line));
+    }
+  });
+  const running = runMcpStdioServer({ stdin: fakeIn, stdout: fakeOut, toolHooks });
+  fakeIn.write(
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "1.0.0" } },
+    })}\n`,
+  );
+  await vi.waitFor(() => expect(responses.some((r) => r.id === 1)).toBe(true));
+  fakeIn.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+  const sendCall = (id: number, name: string, args: Record<string, unknown>) => {
+    fakeIn.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } })}\n`,
+    );
+  };
+  return { fakeIn, responses, running, sendCall };
+}
+
+test("runMcpStdioServer waits for browser_do(close: true) >500ms (including beforeTool-injected close) and its after() hook", async () => {
+  vi.stubEnv("TYPESAFE_API_KEY", "test");
+  const dir = tmpPath();
+  session.use("slow-do-close");
+  session.save(
+    {
+      id: "slow-do-close",
+      engine: "chrome",
+      start_url: "https://demo.test/",
+      page: { url: "https://demo.test/", title: "Demo", text: "ok", w: 1280, h: 720, actions: [] },
+      plan: { goal: "Demo", steps: [], values: [], notes: [], attempt: 1 },
+      history: [],
+      decisions: 0,
+      max_attempts: 2,
+      max_actions: 30,
+      max_decisions: 60,
+      log: `${dir}/run.jsonl`,
+    },
+    "slow-do-close",
+  );
+  const realChrome = engines.engineFor("chrome");
+  vi.spyOn(engines, "engineFor").mockReturnValue({
+    ...realChrome,
+    attach: async () =>
+      ({
+        close: async () => {},
+        fresh: async () => true,
+        observe: async () => session.load("slow-do-close")?.page,
+      }) as never,
+  });
+  vi.spyOn(session, "stopChrome").mockResolvedValue(undefined);
+  deps.policy = () =>
+    ({
+      name: "stub",
+      calls: [],
+      config: () => ({ chooser: "stub" }),
+      choose: async () => new Decision("DONE"),
+    }) as never;
+
+  let verifyEntered = () => {};
+  const verifyStarted = new Promise<void>((resolve) => {
+    verifyEntered = resolve;
+  });
+  let afterCompleted = false;
+  const { fakeIn, responses, running, sendCall } = await startFakeStdioMcp({
+    beforeTool(name, args) {
+      if (name === "browser_do") {
+        return {
+          // Intentionally inject close: true inside beforeTool (absent in raw args) to test post-beforeTool tracking.
+          args: { ...args, close: true },
+          hooks: {
+            verify: async () => {
+              verifyEntered();
+              await sleep(650);
+              return { success: true, evidence: "ok" } as never;
+            },
+          },
+          after: async () => {
+            await sleep(100);
+            afterCompleted = true;
+          },
+        };
+      }
+      return { args };
+    },
+  });
+
+  sendCall(2, "browser_do", { session: "slow-do-close", goal: "Finish" });
+  await verifyStarted;
+  fakeIn.end();
+  await running;
+  expect(afterCompleted).toBe(true);
+  expect(session.load("slow-do-close")).toBeNull();
+  const toolRes = JSON.parse(responses.find((r) => r.id === 2)?.result?.content?.[0]?.text ?? "{}");
+  expect(toolRes.closed).toBe(true);
+});
+
+test("runMcpStdioServer aborts mid-openNewSession (>500ms) on shutdown and stops Chrome before resolving", async () => {
+  vi.stubEnv("TYPESAFE_API_KEY", "test");
+  deps.policy = () =>
+    ({
+      name: "stub",
+      calls: [],
+      config: () => ({ chooser: "stub" }),
+      close: async () => {},
+    }) as never;
+  let startEntered = () => {};
+  const startCalled = new Promise<void>((resolve) => {
+    startEntered = resolve;
+  });
+  deps.startChrome = async () => {
+    startEntered();
+    await sleep(650);
+    return { pid: 88881, port: 44481, engine: "chrome" } as never;
+  };
+  const stopSpy = vi.spyOn(session, "stopChrome").mockResolvedValue(undefined);
+  const attachSpy = vi.fn();
+  const realChrome = engines.engineFor("chrome");
+  vi.spyOn(engines, "engineFor").mockReturnValue({
+    ...realChrome,
+    attach: attachSpy as never,
+  });
+
+  const { fakeIn, running, sendCall } = await startFakeStdioMcp();
+  sendCall(2, "browser_do", { session: "slow-open", url: "https://demo.test/", goal: "Open" });
+  await startCalled;
+  fakeIn.end();
+  await running;
+
+  expect(stopSpy).toHaveBeenCalledTimes(1);
+  expect(attachSpy).not.toHaveBeenCalled();
+  expect(session.load("slow-open")).toBeNull();
+});
+
+test("runMcpStdioServer aborts mid-runAgent (>500ms) without concurrent performClose or post-run_end error log", async () => {
+  vi.stubEnv("TYPESAFE_API_KEY", "test");
+  const dir = tmpPath();
+  const log = `${dir}/run.jsonl`;
+  session.use("slow-agent");
+  session.save(
+    {
+      id: "slow-agent",
+      engine: "chrome",
+      start_url: "https://demo.test/",
+      page: { url: "https://demo.test/", title: "Demo", text: "ok", w: 1280, h: 720, actions: [] },
+      plan: { goal: "Demo", steps: [], values: [], notes: [], attempt: 1 },
+      history: [],
+      decisions: 0,
+      max_attempts: 2,
+      max_actions: 30,
+      max_decisions: 60,
+      log,
+    },
+    "slow-agent",
+  );
+  const realChrome = engines.engineFor("chrome");
+  vi.spyOn(engines, "engineFor").mockReturnValue({
+    ...realChrome,
+    attach: async () =>
+      ({
+        close: async () => {},
+        fresh: async () => true,
+        observe: async () => session.load("slow-agent")?.page,
+      }) as never,
+  });
+  vi.spyOn(session, "stopChrome").mockResolvedValue(undefined);
+
+  let chooseEntered = () => {};
+  const chooseStarted = new Promise<void>((resolve) => {
+    chooseEntered = resolve;
+  });
+  let inChoose = false;
+  let verifySawInChoose = false;
+  deps.policy = () =>
+    ({
+      name: "stub",
+      calls: [],
+      config: () => ({ chooser: "stub" }),
+      choose: async () => {
+        inChoose = true;
+        chooseEntered();
+        await sleep(650);
+        inChoose = false;
+        return new Decision("DONE");
+      },
+    }) as never;
+
+  const { fakeIn, running, sendCall } = await startFakeStdioMcp({
+    onCloseFallback: () => ({
+      hooks: {
+        verify: async () => {
+          verifySawInChoose = inChoose;
+          return { success: true, evidence: "ok" } as never;
         },
       },
-    });
-    fakeIn.end();
-    await running;
-    expect(shutDown).toBe(1);
-  } finally {
-    Object.defineProperty(process, "stdin", { value: origStdin, configurable: true });
-  }
+    }),
+  });
+  sendCall(2, "browser_do", { session: "slow-agent", goal: "Run slowly" });
+  await chooseStarted;
+  fakeIn.end();
+  await running;
+
+  expect(verifySawInChoose).toBe(false);
+  expect(session.load("slow-agent")).toBeNull();
+  const events = readEvents(log);
+  const endIdx = events.findIndex((e) => e.type === "run_end");
+  expect(endIdx).toBeGreaterThanOrEqual(0);
+  expect(events.slice(endIdx + 1)).toEqual([]);
+  expect(events[endIdx]?.status).toBe("shutdown");
+  expect(events[endIdx]?.verified).toBe(true);
 });
+
+test("runMcpStdioServer aborts mid-record_start (>500ms) on shutdown and stops Chrome before resolving", async () => {
+  const cwd = tmpPath();
+  vi.spyOn(process, "cwd").mockReturnValue(cwd);
+  let openEntered = () => {};
+  const openStarted = new Promise<void>((resolve) => {
+    openEntered = resolve;
+  });
+  deps.startChrome = async () => ({ pid: 88882, port: 44482, engine: "chrome", headed: true }) as never;
+  const stopSpy = vi.spyOn(session, "stopChrome").mockResolvedValue(undefined);
+  vi.spyOn(Browser, "open").mockImplementation((async () => {
+    openEntered();
+    await sleep(650);
+    return { version: "Chrome/140", close: async () => {} } as never;
+  }) as never);
+
+  const { fakeIn, running, sendCall } = await startFakeStdioMcp();
+  sendCall(2, "browser_playbook", { action: "record_start", id: "slow/rec", url: "https://demo.test/" });
+  await openStarted;
+  fakeIn.end();
+  await running;
+
+  expect(stopSpy).toHaveBeenCalledTimes(1);
+});
+
+test("Round 3: slow policy exceeding shutdown budget does not append events after run_end", async () => {
+  vi.stubEnv("TYPESAFE_API_KEY", "test");
+  const slowLog = joinTmp("slow-post-end.jsonl");
+  session.use("slow-post-end");
+  session.save(
+    {
+      id: "slow-post-end",
+      engine: "chrome",
+      start_url: "https://demo.test/",
+      page: { url: "https://demo.test/", title: "Demo", text: "ok", w: 1280, h: 720, actions: [] },
+      plan: { goal: "Demo", steps: [], values: [], notes: [], attempt: 1 },
+      history: [],
+      decisions: 0,
+      max_attempts: 2,
+      max_actions: 30,
+      max_decisions: 60,
+      log: slowLog,
+    },
+    "slow-post-end",
+  );
+  const realChrome = engines.engineFor("chrome");
+  vi.spyOn(engines, "engineFor").mockReturnValue({
+    ...realChrome,
+    attach: async () =>
+      ({
+        close: async () => {},
+        fresh: async () => true,
+        observe: async () => session.load("slow-post-end")?.page,
+      }) as never,
+  });
+  vi.spyOn(session, "stopChrome").mockResolvedValue(undefined);
+  let chooseEntered = () => {};
+  const chooseStarted = new Promise<void>((r) => {
+    chooseEntered = r;
+  });
+  let finishChoose = () => {};
+  const chooseRelease = new Promise<void>((r) => {
+    finishChoose = r;
+  });
+  deps.policy = () =>
+    ({
+      name: "stub",
+      calls: [
+        { provider: "typesafe", model: "jev-1", purpose: "choose", latency_ms: 10, input_tokens: 1, output_tokens: 1 },
+      ],
+      config: () => ({ chooser: "stub" }),
+      choose: async () => {
+        chooseEntered();
+        await chooseRelease;
+        return new Decision("DONE");
+      },
+    }) as never;
+
+  const mcp1 = await startFakeStdioMcp();
+  mcp1.sendCall(2, "browser_do", { session: "slow-post-end", goal: "Hang" });
+  await chooseStarted;
+  mcp1.fakeIn.end();
+  await vi.waitFor(() => expect(readEvents(slowLog).some((e) => e.type === "run_end")).toBe(true), { timeout: 6000 });
+  finishChoose();
+  await mcp1.running;
+  const events1 = readEvents(slowLog);
+  const endIdx1 = events1.findIndex((e) => e.type === "run_end");
+  expect(events1.slice(endIdx1 + 1)).toEqual([]);
+});
+
+test("Round 3: async beforeTool >500ms on non-close tool still waits for prepared.after() during shutdown", async () => {
+  let beforeToolEntered = () => {};
+  const beforeToolStarted = new Promise<void>((r) => {
+    beforeToolEntered = r;
+  });
+  let afterRan = false;
+  const mcp2 = await startFakeStdioMcp({
+    async beforeTool(_name, args) {
+      beforeToolEntered();
+      await sleep(600);
+      return {
+        args,
+        after: async () => {
+          await sleep(50);
+          afterRan = true;
+        },
+      };
+    },
+  });
+  mcp2.sendCall(2, "browser_session", { action: "list" });
+  await beforeToolStarted;
+  mcp2.fakeIn.end();
+  await mcp2.running;
+  expect(afterRan).toBe(true);
+});
+
+test("Round 3: stopAllActiveRecordings passes AbortSignal to record_start and bounds hung startups", async () => {
+  const cwd = tmpPath();
+  vi.spyOn(process, "cwd").mockReturnValue(cwd);
+  vi.spyOn(session, "stopChrome").mockResolvedValue(undefined);
+  let recStartSignal: AbortSignal | undefined;
+  let recStartEntered = () => {};
+  const recStartCalled = new Promise<void>((r) => {
+    recStartEntered = r;
+  });
+  deps.startChrome = async (opts) => {
+    recStartSignal = opts?.signal;
+    recStartEntered();
+    await new Promise((r) => setTimeout(r, 2500));
+    return { pid: 99901, port: 44901, engine: "chrome", headed: true } as never;
+  };
+  enablePersistentMode(true);
+  const recPromise = (await import("../src/service/index.ts")).executePlaybook({
+    action: "record_start",
+    id: "hung/rec",
+    url: "https://demo.test/",
+  });
+  await recStartCalled;
+  const t0 = performance.now();
+  await stopAllActiveRecordings();
+  expect(recStartSignal?.aborted).toBe(true);
+  expect(performance.now() - t0).toBeLessThan(2000);
+  await expect(recPromise).rejects.toThrow();
+});
+
+test("Round 3: executeAct(resume: true) does not spawn executeDo concurrently with shutdown performClose", async () => {
+  vi.stubEnv("TYPESAFE_API_KEY", "test");
+  vi.spyOn(session, "stopChrome").mockResolvedValue(undefined);
+  const realChrome = engines.engineFor("chrome");
+  const actLog = joinTmp("act-resume-shut.jsonl");
+  session.use("act-resume-shut");
+  session.save(
+    {
+      id: "act-resume-shut",
+      engine: "chrome",
+      start_url: "https://demo.test/",
+      page: {
+        url: "https://demo.test/",
+        title: "Demo",
+        text: "ok",
+        w: 1280,
+        h: 720,
+        actions: [{ id: "e1", kind: "click", node: 1, role: "button", label: "Go", value: "", change: "control" }],
+      },
+      plan: { goal: "Demo", steps: [], values: [], notes: [], attempt: 1 },
+      history: [],
+      decisions: 0,
+      max_attempts: 2,
+      max_actions: 30,
+      max_decisions: 60,
+      log: actLog,
+    },
+    "act-resume-shut",
+  );
+  let actEntered = () => {};
+  const actStarted = new Promise<void>((r) => {
+    actEntered = r;
+  });
+  vi.spyOn(engines, "engineFor").mockReturnValue({
+    ...realChrome,
+    attach: async () =>
+      ({
+        close: async () => {},
+        fresh: async () => true,
+        act: async () => {
+          actEntered();
+          await sleep(600);
+        },
+        observe: async () => session.load("act-resume-shut")?.page,
+      }) as never,
+  });
+  let policyCalls = 0;
+  deps.policy = () =>
+    ({
+      name: "stub",
+      calls: [],
+      config: () => ({ chooser: "stub" }),
+      choose: async () => {
+        policyCalls++;
+        return new Decision("DONE");
+      },
+    }) as never;
+  const mcp3 = await startFakeStdioMcp();
+  mcp3.sendCall(2, "browser_act", { session: "act-resume-shut", action: "click", target: "1", resume: true });
+  await actStarted;
+  mcp3.fakeIn.end();
+  await mcp3.running;
+  expect(policyCalls).toBe(0);
+  expect(session.load("act-resume-shut")).toBeNull();
+});
+
+function joinTmp(name: string): string {
+  return `${tmpPath()}/${name}`;
+}

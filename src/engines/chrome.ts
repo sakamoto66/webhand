@@ -12,9 +12,9 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Browser, DEFAULT_VIEWPORT, type ViewChoice, type Viewport } from "../browser/index.ts";
+import { Browser, DEFAULT_VIEWPORT, type PageClosedInfo, type ViewChoice, type Viewport } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
-import { quote, sleep } from "../core/format.ts";
+import { quote, sleepAbortable } from "../core/format.ts";
 import * as workspace from "../core/workspace.ts";
 import type { Driver } from "../ipc/remote.ts";
 import type { State } from "../storage/state.ts";
@@ -75,6 +75,7 @@ export async function launchChrome(
   executable: string,
   options: StartOptions & { chrome: "linux" | "windows"; shell?: boolean },
 ): Promise<State> {
+  if (options.signal?.aborted) throw new SessionError("Chrome startup aborted");
   const { headed, profile, chrome, shell } = options;
   const viewport = options.viewport ?? DEFAULT_VIEWPORT;
   let folder: string;
@@ -111,16 +112,20 @@ export async function launchChrome(
   };
   const portFile = join(folder, "DevToolsActivePort");
   const deadline = performance.now() + options.startupMs;
-  while (performance.now() < deadline) {
+  while (performance.now() < deadline && !options.signal?.aborted) {
     if (childExited(pid) && chrome === "linux") break;
     const text = isFile(portFile) ? readFileSync(portFile, "utf8") : "";
     if (text.trim()) {
       state.port = Number.parseInt(text.split(/\s/)[0], 10);
-      if (chrome === "linux" || (await reachable(state.port))) return state;
+      if (chrome === "linux" || (await reachable(state.port))) {
+        if (options.signal?.aborted) break;
+        return state;
+      }
     }
-    await sleep(50);
+    await sleepAbortable(50, options.signal);
   }
   await stopLocal(state);
+  if (options.signal?.aborted) throw new SessionError("Chrome startup aborted");
   if (profile && childExited(pid)) {
     throw new SessionError(`Chrome exited at once. Is profile ${quote(profile)} open in another Chrome window?`);
   }
@@ -133,10 +138,14 @@ export async function attachLocal(
   url: string | null,
   view?: ViewChoice | null,
   onStuckTabsClosed?: (count: number) => void,
+  onPageClosed?: (info: PageClosedInfo) => void,
+  sessionId?: string,
 ): Promise<Driver> {
   return await Browser.open(url, {
     port: state.port,
     onStuckTabsClosed,
+    onPageClosed,
+    sessionId,
     view,
     downloadDir: state.download_dir ?? null,
     explore: state.explore ?? null,

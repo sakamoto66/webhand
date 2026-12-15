@@ -4,8 +4,9 @@
  * abandoned interactive run), each browser a research command opens gets a watcher,
  * `node research/session-reaper.ts watch ...`, that stops the browser once the session has been idle for a while and
  * then exits. Only a process whose command line names the session's own profile folder or socket is stopped; the
- * session and its logs are left as they are. A HAR recorder is killed without saving: its path can be shared with
- * another run (WebArena's network.har), which a late save would overwrite.
+ * session and its logs are left as they are. A HAR recorder is asked to flush with SIGTERM first (it saves on
+ * SIGTERM and when its browser goes away): its path is unique to its run, so a late save cannot overwrite
+ * another run's file.
  *
  * A watcher stays for every open browser, so only light modules are imported up front, and the rest when needed.
  */
@@ -17,7 +18,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { IO } from "../src/cli.ts";
 import type { Hooks } from "../src/commands/context.ts";
-import { file as sessionFile, id as sessionId, use as useSession } from "../src/storage/session-paths.ts";
+import { fileFor, id as sessionId, use as useSession } from "../src/storage/session-paths.ts";
 import type { State } from "../src/storage/state.ts";
 
 // The same limit as the research web server's. WEBHAND_RESEARCH_SESSION_IDLE_MS shortens it for tests.
@@ -70,19 +71,27 @@ function recorders(state: State): { pid: number; socket: string }[] {
 }
 
 /**
- * Kills the session's HAR recorder, then stops its browser. SIGKILL, and first: the recorder saves its HAR on SIGTERM
- * and when the browser goes away.
+ * Asks the session's HAR recorder to flush (SIGTERM; it saves on SIGTERM and when the browser goes away), then
+ * stops its browser. SIGKILL only if the recorder does not exit after the flush grace period.
  */
-export async function reapSession(state: State): Promise<void> {
+export async function reapSession(state: State, options: { flushGraceMs?: number } = {}): Promise<void> {
   const { stopChrome } = await import("../src/storage/session.ts");
   const { exited } = await import("../src/engines/process.ts");
+  const flushGraceMs = options.flushGraceMs ?? 5000;
   for (const { pid, socket } of recorders(state)) {
     try {
-      process.kill(-pid, "SIGKILL");
+      process.kill(-pid, "SIGTERM");
     } catch {
       // Already gone.
     }
-    await exited(pid, 2000);
+    if (!(await exited(pid, flushGraceMs))) {
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+      await exited(pid, 2000);
+    }
     rmSync(dirname(socket), { recursive: true, force: true });
   }
   if (ownsBrowser(state)) await stopChrome(state);
@@ -141,11 +150,12 @@ async function watch(id: string, file: string, launched: State, idleMs: number):
   }
 }
 
-export function spawnWatcher(launched: State): void {
-  // The id and file are those the command is working on: main() has chosen them.
+export function spawnWatcher(launched: State, sid?: string): void {
+  // The id and file are captured explicitly by callers (falling back to global id for legacy CLI calls).
+  const id = sid ?? sessionId();
   const child = spawn(
     process.execPath,
-    [fileURLToPath(import.meta.url), "watch", sessionId(), sessionFile("session", ".json"), JSON.stringify(launched)],
+    [fileURLToPath(import.meta.url), "watch", id, fileFor(id, "session", ".json"), JSON.stringify(launched)],
     { detached: true, stdio: "ignore" },
   );
   child.on("error", () => {});
@@ -160,9 +170,9 @@ export async function startWatched(argv: string[], io: IO | undefined, hooks: Ho
   const { main } = await import("../src/cli.ts");
   return main(argv, io, {
     ...hooks,
-    beforeStart: async (launched) => {
-      spawnWatcher(launched);
-      await hooks.beforeStart?.(launched);
+    beforeStart: async (launched, sid) => {
+      spawnWatcher(launched, sid);
+      await hooks.beforeStart?.(launched, sid);
     },
   });
 }

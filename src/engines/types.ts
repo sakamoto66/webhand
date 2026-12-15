@@ -1,6 +1,6 @@
 /** What an engine is: how it starts, stops, attaches, and what capabilities it supports. One file per engine implements this. */
 
-import type { ViewChoice, Viewport } from "../browser/index.ts";
+import type { PageClosedInfo, ViewChoice, Viewport } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import type { Driver } from "../ipc/remote.ts";
 import type { State } from "../storage/state.ts";
@@ -12,6 +12,8 @@ export interface StartOptions {
   startupMs: number;
   /** Resolved page viewport for the session. */
   viewport?: Viewport;
+  /** Optional abort signal to cancel startup and tear down spawned resources early. */
+  signal?: AbortSignal;
 }
 
 interface EngineCapabilities {
@@ -42,6 +44,8 @@ export interface Engine {
     url: string | null,
     view?: ViewChoice | null,
     onStuckTabsClosed?: (count: number) => void,
+    onPageClosed?: (info: PageClosedInfo) => void,
+    sessionId?: string,
   ): Promise<Driver>;
   /** Printed by `start`. */
   notes?: { start?: string; auth?: string };

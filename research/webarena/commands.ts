@@ -1,13 +1,14 @@
 /** Subcommand handlers for the WebArena-Verified research wrapper. */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { freemem, totalmem } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { UsageError } from "../../src/args.ts";
 import { type IO, main } from "../../src/cli.ts";
 import { CliExit, type Hooks, OK } from "../../src/commands/context.ts";
 import { stamp } from "../../src/core/format.ts";
+import { writeFileAtomic } from "../../src/core/fs.ts";
 import { logOnce } from "../../src/core/metrics.ts";
 import * as workspace from "../../src/core/workspace.ts";
 import * as session from "../../src/storage/session.ts";
@@ -15,6 +16,7 @@ import { spawnWatcher, startWatched } from "../session-reaper.ts";
 import { preAuthenticate } from "./auth.ts";
 import { inspectSiteConfigs, loadConfig, resolveAutoLoginTargets, type WebArenaConfig } from "./config.ts";
 import { listTasksPublic, loadTaskPublic, resolveDatasetPath } from "./dataset.ts";
+import { materializeHar, uniqueHarPath } from "./har.ts";
 import { writeHtmlReport } from "./html.ts";
 import { formatReportMarkdown, summarizeRunDir } from "./report.ts";
 import { validateAgentResponse } from "./response.ts";
@@ -29,6 +31,8 @@ interface WebArenaSessionMeta {
   config_path: string | null;
   agent_response_file_name: string;
   eval_result_file_name: string;
+  trace_file_name: string;
+  har_file_name: string;
 }
 
 /** Extracts named string options and boolean flags from argv, returning them and the remaining args. */
@@ -124,7 +128,7 @@ function updateRunMeta(outDir: string, datasetPath: string, sites: string[]): vo
     dataset_file: basename(datasetPath),
     sites: mergedSites,
   };
-  writeFileSync(metaPath, `${JSON.stringify(payload, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  writeFileAtomic(metaPath, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
 }
 
 function runEvalTasks(
@@ -137,7 +141,19 @@ function runEvalTasks(
   },
   io: IO,
 ): string {
-  const cliArgs = ["webarena-verified", "eval-tasks", "--output-dir", resolve(options.outputDir)];
+  // The external evaluator reads the canonical trace name; put each run's unique HAR there first.
+  const outDir = resolve(options.outputDir);
+  const { config } = loadConfig(options.configPath);
+  const taskIds = options.taskIds
+    ? options.taskIds
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean)
+    : existsSync(outDir)
+      ? readdirSync(outDir).filter((name) => /^\d+$/.test(name))
+      : [];
+  for (const id of taskIds) materializeHar(join(outDir, id), config.trace_file_name);
+  const cliArgs = ["webarena-verified", "eval-tasks", "--output-dir", outDir];
   if (options.taskIds) cliArgs.push("--task-ids", options.taskIds);
   if (options.sites) cliArgs.push("--sites", options.sites);
   if (options.configPath) cliArgs.push("--config", resolve(options.configPath));
@@ -326,6 +342,7 @@ export function prepareWebArenaSession(
     explicitAuth?: boolean;
     io?: IO;
     watch?: boolean;
+    sessionId?: string;
   },
 ): PreparedWebArenaSession {
   const taskId = parseTaskId(taskIdRaw);
@@ -334,9 +351,9 @@ export function prepareWebArenaSession(
   const task = loadTaskPublic(datasetPath, taskId, config);
   const outDir = resolve(outDirRaw ?? config.output_dir ?? join(workspace.home(), "runs", "webarena", stamp()));
   const taskDir = join(outDir, String(taskId));
-  mkdirSync(taskDir, { recursive: true });
+  mkdirSync(taskDir, { recursive: true, mode: 0o700 });
   updateRunMeta(outDir, datasetPath, task.sites);
-  const harPath = join(taskDir, config.trace_file_name);
+  const harPath = uniqueHarPath(taskDir, config.trace_file_name);
   const autoLoginTargets = options?.explicitAuth ? [] : resolveAutoLoginTargets(config, task.sites);
 
   const meta: WebArenaSessionMeta = {
@@ -348,12 +365,14 @@ export function prepareWebArenaSession(
     config_path: configPath,
     agent_response_file_name: config.agent_response_file_name,
     eval_result_file_name: config.eval_result_file_name,
+    trace_file_name: config.trace_file_name,
+    har_file_name: basename(harPath),
   };
 
-  const beforeStartHooks: Array<(chromeState: session.State) => Promise<void>> = [];
+  const beforeStartHooks: Array<(chromeState: session.State, attachedSid?: string) => Promise<void>> = [];
   if (options?.watch) {
-    beforeStartHooks.push(async (chromeState) => {
-      spawnWatcher(chromeState);
+    beforeStartHooks.push(async (chromeState, attachedSid) => {
+      spawnWatcher(chromeState, attachedSid ?? options.sessionId);
     });
   }
   if (autoLoginTargets.length) {
@@ -368,8 +387,8 @@ export function prepareWebArenaSession(
     meta: { webarena: meta },
     ...(beforeStartHooks.length
       ? {
-          beforeStart: async (chromeState) => {
-            for (const fn of beforeStartHooks) await fn(chromeState);
+          beforeStart: async (chromeState, attachedSid) => {
+            for (const fn of beforeStartHooks) await fn(chromeState, attachedSid);
           },
         }
       : {}),
@@ -388,15 +407,16 @@ async function commandStart(args: string[], io: IO): Promise<number> {
   if (ignored.length) {
     io.err(`WARNING: ignored ${ignored.join(", ")} (WebArena task supplies its own goal, start URL, and HAR path)\n`);
   }
-  session.use(session.idFrom(forwarded));
-  if (session.load()) {
+  const sid = session.idFrom(forwarded);
+  session.use(sid);
+  if (session.load(sid)) {
     throw new CliExit("A session is active. Run: session close --status abandoned, or start another with --id");
   }
   const explicitAuth = forwarded.some((arg) => /^--auth(=|$)/.test(arg));
   const { taskId, task, taskDir, harPath, autoLoginTargets, hooks } = prepareWebArenaSession(
     values["task-id"],
     values["out-dir"],
-    { dataset: values.dataset, config: values.config, explicitAuth, io, watch: false },
+    { dataset: values.dataset, config: values.config, explicitAuth, io, watch: false, sessionId: sid },
   );
 
   const code = await startWatched(
@@ -404,7 +424,12 @@ async function commandStart(args: string[], io: IO): Promise<number> {
     io,
     hooks,
   );
-  if (code === OK || session.load()) {
+  const stillOpen = Boolean(session.load(sid));
+  if (!stillOpen && existsSync(harPath)) {
+    const traceName = (hooks.meta as { webarena?: WebArenaSessionMeta } | undefined)?.webarena?.trace_file_name;
+    if (traceName) materializeHar(taskDir, traceName);
+  }
+  if (code === OK || stillOpen) {
     io.out(`WEBARENA_TASK: id=${taskId} sites=${task.sites.join(",") || "none"} dir=${taskDir}\n`);
     if (task.start_urls.length > 1) io.out(`START_URLS: ${task.start_urls.join(" | ")}\n`);
     if (autoLoginTargets.length) {
@@ -461,7 +486,11 @@ async function commandFinish(args: string[], io: IO): Promise<number> {
 
   // Allow abandoning an interrupted WebArena session cleanly without requiring a FinalAgentResponse.
   if (statusOption(rest) === "abandoned" && !hasWaOptions) {
-    return main(["session", "close", ...rest], io);
+    const code = await main(["session", "close", ...rest], io);
+    if (code === OK && meta.trace_file_name) {
+      materializeHar(meta.task_dir, meta.trace_file_name);
+    }
+    return code;
   }
 
   // Validate agent_response.json BEFORE closing Chrome so a malformed answer never loses the session.
@@ -475,14 +504,19 @@ async function commandFinish(args: string[], io: IO): Promise<number> {
   const code = await main(["session", "close", ...rest], io);
   if (code !== OK) return code;
 
+  // The recorder flushed to this run's unique HAR file; put the newest per-run HAR under the canonical name eval expects.
+  if (meta.trace_file_name) {
+    materializeHar(meta.task_dir, meta.trace_file_name);
+  }
+
   // The reason for an error goes to the log, not the response: webarena-verified 1.2.3 never compares its value, yet
   // fails a response that holds it ("Extra keys") when the task's expected response names the key.
   const { error_details, ...submitted } = response;
   if (error_details && state) logOnce(state.log, "webarena_error_details", { error_details });
 
-  mkdirSync(meta.task_dir, { recursive: true });
+  mkdirSync(meta.task_dir, { recursive: true, mode: 0o700 });
   const responsePath = join(meta.task_dir, meta.agent_response_file_name);
-  writeFileSync(responsePath, `${JSON.stringify(submitted, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  writeFileAtomic(responsePath, `${JSON.stringify(submitted, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
   io.out(`AGENT_RESPONSE: ${responsePath}\n`);
 
   afterFinish(meta, Boolean(flags.eval), Boolean(flags.verbose), io);
