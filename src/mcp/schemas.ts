@@ -304,6 +304,11 @@ export const MCP_TOOLS: Tool[] = [
         },
         session: { type: "string" },
         status: { type: "string", enum: ["done", "blocked", "budget", "error", "abandoned"] },
+        exempt_items: {
+          type: "array",
+          items: { type: "string" },
+          description: "Checklist item ids explicitly excused when closing as done; required for every open item.",
+        },
         reason: { type: "string" },
         name: { type: "string" },
         url: { type: "string" },

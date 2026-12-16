@@ -1041,6 +1041,58 @@ test("item_edits replans by delta on an existing session, and invalid edits keep
   expect(session.load("needs-plan-edit")?.plan.items?.[0]?.what).toBe("The form is saved for sure");
 });
 
+test("close(done) with open checklist items is refused until they are exempted", async () => {
+  const guardState = seedFakeSession("done-guard", {
+    page: { url: "https://demo.test/", title: "Demo", text: "Saved", w: 1280, h: 720, actions: [] },
+    plan: {
+      goal: "Save the form",
+      values: [],
+      notes: [],
+      attempt: 1,
+      items: [
+        { id: "saved", what: "The form is saved", done_when: "text:Saved" },
+        { id: "extra", what: "An extra thing", done_when: "text:Missing" },
+      ],
+      collected: { criterion: "every plan", items: [], matched: 0, seen: 20, rounds: 3, stopped: "limit" },
+    },
+  });
+
+  await expect(executeSession({ action: "close", session: "done-guard", status: "done" })).rejects.toThrow(
+    "open checklist items: extra",
+  );
+  await expect(executeSession({ action: "close", session: "done-guard", status: "done" })).rejects.toThrow(
+    "collected seen=20 stopped=limit",
+  );
+  expect(session.load("done-guard")).not.toBeNull();
+
+  const closed = await executeSession({
+    action: "close",
+    session: "done-guard",
+    status: "done",
+    exempt_items: ["extra"],
+    reason: "Extra is not required by the goal",
+  });
+  expect(closed.status).toBe("done");
+  const end = readFileSync(guardState.log, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+    .find((entry) => entry.type === "run_end");
+  expect(end?.exempted_items).toEqual(["extra"]);
+
+  seedFakeSession("blocked-guard", {
+    plan: {
+      goal: "Save the form",
+      values: [],
+      notes: [],
+      attempt: 1,
+      items: [{ id: "extra", what: "An extra thing", done_when: "text:Missing" }],
+    },
+  });
+  const blocked = await executeSession({ action: "close", session: "blocked-guard", status: "blocked" });
+  expect(blocked.status).toBe("blocked");
+});
+
 test("scanCaps clamps host-set scan budgets to the service ceilings", () => {
   const base = { id: "scan", what: "Scan the list", done_when: "Done" };
   expect(scanCaps({ ...base, kind: "collect" })).toEqual({ maxPages: undefined, maxScrolls: undefined });

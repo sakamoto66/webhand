@@ -514,6 +514,9 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
         await release();
       }
 
+      // Persist the loop's final done set (state items judged by Jev are not rebuilt from the plan
+      // alone), so a later done-close can tell judged-done items from never-completed ones.
+      if (agentResult.checklist) state.plan.checklist = { done: [...agentResult.checklist.done] };
       saveActiveSession(sid, state);
       const result = buildDoResult(state, sid, beforeCount, agentResult);
       if (agentResult.outcome === agent.NEEDS_PLAN) result.plan_request = planRequest(state);
