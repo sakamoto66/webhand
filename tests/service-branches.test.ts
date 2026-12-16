@@ -934,6 +934,37 @@ test("a new session with a goal and no steps returns needs_plan, then runs the i
   expect(rejected.plan_request?.format.join("\n")).toContain("done_when");
 });
 
+test("expect and list_mode do not bypass needs_plan on a new session", async () => {
+  vi.stubEnv("WEBHAND_CHECKLIST", "1");
+  deps.startChrome = async () => ({ pid: 99992, port: 44442, engine: "chrome" }) as never;
+  mockAttach({
+    observe: async () => ({
+      url: "https://demo.test/list",
+      title: "Results",
+      text: "A result",
+      w: 1280,
+      h: 720,
+      actions: [{ id: "c", kind: "click", node: 1, role: "button", label: "Choose" }],
+    }),
+    fresh: async () => true,
+  });
+
+  const result = await executeDo({
+    session: "needs-plan-with-legacy-options",
+    url: "https://demo.test/list",
+    goal: "Choose the lowest-priced result",
+    expect: ["text:Selected"],
+    list_mode: { kind: "compare", criterion: "lowest price" },
+  });
+
+  expect(result.status).toBe("needs_plan");
+  expect(result.plan_request?.goal).toBe("Choose the lowest-priced result");
+  expect(session.load("needs-plan-with-legacy-options")?.plan).toMatchObject({
+    expects: ["text:Selected"],
+    compare: "lowest price",
+  });
+});
+
 test("executeDo enforces explicit allowed_domains only, safely skips unmet-param auto-match, and resolves local relative URLs", async () => {
   const cwd = tmpPath();
   mkdirSync(cwd, { recursive: true });

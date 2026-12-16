@@ -174,7 +174,7 @@ webhand exposes **7 MCP tools** (`webhand mcp`) and a 1-to-1 **9-command CLI**. 
 
 - Prefix any step in `steps` / `--step` with `[person] ` to mark a human-executed step (requires `--headed`).
 - `items` (MCP) / `--items JSON` (CLI) replaces ordered steps with an unordered checklist. Code judges `done_when` when it is a `check` expectation (`field:`, `url:`, `text:`, …); Jev judges the others and picks the next item when more than one is ready. `requires` is an AND of ids, and an array entry is an OR. `actor: "human"` and `actor: "host"` items stop for the person or the host agent. `type: "event"` items stay done across attempts; `type: "state"` items are judged again on every page.
-- A new session with no `items` and no ordered `steps` returns `needs_plan` by default. Set `WEBHAND_CHECKLIST=0` to keep the old goal/steps behavior without that stop.
+- A new session with no `items` and no ordered `steps` returns `needs_plan` by default, even when `expect` or `list_mode` is supplied; these options are retained for the run after the host adds items. Set `WEBHAND_CHECKLIST=0` to keep the old goal/steps behavior without that stop.
 - `--har PATH` (or `WEBHAND_HAR=1` / MCP `har: true`) on `do` (Chrome or `headless-shell` only) runs a detached CDP HAR 1.2 recorder across commands and writes the HAR file atomically (mode `0600`) when `session close` / `do --close` runs (defaulting to `<log>.har` beside the log when `WEBHAND_HAR=1` or `har: true`). HAR files contain cookies, query strings, and payloads: never commit or share them.
 
 ### Key options per command

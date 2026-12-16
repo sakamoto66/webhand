@@ -174,7 +174,7 @@ webhand は **7 つの MCP ツール**（`webhand mcp`）と 1 対 1 対応の *
 
 - `steps` / `--step` の先頭に `[person] ` を付けると人の操作ステップになります（`--headed` 必須）。
 - `items`（MCP）/ `--items JSON`（CLI）は順序つき `steps` を順序なしのチェックリストに置き換えます。`done_when` が `check` の書式（`field:`・`url:`・`text:` など）ならコードが判定し、それ以外の文は Jev が判定します。着手可の項目が複数あるときは Jev が次に進める項目を選びます。`requires` は ID の AND で、配列の要素は OR です。`actor: "human"` と `actor: "host"` の項目は、人またはホストエージェントのために停止します。`type: "event"` は試行をまたいで済みのまま、`type: "state"` は毎ページ判定し直します。
-- 新規セッションで `items` も順序つき `steps` もない場合、既定では `needs_plan` を返して止まります。`WEBHAND_CHECKLIST=0` を設定すると、この停止なしの従来の goal / steps 経路になります。
+- 新規セッションで `items` も順序つき `steps` もない場合、`expect` や `list_mode` があっても既定では `needs_plan` を返して止まります。これらの指定は項目追加後の実行に引き継がれます。`WEBHAND_CHECKLIST=0` を設定すると、この停止なしの従来の goal / steps 経路になります。
 - `do --har PATH`（または `WEBHAND_HAR=1` / MCP `har: true`、Chrome または `headless-shell` のみ）はセッション全体を監視する独立 CDP HAR 1.2 レコーダーを起動し、`session close` / `do --close` 時に権限 `0600` で原子的保存します（`WEBHAND_HAR=1`・`har: true` 時はログ横の `<log>.har` に保存）。HAR には Cookie・クエリ・本文が含まれるため共有・コミット厳禁です。
 
 ### コマンド別の主なオプション

@@ -260,16 +260,10 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
           signal,
         );
       } else applySessionUpdates(state, safeInput);
-      // A new session without items and without an old-style plan asks the host agent to write the checklist.
+      // A new session without items and without ordered steps asks the host agent to write the checklist.
       const needsPlan =
         process.env.WEBHAND_CHECKLIST !== "0" &&
-        (Boolean(invalidItems) ||
-          (isNew &&
-            !state.plan.items?.length &&
-            !state.plan.steps.length &&
-            !state.plan.compare &&
-            !state.plan.collect &&
-            !state.plan.expects?.length));
+        (Boolean(invalidItems) || (isNew && !state.plan.items?.length && !state.plan.steps.length));
 
       const beforeCount = state.history.length;
       const rawTargetUrl = input.restart
@@ -333,8 +327,8 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
               // A stepper reaches its number by clicks alone, so no fill ever asks for a value mid-loop and
               // ValueGuard would stay blind. Ask up front instead: the host re-calls with values, or accepts
               // the shown number by supplying it.
-              const numericMissing =
-                collectedOnly && !state.plan.steps?.length ? null : missingNumericValue(state.page, state.plan);
+              const collectionOnly = collectedOnly && !state.plan.steps?.length && !state.plan.items?.length;
+              const numericMissing = collectionOnly ? null : missingNumericValue(state.page, state.plan);
               if (numericMissing) {
                 recorder.event("needs_value", {
                   attempt: state.plan.attempt ?? 1,
@@ -351,7 +345,7 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
                     decisions: 0,
                     elapsed_ms: 0,
                   }
-                : collectedOnly && !state.plan.steps?.length
+                : collectionOnly
                   ? {
                       outcome: agent.GOAL_REPORTED,
                       detail: "Collected matching list items",

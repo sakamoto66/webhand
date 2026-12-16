@@ -327,6 +327,36 @@ test("a DONE with an item judged NOT_MET is rejected; MET on the next DONE ends 
   expect(result.checklist?.done).toEqual(["a"]);
 });
 
+test("items do not bypass a separate expect check after the checklist is done", async () => {
+  const { browser, acts } = world();
+  let chooses = 0;
+  const policy = {
+    name: "jev",
+    calls: [],
+    config: () => ({}),
+    choose: async () => {
+      chooses++;
+      if (chooses === 1) return new Decision("DONE");
+      if (chooses === 2) return new Decision("CLICK", ORDER);
+      return new Decision("BLOCKED");
+    },
+  };
+  const rec = recorder();
+  const result = await runAgent(
+    browser,
+    policy,
+    plan({
+      expects: ["text:Receipt saved"],
+      items: [item({ what: "Order placed", done_when: "text:Order placed" })],
+    }),
+    rec,
+  );
+  rec.close();
+  expect(result.outcome).toBe("BLOCKED");
+  expect(chooses).toBe(3);
+  expect(acts).toEqual(["Place order"]);
+});
+
 test("a ready host item and a ready human item stop the attempt for them", async () => {
   for (const [actor, outcome] of [
     ["host", "ESCALATE"],

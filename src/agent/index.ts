@@ -51,7 +51,7 @@ import { type ReadOnly, refusal } from "./readonly.ts";
 import { Recovery } from "./recovery.ts";
 import { NoEffectClicks } from "./repeat.ts";
 import { SelfVerify } from "./self-verify.ts";
-import { credentialRefusal, markForGuard, ValueGuard } from "./value-guard.ts";
+import { credentialRefusal, markForGuard, mismatch, ValueGuard } from "./value-guard.ts";
 import { VisionFallback } from "./vision-fallback.ts";
 
 export {
@@ -162,7 +162,8 @@ export async function runAgent(
     throwIfAborted(options.signal);
     if (checklist) {
       checklist.evaluate(run.page);
-      if (checklist.allDone()) {
+      const expectsDoneCheck = Boolean(plan.expects?.length || mismatch(run.page, plan.values ?? []));
+      if (checklist.allDone() && !expectsDoneCheck) {
         return run.finish(GOAL_REPORTED, "every checklist item is done", { checklist: checklist.report() });
       }
       const checklistStop = checklist.stop();
@@ -269,6 +270,7 @@ async function advanceChecklist(loop: Loop): Promise<{ focus: string | null; end
   const { run, checklist, options } = loop;
   if (!checklist) return { focus: null, ended: null };
   checklist.evaluate(run.page);
+  if (checklist.allDone()) return { focus: null, ended: null };
   const host = checklist.readyBy("host");
   if (host) {
     return {
