@@ -64,15 +64,7 @@ export interface InspectResult {
 }
 
 export type PlaybookAction =
-  | "list"
-  | "get"
-  | "save"
-  | "approve"
-  | "record"
-  | "record_start"
-  | "record_stop"
-  | "migrate"
-  | "memory";
+  "list" | "get" | "save" | "approve" | "record" | "record_start" | "record_stop" | "migrate" | "memory";
 
 export interface PlaybookInput {
   action: PlaybookAction;
@@ -155,14 +147,7 @@ export interface PlaybookResult {
 }
 
 export type SessionAction =
-  | "close"
-  | "list"
-  | "profile_login"
-  | "profile_list"
-  | "profile_delete"
-  | "auth_save"
-  | "auth_list"
-  | "auth_delete";
+  "close" | "list" | "profile_login" | "profile_list" | "profile_delete" | "auth_save" | "auth_list" | "auth_delete";
 
 export interface SessionInput {
   action: SessionAction;
