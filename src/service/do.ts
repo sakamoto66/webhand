@@ -200,6 +200,57 @@ export function scanCaps(item: Item): { maxPages?: number; maxScrolls?: number }
   };
 }
 
+/** The last currency amount in a row text (prices are usually the last column), if any. */
+function rowAmount(text: string): number | undefined {
+  const amounts = [
+    ...text.matchAll(/(?:€|\$|£|USD|EUR)\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s*(?:€|EUR|USD|dollars?)/gi),
+  ];
+  if (!amounts.length) return undefined;
+  const last = amounts[amounts.length - 1];
+  const raw = last[1] ?? last[2];
+  const value = raw ? Number(raw.replace(/,/g, "")) : Number.NaN;
+  return Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * Cross-checks a compare scan's best entry against the rows a completed collect scan saw:
+ * for a lowest/highest criterion over currency-priced rows, the best entry's amount must be
+ * the extremum across all collected rows. Unparseable shapes are left unchecked.
+ */
+export function compareCrossCheck(
+  criterion: string,
+  best: string | null,
+  rows: string[] | undefined,
+): { checked: boolean; ok: boolean; detail?: string } {
+  const unchecked = { checked: false, ok: true };
+  if (!best || !rows?.length) return unchecked;
+  const direction = /lowest|cheapest|minimum|least|smallest/i.test(criterion)
+    ? "lowest"
+    : /highest|maximum|most|largest|greatest/i.test(criterion)
+      ? "highest"
+      : null;
+  if (!direction) return unchecked;
+  const valued = rows
+    .map((row) => ({ row, value: rowAmount(row) }))
+    .filter((entry): entry is { row: string; value: number } => entry.value !== undefined);
+  if (valued.length < 2 || valued.length < rows.length / 2) return unchecked;
+  const extremum =
+    direction === "lowest"
+      ? Math.min(...valued.map((entry) => entry.value))
+      : Math.max(...valued.map((entry) => entry.value));
+  const name = (best.split(" — ")[0] ?? best).replace(/^(choose|select|view|open)\s+/i, "").trim();
+  const bestRow = valued.find((entry) => entry.row.includes(name));
+  if (!name || !bestRow) return unchecked;
+  if (bestRow.value === extremum) return { checked: true, ok: true };
+  return {
+    checked: true,
+    ok: false,
+    detail:
+      `compare best "${name}" (${bestRow.value}) is not the ${direction} collected price (${extremum}) ` +
+      `across ${rows.length} collected rows; replan the comparison or choose from the collected rows`,
+  };
+}
+
 async function runChecklistScan(
   state: session.State,
   driver: Driver,
@@ -259,7 +310,13 @@ async function runChecklistScan(
       plan.scan_resume = { ...(plan.scan_resume ?? {}), [item.id]: compared.resume ?? null };
     }
     state.page = page;
-    return { page, completed: compared.stopped === "bottom", stopped: compared.stopped };
+    const cross = compareCrossCheck(criterion, compared.best, plan.collected_rows);
+    return {
+      page,
+      completed: compared.stopped === "bottom" && cross.ok,
+      stopped: compared.stopped,
+      ...(cross.detail ? { detail: cross.detail } : {}),
+    };
   }
   if (item.kind === "collect") {
     const { collected, page } = await collectScan(driver, policy as unknown as Collector, plan, criterion, recorder, {

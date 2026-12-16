@@ -15,7 +15,7 @@ import * as engines from "../src/engines/index.ts";
 import { JevPolicy } from "../src/policies/jev.ts";
 import { textBlocks } from "../src/scans/text-blocks.ts";
 import { executeAct } from "../src/service/act.ts";
-import { executeDo, scanCaps } from "../src/service/do.ts";
+import { compareCrossCheck, executeDo, scanCaps } from "../src/service/do.ts";
 import { closeAllPersistentSessions, enablePersistentMode, stopAllActiveRecordings } from "../src/service/index.ts";
 import { executeInspect } from "../src/service/inspect.ts";
 import { executePlaybook } from "../src/service/playbook.ts";
@@ -1104,6 +1104,28 @@ test("restricted research hooks refuse close(done) with open items; exempted clo
   });
   const blocked = await executeSession({ action: "close", session: "blocked-guard", status: "blocked" });
   expect(blocked.status).toBe("blocked");
+});
+
+test("compareCrossCheck rejects a best entry whose price is not the collected extremum", () => {
+  const rows = ["Pyrite 200 GB €22", "Garnet 20 GB €21", "Tuff 200 GB €11", "Basalt 50 GB €27"];
+  expect(compareCrossCheck("lowest monthly price", "Choose Pyrite", rows).ok).toBe(false);
+  expect(compareCrossCheck("lowest monthly price", "Choose Pyrite", rows).detail).toContain(
+    "lowest collected price (11)",
+  );
+  expect(compareCrossCheck("lowest monthly price", "Choose Tuff — Tuff 200 GB €11 Choose Tuff", rows)).toEqual({
+    checked: true,
+    ok: true,
+  });
+  // A tie at the extremum also passes.
+  expect(compareCrossCheck("lowest monthly price", "Choose Garnet", ["Garnet €11", "Tuff €11"]).ok).toBe(true);
+  expect(compareCrossCheck("highest monthly price", "Choose Basalt", rows).ok).toBe(true);
+  // No currency amounts or no superlative direction: left unchecked.
+  expect(compareCrossCheck("lowest monthly price", "Choose Pyrite", ["Pyrite", "Tuff"])).toEqual({
+    checked: false,
+    ok: true,
+  });
+  expect(compareCrossCheck("best for families", "Choose Pyrite", rows)).toEqual({ checked: false, ok: true });
+  expect(compareCrossCheck("lowest monthly price", null, rows)).toEqual({ checked: false, ok: true });
 });
 
 test("scanCaps clamps host-set scan budgets to the service ceilings", () => {
