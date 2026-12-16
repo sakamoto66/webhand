@@ -270,12 +270,16 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
   let opened = false;
   let remembered = false;
   try {
+    const hasItems = others.some((arg) => /^--items(=|$)/.test(arg));
     const argv2 = [
       "do",
       "--goal",
       task.GOAL,
       "--url",
       researchStartUrl(task.startUrl(process.cwd()), process.cwd(), lease?.base),
+      ...(hasItems
+        ? []
+        : ["--items", JSON.stringify([{ id: "goal", what: task.GOAL, done_when: "The goal is achieved." }])]),
       ...others,
     ];
     const code = await startWatched(argv2, io, {

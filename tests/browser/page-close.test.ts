@@ -19,6 +19,9 @@ import * as session from "../../src/storage/session.ts";
 import { processGone, readEvents } from "../helpers.ts";
 import { isolate, ScriptedJev } from "../jev.ts";
 
+/** One natural-language item: ScriptedJev answers its done verdict MET on DONE. */
+const GOAL_ITEMS = [{ id: "goal", what: "Achieve the goal", done_when: "The goal is achieved." }];
+
 let cleanup: () => Promise<void>;
 
 beforeEach(() => {
@@ -61,6 +64,7 @@ test("sole tab closing itself in a persistent session logs page_closed (remainin
   ScriptedJev.moves = [["DONE", null, null]];
   const res = await executeDo({
     session: "sole-close",
+    items: GOAL_ITEMS,
     url: "data:text/html,<title>Sole</title><p>Ready</p>",
     goal: "Check page",
   });
@@ -178,6 +182,7 @@ test("sole tab self-close followed by host opening a new tab still runs verify()
   ScriptedJev.moves = [["DONE", null, null]];
   const res = await executeDo({
     session: "reopen-tab",
+    items: GOAL_ITEMS,
     url: "data:text/html,<title>Sole</title><p>Ready</p>",
     goal: "Check page",
   });
@@ -304,6 +309,7 @@ test("closeOpenSessionsForShutdown flushes pending sole-tab self-close even whil
   ScriptedJev.moves = [["DONE", null, null]];
   const res = await executeDo({
     session: "op-sole-close",
+    items: GOAL_ITEMS,
     url: "data:text/html,<title>ActiveOp</title><p>Ready</p>",
     goal: "Open",
   });

@@ -9,6 +9,8 @@ import { FINDINGS, OK } from "../../src/commands/context.ts";
 import { cli, tmpPath } from "../helpers.ts";
 import { isolate, ScriptedJev } from "../jev.ts";
 
+const ITEMS_ARG = '[{"id":"goal","what":"Achieve the goal","done_when":"The goal is achieved."}]';
+
 const PAGE_HTML = `<!doctype html>
 <html>
 <head><title>Safety Test</title></head>
@@ -53,7 +55,9 @@ test("mode=read_only refuses unapproved buttons and permits explicitly allowed c
     ["CLICK", "Show More", null],
     ["DONE", null, null],
   ];
-  const refused = JSON.parse((await cli("do", "--url", baseUrl, "--goal", "Show more", "--mode", "read_only")).out);
+  const refused = JSON.parse(
+    (await cli("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Show more", "--mode", "read_only")).out,
+  );
   expect(refused.status).toBe("read_only");
   expect(refused.text).toContain("Initial");
 
@@ -75,6 +79,8 @@ test("mode=explore records findings and HAR recording writes valid HAR 1.2 on cl
   ];
   const ran = await cli(
     "do",
+    "--items",
+    ITEMS_ARG,
     "--url",
     baseUrl,
     "--goal",
