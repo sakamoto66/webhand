@@ -5,7 +5,14 @@ import type { Page, Plan } from "../src/core/types.ts";
 import { actionSpace, modelState } from "../src/policies/base.ts";
 import { JevPolicy } from "../src/policies/jev.ts";
 import { chooseQuestions, parseChoice } from "../src/policies/tasks/choose.ts";
-import { buildItemVerdicts, buildPickItem, parseItemVerdicts, parsePickItem } from "../src/policies/tasks/items.ts";
+import {
+  buildExemptionSuggestions,
+  buildItemVerdicts,
+  buildPickItem,
+  parseExemptionSuggestions,
+  parseItemVerdicts,
+  parsePickItem,
+} from "../src/policies/tasks/items.ts";
 
 const PAGE = {
   url: "u",
@@ -36,23 +43,21 @@ function answer(keys: string[], choice: string, confidence = 0.9) {
   return { choice, confidence, probabilities };
 }
 
-test("the pick question offers open items with their marks, waiting items after ready ones", () => {
+test("the pick question offers only ready items while any are available", () => {
   const questions = buildPickItem(plan()) as {
     item: { criteria: Map<string, string> };
   };
-  expect([...questions.item.criteria.keys()]).toEqual(["a", "b", "NONE"]);
+  expect([...questions.item.criteria.keys()]).toEqual(["a", "NONE"]);
   expect(questions.item.criteria.get("a")).toContain("[ready]");
-  expect(questions.item.criteria.get("b")).toContain("[waiting]");
-  expect(questions.item.criteria.get("b")).toContain("waiting on: a");
 });
 
 test("the pick reads an offered id, or NONE", () => {
-  expect(parsePickItem({ item: answer(["a", "b", "NONE"], "b", 0.8) }, plan())).toEqual({ id: "b", confidence: 0.8 });
-  expect(parsePickItem({ item: answer(["a", "b", "NONE"], "NONE", 0.8) }, plan())).toEqual({
+  expect(parsePickItem({ item: answer(["a", "NONE"], "a", 0.8) }, plan())).toEqual({ id: "a", confidence: 0.8 });
+  expect(parsePickItem({ item: answer(["a", "NONE"], "NONE", 0.8) }, plan())).toEqual({
     id: null,
     confidence: 0.8,
   });
-  expect(() => parsePickItem({ item: answer(["a", "b", "NONE"], "z", 0.8) }, plan())).toThrow("Invalid Jev response");
+  expect(() => parsePickItem({ item: answer(["a", "NONE"], "b", 0.8) }, plan())).toThrow("Invalid Jev response");
 });
 
 test("one done_<id> question per item, read as MET, NOT_MET or UNKNOWN", () => {
@@ -68,6 +73,22 @@ test("one done_<id> question per item, read as MET, NOT_MET or UNKNOWN", () => {
   expect([...verdicts]).toEqual([
     ["a", "MET"],
     ["b", "NOT_MET"],
+  ]);
+});
+
+test("exemption questions are recommendations only and preserve item ids and confidence", () => {
+  const questions = buildExemptionSuggestions(plan(), ["a", "b"]);
+  expect(Object.keys(questions)).toEqual(["exempt_a", "exempt_b"]);
+  const suggestions = parseExemptionSuggestions(
+    {
+      exempt_a: answer(["EXEMPT", "REQUIRED", "UNKNOWN"], "EXEMPT", 0.8),
+      exempt_b: answer(["EXEMPT", "REQUIRED", "UNKNOWN"], "REQUIRED", 0.7),
+    },
+    ["a", "b"],
+  );
+  expect(suggestions).toEqual([
+    { id: "a", choice: "EXEMPT", confidence: 0.8 },
+    { id: "b", choice: "REQUIRED", confidence: 0.7 },
   ]);
 });
 
@@ -107,13 +128,13 @@ test("JevPolicy.pickItem sends the pick question over the checklist state", asyn
         status: 200,
         json: async () => ({
           model: "jev-test",
-          answers: { item: answer(["a", "b", "NONE"], "b", 0.8) },
+          answers: { item: answer(["a", "NONE"], "a", 0.8) },
         }),
       };
     },
   });
   const picked = await policy.pickItem(PAGE, plan());
-  expect(picked).toEqual({ id: "b", confidence: 0.8 });
+  expect(picked).toEqual({ id: "a", confidence: 0.8 });
   const body = bodies[0] as {
     questions: { item: { criteria: Map<string, string> | Record<string, string> } };
     state: { plan: { checklist: string[] } };

@@ -9,7 +9,16 @@
 
 import { evaluate, parseExpectation } from "../check/index.ts";
 import { unmetRequires } from "../core/checklist.ts";
-import type { ChecklistReport, ClaimVerdict, Item, Page, Plan } from "../core/types.ts";
+import type {
+  ChecklistReport,
+  ClaimVerdict,
+  ExemptionSuggestion,
+  Item,
+  ItemActor,
+  ItemKind,
+  Page,
+  Plan,
+} from "../core/types.ts";
 
 /** A longer checklist does not fit a request, and is a sign the host agent should split the work. */
 export const MAX_ITEMS = 30;
@@ -19,9 +28,11 @@ const MAX_DONE_QUESTIONS = 8;
 const STEPS_WITHOUT_PROGRESS = 8;
 /** Times one item may be chosen without becoming done before the attempt stops (placeholder). */
 const CHOICES_PER_ITEM = 3;
+/** The no-ready recovery question is asked at most this many times before the loop stops. */
+const MAX_NO_READY_PICKS = 2;
 
-const ACTORS = new Set(["agent", "human", "host"]);
-const KINDS = new Set(["act", "condition"]);
+const ACTORS = new Set<ItemActor>(["agent", "human", "host"]);
+const KINDS = new Set<ItemKind>(["act", "condition", "compare", "collect", "read"]);
 const TYPES = new Set(["state", "event"]);
 const ID = /^[A-Za-z0-9_-]{1,32}$/;
 
@@ -55,8 +66,17 @@ export function validateItems(items: Item[]): string[] {
     if (item.kind !== undefined && !KINDS.has(item.kind)) {
       problems.push(`item "${id || i + 1}" has an unknown kind`);
     }
+    if (item.kind_args !== undefined && (!item.kind_args || typeof item.kind_args !== "object")) {
+      problems.push(`item "${id || i + 1}" has kind_args that is not an object`);
+    }
+    if ((item.kind === "compare" || item.kind === "collect") && !item.kind_args?.criterion?.trim()) {
+      problems.push(`item "${id || i + 1}" of kind ${item.kind} requires kind_args.criterion`);
+    }
     if (item.actor !== undefined && !ACTORS.has(item.actor)) {
       problems.push(`item "${id || i + 1}" has an unknown actor`);
+    }
+    if (item.kind === "read" && item.actor !== "host") {
+      problems.push(`item "${id || i + 1}" of kind read must use actor: host`);
     }
     if (item.type !== undefined && !TYPES.has(item.type)) {
       problems.push(`item "${id || i + 1}" has an unknown type`);
@@ -141,13 +161,18 @@ export class Checklist {
   private pageKey: string | null = null;
   private stepsWithoutProgress = 0;
   private bestDone = 0;
+  private noReadyPicks = 0;
+  private stopDetail: string | null = null;
+  private exemptionSuggestions: ExemptionSuggestion[] = [];
 
   constructor(plan: Plan) {
     this.plan = plan;
     this.items = plan.items ?? [];
     const carried = new Set(plan.checklist?.done ?? []);
     for (const item of this.items) {
-      if (item.type === "event" && carried.has(item.id)) this.events.add(item.id);
+      if ((item.type === "event" || item.actor === "human" || item.actor === "host") && carried.has(item.id)) {
+        this.events.add(item.id);
+      }
       if (!isPredicate(item)) this.natural.add(item.id);
       if (!isPredicate(item) && item.type !== "event") this.naturalState.add(item.id);
     }
@@ -223,6 +248,35 @@ export class Checklist {
     this.sync();
   }
 
+  /** Records an explicit human/host completion; browser-agent items can never be marked externally. */
+  applyExternalCompletion(ids: string[]): string[] {
+    const problems: string[] = [];
+    for (const id of ids) {
+      const item = this.item(id);
+      if (!item) problems.push(`completed item "${id}" is not in the checklist`);
+      else if (item.actor !== "human" && item.actor !== "host") {
+        problems.push(`item "${id}" is not assigned to a human or host`);
+      } else if (this.isDone(id)) {
+      } else if (!this.readyItems().some((ready) => ready.id === id)) {
+        problems.push(`item "${id}" is not ready to be marked complete`);
+      } else {
+        this.events.add(id);
+        this.focused.delete(id);
+      }
+    }
+    this.sync();
+    return problems;
+  }
+
+  /** A checklist-owned compare/collect scan is a completed event once it returns successfully. */
+  completeScan(id: string): void {
+    const item = this.item(id);
+    if (!item || (item.kind !== "compare" && item.kind !== "collect")) return;
+    this.events.add(id);
+    this.focused.delete(id);
+    this.sync();
+  }
+
   marks(): Record<string, Mark> {
     const done = this.done;
     const marks: Record<string, Mark> = {};
@@ -239,6 +293,16 @@ export class Checklist {
   readyItems(): Item[] {
     const done = this.done;
     return this.items.filter((item) => !done.has(item.id) && unmetRequires(item, done).length === 0);
+  }
+
+  waitingItems(): Item[] {
+    const done = this.done;
+    return this.items.filter((item) => !done.has(item.id) && unmetRequires(item, done).length > 0);
+  }
+
+  unmetOf(id: string): string[] {
+    const item = this.item(id);
+    return item ? unmetRequires(item, this.done) : [];
   }
 
   allDone(): boolean {
@@ -274,12 +338,12 @@ export class Checklist {
       return `${this.stepsWithoutProgress} steps without a checklist item becoming done`;
     }
     for (const [id, count] of this.focused) {
-      if (count > CHOICES_PER_ITEM && !this.isDone(id)) {
+      if (count >= CHOICES_PER_ITEM && !this.isDone(id)) {
         return `item "${id}" was chosen ${count} times without becoming done`;
       }
     }
-    if (this.openItems().length && this.readyItems().length === 0) {
-      return "no checklist item can be advanced: every open item waits on an item that is not done";
+    if (this.openItems().length && this.readyItems().length === 0 && this.noReadyPicks >= MAX_NO_READY_PICKS) {
+      return `no checklist item became ready after ${this.noReadyPicks} recovery choices`;
     }
     return null;
   }
@@ -299,7 +363,19 @@ export class Checklist {
     this.focused.set(id, (this.focused.get(id) ?? 0) + 1);
   }
 
-  /** Why DONE is premature: items with evidence against them. Unknown and unjudged items do not reject. */
+  noteNoReadyPick(): void {
+    this.noReadyPicks += 1;
+  }
+
+  setStop(reason: string): void {
+    this.stopDetail = reason;
+  }
+
+  setExemptionSuggestions(suggestions: ExemptionSuggestion[]): void {
+    this.exemptionSuggestions = suggestions;
+  }
+
+  /** Why DONE is premature: every open item still needs evidence before the checklist can finish. */
   unmetForDone(): string[] {
     const unmet: string[] = [];
     for (const item of this.openItems()) {
@@ -307,12 +383,16 @@ export class Checklist {
       if (evidence) unmet.push(`"${item.id}" ${item.what}: ${item.done_when} (${evidence})`);
       else if (this.verdicts.get(item.id) === "NOT_MET") {
         unmet.push(`"${item.id}" ${item.what}: ${item.done_when}`);
+      } else if (this.verdicts.get(item.id) === "UNKNOWN") {
+        unmet.push(`"${item.id}" ${item.what}: completion is UNKNOWN (${item.done_when})`);
+      } else {
+        unmet.push(`"${item.id}" ${item.what}: not yet verified (${item.done_when})`);
       }
     }
     return unmet;
   }
 
-  report(stop: string | null = null): ChecklistReport {
+  report(stop: string | null = this.stopDetail): ChecklistReport {
     const marks = this.marks();
     return {
       done: this.items.filter((item) => this.isDone(item.id)).map((item) => item.id),
@@ -321,8 +401,11 @@ export class Checklist {
         what: item.what,
         mark: marks[item.id] === "ready" ? "ready" : "waiting",
         unmet: unmetRequires(item, this.done),
+        kind: item.kind ?? "act",
+        actor: item.actor ?? "agent",
       })),
       ...(stop ? { stop } : {}),
+      ...(this.exemptionSuggestions.length ? { exemption_suggestions: this.exemptionSuggestions } : {}),
     };
   }
 }

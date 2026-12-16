@@ -113,8 +113,14 @@ export class Decision {
 
 export interface Plan {
   goal: string;
-  steps: Step[];
+  /** Deprecated persisted playbook/session data; normalized to checklist items on load. */
+  steps?: Step[];
   values: Value[];
+  /** Deprecated persisted-session fields; migrated into checklist items when loading old sessions. */
+  expects?: string[];
+  compare?: string | null;
+  collect?: string | null;
+  more?: string | null;
   /** Files Claude allows the run to upload: label and absolute path. Jev chooses a label, never a path. */
   files?: Value[];
   notes?: string[];
@@ -122,14 +128,8 @@ export interface Plan {
   instructions?: string[];
   attempt?: number;
   service?: { description: string; facts: string[] } | null;
-  /** Claude's criterion for choosing one item of a long list; the run compares before it acts. */
-  compare?: string | null;
   /** What the comparison found in this attempt. */
   compared?: { criterion: string; best: string | null; rounds: number; stopped: string; pages?: number } | null;
-  /** Claude's name for the control that shows more items (--more), pressed during a compare or collect scan. */
-  more?: string | null;
-  /** Claude's condition for collecting every matching item of a long list; the run collects, then stops. */
-  collect?: string | null;
   /** What the collection found in this attempt. */
   collected?: {
     criterion: string;
@@ -140,8 +140,6 @@ export interface Plan {
     stopped: string;
     pages?: number;
   } | null;
-  /** Short verifiable claims checked by Jev before DONE escalates to Claude (--expect). */
-  expects?: string[];
   /** URLs where a previous attempt replanned without navigating away, so viewport-first is skipped on the retry; never sent to Jev. */
   whole_urls?: string[];
   /** Allow Jev to pick a non-destructive tactical recovery strategy before stopping as STUCK. */
@@ -166,13 +164,18 @@ export interface Item {
   /** A `check` expectation (`field:`, `url:`, `text:`, ...) or a sentence Jev judges against the page. */
   done_when: string;
   requires?: (string | string[])[];
-  /** `condition` has no operation of its own: it is true or not. Default `act`. */
-  kind?: "act" | "condition";
+  /** `condition` is true or not; compare / collect run a read-only list scan; read hands control to the host. */
+  kind?: ItemKind;
+  /** Arguments for compare / collect / read. */
+  kind_args?: { criterion?: string; more?: string; mode?: string; query?: string; columns?: string[] };
   /** `human` is a [person] step; `host` is work outside the browser that the host agent does. Default `agent`. */
-  actor?: "agent" | "human" | "host";
+  actor?: ItemActor;
   /** `event` stays done once seen done; `state` is judged again on every page. Default `state`. */
   type?: "state" | "event";
 }
+
+export type ItemKind = "act" | "condition" | "compare" | "collect" | "read";
+export type ItemActor = "agent" | "human" | "host";
 
 /** What an attempt carries into the next one: items seen done that stay done. */
 interface ChecklistState {
@@ -182,12 +185,27 @@ interface ChecklistState {
 /** What the host agent reads about the checklist when an attempt stops or every item is done. */
 export interface ChecklistReport {
   done: string[];
-  open: { id: string; what: string; mark: "ready" | "waiting"; unmet: string[] }[];
+  open: {
+    id: string;
+    what: string;
+    mark: "ready" | "waiting";
+    unmet: string[];
+    kind: ItemKind;
+    actor: ItemActor;
+  }[];
   /** Why the attempt stopped short of every item done, when it did. */
   stop?: string;
+  /** Suggestions only; the host agent decides whether to remove or edit an item. */
+  exemption_suggestions?: ExemptionSuggestion[];
 }
 
-export interface Step {
+export interface ExemptionSuggestion {
+  id: string;
+  choice: "EXEMPT" | "REQUIRED" | "UNKNOWN";
+  confidence: number;
+}
+
+interface Step {
   actor?: string;
   instruction: string;
   hints?: string[];
@@ -239,6 +257,8 @@ export interface Policy {
   choose(page: Page, plan: Plan, history: HistoryEntry[]): Promise<Decision>;
   /** Which checklist item to advance next, when more than one (or none) is ready. */
   pickItem?(page: Page, plan: Plan): Promise<{ id: string | null; confidence: number }>;
+  /** Suggests which unfinished items may be unnecessary after the checklist hits a stop; the host decides. */
+  suggestExemptions?(page: Page, plan: Plan, ids: string[]): Promise<ExemptionSuggestion[]>;
   /** Parallel self-verification of completion claims before DONE returns to Claude. */
   verifyClaims?(page: Page, plan: Plan, claims: string[]): Promise<Map<string, ClaimVerdict>>;
   /** Non-destructive tactical recovery choice when an attempt is about to stop as STUCK. */

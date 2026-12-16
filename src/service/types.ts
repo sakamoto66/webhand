@@ -23,28 +23,21 @@ export type {
 
 export type SessionMode = "normal" | "read_only" | "explore";
 
-interface ListModeSpec {
-  kind: "compare" | "collect";
-  criterion: string;
-  more?: string;
-}
-
 export interface DoInput {
   goal?: string;
   url?: string;
   /** The host agent's checklist. With items, the attempt works toward them instead of ordered steps. */
   items?: Item[];
+  /** Explicit completion of host/human items after their work is done; Jev cannot set these. */
+  completed_items?: string[];
   values?: Record<string, string>;
   files?: Record<string, string>;
-  steps?: string[];
   playbook?: string;
   params?: Record<string, string>;
   allow_draft?: boolean;
   mode?: SessionMode;
   allow_domains?: string[];
   allow_controls?: string[];
-  expect?: string[];
-  list_mode?: ListModeSpec;
   focus?: string[];
   skip?: string[];
   read?: string[];
@@ -69,6 +62,7 @@ export interface DoInput {
 export type DoStatus =
   | "done"
   | "needs_plan"
+  | "plan_invalid"
   | "needs_value"
   | "needs_human"
   | "escalate"
@@ -92,6 +86,8 @@ export interface DoResult {
   needs?: {
     why?: string;
     field?: Record<string, unknown>;
+    fields?: Record<string, unknown>[];
+    pending_items?: string[];
   };
   compared?: Record<string, unknown>;
   collected?: Record<string, unknown>;

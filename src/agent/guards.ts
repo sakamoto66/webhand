@@ -1,6 +1,6 @@
 /** Progress tracking, stuck/looping detectors, page comparison, and attempt stop conditions. */
 
-import type { Decision, HistoryEntry, Page } from "../core/types.ts";
+import type { Decision, HistoryEntry, Page, Value } from "../core/types.ts";
 import { ATTEMPT_BUDGET, type Budget, MISSING, STALE, STUCK } from "./outcomes.ts";
 
 /** Executed actions only, in every attempt: not a person's step, self-check, recovery, NOT_VISIBLE, or refused stale. */
@@ -133,15 +133,38 @@ export function stopReason(
   return null;
 }
 
-/** A fill or upload for which the plan has no value: what Claude is told about the field, else null. */
-export function missingValue(decision: Decision): { detail: string; field: Record<string, unknown> } | null {
+/** All current-page fill/upload fields that still need host values when Jev found no value for one. */
+export function missingValue(
+  decision: Decision,
+  page: Page,
+  values: Value[],
+): { detail: string; fields: Record<string, unknown>[] } | null {
   const { action } = decision;
   if (!action || (action.kind !== "fill" && action.kind !== "upload") || decision.text !== null) return null;
-  const field: Record<string, unknown> = {};
-  for (const key of ["label", "role", "value"]) field[key] = action[key] ?? null;
-  for (const key of ["placeholder", "pattern"]) {
-    if (action[key]) field[key] = action[key];
+  const secret = (candidate: Record<string, unknown>): boolean =>
+    /password|passwd|パスワード/i.test(
+      [candidate.role, candidate.type, candidate.label, candidate.placeholder].filter(Boolean).join(" "),
+    );
+  const provided = new Set(values.map((value) => value.label.trim().toLocaleLowerCase()));
+  const fields = new Map<string, Record<string, unknown>>();
+  const add = (candidate: Record<string, unknown>) => {
+    if (secret(candidate)) return;
+    const label = String(candidate.label ?? "").trim();
+    const key = `${candidate.kind}:${label.toLocaleLowerCase()}`;
+    if (provided.has(label.toLocaleLowerCase()) && candidate !== action) return;
+    const field: Record<string, unknown> = { label: label || null, role: candidate.role ?? null, kind: candidate.kind };
+    for (const key of ["placeholder", "pattern"]) if (candidate[key]) field[key] = candidate[key];
+    if (candidate === action && "value" in candidate) field.value = candidate.value ?? null;
+    fields.set(key, field);
+  };
+  for (const candidate of (page.actions ?? []) as Record<string, unknown>[]) {
+    if (candidate.kind === "fill" || candidate.kind === "upload") add(candidate);
   }
+  add(action);
+  const list = [...fields.values()];
   const what = action.kind === "upload" ? "file" : "value";
-  return { detail: `no ${what} from the plan fits this field`, field };
+  return {
+    detail: `no ${what} from the plan fits this field; provide values for all current-page fields without a matching value`,
+    fields: list,
+  };
 }

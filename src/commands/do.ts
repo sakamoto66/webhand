@@ -32,9 +32,14 @@ export const doCommand: CommandDef = {
       {
         name: "items",
         type: "string",
-        help: "Checklist items as a JSON array (id, what, done_when, requires, kind, actor, type)",
+        help: "Checklist items as JSON (id, what, done_when, requires, kind, kind_args, actor, type)",
       },
-      { name: "step", type: "string", multiple: true, help: "Ordered step hint" },
+      {
+        name: "completed-item",
+        type: "string",
+        multiple: true,
+        help: "Checklist item id completed by a human or host",
+      },
       { name: "value", type: "string", multiple: true, metavar: "LABEL=VALUE", help: "Typed value for Jev" },
       { name: "file", type: "string", multiple: true, metavar: "LABEL=PATH", help: "Upload file for Jev" },
       { name: "playbook", type: "string", help: "Approved playbook id" },
@@ -43,10 +48,6 @@ export const doCommand: CommandDef = {
       { name: "mode", type: "string", choices: ["normal", "read_only", "explore"], help: "Safety mode" },
       { name: "allow-domain", type: "string", multiple: true, help: "Allowed hostnames" },
       { name: "allow-control", type: "string", multiple: true, help: "User-approved button name in read_only mode" },
-      { name: "expect", type: "string", multiple: true, help: "Self-verify claim before reporting done" },
-      { name: "compare", type: "string", help: "Compare a list by criterion and act on best" },
-      { name: "collect", type: "string", help: "Collect every item in a list matching condition" },
-      { name: "more", type: "string", help: "Control label to load more items during compare/collect" },
       { name: "focus", type: "string", multiple: true, help: "Page regions to focus on" },
       { name: "skip", type: "string", multiple: true, help: "Page regions to skip" },
       { name: "read", type: "string", multiple: true, help: "Read layer kinds (text/table/list/outline/link/none)" },
@@ -68,22 +69,12 @@ export const doCommand: CommandDef = {
     ],
   }),
   async run(args) {
-    const listMode = args.compare
-      ? { kind: "compare" as const, criterion: String(args.compare), ...(args.more ? { more: String(args.more) } : {}) }
-      : args.collect
-        ? {
-            kind: "collect" as const,
-            criterion: String(args.collect),
-            ...(args.more ? { more: String(args.more) } : {}),
-          }
-        : undefined;
-
     const input: DoInput = {
       session: args.id,
       goal: args.goal,
       url: args.url,
       items: parseItems(args.items),
-      steps: args.step?.length ? args.step : undefined,
+      completed_items: args.completed_item?.length ? args.completed_item : undefined,
       values: parseKv(args.value, "value"),
       files: parseKv(args.file, "file"),
       playbook: args.playbook,
@@ -92,8 +83,6 @@ export const doCommand: CommandDef = {
       mode: args.mode as SessionMode | undefined,
       allow_domains: args.allow_domain?.length ? args.allow_domain : undefined,
       allow_controls: args.allow_control?.length ? args.allow_control : undefined,
-      expect: args.expect?.length ? args.expect : undefined,
-      list_mode: listMode,
       focus: args.focus?.length ? args.focus : undefined,
       skip: args.skip?.length ? args.skip : undefined,
       read: args.read?.length ? args.read : undefined,

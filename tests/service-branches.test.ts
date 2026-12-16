@@ -9,7 +9,7 @@ import { CHECK_INCONCLUSIVE, CliExit, deps, OK, STALE, UNCERTAIN } from "../src/
 import { parseKv } from "../src/commands/kv.ts";
 import { sleep } from "../src/core/format.ts";
 import { safeUrl } from "../src/core/metrics.ts";
-import { Decision, MutationUncertain, StalePage } from "../src/core/types.ts";
+import { Decision, MutationUncertain, type Page, type Plan, StalePage } from "../src/core/types.ts";
 import * as engines from "../src/engines/index.ts";
 import { JevPolicy } from "../src/policies/jev.ts";
 import { textBlocks } from "../src/scans/text-blocks.ts";
@@ -83,7 +83,11 @@ beforeEach(() => {
       name: "stub",
       calls: [],
       config: () => ({ chooser: "stub" }),
-      choose: async () => new Decision("DONE"),
+      choose: async (_page: Page, plan: Plan) => {
+        const decision = new Decision("DONE");
+        decision.itemVerdicts = new Map((plan.ask_done ?? []).map((id) => [id, "MET" as const]));
+        return decision;
+      },
     }) as never;
 });
 
@@ -264,14 +268,10 @@ test("executeRead, executeVerify, executeInspect, executePlaybook, and executeSe
     "flags",
     "--goal",
     "Updated goal",
-    "--step",
-    "Step A",
-    "--step",
-    "[person] Sign in",
+    "--items",
+    '[{"id":"step-a","what":"Step A","done_when":"text:Hello"},{"id":"signin","what":"Sign in","done_when":"Signed in.","actor":"human"}]',
     "--value",
     "City=Kyoto",
-    "--expect",
-    "Confirmed",
     "--focus",
     "main",
     "--skip",
@@ -496,9 +496,14 @@ test("browser_do asks for a numeric field's value up front, then runs once the h
       name: "stub",
       calls: [],
       config: () => ({ chooser: "stub" }),
-      choose: async () => {
+      choose: async (page: Page, plan: Plan) => {
         chooseCalls++;
-        return new Decision("DONE");
+        // The supplied value is now on the page, as if Jev had filled the field.
+        const field = page.actions?.find((action: { label?: string; value?: string }) => action.label === "Quantity");
+        if (field) field.value = "3";
+        const decision = new Decision("DONE");
+        decision.itemVerdicts = new Map((plan.ask_done ?? []).map((id) => [id, "MET" as const]));
+        return decision;
       },
     }) as never;
 
@@ -890,7 +895,6 @@ test("executePlaybook handles site CRUD, from_log, migrate, and recording lifecy
 });
 
 test("a new session with a goal and no steps returns needs_plan, then runs the items from the same session", async () => {
-  vi.stubEnv("WEBHAND_CHECKLIST", "1");
   deps.startChrome = async () => ({ pid: 99991, port: 44441, engine: "chrome" }) as never;
   mockAttach({
     observe: async () => ({
@@ -932,37 +936,83 @@ test("a new session with a goal and no steps returns needs_plan, then runs the i
   expect(rejected.needs?.why).toContain("items were rejected");
   expect(rejected.needs?.why).toContain("has no what");
   expect(rejected.plan_request?.format.join("\n")).toContain("done_when");
+  const secondCorrection = await executeDo({
+    session: "needs-plan",
+    items: [{ id: "saved", what: "", done_when: "" }],
+  });
+  expect(secondCorrection.status).toBe("needs_plan");
+  const beyondLimit = await executeDo({ session: "needs-plan", items: [{ id: "saved", what: "", done_when: "" }] });
+  expect(beyondLimit.status).toBe("plan_invalid");
 });
 
-test("expect and list_mode do not bypass needs_plan on a new session", async () => {
-  vi.stubEnv("WEBHAND_CHECKLIST", "1");
-  deps.startChrome = async () => ({ pid: 99992, port: 44442, engine: "chrome" }) as never;
+test("a host item is explicitly completed before its dependent browser item becomes ready", async () => {
+  vi.stubEnv("TYPESAFE_API_KEY", "test");
+  deps.startChrome = async () => ({ pid: 99993, port: 44443, engine: "chrome" }) as never;
   mockAttach({
     observe: async () => ({
-      url: "https://demo.test/list",
-      title: "Results",
-      text: "A result",
+      url: "https://demo.test/summary",
+      title: "Summary",
+      text: "Saved",
       w: 1280,
       h: 720,
-      actions: [{ id: "c", kind: "click", node: 1, role: "button", label: "Choose" }],
+      actions: [{ id: "c", kind: "click", node: 1, role: "button", label: "Submit" }],
     }),
     fresh: async () => true,
   });
+  const items = [
+    {
+      id: "total",
+      what: "Calculate the total outside the browser",
+      done_when: "The host has calculated the total",
+      actor: "host" as const,
+      type: "event" as const,
+    },
+    { id: "saved", what: "The total is submitted", done_when: "text:Saved", requires: ["total"] },
+  ];
+  const first = await executeDo({ session: "host-item", url: "https://demo.test/summary", goal: "Submit the total" });
+  expect(first.status).toBe("needs_plan");
+  const handedOff = await executeDo({ session: "host-item", items });
+  expect(handedOff.status).toBe("escalate");
+  expect(handedOff.needs?.pending_items).toEqual(["total"]);
+  expect(handedOff.checklist?.open[0]).toMatchObject({ id: "total", actor: "host", mark: "ready" });
 
-  const result = await executeDo({
-    session: "needs-plan-with-legacy-options",
-    url: "https://demo.test/list",
-    goal: "Choose the lowest-priced result",
-    expect: ["text:Selected"],
-    list_mode: { kind: "compare", criterion: "lowest price" },
+  const resumed = await executeDo({
+    session: "host-item",
+    completed_items: ["total"],
+    values: { Total: "42" },
   });
+  expect(resumed.status).toBe("done");
+  expect(resumed.checklist?.done).toEqual(["total", "saved"]);
+});
 
-  expect(result.status).toBe("needs_plan");
-  expect(result.plan_request?.goal).toBe("Choose the lowest-priced result");
-  expect(session.load("needs-plan-with-legacy-options")?.plan).toMatchObject({
-    expects: ["text:Selected"],
-    compare: "lowest price",
+test("human_done completes only the human checklist item handed off for manual work", async () => {
+  vi.stubEnv("TYPESAFE_API_KEY", "test");
+  deps.startChrome = async () => ({ pid: 99994, port: 44444, engine: "chrome" }) as never;
+  let pageText = "Sign in";
+  mockAttach({
+    observe: async () => ({
+      url: "https://demo.test/login",
+      title: "Sign in",
+      text: pageText,
+      w: 1280,
+      h: 720,
+      actions: [{ id: "f", kind: "fill", node: 1, role: "password", label: "Password" }],
+    }),
+    fresh: async () => true,
   });
+  const first = await executeDo({ session: "human-item", url: "https://demo.test/login", goal: "Sign in" });
+  expect(first.status).toBe("needs_plan");
+  const handedOff = await executeDo({
+    session: "human-item",
+    items: [{ id: "signin", what: "Sign in", done_when: "text:Signed in", actor: "human", type: "event" }],
+  });
+  expect(handedOff.status).toBe("needs_human");
+  expect(handedOff.needs?.pending_items).toEqual(["signin"]);
+
+  pageText = "Signed in";
+  const resumed = await executeDo({ session: "human-item", human_done: true });
+  expect(resumed.status).toBe("done");
+  expect(resumed.checklist?.done).toEqual(["signin"]);
 });
 
 test("executeDo enforces explicit allowed_domains only, safely skips unmet-param auto-match, and resolves local relative URLs", async () => {
@@ -1055,7 +1105,11 @@ test("executeDo enforces explicit allowed_domains only, safely skips unmet-param
   });
 
   // Auto-match without {term}: does NOT crash on missing param, still attaches site + domainFacts
-  const autoRes = await executeDo({ url: "local.html", goal: "Search books", steps: ["Search books"] });
+  const autoRes = await executeDo({
+    url: "local.html",
+    goal: "Search books",
+    items: [{ id: "search", what: "Search books", done_when: "text:Local" }],
+  });
   expect(autoRes.status).toBe("done");
   expect(autoRes.matched_site).toBe("local");
   expect(autoRes.matched_playbook).toBeUndefined();
@@ -1269,9 +1323,11 @@ test("Round 2 hardening: shutdown parallel/catch/har_error/SiteMemory guards, ha
       name: "stub",
       calls: [],
       config: () => ({ chooser: "stub" }),
-      choose: async () => {
+      choose: async (_page: Page, plan: Plan) => {
         markAllPagesClosed("do-close-self", "https://demo.test/self");
-        return new Decision("DONE");
+        const decision = new Decision("DONE");
+        decision.itemVerdicts = new Map((plan.ask_done ?? []).map((id) => [id, "MET" as const]));
+        return decision;
       },
     }) as never;
   const doSelfRes = await executeDo(
@@ -1298,9 +1354,11 @@ test("Round 2 hardening: shutdown parallel/catch/har_error/SiteMemory guards, ha
       name: "stub",
       calls: [],
       config: () => ({ chooser: "stub" }),
-      choose: async () => {
+      choose: async (_page: Page, plan: Plan) => {
         session.clear("do-already-closed");
-        return new Decision("DONE");
+        const decision = new Decision("DONE");
+        decision.itemVerdicts = new Map((plan.ask_done ?? []).map((id) => [id, "MET" as const]));
+        return decision;
       },
     }) as never;
   const raceRes = await executeDo({ session: "do-already-closed", close: true });

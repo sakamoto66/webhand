@@ -2,13 +2,13 @@
 
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { validateItems } from "../agent/checklist.ts";
+import { Checklist, validateItems } from "../agent/checklist.ts";
 import * as agent from "../agent/index.ts";
 import { resolveViewport, type ViewChoice } from "../browser/index.ts";
 import { parseViewport } from "../browser/viewport.ts";
 import { CliExit, deps, type Hooks } from "../commands/context.ts";
 import { pageEvent, Recorder, safeUrl } from "../core/metrics.ts";
-import type { Plan, Step, Value } from "../core/types.ts";
+import type { Item, Plan, Value } from "../core/types.ts";
 import { engineFor } from "../engines/index.ts";
 import { startHarRecorder, stopHarRecorder } from "../har/session.ts";
 import * as authStore from "../storage/auth.ts";
@@ -44,13 +44,22 @@ function mergeValues(existing: Value[], incoming: Value[]): Value[] {
   return [...map.values()];
 }
 
-function parseStepStrings(steps?: string[]): Step[] {
-  return (steps ?? []).map((raw) => {
-    const trimmed = raw.trim();
-    if (/^\[person\]\s+/i.test(trimmed)) {
-      return { actor: "human", instruction: trimmed.replace(/^\[person\]\s+/i, "") };
-    }
-    return { instruction: trimmed };
+/** Converts persisted ordered Playbook steps into checklist items at the storage boundary. */
+function playbookItems(steps: string[]): Item[] {
+  let previous: string | undefined;
+  return steps.map((raw, index) => {
+    const instruction = raw.trim().replace(/^\[person\]\s+/i, "");
+    const actor = /^\[person\]\s+/i.test(raw.trim()) ? "human" : "agent";
+    const id = `playbook_step_${index + 1}`;
+    const item: Item = {
+      id,
+      what: instruction,
+      done_when: instruction,
+      ...(previous ? { requires: [previous] } : {}),
+      actor,
+    };
+    previous = id;
+    return item;
   });
 }
 
@@ -65,7 +74,7 @@ function buildView(input: DoInput): ViewChoice | null {
 function resolveSessionSpec(input: DoInput, matchedPb: Playbook | null, domainFacts: string[]) {
   let startUrl = input.url?.trim() || "";
   let goal = input.goal?.trim() || "";
-  let steps = parseStepStrings(input.steps);
+  let items = input.items ?? [];
   let values = valuesFromRecord(input.values);
   const facts = [...domainFacts];
   let mode: SessionMode = input.mode ?? "normal";
@@ -76,8 +85,8 @@ function resolveSessionSpec(input: DoInput, matchedPb: Playbook | null, domainFa
       startUrl = resolvePlaybookUrl(fillParams(matchedPb.start_url, params), matchedPb.baseDir, { mustExist: true });
     }
     if (!goal) goal = fillParams(matchedPb.title, params);
-    if (!steps.length && matchedPb.steps.length) {
-      steps = parseStepStrings(matchedPb.steps.map((s) => fillParams(s, params)));
+    if (!items.length && matchedPb.steps.length) {
+      items = playbookItems(matchedPb.steps.map((s) => fillParams(s, params)));
     }
     const paramValues: Value[] = Object.entries(params).map(([k, v]) => ({ label: k, value: v }));
     values = mergeValues(paramValues, values);
@@ -94,7 +103,7 @@ function resolveSessionSpec(input: DoInput, matchedPb: Playbook | null, domainFa
     throw new CliExit("`url` is required when starting a new session (or specify a playbook with `start_url`).");
   }
   if (!goal) throw new CliExit("`goal` is required (or specify a playbook).");
-  return { startUrl, goal, steps, values, facts, mode };
+  return { startUrl, goal, items, values, facts, mode };
 }
 
 function assertEngineCapabilities(input: DoInput, engine: string, effectiveAllowed: string[], wantsHar: boolean): void {
@@ -140,8 +149,7 @@ export async function openNewSession(
     throw new CliExit("Explore mode requires `allow_domains`.");
   }
 
-  const { startUrl, goal, steps, values, facts, mode } = resolveSessionSpec(input, matchedPb, domainFacts);
-  const items = input.items ?? [];
+  const { startUrl, goal, items, values, facts, mode } = resolveSessionSpec(input, matchedPb, domainFacts);
   if (items.length) {
     const problems = validateItems(items);
     if (problems.length) throw new CliExit(`Checklist items are invalid: ${problems.join("; ")}`);
@@ -233,17 +241,11 @@ export async function openNewSession(
 
     const plan: Plan = {
       goal,
-      // Items replace ordered steps; a playbook's steps are background, not an order, in checklist mode.
-      steps: items.length ? [] : steps,
       values,
       ...(files.length ? { files } : {}),
       notes: [],
       attempt: 1,
       ...(facts.length ? { service: { description: serviceDesc, facts } } : {}),
-      ...(input.list_mode?.kind === "compare" ? { compare: input.list_mode.criterion } : {}),
-      ...(input.list_mode?.kind === "collect" ? { collect: input.list_mode.criterion } : {}),
-      ...(input.list_mode?.more ? { more: input.list_mode.more } : {}),
-      ...(input.expect?.length ? { expects: input.expect } : {}),
       ...(input.recover ? { recover: true } : {}),
       ...(items.length ? { items, checklist: { done: [] } } : {}),
     };
@@ -337,17 +339,20 @@ export async function openNewSession(
 }
 
 export function applySessionUpdates(state: session.State, input: DoInput): void {
+  migrateLegacyPlan(state);
   const plan: Plan = state.plan;
   if (input.items?.length) {
     const problems = validateItems(input.items);
     if (problems.length) throw new CliExit(`Checklist items are invalid: ${problems.join("; ")}`);
     // An event item that stayed in the checklist keeps its done mark: editing the plan must not repeat a mutation.
     const carried = (plan.checklist?.done ?? []).filter((id) =>
-      input.items?.some((item) => item.id === id && item.type === "event"),
+      input.items?.some(
+        (item) => item.id === id && (item.type === "event" || item.actor === "human" || item.actor === "host"),
+      ),
     );
     plan.items = input.items;
     plan.checklist = { done: carried };
-    plan.steps = [];
+    state.checklist_plan_rejections = 0;
   }
   if (input.values) plan.values = mergeValues(plan.values ?? [], valuesFromRecord(input.values));
   if (input.files) {
@@ -355,20 +360,8 @@ export function applySessionUpdates(state: session.State, input: DoInput): void 
     plan.files = mergeValues(plan.files ?? [], incoming);
   }
   if (input.goal && input.goal.trim() !== plan.goal) plan.goal = input.goal.trim();
-  if (input.steps?.length && !plan.items?.length) plan.steps = parseStepStrings(input.steps);
-  if (input.expect?.length) plan.expects = input.expect;
   if (input.allow_controls?.length && state.read_only) {
     state.read_only.allow = [...new Set([...state.read_only.allow, ...input.allow_controls])];
-  }
-  if (input.list_mode) {
-    if (input.list_mode.kind === "compare") {
-      plan.compare = input.list_mode.criterion;
-      plan.compared = null;
-    } else {
-      plan.collect = input.list_mode.criterion;
-      plan.collected = null;
-    }
-    if (input.list_mode.more) plan.more = input.list_mode.more;
   }
   if (input.note) {
     plan.instructions = [...(plan.instructions ?? []), input.note];
@@ -394,7 +387,92 @@ export function applySessionUpdates(state: session.State, input: DoInput): void 
       "The user completed the manual step in the browser. Continue from the current page.",
     ];
   }
+  applyExternalChecklistCompletions(state, input);
   if (input.screenshots !== undefined) state.screenshots = input.screenshots;
   const newView = buildView(input);
   if (newView) state.view = newView;
+}
+
+/** One-time conversion for sessions persisted before checklist plans replaced steps/expect/list_mode. */
+export function migrateLegacyPlan(state: session.State): void {
+  const plan = state.plan as Plan & {
+    expects?: string[];
+    compare?: string | null;
+    collect?: string | null;
+    more?: string | null;
+  };
+  const items: Item[] = [...(plan.items ?? [])];
+  const ids = new Set(items.map((item) => item.id));
+  for (const [index, step] of (plan.steps ?? []).entries()) {
+    const id = `legacy_step_${index + 1}`;
+    if (ids.has(id)) continue;
+    items.push({
+      id,
+      what: step.instruction,
+      done_when: step.done_when || step.instruction,
+      ...(index ? { requires: [`legacy_step_${index}`] } : {}),
+      ...(step.actor === "human" ? { actor: "human" as const } : {}),
+    });
+    ids.add(id);
+  }
+  for (const [index, expect] of (plan.expects ?? []).entries()) {
+    const id = `legacy_expect_${index + 1}`;
+    if (ids.has(id)) continue;
+    items.push({ id, what: `Goal condition: ${expect}`, done_when: expect });
+    ids.add(id);
+  }
+  if (plan.compare && !ids.has("legacy_compare")) {
+    items.push({
+      id: "legacy_compare",
+      what: `Compare the list for ${plan.compare}`,
+      done_when: `The best list item for ${plan.compare} is identified`,
+      kind: "compare",
+      kind_args: { criterion: plan.compare, ...(plan.more ? { more: plan.more } : {}) },
+    });
+    ids.add("legacy_compare");
+  }
+  if (plan.collect && !ids.has("legacy_collect")) {
+    items.push({
+      id: "legacy_collect",
+      what: `Collect list items matching ${plan.collect}`,
+      done_when: `All list items matching ${plan.collect} are collected`,
+      kind: "collect",
+      kind_args: { criterion: plan.collect, ...(plan.more ? { more: plan.more } : {}) },
+    });
+    ids.add("legacy_collect");
+  }
+  if (items.length) plan.items = items;
+  if (plan.compared && ids.has("legacy_compare")) {
+    plan.checklist = { done: [...new Set([...(plan.checklist?.done ?? []), "legacy_compare"])] };
+  }
+  if (plan.collected && ids.has("legacy_collect")) {
+    plan.checklist = { done: [...new Set([...(plan.checklist?.done ?? []), "legacy_collect"])] };
+  }
+  delete plan.steps;
+  delete plan.expects;
+  delete plan.compare;
+  delete plan.collect;
+  delete plan.more;
+}
+
+/** Human/host work is only completed by an explicit host report, never by Jev's choice. */
+export function applyExternalChecklistCompletions(state: session.State, input: DoInput): void {
+  const plan: Plan = state.plan;
+  const ids = [...new Set(input.completed_items ?? [])];
+  const pending = (state.pending_checklist_items ?? []) as string[];
+  if (input.human_done) {
+    const nextHuman = pending.find((id) => plan.items?.some((item) => item.id === id && item.actor === "human"));
+    if (nextHuman) ids.unshift(nextHuman);
+  }
+  if (!ids.length) return;
+  if (!plan.items?.length) throw new CliExit("`completed_items` requires an active checklist.");
+  const notPending = ids.filter((id) => !pending.includes(id));
+  if (notPending.length) {
+    throw new CliExit(`Items are not awaiting external completion: ${notPending.join(", ")}`);
+  }
+  const checklist = new Checklist(plan);
+  if (state.page) checklist.evaluate(state.page);
+  const problems = checklist.applyExternalCompletion([...new Set(ids)]);
+  if (problems.length) throw new CliExit(`Checklist completion was rejected: ${problems.join("; ")}`);
+  state.pending_checklist_items = pending.filter((id) => !ids.includes(id));
 }

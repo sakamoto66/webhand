@@ -159,7 +159,8 @@ test("a natural-language state item loses its mark when the page changes, but an
   list.evaluate(page(2));
   expect(list.isDone("state")).toBe(false);
   expect(list.isDone("event")).toBe(true);
-  expect(list.unmetForDone()).toEqual([]);
+  // An open item always blocks DONE until it has evidence, even when its last verdict went stale.
+  expect(list.unmetForDone()).toEqual(['"state" State: not yet verified (The state holds.)']);
 });
 
 test("askDone leaves predicate items to code, caps the questions, and puts the focus first", () => {
@@ -184,10 +185,20 @@ test("the attempt stops after steps without progress or repeated choices of one 
   expect(list.stop()).toContain("steps without a checklist item becoming done");
 
   const chosen = new Checklist(plan({ items: [item({ done_when: "The order is placed." })] }));
-  for (let i = 0; i < 3; i++) chosen.noteFocus("a");
+  for (let i = 0; i < 2; i++) chosen.noteFocus("a");
   expect(chosen.stop()).toBeNull();
   chosen.noteFocus("a");
-  expect(chosen.stop()).toContain("chosen 4 times without becoming done");
+  expect(chosen.stop()).toContain("chosen 3 times without becoming done");
+});
+
+test("a no-ready checklist gets two recovery selections before it stops", () => {
+  const list = new Checklist(plan({ items: [item({ requires: ["external"] })] }));
+  expect(list.readyItems()).toHaveLength(0);
+  expect(list.stop()).toBeNull();
+  list.noteNoReadyPick();
+  expect(list.stop()).toBeNull();
+  list.noteNoReadyPick();
+  expect(list.stop()).toContain("after 2 recovery choices");
 });
 
 test("editing the items keeps an event item done and drops a state item's mark", () => {
@@ -202,7 +213,7 @@ test("editing the items keeps an event item done and drops a state item's mark",
     items: [item({ id: "event", type: "event" }), item({ id: "state" }), item({ id: "new" })],
   });
   expect(state.plan.checklist).toEqual({ done: ["event"] });
-  expect(state.plan.steps).toEqual([]);
+  expect(state.plan.steps).toBeUndefined();
   expect(state.plan.items?.map((entry: Item) => entry.id)).toEqual(["event", "state", "new"]);
 });
 
@@ -300,6 +311,81 @@ test("two ready items are put to a pick question, and the answer focuses the nex
   expect(seen).toEqual(["b"]);
 });
 
+test("a stale item pick is discarded and the checklist is re-evaluated before asking again", async () => {
+  const { browser, acts } = world();
+  let freshCalls = 0;
+  browser.fresh = async () => ++freshCalls !== 2;
+  const picks: string[] = [];
+  const focuses: (string | null)[] = [];
+  const policy = {
+    name: "jev",
+    calls: [],
+    config: () => ({}),
+    pickItem: async () => {
+      const id = picks.length === 0 ? "a" : "b";
+      picks.push(id);
+      return { id, confidence: 0.9 };
+    },
+    choose: async (_page: Page, active: Plan) => {
+      focuses.push(active.focus ?? null);
+      return new Decision("CLICK", ORDER);
+    },
+  };
+  const rec = recorder();
+  const result = await runAgent(browser, policy, plan({ items: [item({ id: "a" }), item({ id: "b" })] }), rec);
+  rec.close();
+  expect(result.outcome).toBe("GOAL_REPORTED");
+  expect(picks).toEqual(["a", "b"]);
+  expect(focuses).toEqual(["b"]);
+  expect(acts).toEqual(["Place order"]);
+});
+
+test("a checklist scan item runs its scan handler and then stays done as an event", async () => {
+  const { browser, acts } = world();
+  const seen: string[] = [];
+  const policy = {
+    name: "jev",
+    calls: [],
+    config: () => ({}),
+    choose: async () => {
+      throw new Error("scan items are handled without a browser choose question");
+    },
+  };
+  const rec = recorder();
+  const result = await runAgent(
+    browser,
+    policy,
+    plan({ items: [item({ kind: "compare", kind_args: { criterion: "lowest price" } })] }),
+    rec,
+    undefined,
+    {
+      runChecklistAction: async (scanItem, page) => {
+        seen.push(`${scanItem.kind}:${scanItem.kind_args?.criterion}`);
+        return page;
+      },
+    },
+  );
+  rec.close();
+  expect(result.outcome).toBe("GOAL_REPORTED");
+  expect(result.checklist?.done).toEqual(["a"]);
+  expect(seen).toEqual(["compare:lowest price"]);
+  expect(acts).toEqual([]);
+});
+
+test("an explicit host completion unlocks the dependent item", () => {
+  const p = plan({
+    items: [
+      item({ id: "host", actor: "host", type: "event", done_when: "The host has calculated the total" }),
+      item({ id: "submit", done_when: "text:Saved", requires: ["host"] }),
+    ],
+  });
+  const list = new Checklist(p);
+  expect(list.readyBy("host")?.id).toBe("host");
+  expect(list.applyExternalCompletion(["host"])).toEqual([]);
+  expect(list.marks()).toEqual({ host: "done", submit: "ready" });
+  expect(list.applyExternalCompletion(["submit"])).toEqual([expect.stringContaining("not assigned")]);
+});
+
 test("a DONE with an item judged NOT_MET is rejected; MET on the next DONE ends the attempt", async () => {
   const { browser } = world();
   let chooses = 0;
@@ -327,7 +413,7 @@ test("a DONE with an item judged NOT_MET is rejected; MET on the next DONE ends 
   expect(result.checklist?.done).toEqual(["a"]);
 });
 
-test("items do not bypass a separate expect check after the checklist is done", async () => {
+test("an incomplete checklist item blocks DONE after another item has been completed", async () => {
   const { browser, acts } = world();
   let chooses = 0;
   const policy = {
@@ -346,8 +432,10 @@ test("items do not bypass a separate expect check after the checklist is done", 
     browser,
     policy,
     plan({
-      expects: ["text:Receipt saved"],
-      items: [item({ what: "Order placed", done_when: "text:Order placed" })],
+      items: [
+        item({ id: "order", what: "Order placed", done_when: "text:Order placed" }),
+        item({ id: "receipt", what: "Receipt saved", done_when: "text:Receipt saved" }),
+      ],
     }),
     rec,
   );
@@ -394,6 +482,8 @@ test("a pick question answered NONE stops with the open items and the reason", a
     calls: [],
     config: () => ({}),
     pickItem: async () => ({ id: null, confidence: 0.9 }),
+    suggestExemptions: async (_page: Page, _plan: Plan, ids: string[]) =>
+      ids.map((id) => ({ id, choice: "EXEMPT" as const, confidence: 0.75 })),
     choose: async () => new Decision("DONE"),
   };
   const rec = recorder();
@@ -405,9 +495,13 @@ test("a pick question answered NONE stops with the open items and the reason", a
   );
   rec.close();
   expect(result.outcome).toBe("STUCK");
-  expect(result.detail).toContain("no checklist item can be advanced");
+  expect(result.detail).toContain("Jev found no ready checklist item it could advance from this page");
   expect(result.checklist?.open.map((entry) => entry.id)).toEqual(["a", "b"]);
-  expect(result.checklist?.stop).toContain("no checklist item can be advanced");
+  expect(result.checklist?.stop).toContain("Jev found no ready checklist item it could advance from this page");
+  expect(result.checklist?.exemption_suggestions).toEqual([
+    { id: "a", choice: "EXEMPT", confidence: 0.75 },
+    { id: "b", choice: "EXEMPT", confidence: 0.75 },
+  ]);
 });
 
 test("without items the plan and the loop are unchanged", async () => {
@@ -423,7 +517,7 @@ test("without items the plan and the loop are unchanged", async () => {
     },
   };
   const rec = recorder();
-  const result = await runAgent(browser, policy, plan({ expects: ["text:Order placed"] }), rec);
+  const result = await runAgent(browser, policy, plan({ goal: "g" }), rec);
   rec.close();
   expect(result.outcome).toBe("GOAL_REPORTED");
   expect(result.checklist).toBeUndefined();

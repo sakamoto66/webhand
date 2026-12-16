@@ -11,9 +11,9 @@ import { MAX_ITEMS, validateItems } from "../agent/checklist.ts";
 import * as agent from "../agent/index.ts";
 import * as readonly from "../agent/readonly.ts";
 import { missingNumericValue } from "../agent/value-guard.ts";
-import { BUDGET, type Hooks, OK, UNCERTAIN } from "../commands/context.ts";
+import { BUDGET, FAILED, type Hooks, OK, UNCERTAIN } from "../commands/context.ts";
 import type { Recorder } from "../core/metrics.ts";
-import type { HistoryEntry, Page, Plan, Policy } from "../core/types.ts";
+import type { HistoryEntry, Item, Page, Plan, Policy } from "../core/types.ts";
 import type { Driver } from "../ipc/remote.ts";
 import { type Collector, collectScan } from "../scans/collect.ts";
 import { type Comparer, compareScan } from "../scans/compare.ts";
@@ -27,7 +27,12 @@ import {
   siteForPlaybook,
 } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
-import { applySessionUpdates, openNewSession } from "./do-session.ts";
+import {
+  applyExternalChecklistCompletions,
+  applySessionUpdates,
+  migrateLegacyPlan,
+  openNewSession,
+} from "./do-session.ts";
 import {
   attachDriver,
   compactElements,
@@ -51,6 +56,7 @@ import type { DoInput, DoResult, DoStatus } from "./types.ts";
 const OUTCOME_STATUS: Record<string, DoStatus> = {
   [agent.GOAL_REPORTED]: "done",
   [agent.NEEDS_PLAN]: "needs_plan",
+  [agent.PLAN_INVALID]: "plan_invalid",
   [agent.NEEDS_VALUE]: "needs_value",
   [agent.NEEDS_HUMAN]: "needs_human",
   [agent.ESCALATE]: "escalate",
@@ -84,12 +90,13 @@ function planRequest(state: session.State): NonNullable<DoResult["plan_request"]
     title: String(state.page?.title ?? ""),
     fields,
     format: [
-      "items: [{ id, what, done_when, requires?, kind?, actor?, type? }]",
+      "items: [{ id, what, done_when, requires?, kind?, kind_args?, actor?, type? }]",
       "id: 1-32 letters, digits, _ or - (the host agent's own; other items refer to it)",
       "what: what must become true, in words; do not write how",
       "done_when: a check expectation (field:, checked:, count:, url:, title:, text:, no-text:) or a sentence Jev judges",
       "requires: an AND of ids; an entry that is an array is an OR of those ids",
-      "kind: act (default) or condition (true or not; no operation of its own)",
+      "kind: act (default), condition, compare, collect, or read (read uses the host's browser_read)",
+      "compare/collect kind_args: { criterion, more? }",
       "actor: agent (default), human (a person acts in the window), host (work outside the browser)",
       "type: state (default, judged again on every page) or event (stays done once seen done)",
       `at most ${MAX_ITEMS} items`,
@@ -106,62 +113,62 @@ function summarizeActions(history: HistoryEntry[], sinceIndex: number): string[]
   });
 }
 
-async function runListScans(
+async function runChecklistScan(
   state: session.State,
   driver: Driver,
   policy: Policy,
   recorder: Recorder,
-): Promise<boolean> {
+  item: Item,
+): Promise<Page> {
   const plan: Plan = state.plan;
   const ro = readonly.inForce(state);
   const refuse = ro ? (act: Parameters<typeof readonly.refusal>[0]) => readonly.refusal(act, ro) : null;
-  const more = plan.more
+  const criterion = item.kind_args?.criterion?.trim();
+  if (!criterion) throw new Error(`Checklist ${item.kind} item ${item.id} has no criterion`);
+  const more = item.kind_args?.more
     ? loadMore(
         driver,
         policy as unknown as Parameters<typeof loadMore>[1],
         plan,
-        plan.more,
+        item.kind_args.more,
         recorder,
         plan.attempt ?? 1,
         refuse,
       )
     : null;
-  if (plan.compare && !plan.compared) {
-    const { compared, page } = await compareScan(driver, policy as unknown as Comparer, plan, plan.compare, recorder, {
+  if (item.kind === "compare") {
+    const { compared, page } = await compareScan(driver, policy as unknown as Comparer, plan, criterion, recorder, {
       attempt: plan.attempt ?? 1,
       loadMore: more,
     });
     plan.compared = {
-      criterion: plan.compare,
+      criterion,
       best: compared.best,
       rounds: compared.rounds,
       stopped: compared.stopped,
       ...(compared.pages ? { pages: compared.pages } : {}),
     };
     state.page = page;
+    return page;
   }
-  if (plan.collect && !plan.collected) {
-    const { collected, page } = await collectScan(
-      driver,
-      policy as unknown as Collector,
-      plan,
-      plan.collect,
-      recorder,
-      { attempt: plan.attempt ?? 1, loadMore: more },
-    );
+  if (item.kind === "collect") {
+    const { collected, page } = await collectScan(driver, policy as unknown as Collector, plan, criterion, recorder, {
+      attempt: plan.attempt ?? 1,
+      loadMore: more,
+    });
     plan.collected = {
-      criterion: plan.collect,
+      criterion,
       items: collected.items,
-      matched: collected.items.length,
+      matched: collected.matched,
       seen: collected.seen,
       rounds: collected.rounds,
       stopped: collected.stopped,
       ...(collected.pages ? { pages: collected.pages } : {}),
     };
     state.page = page;
-    return true;
+    return page;
   }
-  return false;
+  return state.page;
 }
 
 function resolvePlaybookContext(input: DoInput, hasSession: boolean) {
@@ -215,6 +222,7 @@ function buildDoResult(
           needs: {
             ...(agentResult.detail ? { why: agentResult.detail } : {}),
             ...(agentResult.field ? { field: agentResult.field } : {}),
+            ...(agentResult.pending_items?.length ? { pending_items: agentResult.pending_items } : {}),
           },
         }
       : {}),
@@ -226,7 +234,8 @@ function buildDoResult(
     ...(state.explore ? { signals_count: state.explore.findings?.length ?? 0 } : {}),
     log: state.log,
     ...sessionArtifacts(state),
-    exit_code: status === "uncertain" ? UNCERTAIN : status === "budget" ? BUDGET : OK,
+    exit_code:
+      status === "uncertain" ? UNCERTAIN : status === "budget" ? BUDGET : status === "plan_invalid" ? FAILED : OK,
   };
 }
 
@@ -237,7 +246,7 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
     sid,
     async ({ signal, markClosing }) => {
       let state = session.load(sid);
-      const isNew = !state;
+      if (state) migrateLegacyPlan(state);
       const itemProblems = input.items?.length ? validateItems(input.items) : [];
       const invalidItems = itemProblems.length ? itemProblems.join("; ") : null;
       // A rejected checklist is sent back to the host agent with the page, not thrown away.
@@ -259,11 +268,11 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
           viewport,
           signal,
         );
+        if (input.completed_items?.length || input.human_done) applyExternalChecklistCompletions(state, input);
       } else applySessionUpdates(state, safeInput);
-      // A new session without items and without ordered steps asks the host agent to write the checklist.
-      const needsPlan =
-        process.env.WEBHAND_CHECKLIST !== "0" &&
-        (Boolean(invalidItems) || (isNew && !state.plan.items?.length && !state.plan.steps.length));
+      migrateLegacyPlan(state);
+      // Any active session without a checklist must pause for the host to write one.
+      const needsPlan = Boolean(invalidItems) || !state.plan.items?.length;
 
       const beforeCount = state.history.length;
       const rawTargetUrl = input.restart
@@ -305,16 +314,22 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
                 throwIfOpAborted(signal);
               }
               if (needsPlan) {
+                const rejections = invalidItems ? (Number(state.checklist_plan_rejections) || 0) + 1 : 0;
+                if (invalidItems) state.checklist_plan_rejections = rejections;
+                const tooManyRejections = rejections > 2;
                 const request = planRequest(state);
                 recorder.event("needs_plan", {
                   attempt: 1,
                   fields: request.fields.length,
                   ...(invalidItems ? { rejected: true } : {}),
+                  ...(invalidItems ? { rejection_count: rejections } : {}),
                 });
                 return {
-                  outcome: agent.NEEDS_PLAN,
+                  outcome: tooManyRejections ? agent.PLAN_INVALID : agent.NEEDS_PLAN,
                   detail: invalidItems
-                    ? `items were rejected: ${invalidItems}`
+                    ? tooManyRejections
+                      ? `checklist rejected more than 2 times; start a new session after correcting the items: ${invalidItems}`
+                      : `items were rejected (correction ${rejections} of 2): ${invalidItems}`
                     : "write the checklist for this page and call again with items",
                   page: state.page,
                   actions: 0,
@@ -322,13 +337,10 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
                   elapsed_ms: 0,
                 };
               }
-              const collectedOnly = await runListScans(state, driver, policy, recorder);
-              throwIfOpAborted(signal);
               // A stepper reaches its number by clicks alone, so no fill ever asks for a value mid-loop and
               // ValueGuard would stay blind. Ask up front instead: the host re-calls with values, or accepts
               // the shown number by supplying it.
-              const collectionOnly = collectedOnly && !state.plan.steps?.length && !state.plan.items?.length;
-              const numericMissing = collectionOnly ? null : missingNumericValue(state.page, state.plan);
+              const numericMissing = missingNumericValue(state.page, state.plan);
               if (numericMissing) {
                 recorder.event("needs_value", {
                   attempt: state.plan.attempt ?? 1,
@@ -345,45 +357,38 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
                     decisions: 0,
                     elapsed_ms: 0,
                   }
-                : collectionOnly
-                  ? {
-                      outcome: agent.GOAL_REPORTED,
-                      detail: "Collected matching list items",
+                : await agent.runAgent(
+                    driver,
+                    policy,
+                    state.plan,
+                    recorder,
+                    new agent.Budget(
+                      exploreActionsLeft(state) !== null
+                        ? Math.min(state.max_actions, exploreActionsLeft(state) as number)
+                        : state.max_actions,
+                      state.max_decisions,
+                    ),
+                    {
+                      history: state.history,
                       page: state.page,
-                      actions: 0,
-                      decisions: 0,
-                      elapsed_ms: 0,
-                    }
-                  : await agent.runAgent(
-                      driver,
-                      policy,
-                      state.plan,
-                      recorder,
-                      new agent.Budget(
-                        exploreActionsLeft(state) !== null
-                          ? Math.min(state.max_actions, exploreActionsLeft(state) as number)
-                          : state.max_actions,
-                        state.max_decisions,
-                      ),
-                      {
-                        history: state.history,
-                        page: state.page,
-                        decisions: state.decisions,
-                        onChange: (p: Page) => {
-                          state.page = p;
-                        },
-                        onDecision: (count: number) => {
-                          state.decisions = count;
-                        },
-                        memory,
-                        readOnly: readonly.inForce(state),
-                        screenshots: captureShots,
-                        signal,
+                      decisions: state.decisions,
+                      onChange: (p: Page) => {
+                        state.page = p;
                       },
-                    );
+                      onDecision: (count: number) => {
+                        state.decisions = count;
+                      },
+                      memory,
+                      readOnly: readonly.inForce(state),
+                      screenshots: captureShots,
+                      signal,
+                      runChecklistAction: (item, _page) => runChecklistScan(state, driver, policy, recorder, item),
+                    },
+                  );
 
               throwIfOpAborted(signal);
               state.page = res.page;
+              if (res.pending_items?.length) state.pending_checklist_items = res.pending_items;
               state.ran = true;
               recordFindings(state, driver, recorder);
               if (agent.CHECKED_OUTCOMES.includes(res.outcome)) {

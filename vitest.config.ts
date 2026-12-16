@@ -17,8 +17,6 @@ export default defineConfig({
       WEBHAND_STARTUP_MS: "45000",
       // Existing browser suites keep using file: fixtures; the research-web suite opts in explicitly.
       WEBHAND_RESEARCH_WEB: "0",
-      // Existing suites keep the old goal/steps path; checklist-mode tests opt in explicitly.
-      WEBHAND_CHECKLIST: "0",
       // Prevent parent shell API tokens from leaking into tests; tests that need a fake key stub it explicitly.
       TYPESAFE_API_KEY: "",
       CLOUDFLARE_API_TOKEN: "",

@@ -13,6 +13,7 @@ export const ATTEMPT_BUDGET = "ATTEMPT_BUDGET";
 export const NEEDS_HUMAN = "NEEDS_HUMAN"; // A person acts in the window: sign-in, codes, CAPTCHA, [person] steps.
 export const NEEDS_VALUE = "NEEDS_VALUE"; // A field needs text and none of Claude's values fits.
 export const NEEDS_PLAN = "NEEDS_PLAN"; // A new session has no items and no ordered steps: Claude writes the checklist.
+export const PLAN_INVALID = "PLAN_INVALID"; // The host exceeded the bounded checklist-plan corrections.
 export const ESCALATE = "ESCALATE"; // v2: Jev handed the decision to Claude. `answer` continues the same attempt.
 export const JEV_FAILED = "JEV_FAILED"; // No usable decision. Nothing was executed.
 export const UNCERTAIN = "UNCERTAIN"; // A mutation may have happened. Never retried, never replanned.
@@ -68,8 +69,11 @@ export interface AgentResult {
   decisions: number;
   elapsed_ms: number;
   field?: Record<string, unknown>;
+  fields?: Record<string, unknown>[];
   /** The checklist's done and open items, when the plan had items. */
   checklist?: ChecklistReport;
+  /** Checklist items handed to a person or host agent for work outside the Jev loop. */
+  pending_items?: string[];
   /** Why Jev refused (JEV_FAILED), for the run log only. */
   jev?: Record<string, unknown>;
 }

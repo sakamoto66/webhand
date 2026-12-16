@@ -26,7 +26,7 @@ function numberIn(text: string): number | null {
   return found ? Number(found[1].replaceAll(",", "")) : null;
 }
 
-export const labelKey = (label: string): string =>
+const labelKey = (label: string): string =>
   label
     .replace(/[\s*:：]+$/u, "")
     .trim()
@@ -90,10 +90,10 @@ function numericShown(text: string): boolean {
  */
 export function missingNumericValue(
   page: Page,
-  plan: { goal?: string; steps?: { instruction: string }[]; values?: Value[] },
+  plan: { goal?: string; items?: { what: string }[]; values?: Value[] },
 ): { detail: string; field: Record<string, unknown> } | null {
   if (!page) return null;
-  const goalText = [plan.goal ?? "", ...(plan.steps ?? []).map((s) => s.instruction)].join(" ");
+  const goalText = [plan.goal ?? "", ...(plan.items ?? []).map((item) => item.what)].join(" ");
   if (!/\d/.test(goalText)) return null;
   const wanted = new Set((plan.values ?? []).filter((v) => numberIn(v.value) !== null).map((v) => labelKey(v.label)));
   const [elements] = actionSpace(page.actions ?? []);
@@ -124,13 +124,16 @@ export interface GuardRefusal {
   detail: string;
 }
 
-/** A [person] step, or a resumed human_done, is the only sign that submitting a password form is intended. */
+/** A human-actor item, or a resumed human_done, is the only sign that submitting a password form is intended. */
 function personStepAllows(plan: {
-  steps?: { actor?: string; instruction?: string }[];
+  items?: { actor?: string }[];
+  /** Persisted old sessions can reach browser_act before browser_do migrates their plan. */
+  steps?: { actor?: string }[];
   instructions?: string[];
 }): boolean {
   return (
-    (plan.steps ?? []).some((s) => s.actor === "human") ||
+    (plan.items ?? []).some((item) => item.actor === "human") ||
+    (plan.steps ?? []).some((step) => step.actor === "human") ||
     (plan.instructions ?? []).some((i) => i.includes("completed the manual step"))
   );
 }
@@ -145,7 +148,7 @@ const SIGNIN_LABEL = /sign[\s-]?in|log[\s-]?in|login|サインイン|ログイ�
  */
 export function credentialRefusal(
   action: Action | null | undefined,
-  plan: { steps?: { actor?: string; instruction?: string }[]; instructions?: string[] },
+  plan: { items?: { actor?: string }[]; steps?: { actor?: string }[]; instructions?: string[] },
 ): GuardRefusal | null {
   if (!action || (action.kind !== "click" && action.kind !== "click_box") || !action.password_submit) return null;
   if (!SIGNIN_LABEL.test(String(action.label ?? ""))) return null;
@@ -154,7 +157,7 @@ export function credentialRefusal(
     kind: "credential",
     detail:
       `${quote(String(action.label))} was not pressed: it submits a form with a password field, and the plan ` +
-      `has no [person] step for sign-in. A person must enter credentials (resume with human_done afterwards if they have).`,
+      `has no human-actor item for sign-in. A person must enter credentials (resume with human_done afterwards if they have).`,
   };
 }
 
@@ -169,7 +172,7 @@ const ADJUST_ONLY = new Set(["+", "-", "−", "＋", "－"]);
 export function hostActRefusal(
   page: Page,
   decision: Decision,
-  plan: { steps?: { actor?: string; instruction?: string }[]; instructions?: string[]; values?: Value[] },
+  plan: { items?: { actor?: string }[]; steps?: { actor?: string }[]; instructions?: string[]; values?: Value[] },
 ): GuardRefusal | null {
   const action = decision.action as Action | null;
   if (!action) return null;

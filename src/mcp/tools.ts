@@ -26,9 +26,9 @@ import { MCP_TOOLS } from "./schemas.ts";
 export { MCP_TOOLS };
 
 export const SERVER_INSTRUCTIONS = [
-  "webhand delegates browser actions to Jev (DOM + Vision fallback) so you keep planning and verification while saving tokens.",
-  "Workflow: browser_do for goals (typed text in `values`; `close: true` for one-shot); browser_read for extract/elements/visual; browser_act for one DOM/`visual_target` step; browser_verify for DOM/`visual:` checks; browser_inspect for tabs/console/network/findings; browser_playbook for sites/playbooks/recording/memory; browser_session for close/profiles/auth.",
-  "Checklist: on `needs_plan`, add `items` (id, what, done_when) and call again.",
+  "webhand delegates browser actions to Jev (DOM + Vision fallback); you plan and verify, saving tokens.",
+  "Workflow: browser_do for goals (text in `values`; `close: true` for one-shot); browser_read for extract/elements/visual; browser_act for one DOM/`visual_target` step; browser_verify for DOM/`visual:` checks; browser_inspect for tabs/console/network/findings; browser_playbook for sites/playbooks/recording/memory; browser_session for close/profiles/auth.",
+  "Checklist: on `needs_plan` add `items`; human/host items complete via `completed_items`/`human_done`.",
   'Recovery & close: on `status: "stuck"`, run one `browser_act(..., resume: true)` so Jev finishes. Without `close: true`, always call `browser_session(action: "close", status: "done"|"blocked"|"abandoned")` (closes the webhand session, never page dialogs); finish independent parts before closing `blocked`.',
   "Safety:",
   "1. Confirm real-service mutations (booking, buying, sending, deleting) with the user.",

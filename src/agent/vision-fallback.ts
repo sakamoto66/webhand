@@ -50,7 +50,7 @@ export class VisionFallback {
     this.usedPerUrl.set(key, (this.usedPerUrl.get(key) ?? 0) + 1);
 
     const plan = run.activePlan();
-    const stepHint = plan.steps.map((s, i) => `${i + 1}. ${s.instruction}`).join(" | ");
+    const stepHint = (plan.items ?? []).map((item) => `${item.id}. ${item.what}`).join(" | ");
     const targetDesc = options.wanted
       ? `${options.wanted} for goal: ${plan.goal}`
       : `Next UI control needed for goal: ${plan.goal}`;

@@ -9,6 +9,7 @@ import { toJson } from "../core/format.ts";
 import {
   type ClaimVerdict,
   type Decision,
+  type ExemptionSuggestion,
   type HistoryEntry,
   type ModelCall,
   modelCall,
@@ -30,7 +31,7 @@ import { buildRecoveryQuestion, buildVerifyClaims, parseRecovery, parseVerifyCla
 import { ASK_WHOLE, chooseRequest, parseChoice, viewportSkipReason, visibleOnly } from "./tasks/choose.ts";
 import { buildDecline, type DeclineAnswer, parseDecline } from "./tasks/decline.ts";
 import { buildDetailLink, buildFieldMatch, parseDetailLink, parseFieldMatch } from "./tasks/drilldown.ts";
-import { buildPickItem, parsePickItem } from "./tasks/items.ts";
+import { buildExemptionSuggestions, buildPickItem, parseExemptionSuggestions, parsePickItem } from "./tasks/items.ts";
 import {
   buildCollect,
   buildCompare,
@@ -149,6 +150,12 @@ export class JevPolicy implements Policy {
     delete state.action_history;
     const answers = await this.ask(state, buildPickItem(plan), "pick_item");
     return parsePickItem(answers, plan);
+  }
+
+  async suggestExemptions(page: Page, plan: Plan, ids: string[]): Promise<ExemptionSuggestion[]> {
+    if (!ids.length) return [];
+    const answers = await this.ask(modelState(page, [], plan), buildExemptionSuggestions(plan, ids), "exemptions");
+    return parseExemptionSuggestions(answers, ids);
   }
 
   async recover(page: Page, plan: Plan, history: HistoryEntry[]): Promise<{ strategy: string; confidence: number }> {

@@ -54,6 +54,9 @@ test("MCP server exposes exactly 7 compact browser_* tools and concise instructi
     >;
     expect(doProps?.screenshots?.type).toBe("boolean");
     expect(doProps?.har?.type).toBe("boolean");
+    expect(doProps?.items?.type).toBe("array");
+    expect(doProps?.completed_items?.type).toBe("array");
+    for (const legacy of ["steps", "expect", "list_mode"]) expect(doProps).not.toHaveProperty(legacy);
 
     // Call browser_playbook(save -> list -> approve) over live MCP JSON-RPC
     const saved = await client.callTool({
@@ -504,7 +507,14 @@ test("runMcpStdioServer waits for browser_do(close: true) >500ms (including befo
       engine: "chrome",
       start_url: "https://demo.test/",
       page: { url: "https://demo.test/", title: "Demo", text: "ok", w: 1280, h: 720, actions: [] },
-      plan: { goal: "Demo", steps: [], values: [], notes: [], attempt: 1 },
+      plan: {
+        goal: "Demo",
+        values: [],
+        notes: [],
+        attempt: 1,
+        items: [{ id: "goal", what: "Goal", done_when: "text:ok" }],
+        checklist: { done: [] },
+      },
       history: [],
       decisions: 0,
       max_attempts: 2,
@@ -619,7 +629,14 @@ test("runMcpStdioServer aborts mid-runAgent (>500ms) without concurrent performC
       engine: "chrome",
       start_url: "https://demo.test/",
       page: { url: "https://demo.test/", title: "Demo", text: "ok", w: 1280, h: 720, actions: [] },
-      plan: { goal: "Demo", steps: [], values: [], notes: [], attempt: 1 },
+      plan: {
+        goal: "Demo",
+        values: [],
+        notes: [],
+        attempt: 1,
+        items: [{ id: "goal", what: "Goal", done_when: "text:This never appears" }],
+        checklist: { done: [] },
+      },
       history: [],
       decisions: 0,
       max_attempts: 2,
@@ -720,7 +737,14 @@ test("Round 3: slow policy exceeding shutdown budget does not append events afte
       engine: "chrome",
       start_url: "https://demo.test/",
       page: { url: "https://demo.test/", title: "Demo", text: "ok", w: 1280, h: 720, actions: [] },
-      plan: { goal: "Demo", steps: [], values: [], notes: [], attempt: 1 },
+      plan: {
+        goal: "Demo",
+        values: [],
+        notes: [],
+        attempt: 1,
+        items: [{ id: "goal", what: "Goal", done_when: "text:This never appears" }],
+        checklist: { done: [] },
+      },
       history: [],
       decisions: 0,
       max_attempts: 2,

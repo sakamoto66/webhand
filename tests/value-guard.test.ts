@@ -84,7 +84,9 @@ test("a finalizing press with another number is not made, and the third one goes
 test("a press that does not finalize is made", async () => {
   const { result, acts } = await run(0.1);
   expect(acts).toHaveLength(3);
-  expect(result.outcome).toBe("GOAL_REPORTED");
+  // The page still shows Quantity 1 against the plan's 3, so DONE stays unverified and the attempt stops.
+  expect(result.outcome).toBe("STUCK");
+  expect(result.detail).toContain('"Quantity" shows 1');
 });
 
 test("nothing is asked when the numbers agree", async () => {
@@ -96,32 +98,32 @@ test("nothing is asked when the numbers agree", async () => {
 test("a numeric field in a goal with a number but no plan value is asked for up front", () => {
   const page: Page = { text: "", actions: [FIELD, ORDER] };
   const goal = "Order 3 Notebooks: set the quantity to 3 and press Place order";
-  const missing = missingNumericValue(page, { goal, steps: [], values: [] });
+  const missing = missingNumericValue(page, { goal, items: [], values: [] });
   expect(missing?.field).toMatchObject({ label: "Quantity", value: "1" });
   expect(missing?.detail).toContain('"Quantity" shows 1');
-  expect(missingNumericValue(page, { goal, steps: [], values: values("Quantity", "3") })).toBeNull();
+  expect(missingNumericValue(page, { goal, items: [], values: values("Quantity", "3") })).toBeNull();
   // A non-numeric plan value does not count: the guard only compares numbers.
-  expect(missingNumericValue(page, { goal, steps: [], values: values("Quantity", "three") })).not.toBeNull();
+  expect(missingNumericValue(page, { goal, items: [], values: values("Quantity", "three") })).not.toBeNull();
   // No number in the goal: nothing is asked.
-  expect(missingNumericValue(page, { goal: "Order Notebooks", steps: [], values: [] })).toBeNull();
+  expect(missingNumericValue(page, { goal: "Order Notebooks", items: [], values: [] })).toBeNull();
   // A spinbutton qualifies even while empty; an empty text field (a date) does not.
   const spin: Page = {
     text: "",
     actions: [{ id: "s", kind: "fill", label: "Guests", node: 3, role: "spinbutton", value: "" }],
   };
-  expect(missingNumericValue(spin, { goal: "Book for 2 guests", steps: [], values: [] })?.field.label).toBe("Guests");
+  expect(missingNumericValue(spin, { goal: "Book for 2 guests", items: [], values: [] })?.field.label).toBe("Guests");
   const date: Page = {
     text: "",
     actions: [
       { id: "d", kind: "fill", label: "Delivery date", node: 4, role: "textbox", value: "", placeholder: "DD/MM/YYYY" },
     ],
   };
-  expect(missingNumericValue(date, { goal: "Schedule for March 4, 2026", steps: [], values: [] })).toBeNull();
+  expect(missingNumericValue(date, { goal: "Schedule for March 4, 2026", items: [], values: [] })).toBeNull();
 });
 
 test("the host-act guard refuses a finalizing press at the wrong number and password-form submits", () => {
   const page: Page = { text: "", actions: [FIELD, ORDER] };
-  const plan = { goal: "g", steps: [], values: values("Quantity", "3") };
+  const plan = { goal: "g", items: [], values: values("Quantity", "3") };
   const click = (label: string, extra: Record<string, unknown> = {}) =>
     new Decision("CLICK", { id: "x", kind: "click", label, node: 9, ...extra });
   expect(hostActRefusal(page, click("Place order"), plan)?.kind).toBe("value");
@@ -136,19 +138,19 @@ test("the host-act guard refuses a finalizing press at the wrong number and pass
   expect(hostActRefusal(page, new Decision("TYPE_TEXT", FIELD), plan)).toBeNull();
 
   const submit = { id: "p", kind: "click", label: "Sign in and place order", node: 5, password_submit: true };
-  expect(credentialRefusal(submit, { steps: [] })?.kind).toBe("credential");
+  expect(credentialRefusal(submit, { items: [] })?.kind).toBe("credential");
   // An ordinary submit in a form that merely contains a password field is not a sign-in attempt.
-  expect(credentialRefusal({ ...submit, label: "Book" }, { steps: [] })).toBeNull();
+  expect(credentialRefusal({ ...submit, label: "Book" }, { items: [] })).toBeNull();
   expect(hostActRefusal(page, new Decision("CLICK", submit), plan)?.kind).toBe("credential");
-  expect(credentialRefusal(submit, { steps: [{ actor: "human", instruction: "Sign in" }] })).toBeNull();
+  expect(credentialRefusal(submit, { items: [{ actor: "human" }] })).toBeNull();
   expect(
-    credentialRefusal(submit, { steps: [], instructions: ["The user completed the manual step in the browser."] }),
+    credentialRefusal(submit, { items: [], instructions: ["The user completed the manual step in the browser."] }),
   ).toBeNull();
 });
 
-test("the loop does not press a password-form submit unless the plan hands sign-in to a person", async () => {
+test("the loop hands password-form sign-in to a person instead of pressing submit", async () => {
   const submit = { id: "p", kind: "click", label: "Sign in and place order", node: 5, password_submit: true };
-  async function runWithSubmit(steps: Plan["steps"]) {
+  async function runWithSubmit(items: NonNullable<Plan["items"]>) {
     const acts: string[] = [];
     const policy = {
       name: "jev",
@@ -164,21 +166,21 @@ test("the loop does not press a password-form submit unless the plan hands sign-
       },
     };
     const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
-    const result = await runAgent(browser, policy, { goal: "g", steps, values: [] }, recorder);
+    const result = await runAgent(browser, policy, { goal: "g", items, values: [] }, recorder);
     recorder.close();
     return { result, acts };
   }
-  const refused = await runWithSubmit([]);
+  const refused = await runWithSubmit([{ id: "signin", what: "Sign in", done_when: "text:Signed in" }]);
   expect(refused.acts).toEqual([]);
   expect(refused.result.outcome).toBe("NEEDS_HUMAN");
-  const allowed = await runWithSubmit([{ actor: "human", instruction: "Sign in" }]);
-  expect(allowed.acts).toEqual(["Sign in and place order"]);
-  expect(allowed.result.outcome).toBe("GOAL_REPORTED");
+  const allowed = await runWithSubmit([{ id: "signin", what: "Sign in", done_when: "text:Signed in", actor: "human" }]);
+  expect(allowed.acts).toEqual([]);
+  expect(allowed.result.outcome).toBe("NEEDS_HUMAN");
 });
 
 test("the choose request asks about each click only on a marked page, and reads the chosen one's answer", () => {
   const targets = new Map([["CLICK", new Map([["2", ORDER]])]]);
-  const plan: Plan = { goal: "g", steps: [], values: [] };
+  const plan: Plan = { goal: "g", items: [], values: [] };
   expect(Object.keys(chooseQuestions(plan, targets, new Map(), new Map())[0])).not.toContain("finalizes_2");
   const [questions, operations] = chooseQuestions(plan, targets, new Map(), new Map(), { finalizes: true });
   expect(Object.keys(questions)).toContain("finalizes_2");

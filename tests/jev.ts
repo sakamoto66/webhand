@@ -91,6 +91,9 @@ export class ScriptedJev {
     const index = [...(targets.get(operation) ?? [])].find(([, a]) => String(a.label).includes(label))?.[0];
     const decision = resolve(page, operation, index);
     decision.confidence = 0.9;
+    if (operation === "DONE" && plan.ask_done?.length) {
+      decision.itemVerdicts = new Map(plan.ask_done.map((id) => [id, "MET" as const]));
+    }
     if (operation === "TYPE_TEXT" && value !== null) {
       decision.text = [...valueChoices(plan).values()].find((v) => v.label === value)?.value ?? null;
     }
