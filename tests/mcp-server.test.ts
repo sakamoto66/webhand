@@ -259,6 +259,34 @@ test("createMcpServer toolHooks transform args, inject hooks, and run after() ev
   }
 });
 
+test("createMcpServer disabledTools hides tools, rejects calls, and uses custom instructions", async () => {
+  const server = createMcpServer({
+    disabledTools: new Set(["browser_act", "browser_verify"]),
+    instructions: "restricted instructions",
+  });
+  const client = new Client({ name: "restricted-client", version: "1.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+  try {
+    const listed = await client.listTools();
+    expect(listed.tools.map((t) => t.name)).toEqual([
+      "browser_do",
+      "browser_read",
+      "browser_inspect",
+      "browser_playbook",
+      "browser_session",
+    ]);
+    expect(client.getInstructions()).toBe("restricted instructions");
+    const refused = await client.callTool({ name: "browser_act", arguments: { action: "click", target: "1" } });
+    expect(refused.isError).toBe(true);
+    expect((refused.content as { text: string }[])[0].text).toContain("browser_act is not available in this run");
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("runMcpStdioServer runs onShutdown hook when stdin closes and survives SIGTERM during shutdown", async () => {
   const { PassThrough } = await import("node:stream");
   let resolveStarted = () => {};
