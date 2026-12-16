@@ -889,6 +889,51 @@ test("executePlaybook handles site CRUD, from_log, migrate, and recording lifecy
   expect(syncRec.playbook?.id).toBe("portal/syncrec");
 });
 
+test("a new session with a goal and no steps returns needs_plan, then runs the items from the same session", async () => {
+  vi.stubEnv("WEBHAND_CHECKLIST", "1");
+  deps.startChrome = async () => ({ pid: 99991, port: 44441, engine: "chrome" }) as never;
+  mockAttach({
+    observe: async () => ({
+      url: "https://demo.test/form",
+      title: "Form",
+      text: "Saved",
+      w: 1280,
+      h: 720,
+      actions: [
+        { id: "f", kind: "fill", node: 1, role: "textbox", label: "Name", placeholder: "Your name" },
+        { id: "p", kind: "fill", node: 2, role: "password", label: "Password" },
+        { id: "c", kind: "click", node: 3, role: "button", label: "Save" },
+      ],
+    }),
+    fresh: async () => true,
+  });
+
+  const first = await executeDo({ session: "needs-plan", url: "https://demo.test/form", goal: "Save the form" });
+  expect(first.status).toBe("needs_plan");
+  expect(first.checklist).toBeUndefined();
+  expect(first.plan_request?.goal).toBe("Save the form");
+  expect(first.plan_request?.url).toBe("https://demo.test/form");
+  // The password field is never listed, and its value is never read.
+  expect(first.plan_request?.fields).toEqual([
+    { kind: "fill", label: "Name", role: "textbox", placeholder: "Your name" },
+  ]);
+  expect(first.plan_request?.format.join("\n")).toContain("done_when");
+  expect(session.load("needs-plan")?.plan.items).toBeUndefined();
+
+  const second = await executeDo({
+    session: "needs-plan",
+    items: [{ id: "saved", what: "The form is saved", done_when: "text:Saved" }],
+  });
+  expect(second.status).toBe("done");
+  expect(second.checklist).toEqual({ done: ["saved"], open: [] });
+
+  const rejected = await executeDo({ session: "needs-plan", items: [{ id: "saved", what: "", done_when: "" }] });
+  expect(rejected.status).toBe("needs_plan");
+  expect(rejected.needs?.why).toContain("items were rejected");
+  expect(rejected.needs?.why).toContain("has no what");
+  expect(rejected.plan_request?.format.join("\n")).toContain("done_when");
+});
+
 test("executeDo enforces explicit allowed_domains only, safely skips unmet-param auto-match, and resolves local relative URLs", async () => {
   const cwd = tmpPath();
   mkdirSync(cwd, { recursive: true });
@@ -979,7 +1024,7 @@ test("executeDo enforces explicit allowed_domains only, safely skips unmet-param
   });
 
   // Auto-match without {term}: does NOT crash on missing param, still attaches site + domainFacts
-  const autoRes = await executeDo({ url: "local.html", goal: "Search books" });
+  const autoRes = await executeDo({ url: "local.html", goal: "Search books", steps: ["Search books"] });
   expect(autoRes.status).toBe("done");
   expect(autoRes.matched_site).toBe("local");
   expect(autoRes.matched_playbook).toBeUndefined();

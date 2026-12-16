@@ -1,11 +1,24 @@
 /** `webhand do`: unified goal-driven Jev execution (auto-session, auto-playbook, DOM + Vision fallback). */
 
+import type { Item } from "../core/types.ts";
 import { compactJson } from "../mcp/format.ts";
 import { executeDo } from "../service/do.ts";
 import type { DoInput, SessionMode } from "../service/types.ts";
-import { OK, print } from "./context.ts";
+import { CliExit, OK, print } from "./context.ts";
 import { parseKv } from "./kv.ts";
 import type { CommandDef } from "./types.ts";
+
+function parseItems(raw: unknown): Item[] | undefined {
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new CliExit(`--items must be a JSON array: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!Array.isArray(parsed)) throw new CliExit("--items must be a JSON array of item objects");
+  return parsed as Item[];
+}
 
 export const doCommand: CommandDef = {
   name: "do",
@@ -16,6 +29,11 @@ export const doCommand: CommandDef = {
       { name: "id", type: "string", default: "default", help: "Session id" },
       { name: "goal", type: "string", help: "Goal ending in a visible stopping state" },
       { name: "url", type: "string", help: "URL to open" },
+      {
+        name: "items",
+        type: "string",
+        help: "Checklist items as a JSON array (id, what, done_when, requires, kind, actor, type)",
+      },
       { name: "step", type: "string", multiple: true, help: "Ordered step hint" },
       { name: "value", type: "string", multiple: true, metavar: "LABEL=VALUE", help: "Typed value for Jev" },
       { name: "file", type: "string", multiple: true, metavar: "LABEL=PATH", help: "Upload file for Jev" },
@@ -64,6 +82,7 @@ export const doCommand: CommandDef = {
       session: args.id,
       goal: args.goal,
       url: args.url,
+      items: parseItems(args.items),
       steps: args.step?.length ? args.step : undefined,
       values: parseKv(args.value, "value"),
       files: parseKv(args.file, "file"),

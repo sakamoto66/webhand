@@ -4,6 +4,7 @@
  * Adapted from jev-ultrafast (MIT); see THIRD_PARTY_LICENSE_jev-ultrafast.txt.
  */
 
+import { describeItem, unmetRequires } from "../core/checklist.ts";
 import { quote } from "../core/format.ts";
 import {
   type Action,
@@ -87,6 +88,24 @@ export function planText(plan: Pick<Plan, "steps">): string[] {
     let line = `${i + 1}. ${mark}${step.instruction}`;
     if (step.done_when) line += ` (done when: ${step.done_when})`;
     return line;
+  });
+}
+
+/** The host agent's checklist, one line per item, with its mark and its prerequisites. */
+export function checklistText(plan: Plan): string[] {
+  const done = new Set([
+    ...(plan.checklist?.done ?? []),
+    ...(plan.items ?? []).filter((item) => plan.marks?.[item.id] === "done").map((item) => item.id),
+  ]);
+  return (plan.items ?? []).map((item) => {
+    const mark = plan.marks?.[item.id] ?? (done.has(item.id) ? "done" : "open");
+    const unmet = unmetRequires(item, done);
+    const after = item.requires?.length
+      ? ` (after: ${(item.requires ?? []).map((entry) => (Array.isArray(entry) ? entry.join(" or ") : entry)).join(", ")}${
+          unmet.length ? `; waiting on: ${unmet.join(", ")}` : ""
+        })`
+      : "";
+    return `[${mark}] ${describeItem(item)} — done when: ${item.done_when}${after}`;
   });
 }
 
@@ -179,6 +198,13 @@ export function modelState(
     attempt: plan.attempt ?? 1,
     notes_from_earlier_attempts: plan.notes ?? [],
   };
+  if (plan.items?.length) {
+    (state.plan as Record<string, unknown>).checklist = checklistText(plan);
+    const focused = plan.items.find((item) => item.id === plan.focus);
+    if (focused) {
+      (state.plan as Record<string, unknown>).now = `${describeItem(focused)} — done when: ${focused.done_when}`;
+    }
+  }
   if (plan.compared) (state.plan as Record<string, unknown>).compared = plan.compared;
   if (plan.instructions?.length) (state.plan as Record<string, unknown>).host_agent_instructions = plan.instructions;
   const shown: Record<string, unknown> = { url: page.url, title: page.title, text: page.text };

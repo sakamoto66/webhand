@@ -38,6 +38,7 @@ flowchart LR
 | `status` | 意味 | ホストエージェントの次の動き |
 | --- | --- | --- |
 | `done` | Jev が完了を報告（`GOAL_REPORTED`） | 実画面（`text` / `read` / `verify`）を確認し、完了なら閉じる（`close: true` または `session close`）、不足があれば `--note` で続行 |
+| `needs_plan` | 新規セッションに `items` も順序つき `steps` もない。画面・入力欄・項目の書式は `plan_request` に入る | `items`（`id`, `what`, `done_when`, `requires?`, `kind?`, `actor?`, `type?`）を書いて、同じセッションで `do` を呼び直す |
 | `needs_value` | 入力欄に合う値がない | `--value "ラベル=値"` を渡して `do` を続行（不明ならユーザーへ確認） |
 | `needs_human` | ログイン・2FA・CAPTCHA・`[person]` ステップで人が `--headed` Chrome に入る必要がある | ユーザーに入力を依頼し、完了後に `do --human-done`（`human_done: true`）で再開 |
 | `escalate` | Jev が未依頼の取り消せない操作や想定外画面をエスカレーション | `needs.why` を読み、必要ならユーザーに確認して `do --note "..."`（任意で `--value` / `--url`）で続行 |
@@ -172,11 +173,13 @@ webhand は **7 つの MCP ツール**（`webhand mcp`）と 1 対 1 対応の *
 | *(診断)* | `webhand doctor` | 読み取り専用の環境診断（`--engine`・`--vision`・`--json`） |
 
 - `steps` / `--step` の先頭に `[person] ` を付けると人の操作ステップになります（`--headed` 必須）。
+- `items`（MCP）/ `--items JSON`（CLI）は順序つき `steps` を順序なしのチェックリストに置き換えます。`done_when` が `check` の書式（`field:`・`url:`・`text:` など）ならコードが判定し、それ以外の文は Jev が判定します。着手可の項目が複数あるときは Jev が次に進める項目を選びます。`requires` は ID の AND で、配列の要素は OR です。`actor: "human"` と `actor: "host"` の項目は、人またはホストエージェントのために停止します。`type: "event"` は試行をまたいで済みのまま、`type: "state"` は毎ページ判定し直します。
+- 新規セッションで `items` も順序つき `steps` もない場合、既定では `needs_plan` を返して止まります。`WEBHAND_CHECKLIST=0` を設定すると、この停止なしの従来の goal / steps 経路になります。
 - `do --har PATH`（または `WEBHAND_HAR=1` / MCP `har: true`、Chrome または `headless-shell` のみ）はセッション全体を監視する独立 CDP HAR 1.2 レコーダーを起動し、`session close` / `do --close` 時に権限 `0600` で原子的保存します（`WEBHAND_HAR=1`・`har: true` 時はログ横の `<log>.har` に保存）。HAR には Cookie・クエリ・本文が含まれるため共有・コミット厳禁です。
 
 ### コマンド別の主なオプション
 
-- **`do`**: `--id`, `--goal`, `--url`, `--step`, `--value LABEL=VALUE`, `--file LABEL=PATH`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--mode normal|read_only|explore`, `--allow-domain HOST`, `--allow-control LABEL`, `--expect SPEC`, `--compare CRITERION`, `--collect CRITERION`, `--more LABEL`, `--focus REGION`, `--skip REGION`, `--read KIND`, `--note TEXT`, `--restart`, `--human-done`, `--profile NAME`, `--auth NAME`, `--headed`, `--engine ENGINE`, `--chrome auto|linux|windows`, `--har PATH`, `--screenshots`, `--download-dir DIR`, `--max-actions N`, `--max-total-actions N`, `--recover`, `--close`.
+- **`do`**: `--id`, `--goal`, `--url`, `--items JSON`, `--step`, `--value LABEL=VALUE`, `--file LABEL=PATH`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--mode normal|read_only|explore`, `--allow-domain HOST`, `--allow-control LABEL`, `--expect SPEC`, `--compare CRITERION`, `--collect CRITERION`, `--more LABEL`, `--focus REGION`, `--skip REGION`, `--read KIND`, `--note TEXT`, `--restart`, `--human-done`, `--profile NAME`, `--auth NAME`, `--headed`, `--engine ENGINE`, `--chrome auto|linux|windows`, `--har PATH`, `--screenshots`, `--download-dir DIR`, `--max-actions N`, `--max-total-actions N`, `--recover`, `--close`.
 - **`read [summary|elements|extract|drilldown|visual]`**: `--id`, `--query KW`, `--all`, `--read KIND`, `--kind table|list|link|fields|text`, `--within REGION`, `--columns A,B`, `--table N`, `--rows raw|data`, `--expect-count N`, `--format json|table|csv|markdown`, `--out PATH`, `--match COND`, `--link-text TEXT`, `--fields A,B`, `--max-items N`, `--more LABEL`, `--question Q`, `--choice OPT`.
 - **`act <navigate|click|fill|select|scroll|press|wait|upload|tab> [TARGET]`**: `--id`, `--visual DESC`, `--text STR`, `--url URL`, `--direction down|up`, `--key NAME`, `--file PATH`, `--tab N`, `--resume`.
 - **`verify`**: `--id`, `--check SPEC`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--production`, `--read-whole`.

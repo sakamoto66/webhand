@@ -30,6 +30,7 @@ import { buildRecoveryQuestion, buildVerifyClaims, parseRecovery, parseVerifyCla
 import { ASK_WHOLE, chooseRequest, parseChoice, viewportSkipReason, visibleOnly } from "./tasks/choose.ts";
 import { buildDecline, type DeclineAnswer, parseDecline } from "./tasks/decline.ts";
 import { buildDetailLink, buildFieldMatch, parseDetailLink, parseFieldMatch } from "./tasks/drilldown.ts";
+import { buildPickItem, parsePickItem } from "./tasks/items.ts";
 import {
   buildCollect,
   buildCompare,
@@ -140,6 +141,14 @@ export class JevPolicy implements Policy {
     delete state.elements; // Verification inspects URL, title, text, read layer, and regions only.
     const answers = await this.ask(state, buildVerifyClaims(plan, claims), "verify");
     return parseVerifyClaims(answers, claims);
+  }
+
+  async pickItem(page: Page, plan: Plan): Promise<{ id: string | null; confidence: number }> {
+    const state = modelState(page, [], plan);
+    delete state.elements;
+    delete state.action_history;
+    const answers = await this.ask(state, buildPickItem(plan), "pick_item");
+    return parsePickItem(answers, plan);
   }
 
   async recover(page: Page, plan: Plan, history: HistoryEntry[]): Promise<{ strategy: string; confidence: number }> {
@@ -275,7 +284,7 @@ export class JevPolicy implements Policy {
     const values = valueChoices(plan);
     const files = fileChoices(plan);
     const { result, fitted } = await this.postFitted(whole, chooseRequest(this.model, plan, history, values, files));
-    return parseChoice(result.answers || {}, fitted, values, files);
+    return parseChoice(result.answers || {}, fitted, values, files, plan.ask_done ?? []);
   }
 
   /** Posts a choose request fitted to the budget; one Jev refuses as over its limit is fitted again, smaller. */

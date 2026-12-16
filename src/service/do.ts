@@ -7,6 +7,7 @@
  * - Supports `close: true` for 1-turn one-shot completion
  */
 
+import { MAX_ITEMS, validateItems } from "../agent/checklist.ts";
 import * as agent from "../agent/index.ts";
 import * as readonly from "../agent/readonly.ts";
 import { missingNumericValue } from "../agent/value-guard.ts";
@@ -49,6 +50,7 @@ import type { DoInput, DoResult, DoStatus } from "./types.ts";
 
 const OUTCOME_STATUS: Record<string, DoStatus> = {
   [agent.GOAL_REPORTED]: "done",
+  [agent.NEEDS_PLAN]: "needs_plan",
   [agent.NEEDS_VALUE]: "needs_value",
   [agent.NEEDS_HUMAN]: "needs_human",
   [agent.ESCALATE]: "escalate",
@@ -59,6 +61,41 @@ const OUTCOME_STATUS: Record<string, DoStatus> = {
   [agent.ATTEMPT_BUDGET]: "budget",
   [agent.JEV_FAILED]: "jev_failed",
 };
+
+/** What the host agent needs to write a checklist for a new session: the page, its fields, and the item format. */
+function planRequest(state: session.State): NonNullable<DoResult["plan_request"]> {
+  const secret = (action: Record<string, unknown>): boolean =>
+    /password|passwd|パスワード/i.test(
+      [action.role, action.type, action.label, action.placeholder].filter(Boolean).join(" "),
+    );
+  const fields = ((state.page?.actions ?? []) as Record<string, unknown>[])
+    .filter((action) => ["fill", "select", "upload"].includes(String(action.kind)))
+    .filter((action) => !secret(action))
+    .map((action) => {
+      const field: Record<string, unknown> = { kind: action.kind, label: action.label };
+      for (const key of ["role", "placeholder", "pattern", "value", "current_value", "options"]) {
+        if (action[key] !== undefined && action[key] !== "") field[key] = action[key];
+      }
+      return field;
+    });
+  return {
+    goal: state.plan.goal,
+    url: String(state.page?.url ?? ""),
+    title: String(state.page?.title ?? ""),
+    fields,
+    format: [
+      "items: [{ id, what, done_when, requires?, kind?, actor?, type? }]",
+      "id: 1-32 letters, digits, _ or - (the host agent's own; other items refer to it)",
+      "what: what must become true, in words; do not write how",
+      "done_when: a check expectation (field:, checked:, count:, url:, title:, text:, no-text:) or a sentence Jev judges",
+      "requires: an AND of ids; an entry that is an array is an OR of those ids",
+      "kind: act (default) or condition (true or not; no operation of its own)",
+      "actor: agent (default), human (a person acts in the window), host (work outside the browser)",
+      "type: state (default, judged again on every page) or event (stays done once seen done)",
+      `at most ${MAX_ITEMS} items`,
+    ],
+  };
+}
 
 function summarizeActions(history: HistoryEntry[], sinceIndex: number): string[] {
   return history.slice(sinceIndex).map((h) => {
@@ -183,6 +220,7 @@ function buildDoResult(
       : {}),
     ...(state.plan.compared ? { compared: state.plan.compared } : {}),
     ...(state.plan.collected ? { collected: state.plan.collected } : {}),
+    ...(agentResult.checklist ? { checklist: agentResult.checklist } : {}),
     ...(state.playbook ? { matched_playbook: state.playbook } : {}),
     ...(state.site ? { matched_site: state.site } : {}),
     ...(state.explore ? { signals_count: state.explore.findings?.length ?? 0 } : {}),
@@ -199,6 +237,11 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
     sid,
     async ({ signal, markClosing }) => {
       let state = session.load(sid);
+      const isNew = !state;
+      const itemProblems = input.items?.length ? validateItems(input.items) : [];
+      const invalidItems = itemProblems.length ? itemProblems.join("; ") : null;
+      // A rejected checklist is sent back to the host agent with the page, not thrown away.
+      const safeInput = invalidItems ? { ...input, items: undefined } : input;
       const { matchedPb, matchedSite, domainFacts, allowedDomains, viewport } = resolvePlaybookContext(
         input,
         Boolean(state),
@@ -207,7 +250,7 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
       if (!state) {
         state = await openNewSession(
           sid,
-          input,
+          safeInput,
           hooks,
           matchedPb,
           matchedSite,
@@ -216,7 +259,17 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
           viewport,
           signal,
         );
-      } else applySessionUpdates(state, input);
+      } else applySessionUpdates(state, safeInput);
+      // A new session without items and without an old-style plan asks the host agent to write the checklist.
+      const needsPlan =
+        process.env.WEBHAND_CHECKLIST !== "0" &&
+        (Boolean(invalidItems) ||
+          (isNew &&
+            !state.plan.items?.length &&
+            !state.plan.steps.length &&
+            !state.plan.compare &&
+            !state.plan.collect &&
+            !state.plan.expects?.length));
 
       const beforeCount = state.history.length;
       const rawTargetUrl = input.restart
@@ -256,6 +309,24 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
                   true,
                 );
                 throwIfOpAborted(signal);
+              }
+              if (needsPlan) {
+                const request = planRequest(state);
+                recorder.event("needs_plan", {
+                  attempt: 1,
+                  fields: request.fields.length,
+                  ...(invalidItems ? { rejected: true } : {}),
+                });
+                return {
+                  outcome: agent.NEEDS_PLAN,
+                  detail: invalidItems
+                    ? `items were rejected: ${invalidItems}`
+                    : "write the checklist for this page and call again with items",
+                  page: state.page,
+                  actions: 0,
+                  decisions: 0,
+                  elapsed_ms: 0,
+                };
               }
               const collectedOnly = await runListScans(state, driver, policy, recorder);
               throwIfOpAborted(signal);
@@ -346,6 +417,7 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
 
       saveActiveSession(sid, state);
       const result = buildDoResult(state, sid, beforeCount, agentResult);
+      if (agentResult.outcome === agent.NEEDS_PLAN) result.plan_request = planRequest(state);
       if (input.close && result.status === "done" && !signal.aborted && !isSessionClosing(sid)) {
         markClosing();
         const closed = await executeSession(

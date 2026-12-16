@@ -3,6 +3,7 @@
  * Both the MCP server (`src/mcp/`) and the 9-command CLI (`src/commands/`) call directly into `src/service/`.
  */
 
+import type { ChecklistReport, Item } from "../core/types.ts";
 import type { Format as ExtractFormat, Kind as ExtractKind, Rows as ExtractRows } from "../extract/index.ts";
 
 export type {
@@ -31,6 +32,8 @@ interface ListModeSpec {
 export interface DoInput {
   goal?: string;
   url?: string;
+  /** The host agent's checklist. With items, the attempt works toward them instead of ordered steps. */
+  items?: Item[];
   values?: Record<string, string>;
   files?: Record<string, string>;
   steps?: string[];
@@ -65,6 +68,7 @@ export interface DoInput {
 
 export type DoStatus =
   | "done"
+  | "needs_plan"
   | "needs_value"
   | "needs_human"
   | "escalate"
@@ -91,6 +95,15 @@ export interface DoResult {
   };
   compared?: Record<string, unknown>;
   collected?: Record<string, unknown>;
+  checklist?: ChecklistReport;
+  /** A new session's page and field list, sent with `needs_plan` so the host agent can write items. */
+  plan_request?: {
+    goal: string;
+    url: string;
+    title: string;
+    fields: Record<string, unknown>[];
+    format: string[];
+  };
   matched_playbook?: string;
   matched_site?: string;
   signals_count?: number;

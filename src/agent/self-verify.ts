@@ -8,6 +8,7 @@
 import { type Expectation, evaluate, parseExpectation } from "../check/index.ts";
 import { CLAIM_MET, CLAIM_NOT_MET } from "../policies/prompts.ts";
 import type { Attempt } from "./attempt.ts";
+import type { Checklist } from "./checklist.ts";
 import { labelKey, mismatch } from "./value-guard.ts";
 
 /** Max self-verification rejections per attempt before letting GOAL_REPORTED reach Claude. */
@@ -16,9 +17,11 @@ const MAX_SELF_VERIFY_REJECTIONS = 2;
 export class SelfVerify {
   private rejections = 0;
   private readonly run: Attempt;
+  private readonly checklist: Checklist | null;
 
-  constructor(run: Attempt) {
+  constructor(run: Attempt, checklist: Checklist | null = null) {
     this.run = run;
+    this.checklist = checklist;
   }
 
   /** True when expectations are unmet: they are added to the history and the instructions, and the attempt goes on. */
@@ -62,7 +65,11 @@ export class SelfVerify {
         : null;
     if (mismatchUnmet) unmet.push(mismatchUnmet);
 
-    if (!expects.length && !mismatchUnmet) return false;
+    // A checklist item with evidence against it rejects as a predicate does; an unknown item does not.
+    const itemUnmet = this.checklist?.unmetForDone() ?? [];
+    for (const reason of itemUnmet) unmet.push(reason);
+
+    if (!expects.length && !mismatchUnmet && !itemUnmet.length) return false;
 
     if (!unmet.length && jevClaims.length && policy.verifyClaims) {
       const verdicts = await policy.verifyClaims(run.page, run.activePlan(), jevClaims);
@@ -81,6 +88,7 @@ export class SelfVerify {
       met,
       unmet: unmet.length,
       unknown,
+      ...(itemUnmet.length ? { items_unmet: itemUnmet.length } : {}),
     });
     if (!unmet.length) return false;
     this.rejections += 1;

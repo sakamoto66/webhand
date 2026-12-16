@@ -18,6 +18,23 @@ export const MCP_TOOLS: Tool[] = [
           type: "string",
           description: "URL to open (required on a new session unless `playbook` provides `start_url`).",
         },
+        items: {
+          type: "array",
+          description: "Host checklist items (no order): id, what, done_when, requires?, kind?, actor?, type?.",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              what: { type: "string" },
+              done_when: { type: "string" },
+              requires: { type: "array" },
+              kind: { type: "string", enum: ["act", "condition"] },
+              actor: { type: "string", enum: ["agent", "human", "host"] },
+              type: { type: "string", enum: ["state", "event"] },
+            },
+            required: ["id", "what", "done_when"],
+          },
+        },
         values: {
           type: "object",
           additionalProperties: { type: "string" },

@@ -10,6 +10,7 @@ import {
   type Policy,
   PolicyError,
 } from "../core/types.ts";
+import type { Checklist } from "./checklist.ts";
 import type { OnChange } from "./execute.ts";
 import { actionsIn } from "./guards.ts";
 import { type Actor, type AgentResult, JEV_FAILED, UNCERTAIN } from "./outcomes.ts";
@@ -23,6 +24,7 @@ export class Attempt {
   readonly history: HistoryEntry[];
   readonly onChange: OnChange;
   readonly signal?: AbortSignal;
+  readonly checklist: Checklist | null;
   /** The last observed page. */
   page: Page;
   decisions: number;
@@ -43,6 +45,7 @@ export class Attempt {
     decisions: number;
     started: number;
     signal?: AbortSignal;
+    checklist?: Checklist | null;
   }) {
     this.browser = init.browser;
     this.policy = init.policy;
@@ -55,6 +58,7 @@ export class Attempt {
     this.decisions = init.decisions;
     this.started = init.started;
     this.signal = init.signal;
+    this.checklist = init.checklist ?? null;
   }
 
   throwIfAborted(): void {
@@ -85,6 +89,7 @@ export class Attempt {
       actions: actionsIn(this.history, this.number).length,
       decisions: this.decisions,
       elapsed_ms: Math.round(performance.now() - this.started),
+      ...(this.checklist ? { checklist: this.checklist.report() } : {}),
       ...extra,
     };
   }

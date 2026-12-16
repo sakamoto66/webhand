@@ -6,6 +6,7 @@ import {
   type HistoryEntry,
   type ModelCall,
   type Page,
+  type Plan,
   type Policy,
   PolicyError,
 } from "../core/types.ts";
@@ -59,5 +60,18 @@ export class ScriptedPolicy implements Policy {
     }
     if (controls.has("SCROLL_DOWN")) return resolve(page, "SCROLL_DOWN", null);
     throw new PolicyError(`Scripted step not found: ${quote(step)}`);
+  }
+
+  /** The first ready item, else the first open one: the scripted stand-in for a model's checklist choice. */
+  async pickItem(_page: Page, plan: Plan): Promise<{ id: string | null; confidence: number }> {
+    const done = new Set([
+      ...(plan.checklist?.done ?? []),
+      ...Object.entries(plan.marks ?? {})
+        .filter(([, mark]) => mark === "done")
+        .map(([id]) => id),
+    ]);
+    const open = (plan.items ?? []).filter((item) => !done.has(item.id));
+    const ready = open.find((item) => plan.marks?.[item.id] === "ready");
+    return { id: (ready ?? open[0])?.id ?? null, confidence: 0.9 };
   }
 }

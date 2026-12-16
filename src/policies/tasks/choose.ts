@@ -4,6 +4,7 @@ import { type Action, Decision, type HistoryEntry, type Page, type Plan, type Va
 import { actionSpace, type Controls, modelState, resolve, type Targets } from "../base.ts";
 import { type Json, validateChoice, validateNoul } from "../jev-client.ts";
 import {
+  CHECKLIST_RULES,
   COMPARED_RULES,
   ESCALATE,
   ESCALATE_HELP,
@@ -26,6 +27,7 @@ import {
   VALUE,
 } from "../prompts.ts";
 import { taskBrief } from "./brief.ts";
+import { buildItemVerdicts, parseItemVerdicts } from "./items.ts";
 
 const NO_VALUE = "NONE";
 
@@ -139,6 +141,7 @@ export function chooseQuestions(
   const hasNestedScroll = [...controls.values()].some((action) => action.kind === "scroll_element");
   const rules = [
     visibleFirst ? NEXT_ACTION_VISIBLE_FIRST : NEXT_ACTION_WHOLE,
+    ...(plan.items?.length ? [CHECKLIST_RULES] : []),
     ...(reading ? [READ_RULES_WHOLE] : []),
     ...(offscreenTables ? [OFFSCREEN_TABLES_RULES] : []),
     ...(tabbed ? [TAB_RULES] : []),
@@ -175,6 +178,7 @@ export function chooseQuestions(
       questions[`finalizes_${index}`] = finalizesQuestion(`[${index}] ${action.label}`);
     }
   }
+  if (plan.ask_done?.length) Object.assign(questions, buildItemVerdicts(plan, plan.ask_done));
   return [questions, operations];
 }
 
@@ -211,6 +215,7 @@ export function parseChoice(
   asked: { page: Page; targets: Targets; operations: Record<string, string> },
   values: Map<string, Value>,
   files: Map<string, Value>,
+  askDone: string[] = [],
 ): Decision {
   const { page, targets, operations } = asked;
   const operationAnswer = validateChoice(answers.operation ?? {}, Object.keys(operations));
@@ -241,5 +246,6 @@ export function parseChoice(
   decision.confidence = Math.min(...confidences);
   const finalizes = operation === "CLICK" ? answers[`finalizes_${target}`] : undefined;
   if (finalizes) decision.finalizes = validateNoul(finalizes);
+  if (askDone.length) decision.itemVerdicts = parseItemVerdicts(answers, askDone);
   return decision;
 }

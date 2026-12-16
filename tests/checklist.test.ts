@@ -1,0 +1,402 @@
+/** The checklist: validation, marks, code predicates, Jev verdicts, and the loop that advances it. No Chrome. */
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import { Checklist, validateItems } from "../src/agent/checklist.ts";
+import { type Actor, runAgent } from "../src/agent/index.ts";
+import { Recorder } from "../src/core/metrics.ts";
+import { type ClaimVerdict, Decision, type Item, type Page, type Plan } from "../src/core/types.ts";
+import { applySessionUpdates } from "../src/service/do-session.ts";
+import { tmpPath } from "./helpers.ts";
+
+const ORDER = { id: "c", kind: "click", label: "Place order", node: 2 };
+
+function world(text = "Notebook") {
+  let pageText = text;
+  const acts: string[] = [];
+  const browser: Actor = {
+    observe: async () =>
+      ({
+        url: "u",
+        title: "t",
+        text: pageText,
+        w: 1280,
+        h: 720,
+        actions: [ORDER],
+        marker: acts.length,
+      }) as Page,
+    fresh: async () => true,
+    act: async (action: Page) => {
+      acts.push(action.label);
+      if (action.label === "Place order") pageText = "Order placed";
+    },
+  };
+  return { browser, acts, text: () => pageText };
+}
+
+function recorder() {
+  return new Recorder(join(tmpPath(), "run.jsonl"));
+}
+
+const plan = (over: Partial<Plan>): Plan => ({ goal: "g", steps: [], values: [], ...over });
+
+const item = (over: Partial<Item> = {}): Item => ({
+  id: "a",
+  what: "Place the order",
+  done_when: "text:Order placed",
+  ...over,
+});
+
+test("validateItems accepts a valid checklist and explains every defect", () => {
+  expect(
+    validateItems([
+      { id: "login", what: "Signed in", done_when: "text:Signed in", kind: "condition" },
+      { id: "pay", what: "Pay", done_when: "text:Paid", requires: ["login", ["a", "b"]] },
+      { id: "a", what: "A", done_when: "text:A" },
+      { id: "b", what: "B", done_when: "text:B", actor: "host", type: "event" },
+    ]),
+  ).toEqual([]);
+  expect(
+    validateItems([
+      { id: "a", what: "A", done_when: "text:A" },
+      { id: "a", what: "B", done_when: "x" },
+    ]),
+  ).toEqual([expect.stringContaining("repeats an id")]);
+  expect(validateItems([{ id: "a", what: "", done_when: "" }])).toEqual([
+    expect.stringContaining("has no what"),
+    expect.stringContaining("has no done_when"),
+  ]);
+  expect(validateItems([{ id: "a", what: "A", done_when: "text:A", requires: ["b"] }])).toEqual([
+    expect.stringContaining('"b" that is not in the checklist'),
+  ]);
+  expect(validateItems([{ id: "a", what: "A", done_when: "text:A", requires: ["a"] }])).toEqual([
+    expect.stringContaining("requires itself"),
+  ]);
+  expect(
+    validateItems([
+      { id: "a", what: "A", done_when: "text:A", requires: ["b"] },
+      { id: "b", what: "B", done_when: "text:B", requires: ["a"] },
+    ]),
+  ).toEqual([expect.stringContaining("cycle of requirements")]);
+  expect(validateItems([{ id: "a", what: "A", done_when: "text:A", requires: [[]] }])).toEqual([
+    expect.stringContaining('empty "or" requirement'),
+  ]);
+  expect(validateItems(Array.from({ length: 31 }, (_, i) => item({ id: `a${i}` })))).toEqual([
+    expect.stringContaining("more than the limit"),
+  ]);
+});
+
+test("marks read AND of entries and OR inside one entry", () => {
+  const p = plan({
+    items: [
+      { id: "a", what: "A", done_when: "text:A", kind: "condition" },
+      { id: "b", what: "B", done_when: "text:B", kind: "condition" },
+      { id: "c", what: "C", done_when: "text:C", requires: ["a", ["b", "d"]] },
+      { id: "d", what: "D", done_when: "text:D" },
+    ],
+    checklist: { done: [] },
+  });
+  const list = new Checklist(p);
+  expect(list.marks()).toEqual({ a: "ready", b: "ready", c: "waiting", d: "ready" });
+  list.applyVerdicts(new Map([["a", "MET"]]));
+  expect(list.marks().c).toBe("waiting"); // still needs b or d
+  list.applyVerdicts(new Map([["d", "MET"]]));
+  expect(list.marks().c).toBe("ready");
+});
+
+test("a code predicate marks a state item done, then undone when it fails", () => {
+  const page = (text: string) => ({ url: "u", title: "t", text, w: 1280, h: 720, actions: [] }) as Page;
+  const list = new Checklist(plan({ items: [item()] }));
+  expect(list.evaluate(page("Notebook"))).toBe(false);
+  expect(list.marks().a).toBe("ready");
+  expect(list.evaluate(page("Order placed"))).toBe(true);
+  expect(list.isDone("a")).toBe(true);
+  expect(list.evaluate(page("Notebook"))).toBe(false);
+  expect(list.isDone("a")).toBe(false);
+  expect(list.unmetForDone()).toEqual([expect.stringContaining("not on the page")]);
+});
+
+test("an event item stays done and is carried in plan.checklist", () => {
+  const page = (text: string) => ({ url: "u", title: "t", text, w: 1280, h: 720, actions: [] }) as Page;
+  const p = plan({ items: [item({ type: "event" })] });
+  const first = new Checklist(p);
+  first.evaluate(page("Order placed"));
+  expect(p.checklist).toEqual({ done: ["a"] });
+  const second = new Checklist(p);
+  second.evaluate(page("Notebook"));
+  expect(second.isDone("a")).toBe(true);
+});
+
+test("a natural-language state item follows Jev: MET, then NOT_MET on the next page", () => {
+  const list = new Checklist(plan({ items: [item({ what: "Order placed", done_when: "The order is placed." })] }));
+  expect(list.askDone(null)).toEqual(["a"]);
+  list.applyVerdicts(new Map([["a", "MET"]]));
+  expect(list.isDone("a")).toBe(true);
+  list.applyVerdicts(new Map([["a", "NOT_MET"]]));
+  expect(list.isDone("a")).toBe(false);
+  expect(list.unmetForDone()).toEqual([expect.stringContaining("The order is placed.")]);
+});
+
+test("a natural-language state item loses its mark when the page changes, but an event item does not", () => {
+  const page = (marker: number) => ({ url: "u", title: "t", text: "x", w: 1280, h: 720, actions: [], marker }) as Page;
+  const p = plan({
+    items: [
+      item({ id: "state", what: "State", done_when: "The state holds." }),
+      item({ id: "event", what: "Event", done_when: "The event happened.", type: "event" }),
+    ],
+  });
+  const list = new Checklist(p);
+  list.evaluate(page(1));
+  list.applyVerdicts(
+    new Map([
+      ["state", "MET"],
+      ["event", "MET"],
+    ]),
+  );
+  expect(list.isDone("state")).toBe(true);
+  expect(list.isDone("event")).toBe(true);
+  list.evaluate(page(2));
+  expect(list.isDone("state")).toBe(false);
+  expect(list.isDone("event")).toBe(true);
+  expect(list.unmetForDone()).toEqual([]);
+});
+
+test("askDone leaves predicate items to code, caps the questions, and puts the focus first", () => {
+  const items = Array.from({ length: 10 }, (_, i) =>
+    item({ id: `a${i}`, what: `Item ${i}`, done_when: `The item ${i} is done.` }),
+  );
+  items.push(item({ id: "code", what: "Code", done_when: "text:Order placed" }));
+  const list = new Checklist(plan({ items }));
+  const asked = list.askDone("a7");
+  expect(asked).toHaveLength(8);
+  expect(asked[0]).toBe("a7");
+  expect(asked).not.toContain("code");
+});
+
+test("the attempt stops after steps without progress or repeated choices of one item", () => {
+  const list = new Checklist(plan({ items: [item({ done_when: "The order is placed." })] }));
+  for (let i = 0; i < 7; i++) {
+    list.noteIteration();
+    expect(list.stop()).toBeNull();
+  }
+  list.noteIteration();
+  expect(list.stop()).toContain("steps without a checklist item becoming done");
+
+  const chosen = new Checklist(plan({ items: [item({ done_when: "The order is placed." })] }));
+  for (let i = 0; i < 3; i++) chosen.noteFocus("a");
+  expect(chosen.stop()).toBeNull();
+  chosen.noteFocus("a");
+  expect(chosen.stop()).toContain("chosen 4 times without becoming done");
+});
+
+test("editing the items keeps an event item done and drops a state item's mark", () => {
+  const state = {
+    plan: plan({
+      steps: [{ instruction: "old order" }],
+      items: [item({ id: "event", type: "event" }), item({ id: "state" })],
+      checklist: { done: ["event", "state"] },
+    }),
+  } as unknown as Parameters<typeof applySessionUpdates>[0];
+  applySessionUpdates(state, {
+    items: [item({ id: "event", type: "event" }), item({ id: "state" }), item({ id: "new" })],
+  });
+  expect(state.plan.checklist).toEqual({ done: ["event"] });
+  expect(state.plan.steps).toEqual([]);
+  expect(state.plan.items?.map((entry: Item) => entry.id)).toEqual(["event", "state", "new"]);
+});
+
+test("every item already true reports the goal without asking Jev", async () => {
+  const { browser, acts } = world();
+  let chooses = 0;
+  const policy = {
+    name: "jev",
+    calls: [],
+    config: () => ({}),
+    choose: async () => {
+      chooses++;
+      return new Decision("DONE");
+    },
+  };
+  const rec = recorder();
+  const result = await runAgent(
+    browser,
+    policy,
+    plan({ items: [item({ what: "The notebook is shown", done_when: "text:Notebook" })] }),
+    rec,
+  );
+  rec.close();
+  expect(result.outcome).toBe("GOAL_REPORTED");
+  expect(result.detail).toBe("every checklist item is done");
+  expect(result.checklist).toEqual({ done: ["a"], open: [] });
+  expect(chooses).toBe(0);
+  expect(acts).toEqual([]);
+});
+
+test("one ready item is not put to a pick question, and a passing predicate ends the attempt", async () => {
+  const { browser, acts } = world();
+  let picks = 0;
+  let chooses = 0;
+  const policy = {
+    name: "jev",
+    calls: [],
+    config: () => ({}),
+    pickItem: async () => {
+      picks++;
+      return { id: "a", confidence: 0.9 };
+    },
+    choose: async (_page: Page, active: Plan) => {
+      chooses++;
+      expect(active.marks).toEqual({ a: "ready" });
+      expect(active.focus).toBe("a");
+      return new Decision("CLICK", ORDER);
+    },
+  };
+  const rec = recorder();
+  const planItems = [item()];
+  const result = await runAgent(browser, policy, plan({ items: planItems }), rec);
+  rec.close();
+  expect(result.outcome).toBe("GOAL_REPORTED");
+  expect(acts).toEqual(["Place order"]);
+  expect(picks).toBe(0);
+  expect(chooses).toBe(1);
+  expect(result.checklist?.done).toEqual(["a"]);
+});
+
+test("two ready items are put to a pick question, and the answer focuses the next choice", async () => {
+  const { browser, acts } = world();
+  const picks: string[] = [];
+  const seen: (string | null)[] = [];
+  const policy = {
+    name: "jev",
+    calls: [],
+    config: () => ({}),
+    pickItem: async (_page: Page, active: Plan) => {
+      expect(active.marks).toEqual({ a: "ready", b: "ready" });
+      picks.push("asked");
+      return { id: "b", confidence: 0.8 };
+    },
+    choose: async (_page: Page, active: Plan) => {
+      seen.push(active.focus ?? null);
+      return seen.length === 1 ? new Decision("CLICK", ORDER) : new Decision("DONE");
+    },
+  };
+  const rec = recorder();
+  const result = await runAgent(
+    browser,
+    policy,
+    plan({
+      items: [
+        item({ id: "a", what: "A", done_when: "text:Order placed" }),
+        item({ id: "b", what: "B", done_when: "text:Order placed" }),
+      ],
+    }),
+    rec,
+  );
+  rec.close();
+  expect(result.outcome).toBe("GOAL_REPORTED");
+  expect(acts).toEqual(["Place order"]);
+  expect(picks).toEqual(["asked"]);
+  expect(seen).toEqual(["b"]);
+});
+
+test("a DONE with an item judged NOT_MET is rejected; MET on the next DONE ends the attempt", async () => {
+  const { browser } = world();
+  let chooses = 0;
+  const policy = {
+    name: "jev",
+    calls: [],
+    config: () => ({}),
+    choose: async () => {
+      chooses++;
+      const decision = new Decision("DONE");
+      decision.itemVerdicts = new Map<string, ClaimVerdict>([["a", chooses === 1 ? "NOT_MET" : "MET"]]);
+      return decision;
+    },
+  };
+  const rec = recorder();
+  const result = await runAgent(
+    browser,
+    policy,
+    plan({ items: [item({ what: "Order placed", done_when: "The order is placed." })] }),
+    rec,
+  );
+  rec.close();
+  expect(result.outcome).toBe("GOAL_REPORTED");
+  expect(chooses).toBe(2);
+  expect(result.checklist?.done).toEqual(["a"]);
+});
+
+test("a ready host item and a ready human item stop the attempt for them", async () => {
+  for (const [actor, outcome] of [
+    ["host", "ESCALATE"],
+    ["human", "NEEDS_HUMAN"],
+  ] as const) {
+    const { browser } = world();
+    let chooses = 0;
+    const policy = {
+      name: "jev",
+      calls: [],
+      config: () => ({}),
+      choose: async () => {
+        chooses++;
+        return new Decision("DONE");
+      },
+    };
+    const rec = recorder();
+    const result = await runAgent(
+      browser,
+      policy,
+      plan({ items: [item({ what: "Outside work", done_when: "text:Done", actor })] }),
+      rec,
+    );
+    rec.close();
+    expect(result.outcome).toBe(outcome);
+    expect(result.detail).toContain('"a"');
+    expect(chooses).toBe(0);
+  }
+});
+
+test("a pick question answered NONE stops with the open items and the reason", async () => {
+  const { browser } = world();
+  const policy = {
+    name: "jev",
+    calls: [],
+    config: () => ({}),
+    pickItem: async () => ({ id: null, confidence: 0.9 }),
+    choose: async () => new Decision("DONE"),
+  };
+  const rec = recorder();
+  const result = await runAgent(
+    browser,
+    policy,
+    plan({ items: [item({ what: "A", done_when: "Do A." }), item({ id: "b", what: "B", done_when: "Do B." })] }),
+    rec,
+  );
+  rec.close();
+  expect(result.outcome).toBe("STUCK");
+  expect(result.detail).toContain("no checklist item can be advanced");
+  expect(result.checklist?.open.map((entry) => entry.id)).toEqual(["a", "b"]);
+  expect(result.checklist?.stop).toContain("no checklist item can be advanced");
+});
+
+test("without items the plan and the loop are unchanged", async () => {
+  const { browser, acts } = world();
+  const plans: Plan[] = [];
+  const policy = {
+    name: "jev",
+    calls: [],
+    config: () => ({}),
+    choose: async (_page: Page, active: Plan) => {
+      plans.push(active);
+      return acts.length === 0 ? new Decision("CLICK", ORDER) : new Decision("DONE");
+    },
+  };
+  const rec = recorder();
+  const result = await runAgent(browser, policy, plan({ expects: ["text:Order placed"] }), rec);
+  rec.close();
+  expect(result.outcome).toBe("GOAL_REPORTED");
+  expect(result.checklist).toBeUndefined();
+  expect(plans.every((entry) => entry.marks === undefined && entry.focus === undefined)).toBe(true);
+  expect(readFileSync(rec.path, "utf8")).not.toContain("checklist");
+});

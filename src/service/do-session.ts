@@ -2,6 +2,7 @@
 
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { validateItems } from "../agent/checklist.ts";
 import * as agent from "../agent/index.ts";
 import { resolveViewport, type ViewChoice } from "../browser/index.ts";
 import { parseViewport } from "../browser/viewport.ts";
@@ -140,6 +141,11 @@ export async function openNewSession(
   }
 
   const { startUrl, goal, steps, values, facts, mode } = resolveSessionSpec(input, matchedPb, domainFacts);
+  const items = input.items ?? [];
+  if (items.length) {
+    const problems = validateItems(items);
+    if (problems.length) throw new CliExit(`Checklist items are invalid: ${problems.join("; ")}`);
+  }
   const engine = resolveEngine({
     engine: input.engine,
     chrome: input.chrome,
@@ -227,7 +233,8 @@ export async function openNewSession(
 
     const plan: Plan = {
       goal,
-      steps,
+      // Items replace ordered steps; a playbook's steps are background, not an order, in checklist mode.
+      steps: items.length ? [] : steps,
       values,
       ...(files.length ? { files } : {}),
       notes: [],
@@ -238,6 +245,7 @@ export async function openNewSession(
       ...(input.list_mode?.more ? { more: input.list_mode.more } : {}),
       ...(input.expect?.length ? { expects: input.expect } : {}),
       ...(input.recover ? { recover: true } : {}),
+      ...(items.length ? { items, checklist: { done: [] } } : {}),
     };
 
     const viewInput: DoInput = matchedPb
@@ -330,13 +338,24 @@ export async function openNewSession(
 
 export function applySessionUpdates(state: session.State, input: DoInput): void {
   const plan: Plan = state.plan;
+  if (input.items?.length) {
+    const problems = validateItems(input.items);
+    if (problems.length) throw new CliExit(`Checklist items are invalid: ${problems.join("; ")}`);
+    // An event item that stayed in the checklist keeps its done mark: editing the plan must not repeat a mutation.
+    const carried = (plan.checklist?.done ?? []).filter((id) =>
+      input.items?.some((item) => item.id === id && item.type === "event"),
+    );
+    plan.items = input.items;
+    plan.checklist = { done: carried };
+    plan.steps = [];
+  }
   if (input.values) plan.values = mergeValues(plan.values ?? [], valuesFromRecord(input.values));
   if (input.files) {
     const incoming = valuesFromRecord(input.files).map((f) => ({ label: f.label, value: validateUploadPath(f.value) }));
     plan.files = mergeValues(plan.files ?? [], incoming);
   }
   if (input.goal && input.goal.trim() !== plan.goal) plan.goal = input.goal.trim();
-  if (input.steps?.length) plan.steps = parseStepStrings(input.steps);
+  if (input.steps?.length && !plan.items?.length) plan.steps = parseStepStrings(input.steps);
   if (input.expect?.length) plan.expects = input.expect;
   if (input.allow_controls?.length && state.read_only) {
     state.read_only.allow = [...new Set([...state.read_only.allow, ...input.allow_controls])];

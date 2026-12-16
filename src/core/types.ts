@@ -91,6 +91,8 @@ export class Decision {
   wanted: string | null;
   /** For CLICK: how likely the press finalizes, when the chooser was asked. */
   finalizes: number | null = null;
+  /** Checklist items judged in the same request (`done_<id>` questions), when the plan asked. */
+  itemVerdicts: Map<string, ClaimVerdict> | null = null;
 
   constructor(
     operation: string,
@@ -144,6 +146,45 @@ export interface Plan {
   whole_urls?: string[];
   /** Allow Jev to pick a non-destructive tactical recovery strategy before stopping as STUCK. */
   recover?: boolean;
+  /** The host agent's checklist. With items, the attempt works toward them; without, toward the goal and steps. */
+  items?: Item[];
+  checklist?: ChecklistState;
+  /** Set by the loop for one question: each item's mark, the item to advance, and the items Jev is asked to judge. */
+  marks?: Record<string, "done" | "ready" | "waiting">;
+  focus?: string | null;
+  ask_done?: string[];
+}
+
+/**
+ * One line of the host agent's checklist: what must become true, how it is seen to be true, and what must hold first.
+ * Items have no order. `requires` is an AND of entries; an entry that is an array is an OR of the ids in it.
+ */
+export interface Item {
+  id: string;
+  /** What to achieve, in words. Never how. */
+  what: string;
+  /** A `check` expectation (`field:`, `url:`, `text:`, ...) or a sentence Jev judges against the page. */
+  done_when: string;
+  requires?: (string | string[])[];
+  /** `condition` has no operation of its own: it is true or not. Default `act`. */
+  kind?: "act" | "condition";
+  /** `human` is a [person] step; `host` is work outside the browser that the host agent does. Default `agent`. */
+  actor?: "agent" | "human" | "host";
+  /** `event` stays done once seen done; `state` is judged again on every page. Default `state`. */
+  type?: "state" | "event";
+}
+
+/** What an attempt carries into the next one: items seen done that stay done. */
+interface ChecklistState {
+  done: string[];
+}
+
+/** What the host agent reads about the checklist when an attempt stops or every item is done. */
+export interface ChecklistReport {
+  done: string[];
+  open: { id: string; what: string; mark: "ready" | "waiting"; unmet: string[] }[];
+  /** Why the attempt stopped short of every item done, when it did. */
+  stop?: string;
 }
 
 export interface Step {
@@ -196,6 +237,8 @@ export interface Policy {
   events?: { type: string; fields: Record<string, unknown> }[];
   config(): Record<string, unknown>;
   choose(page: Page, plan: Plan, history: HistoryEntry[]): Promise<Decision>;
+  /** Which checklist item to advance next, when more than one (or none) is ready. */
+  pickItem?(page: Page, plan: Plan): Promise<{ id: string | null; confidence: number }>;
   /** Parallel self-verification of completion claims before DONE returns to Claude. */
   verifyClaims?(page: Page, plan: Plan, claims: string[]): Promise<Map<string, ClaimVerdict>>;
   /** Non-destructive tactical recovery choice when an attempt is about to stop as STUCK. */

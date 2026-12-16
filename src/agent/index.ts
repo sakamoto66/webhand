@@ -15,6 +15,7 @@ import {
 } from "../core/types.ts";
 import type { SiteMemory } from "../storage/memory.ts";
 import { Attempt } from "./attempt.ts";
+import { Checklist } from "./checklist.ts";
 import { DeadEnd } from "./dead-end.ts";
 import { Decline } from "./decline.ts";
 import {
@@ -39,6 +40,7 @@ import {
   GOAL_REPORTED,
   JEV_FAILED,
   NEEDS_HUMAN,
+  NEEDS_PLAN,
   NEEDS_VALUE,
   READ_ONLY,
   REPEATED_CLICK,
@@ -67,6 +69,7 @@ export {
   GOAL_REPORTED,
   JEV_FAILED,
   NEEDS_HUMAN,
+  NEEDS_PLAN,
   NEEDS_VALUE,
   READ_ONLY,
   STUCK,
@@ -101,6 +104,7 @@ function throwIfAborted(signal?: AbortSignal): void {
 /** What the steps of one attempt share. */
 interface Loop {
   run: Attempt;
+  checklist: Checklist | null;
   recovery: Recovery;
   selfVerify: SelfVerify;
   values: ValueGuard;
@@ -127,6 +131,7 @@ export async function runAgent(
   throwIfAborted(options.signal);
   const page = options.page || (await browser.observe());
   throwIfAborted(options.signal);
+  const checklist = plan.items?.length ? new Checklist(plan) : null;
   const run = new Attempt({
     browser,
     policy,
@@ -138,11 +143,13 @@ export async function runAgent(
     decisions,
     started,
     signal: options.signal,
+    checklist,
   });
   const loop: Loop = {
     run,
+    checklist,
     recovery: new Recovery(run),
-    selfVerify: new SelfVerify(run),
+    selfVerify: new SelfVerify(run, checklist),
     values: new ValueGuard(run),
     decline: new Decline(run),
     deadEnd: new DeadEnd(run),
@@ -153,6 +160,17 @@ export async function runAgent(
 
   while (true) {
     throwIfAborted(options.signal);
+    if (checklist) {
+      checklist.evaluate(run.page);
+      if (checklist.allDone()) {
+        return run.finish(GOAL_REPORTED, "every checklist item is done", { checklist: checklist.report() });
+      }
+      const checklistStop = checklist.stop();
+      if (checklistStop) {
+        return run.finish(STUCK, checklistStop, { checklist: checklist.report(checklistStop) });
+      }
+      checklist.noteIteration();
+    }
     const stop = stopReason(history, run.page, run.number, budget, run.decisions);
     if (stop) {
       if (stop[0] === STUCK && loop.vision.canTry(run)) {
@@ -196,6 +214,9 @@ async function step(loop: Loop): Promise<AgentResult | null> {
   const { browser, recorder, history, number: attempt } = run;
   if (!(await browser.fresh(run.page))) run.page = await browser.observe();
   throwIfAborted(options.signal);
+  const advanced = await advanceChecklist(loop);
+  throwIfAborted(options.signal);
+  if (advanced.ended) return advanced.ended;
   run.decisions += 1;
   options.onDecision?.(run.decisions);
   const known = options.memory?.hints(run.page.url) ?? [];
@@ -205,7 +226,15 @@ async function step(loop: Loop): Promise<AgentResult | null> {
     known.length || lessons.length
       ? { ...run.page, ...(known.length ? { known } : {}), ...(lessons.length ? { lessons } : {}) }
       : run.page;
-  const decision = await run.policy.choose(markForGuard(shown, run.plan.values ?? []), run.activePlan(), history);
+  const active = loop.checklist
+    ? {
+        ...run.activePlan(),
+        marks: loop.checklist.marks(),
+        focus: advanced.focus,
+        ask_done: loop.checklist.askDone(advanced.focus),
+      }
+    : run.activePlan();
+  const decision = await run.policy.choose(markForGuard(shown, run.plan.values ?? []), active, history);
   throwIfAborted(options.signal);
   run.decision = decision;
   run.flushCalls();
@@ -232,6 +261,79 @@ async function step(loop: Loop): Promise<AgentResult | null> {
   return perform(loop, decision);
 }
 
+/**
+ * Marks the checklist against the page, then decides what to advance: a person or the host agent takes a ready item
+ * of theirs, one ready item needs no question, and otherwise Jev picks one before the operation is asked.
+ */
+async function advanceChecklist(loop: Loop): Promise<{ focus: string | null; ended: AgentResult | null }> {
+  const { run, checklist, options } = loop;
+  if (!checklist) return { focus: null, ended: null };
+  checklist.evaluate(run.page);
+  const host = checklist.readyBy("host");
+  if (host) {
+    return {
+      focus: null,
+      ended: run.finish(ESCALATE, `checklist item "${host.id}" is for the host agent: ${host.what}`, {
+        checklist: checklist.report(),
+      }),
+    };
+  }
+  const human = checklist.readyBy("human");
+  if (human) {
+    return {
+      focus: null,
+      ended: run.finish(NEEDS_HUMAN, `a person must do checklist item "${human.id}": ${human.what}`, {
+        checklist: checklist.report(),
+      }),
+    };
+  }
+  const ready = checklist.readyItems();
+  if (ready.length === 1) {
+    checklist.noteFocus(ready[0].id);
+    return { focus: ready[0].id, ended: null };
+  }
+
+  let picked: string | null = null;
+  if (run.policy.pickItem) {
+    let settled = false;
+    for (let tries = 0; tries < 2 && !settled; tries++) {
+      run.decisions += 1;
+      options.onDecision?.(run.decisions);
+      const asking = { ...run.activePlan(), marks: checklist.marks(), focus: null };
+      const answer = await run.policy.pickItem(run.page, asking);
+      throwIfAborted(options.signal);
+      run.flushCalls();
+      const fresh = await run.browser.fresh(run.page);
+      run.recorder.event("pick_item", {
+        attempt: run.number,
+        item: answer.id,
+        confidence: answer.confidence,
+        kept: fresh,
+      });
+      if (fresh) {
+        picked = answer.id;
+        settled = true;
+      } else {
+        // The page changed under the choice: observe it again and ask about the marks it now has.
+        run.page = await run.browser.observe();
+        checklist.evaluate(run.page);
+      }
+    }
+    if (!settled) picked = checklist.firstOpen()?.id ?? null;
+  } else {
+    picked = checklist.firstOpen()?.id ?? null;
+  }
+
+  if (picked && !checklist.openItems().some((item) => item.id === picked)) picked = checklist.firstOpen()?.id ?? null;
+  if (!picked) {
+    if (!checklist.openItems().length) return { focus: null, ended: null };
+    const reason = "no checklist item can be advanced from this page";
+    return { focus: null, ended: run.finish(STUCK, reason, { checklist: checklist.report(reason) }) };
+  }
+  checklist.noteFocus(picked);
+  return { focus: picked, ended: null };
+}
+
 /** A choice without an action: DONE, a request to Claude, or nothing to do. */
 async function conclude(loop: Loop, decision: Decision): Promise<AgentResult | null> {
   const { run, options } = loop;
@@ -244,6 +346,7 @@ async function conclude(loop: Loop, decision: Decision): Promise<AgentResult | n
     return null;
   }
   throwIfAborted(options.signal);
+  applyItemVerdicts(loop, decision.itemVerdicts);
   if (decision.operation === "DONE") {
     const rejected = await loop.selfVerify.rejectsDone();
     throwIfAborted(options.signal);
@@ -269,6 +372,7 @@ async function perform(loop: Loop, chosenDecision: Decision): Promise<AgentResul
   const { browser, policy, plan, recorder, history, number: attempt } = run;
   let decision = chosenDecision;
   const action = decision.action as Action;
+  const verdicts = decision.itemVerdicts;
   const missing = missingValue(decision);
   if (missing) return run.finish(NEEDS_VALUE, missing.detail, { field: missing.field });
   const refused = options.readOnly ? refusal(action, options.readOnly) : null;
@@ -306,12 +410,24 @@ async function perform(loop: Loop, chosenDecision: Decision): Promise<AgentResul
     screenshots: options.screenshots,
   });
   throwIfAborted(options.signal);
+  applyItemVerdicts(loop, verdicts);
+  loop.checklist?.evaluate(run.page);
   // Asked only when it matters: a click that left the page as it was.
   const ran = history[history.length - 1];
   const sent = chosen.kind === "click" && !ran.page_changed && Boolean(await browser.sentRequest?.());
   throwIfAborted(options.signal);
   noEffect.note(chosen, ran, before, sent);
   return null;
+}
+
+/** Applies Jev's `done_<id>` answers and records them, so a run log shows how each item was judged. */
+function applyItemVerdicts(loop: Loop, verdicts: Decision["itemVerdicts"]): void {
+  if (!loop.checklist || !verdicts?.size) return;
+  loop.checklist.applyVerdicts(verdicts);
+  loop.run.recorder.event("item_verdicts", {
+    attempt: loop.run.number,
+    verdicts: Object.fromEntries(verdicts),
+  });
 }
 
 /** The page changed under the step: observes it again and logs what was not done. */
