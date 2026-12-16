@@ -142,6 +142,10 @@ export interface Plan {
   } | null;
   /** URLs where a previous attempt replanned without navigating away, so viewport-first is skipped on the retry; never sent to Jev. */
   whole_urls?: string[];
+  /** Per-item scan continuation state (cursor and progress) for compare/collect scans that stopped short. */
+  scan_resume?: Record<string, unknown>;
+  /** Row texts from the last completed collect scan in this attempt, for cross-checking compare results. */
+  collected_rows?: string[];
   /** Allow Jev to pick a non-destructive tactical recovery strategy before stopping as STUCK. */
   recover?: boolean;
   /** The host agent's checklist. With items, the attempt works toward them; without, toward the goal and steps. */

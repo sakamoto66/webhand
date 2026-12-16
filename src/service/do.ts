@@ -224,12 +224,27 @@ async function runChecklistScan(
       )
     : null;
   const caps = scanCaps(item);
+  const savedResume = (plan.scan_resume?.[item.id] ?? null) as {
+    url?: string | null;
+    y?: number;
+    seen?: string[];
+    items?: string[];
+    matched?: number;
+    best?: unknown;
+  } | null;
   if (item.kind === "compare") {
     const { compared, page } = await compareScan(driver, policy as unknown as Comparer, plan, criterion, recorder, {
       attempt: plan.attempt ?? 1,
       loadMore: more,
       maxPages: caps.maxPages,
       maxScrolls: caps.maxScrolls,
+      resume: savedResume
+        ? {
+            url: savedResume.url ?? null,
+            y: savedResume.y ?? 0,
+            best: (savedResume.best as never) ?? null,
+          }
+        : null,
     });
     plan.compared = {
       criterion,
@@ -238,6 +253,11 @@ async function runChecklistScan(
       stopped: compared.stopped,
       ...(compared.pages ? { pages: compared.pages } : {}),
     };
+    if (compared.stopped === "bottom") {
+      if (plan.scan_resume) delete plan.scan_resume[item.id];
+    } else {
+      plan.scan_resume = { ...(plan.scan_resume ?? {}), [item.id]: compared.resume ?? null };
+    }
     state.page = page;
     return { page, completed: compared.stopped === "bottom", stopped: compared.stopped };
   }
@@ -247,6 +267,15 @@ async function runChecklistScan(
       loadMore: more,
       maxPages: caps.maxPages,
       maxScrolls: caps.maxScrolls,
+      resume: savedResume
+        ? {
+            url: savedResume.url ?? null,
+            y: savedResume.y ?? 0,
+            seen: savedResume.seen ?? [],
+            items: savedResume.items ?? [],
+            matched: savedResume.matched ?? 0,
+          }
+        : null,
     });
     plan.collected = {
       criterion,
@@ -257,6 +286,12 @@ async function runChecklistScan(
       stopped: collected.stopped,
       ...(collected.pages ? { pages: collected.pages } : {}),
     };
+    if (collected.stopped === "bottom") {
+      if (plan.scan_resume) delete plan.scan_resume[item.id];
+      if (collected.seenRows && collected.seenRows.length <= 1000) plan.collected_rows = collected.seenRows;
+    } else {
+      plan.scan_resume = { ...(plan.scan_resume ?? {}), [item.id]: collected.resume ?? null };
+    }
     state.page = page;
     return { page, completed: collected.stopped === "bottom", stopped: collected.stopped };
   }

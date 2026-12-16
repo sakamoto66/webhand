@@ -16,6 +16,12 @@ const OVERLAP_PX = 120;
 
 export type ScanStop = "limit" | "bottom" | "pages" | "text_limit";
 
+/** Where a stopped scan left off, so a later call can continue instead of rescanning from the top. */
+export interface ScanResume {
+  url?: string | null;
+  y: number;
+}
+
 /** Presses Claude's control for more items; returns the page with more, or null when there is none. */
 export type LoadMore = (page: Page) => Promise<Page | null>;
 
@@ -47,6 +53,7 @@ export async function scanList(
   onScreen: (page: Page, round: number) => Promise<boolean | undefined>,
   loadMore: LoadMore | null = null,
   maxPages: number = MAX_PAGES,
+  resume?: ScanResume | null,
 ): Promise<{
   rounds: number;
   stopped: ScanStop;
@@ -54,21 +61,33 @@ export async function scanList(
   startY: number;
   startUrl: string;
   pages: number;
+  endY: number;
+  endUrl: string;
 }> {
   let page = await browser.observe();
   const startY = page.scroll.y;
   const startUrl = page.url;
   let pages = 0;
-  if (page.scroll.y > 0) {
-    await browser.act(scroll(-page.scroll.y), page);
+  const resumeY = resume && resume.url != null && resume.url === page.url && resume.y > 0 ? Math.round(resume.y) : 0;
+  if (page.scroll.y !== resumeY) {
+    await browser.act(scroll(resumeY - page.scroll.y), page);
     page = await browser.observe();
   }
   let rounds = 0;
   let asked = "";
   while (true) {
     if ((await onScreen(page, rounds)) === false)
-      return { rounds, stopped: "text_limit", page, startY, startUrl, pages };
-    const end = (stopped: ScanStop) => ({ rounds, stopped, page, startY, startUrl, pages });
+      return { rounds, stopped: "text_limit", page, startY, startUrl, pages, endY: page.scroll.y, endUrl: page.url };
+    const end = (stopped: ScanStop) => ({
+      rounds,
+      stopped,
+      page,
+      startY,
+      startUrl,
+      pages,
+      endY: page.scroll.y,
+      endUrl: page.url,
+    });
     if (rounds >= maxScrolls) return end("limit");
     const here = `${page.url}|${page.scroll.height}`;
     let listEnd = loadMore && !bottom(page) && asked !== here ? await browser.listEnd?.() : null;

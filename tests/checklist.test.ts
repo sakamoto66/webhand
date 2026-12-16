@@ -7,6 +7,7 @@ import { Checklist, validateItems } from "../src/agent/checklist.ts";
 import { type Actor, runAgent } from "../src/agent/index.ts";
 import { Recorder } from "../src/core/metrics.ts";
 import { type ClaimVerdict, Decision, type Item, type Page, type Plan } from "../src/core/types.ts";
+import { collectScan } from "../src/scans/collect.ts";
 import { applyItemEdits, applySessionUpdates } from "../src/service/do-session.ts";
 import { tmpPath } from "./helpers.ts";
 
@@ -409,6 +410,68 @@ test("applyItemEdits exempts/removes by id and upserts in place or appends", () 
   expect(applyItemEdits([a, b, c], { exempt: ["a"], remove: ["c"], upsert: [b2, d] })).toEqual([b2, d]);
   expect(applyItemEdits([a, b], {})).toEqual([a, b]);
   expect(applyItemEdits([], { upsert: [a] })).toEqual([a]);
+});
+
+test("a collect scan stopped short resumes from its cursor without re-asking seen rows", async () => {
+  const H = 100;
+  const HEIGHT = 1000;
+  let y = 0;
+  const allRows = Array.from({ length: 50 }, (_entry, index) => `Row ${index}`);
+  const pageNow = () =>
+    ({
+      url: "u",
+      title: "t",
+      text: "",
+      w: 1280,
+      h: H,
+      scroll: { y, h: H, height: HEIGHT },
+      actions: [],
+    }) as Page;
+  const askedScreens: number[] = [];
+  const browser = {
+    observe: async () => pageNow(),
+    fresh: async () => true,
+    act: async (action: { delta?: number }) => {
+      y = Math.min(HEIGHT - H, Math.max(0, y + (action.delta ?? 0)));
+      return pageNow();
+    },
+    rows: async () => {
+      askedScreens.push(y);
+      const start = Math.floor(y / 20);
+      return allRows.slice(start, start + 6);
+    },
+  } as never;
+  const collector = {
+    calls: [],
+    collect: async (_page: Page, _plan: Plan, _criterion: string, rows: Array<{ key: string; text: string }>) =>
+      new Set(rows.map((row) => row.key)),
+  };
+  const plan = { goal: "collect rows", values: [], attempt: 1 } as Plan;
+  const rec = recorder();
+
+  const first = await collectScan(browser, collector, plan, "every row", rec, { maxScrolls: 2 });
+  rec.close();
+  expect(first.collected.stopped).toBe("limit");
+  expect(first.collected.resume).toBeTruthy();
+  expect(first.collected.seen).toBeLessThan(50);
+
+  let collected = first.collected;
+  let guard = 0;
+  while (collected.stopped !== "bottom" && guard++ < 12) {
+    const next = await collectScan(browser, collector, plan, "every row", recorder(), {
+      maxScrolls: 2,
+      resume: collected.resume ?? null,
+    });
+    collected = next.collected;
+  }
+  expect(collected.stopped).toBe("bottom");
+  expect(collected.seen).toBe(50);
+  expect(collected.matched).toBe(50);
+  expect(collected.items).toHaveLength(50);
+  expect(collected.resume).toBeUndefined();
+  // Resumed runs start mid-list instead of rescanning from the top.
+  expect(Math.max(...askedScreens)).toBeGreaterThan(0);
+  expect(askedScreens.filter((screenY) => screenY === 0).length).toBeLessThanOrEqual(3);
 });
 
 test("an explicit host completion unlocks the dependent item", () => {

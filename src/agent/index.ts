@@ -102,7 +102,10 @@ interface RunOptions {
    * `completed` is false when the scan stopped before the end of the list, so its best/collected
    * result covers only part of the list and must not mark the item done.
    */
-  runChecklistAction?: (item: Item, page: Page) => Promise<{ page: Page; completed: boolean; stopped?: string }>;
+  runChecklistAction?: (
+    item: Item,
+    page: Page,
+  ) => Promise<{ page: Page; completed: boolean; stopped?: string; detail?: string }>;
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
@@ -252,7 +255,9 @@ async function step(loop: Loop): Promise<AgentResult | null> {
     throwIfAborted(options.signal);
     run.onChange(run.page);
     if (!scanned.completed) {
-      const reason = `checklist scan for item "${focusedItem.id}" stopped at ${scanned.stopped ?? "limit"} before the end of the list`;
+      const reason =
+        scanned.detail ??
+        `checklist scan for item "${focusedItem.id}" stopped at ${scanned.stopped ?? "limit"} before the end of the list; call browser_do again to resume it from where it stopped`;
       checklist?.setStop(reason);
       run.recorder.event("checklist_scan", {
         attempt,
