@@ -167,7 +167,16 @@ export interface Item {
   /** `condition` is true or not; compare / collect run a read-only list scan; read hands control to the host. */
   kind?: ItemKind;
   /** Arguments for compare / collect / read. */
-  kind_args?: { criterion?: string; more?: string; mode?: string; query?: string; columns?: string[] };
+  kind_args?: {
+    criterion?: string;
+    more?: string;
+    mode?: string;
+    query?: string;
+    columns?: string[];
+    /** Scan budgets for compare/collect items, clamped by the service (pages ≤50, scrolls ≤300). */
+    max_pages?: number;
+    max_scrolls?: number;
+  };
   /** `human` is a [person] step; `host` is work outside the browser that the host agent does. Default `agent`. */
   actor?: ItemActor;
   /** `event` stays done once seen done; `state` is judged again on every page. Default `state`. */

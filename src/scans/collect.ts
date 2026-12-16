@@ -5,7 +5,7 @@
 import type { Actor } from "../agent/outcomes.ts";
 import type { Recorder } from "../core/metrics.ts";
 import type { ModelCall, Page, Plan } from "../core/types.ts";
-import { type LoadMore, MAX_SCROLLS, type ScanStop, scanList, scroll } from "./list-scanner.ts";
+import { type LoadMore, MAX_PAGES, MAX_SCROLLS, type ScanStop, scanList, scroll } from "./list-scanner.ts";
 
 /** Items shown to Claude; the count of all matches is kept beyond it. */
 export const MAX_COLLECTED = 100;
@@ -48,7 +48,7 @@ export async function collectScan(
   plan: Plan,
   criterion: string,
   recorder: Recorder,
-  options: { attempt?: number; maxScrolls?: number; loadMore?: LoadMore | null } = {},
+  options: { attempt?: number; maxScrolls?: number; maxPages?: number; loadMore?: LoadMore | null } = {},
 ): Promise<{ collected: Collected; page: Page }> {
   const attempt = options.attempt ?? plan.attempt ?? 1;
   const seen = new Set<string>();
@@ -83,6 +83,7 @@ export async function collectScan(
       });
     },
     options.loadMore ?? null,
+    options.maxPages ?? MAX_PAGES,
   );
   let page = scan.page;
   // Back to where the page was; on a later page, to its top, where a page's own form usually is.

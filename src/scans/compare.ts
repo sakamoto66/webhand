@@ -86,7 +86,7 @@ export async function compareScan(
   plan: Plan,
   criterion: string,
   recorder: Recorder,
-  options: { attempt?: number; maxScrolls?: number; loadMore?: LoadMore | null } = {},
+  options: { attempt?: number; maxScrolls?: number; maxPages?: number; loadMore?: LoadMore | null } = {},
 ): Promise<{ compared: Compared; page: Page }> {
   const attempt = options.attempt ?? plan.attempt ?? 1;
   let best: Best | null = null;
@@ -120,6 +120,7 @@ export async function compareScan(
       });
     },
     options.loadMore ?? null,
+    options.maxPages ?? MAX_PAGES,
   );
   const { rounds, stopped } = scan;
   let page = scan.page;

@@ -14,7 +14,7 @@ import * as engines from "../src/engines/index.ts";
 import { JevPolicy } from "../src/policies/jev.ts";
 import { textBlocks } from "../src/scans/text-blocks.ts";
 import { executeAct } from "../src/service/act.ts";
-import { executeDo } from "../src/service/do.ts";
+import { executeDo, scanCaps } from "../src/service/do.ts";
 import { closeAllPersistentSessions, enablePersistentMode, stopAllActiveRecordings } from "../src/service/index.ts";
 import { executeInspect } from "../src/service/inspect.ts";
 import { executePlaybook } from "../src/service/playbook.ts";
@@ -986,6 +986,7 @@ test("needs_plan on a whole-list page carries list evidence and a suggested skel
   expect(suggested.map((item) => item.id)).toEqual(["collect_all", "find_best", "choose_best"]);
   expect(suggested[0]?.kind).toBe("collect");
   expect(suggested[0]?.done_when).toBe("text:All plans are shown.");
+  expect(suggested[0]?.kind_args?.max_pages).toBe(25);
   expect(suggested[2]?.requires).toEqual(["collect_all", "find_best"]);
 });
 
@@ -1038,6 +1039,19 @@ test("item_edits replans by delta on an existing session, and invalid edits keep
   expect(rejected.needs?.why).toContain("has no what");
   expect(session.load("needs-plan-edit")?.plan.items?.map((entry: { id: string }) => entry.id)).toEqual(["saved"]);
   expect(session.load("needs-plan-edit")?.plan.items?.[0]?.what).toBe("The form is saved for sure");
+});
+
+test("scanCaps clamps host-set scan budgets to the service ceilings", () => {
+  const base = { id: "scan", what: "Scan the list", done_when: "Done" };
+  expect(scanCaps({ ...base, kind: "collect" })).toEqual({ maxPages: undefined, maxScrolls: undefined });
+  expect(scanCaps({ ...base, kind: "collect", kind_args: { max_pages: 25, max_scrolls: 300 } })).toEqual({
+    maxPages: 25,
+    maxScrolls: 300,
+  });
+  expect(scanCaps({ ...base, kind: "collect", kind_args: { max_pages: 999, max_scrolls: 0.7 } })).toEqual({
+    maxPages: 50,
+    maxScrolls: 1,
+  });
 });
 
 test("a host item is explicitly completed before its dependent browser item becomes ready", async () => {

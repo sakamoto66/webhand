@@ -18,6 +18,8 @@ const CHECKLIST_ITEM_SCHEMA = {
         mode: { type: "string" },
         query: { type: "string" },
         columns: { type: "array", items: { type: "string" } },
+        max_pages: { type: "number" },
+        max_scrolls: { type: "number" },
       },
     },
     actor: { type: "string", enum: ["agent", "human", "host"] },

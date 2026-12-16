@@ -46,6 +46,7 @@ export async function scanList(
   maxScrolls: number,
   onScreen: (page: Page, round: number) => Promise<boolean | undefined>,
   loadMore: LoadMore | null = null,
+  maxPages: number = MAX_PAGES,
 ): Promise<{
   rounds: number;
   stopped: ScanStop;
@@ -76,7 +77,7 @@ export async function scanList(
       const next = await grown(browser, page);
       if (!next) {
         if (!loadMore) return end("bottom");
-        if (pages >= MAX_PAGES) return end("pages");
+        if (pages >= maxPages) return end("pages");
         if (listEnd != null && listEnd > page.h / 2) {
           // Bring what is below the list into view.
           await browser.act(scroll(Math.round(listEnd - page.h / 3)), page);

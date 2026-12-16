@@ -116,6 +116,8 @@ function suggestedItems(goal: string, evidence: PageEvidence): Item[] | undefine
       kind_args: {
         criterion: "every entry in the list on this page",
         more: "scroll to the end repeatedly, press the next-page/show-more control when present, until no new entries appear; then report every entry",
+        max_pages: 25,
+        max_scrolls: 300,
       },
     },
     {
@@ -168,7 +170,7 @@ function planRequest(state: session.State): NonNullable<DoResult["plan_request"]
       "done_when: a check expectation (field:, checked:, count:, url:, title:, text:, no-text:) whenever the goal names a visible state, value, or end-of-list marker; otherwise a sentence Jev judges",
       "requires: an AND of ids; an entry that is an array is an OR of those ids",
       "kind: act (default), condition, compare, collect, or read (read uses the host's browser_read)",
-      "compare/collect kind_args: { criterion, more? }",
+      "compare/collect kind_args: { criterion, more?, max_pages?, max_scrolls? (scan budgets, clamped to 50 pages / 300 scrolls) }",
       "whole-list goals (all/every/lowest/highest over a loaded list): enumeration as a collect item whose kind_args.more tells the scan to scroll/load/page until no new entries appear, then compare/act items that require it; a scan that stops short of the end does not complete the item",
       "page_evidence: list shape detected on this page (scrollable, pagination controls, end-of-list markers); use it to choose collect/compare items and terminal predicates",
       "suggested_items (when present): a starting skeleton for a whole-list goal; edit, exempt, or replace it freely",
@@ -187,6 +189,16 @@ function summarizeActions(history: HistoryEntry[], sinceIndex: number): string[]
     const changed = h.page_changed === false ? " (no change)" : "";
     return `${op}${label ? ` ${label}` : ""}${changed}`;
   });
+}
+
+/** Host-set scan budgets from `kind_args`, clamped to service ceilings; unset keeps the scan defaults. */
+export function scanCaps(item: Item): { maxPages?: number; maxScrolls?: number } {
+  const clamp = (value: number | undefined, ceiling: number) =>
+    value === undefined || !Number.isFinite(value) ? undefined : Math.min(ceiling, Math.max(1, Math.floor(value)));
+  return {
+    maxPages: clamp(item.kind_args?.max_pages, 50),
+    maxScrolls: clamp(item.kind_args?.max_scrolls, 300),
+  };
 }
 
 async function runChecklistScan(
@@ -212,10 +224,13 @@ async function runChecklistScan(
         refuse,
       )
     : null;
+  const caps = scanCaps(item);
   if (item.kind === "compare") {
     const { compared, page } = await compareScan(driver, policy as unknown as Comparer, plan, criterion, recorder, {
       attempt: plan.attempt ?? 1,
       loadMore: more,
+      maxPages: caps.maxPages,
+      maxScrolls: caps.maxScrolls,
     });
     plan.compared = {
       criterion,
@@ -231,6 +246,8 @@ async function runChecklistScan(
     const { collected, page } = await collectScan(driver, policy as unknown as Collector, plan, criterion, recorder, {
       attempt: plan.attempt ?? 1,
       loadMore: more,
+      maxPages: caps.maxPages,
+      maxScrolls: caps.maxScrolls,
     });
     plan.collected = {
       criterion,
