@@ -99,12 +99,33 @@ function pageEvidence(page: Page | null | undefined) {
 type PageEvidence = ReturnType<typeof pageEvidence>;
 
 /** A starting skeleton for whole-list goals; the host edits, exempts, or replaces it freely. */
-function suggestedItems(goal: string, evidence: PageEvidence): Item[] | undefined {
+function suggestedItems(goal: string, evidence: PageEvidence, fieldLabels: string[] = []): Item[] | undefined {
   const wholeListGoal =
     /\b(all|every|whole|entire|lowest|highest|cheapest|most|best)\b/i.test(goal) ||
     /全て|すべて|全件|最低|最安|最高|最大|一番/.test(goal);
   const hasList =
     evidence.scrollable || evidence.pagination_controls.length > 0 || evidence.terminal_markers.length > 0;
+  // Search-then-act goals: the search term must appear as a case-sensitive predicate (event type,
+  // so a later page cannot un-mark it) before Jev judges the search done from a similar heading.
+  const searchTerm = goal.match(/search for\s+([A-Z][\w-]*(?:\s+[A-Z][\w-]*)*)/i)?.[1];
+  if ((!wholeListGoal || !hasList) && searchTerm && fieldLabels.length > 0) {
+    return [
+      {
+        id: "search_submit",
+        what: `Search submitted for ${searchTerm}`,
+        done_when: `text:${searchTerm}`,
+        kind: "act",
+        type: "event",
+      },
+      {
+        id: "goal_state",
+        what: "The stopping state described by the goal is shown",
+        done_when: "The stopping state described by the goal is visible",
+        kind: "condition",
+        requires: ["search_submit"],
+      },
+    ];
+  }
   if (!wholeListGoal || !hasList) return undefined;
   const terminal = evidence.terminal_markers[0];
   return [
@@ -154,7 +175,11 @@ function planRequest(state: session.State): NonNullable<DoResult["plan_request"]
       return field;
     });
   const evidence = pageEvidence(state.page);
-  const suggested = suggestedItems(state.plan.goal, evidence);
+  const suggested = suggestedItems(
+    state.plan.goal,
+    evidence,
+    fields.map((field) => String(field.label ?? "")).filter(Boolean),
+  );
   return {
     goal: state.plan.goal,
     url: String(state.page?.url ?? ""),

@@ -1160,6 +1160,36 @@ test("compareCrossCheck rejects a best entry whose price is not the collected ex
   expect(compareCrossCheck("lowest monthly price", null, rows)).toEqual({ checked: false, ok: true });
 });
 
+test("needs_plan on a search goal suggests an event search item gated on the term", async () => {
+  deps.startChrome = async () => ({ pid: 99996, port: 44445, engine: "chrome" }) as never;
+  mockAttach({
+    observe: async () => ({
+      url: "https://demo.test/stays",
+      title: "Stays",
+      text: "Find a stay",
+      w: 1280,
+      h: 720,
+      actions: [
+        { id: "d", kind: "fill", node: 1, role: "searchbox", label: "Destination" },
+        { id: "s", kind: "click", node: 2, role: "button", label: "Find stays" },
+      ],
+    }),
+    fresh: async () => true,
+  });
+
+  const first = await executeDo({
+    session: "needs-plan-search",
+    url: "https://demo.test/stays",
+    goal: "Search for Lisbon, set the category to Design and turn on Free cancellation, then open Casa Flora",
+  });
+  expect(first.status).toBe("needs_plan");
+  const suggested = first.plan_request?.suggested_items ?? [];
+  expect(suggested.map((item) => item.id)).toEqual(["search_submit", "goal_state"]);
+  expect(suggested[0]?.done_when).toBe("text:Lisbon");
+  expect(suggested[0]?.type).toBe("event");
+  expect(suggested[1]?.requires).toEqual(["search_submit"]);
+});
+
 test("scanCaps clamps host-set scan budgets to the service ceilings", () => {
   const base = { id: "scan", what: "Scan the list", done_when: "Done" };
   expect(scanCaps({ ...base, kind: "collect" })).toEqual({ maxPages: undefined, maxScrolls: undefined });
