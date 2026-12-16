@@ -86,11 +86,20 @@ export class ScriptedJev {
     const move = ScriptedJev.moves.shift();
     if (!move) throw new Error("ScriptedJev ran out of moves");
     const [operation, label, value] = move;
-    if (label === null) return new Decision(operation, null, { confidence: 0.9 });
+    if (label === null) {
+      const decision = new Decision(operation, null, { confidence: 0.9 });
+      if (operation === "DONE" && plan.ask_done?.length) {
+        decision.itemVerdicts = new Map(plan.ask_done.map((id) => [id, "MET" as const]));
+      }
+      return decision;
+    }
     const [, targets] = actionSpace(page.actions);
     const index = [...(targets.get(operation) ?? [])].find(([, a]) => String(a.label).includes(label))?.[0];
     const decision = resolve(page, operation, index);
     decision.confidence = 0.9;
+    if (operation === "DONE" && plan.ask_done?.length) {
+      decision.itemVerdicts = new Map(plan.ask_done.map((id) => [id, "MET" as const]));
+    }
     if (operation === "TYPE_TEXT" && value !== null) {
       decision.text = [...valueChoices(plan).values()].find((v) => v.label === value)?.value ?? null;
     }

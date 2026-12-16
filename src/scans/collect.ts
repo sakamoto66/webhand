@@ -5,7 +5,7 @@
 import type { Actor } from "../agent/outcomes.ts";
 import type { Recorder } from "../core/metrics.ts";
 import type { ModelCall, Page, Plan } from "../core/types.ts";
-import { type LoadMore, MAX_SCROLLS, type ScanStop, scanList, scroll } from "./list-scanner.ts";
+import { type LoadMore, MAX_PAGES, MAX_SCROLLS, type ScanStop, scanList, scroll } from "./list-scanner.ts";
 
 /** Items shown to Claude; the count of all matches is kept beyond it. */
 export const MAX_COLLECTED = 100;
@@ -29,6 +29,19 @@ export interface Collected {
   rounds: number;
   stopped: ScanStop;
   pages?: number;
+  /** Every distinct row text seen during the scan (for cross-checks by the service layer). */
+  seenRows?: string[];
+  /** Continuation state when the scan stopped short of the end of the list. */
+  resume?: CollectResume;
+}
+
+/** Progress of an unfinished collect scan, persisted by the caller to resume without re-asking seen rows. */
+export interface CollectResume {
+  url: string | null;
+  y: number;
+  seen: string[];
+  items: string[];
+  matched: number;
 }
 
 export interface Collector {
@@ -48,12 +61,18 @@ export async function collectScan(
   plan: Plan,
   criterion: string,
   recorder: Recorder,
-  options: { attempt?: number; maxScrolls?: number; loadMore?: LoadMore | null } = {},
+  options: {
+    attempt?: number;
+    maxScrolls?: number;
+    maxPages?: number;
+    loadMore?: LoadMore | null;
+    resume?: CollectResume | null;
+  } = {},
 ): Promise<{ collected: Collected; page: Page }> {
   const attempt = options.attempt ?? plan.attempt ?? 1;
-  const seen = new Set<string>();
-  const items: string[] = [];
-  let matched = 0;
+  const seen = new Set<string>(options.resume?.seen ?? []);
+  const items: string[] = [...(options.resume?.items ?? [])];
+  let matched = options.resume?.matched ?? 0;
   const scan = await scanList(
     browser,
     options.maxScrolls ?? MAX_SCROLLS,
@@ -83,6 +102,8 @@ export async function collectScan(
       });
     },
     options.loadMore ?? null,
+    options.maxPages ?? MAX_PAGES,
+    options.resume ? { url: options.resume.url, y: options.resume.y } : null,
   );
   let page = scan.page;
   // Back to where the page was; on a later page, to its top, where a page's own form usually is.
@@ -99,8 +120,20 @@ export async function collectScan(
     rounds: scan.rounds,
     stopped: scan.stopped,
     ...(options.loadMore ? { pages: scan.pages } : {}),
+    seenRows: [...seen],
+    ...(scan.stopped !== "bottom"
+      ? {
+          resume: {
+            url: scan.endUrl,
+            y: scan.endY,
+            seen: [...seen],
+            items: [...items],
+            matched,
+          } satisfies CollectResume,
+        }
+      : {}),
   };
-  const { items: _items, ...counts } = collected;
+  const { items: _items, seenRows: _seenRows, resume: _resume, ...counts } = collected;
   recorder.event("collect_end", { attempt, ...counts });
   return { collected, page };
 }

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { ViewChoice } from "./browser/index.ts";
 import { quote, show } from "./core/format.ts";
 import type { HistoryEntry, Page, Plan } from "./core/types.ts";
-import { actionSpace, offscreen, planText } from "./policies/base.ts";
+import { actionSpace, checklistText, offscreen } from "./policies/base.ts";
 import { type Collected, MAX_COLLECTED } from "./scans/collect.ts";
 import { type Compared, MAX_PAGES, MAX_SCROLLS } from "./scans/compare.ts";
 
@@ -251,17 +251,17 @@ export function collectedLine(collected: Collected): string {
 }
 
 export function describePlan(plan: Plan, view: ViewChoice | null = null): string {
-  const text = planText(plan);
-  const lines = [`GOAL: ${plan.goal}`, "PLAN:", ...(text.length ? text : ["(goal only)"]).map((line) => `  ${line}`)];
+  const items = checklistText(plan);
+  const lines = [
+    `GOAL: ${plan.goal}`,
+    "CHECKLIST:",
+    ...(items.length ? items : ["(needs plan)"]).map((line) => `  ${line}`),
+  ];
   if (plan.values.length) lines.push(`VALUES: ${plan.values.map((value) => value.label).join(", ")}`);
   if (plan.files?.length) lines.push(`FILES: ${plan.files.map((file) => file.label).join(", ")}`);
   for (const key of ["focus", "skip", "read"] as const) {
     if (view?.[key]?.length) lines.push(`${key.toUpperCase()}: ${view[key].join(", ")}`);
   }
-  if (plan.compare) lines.push(`COMPARE: ${plan.compare}`);
-  if (plan.collect) lines.push(`COLLECT: ${plan.collect}`);
-  if (plan.more) lines.push(`MORE: ${plan.more}`);
-  if (plan.expects?.length) lines.push(`EXPECTS: ${plan.expects.join(" | ")}`);
   if (plan.recover) lines.push("RECOVER: on");
   return lines.join("\n");
 }

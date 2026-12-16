@@ -155,6 +155,7 @@ async function performClose(
           actions: actionsCount,
           decisions: state.decisions ?? 0,
           verified,
+          ...(input.exempt_items?.length ? { exempted_items: input.exempt_items } : {}),
           ...(harResult && !harResult.error ? { har_entries: harResult.entries } : {}),
           ...(harResult?.error ? { har_error: harResult.error } : {}),
           ...(runEvidence !== undefined ? { evidence: runEvidence } : {}),

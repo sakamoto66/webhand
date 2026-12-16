@@ -169,6 +169,8 @@ export interface SessionInput {
   session?: string;
   status?: "done" | "blocked" | "budget" | "error" | "abandoned";
   reason?: string;
+  /** Checklist item ids the host explicitly excuses when closing as done. */
+  exempt_items?: string[];
   name?: string;
   url?: string;
   chrome?: string;

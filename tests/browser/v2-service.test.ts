@@ -21,6 +21,9 @@ import {
 import { cli, tmpPath } from "../helpers.ts";
 import { isolate, ScriptedJev } from "../jev.ts";
 
+const GOAL_ITEMS = [{ id: "goal", what: "Achieve the goal", done_when: "The goal is achieved." }];
+const ITEMS_ARG = JSON.stringify(GOAL_ITEMS);
+
 const APP_HTML = `<!doctype html>
 <html>
 <head><title>Demo Shop</title></head>
@@ -117,7 +120,18 @@ test("do --close completes a goal in a single turn and confirms SiteMemory", asy
     ["CLICK", "Search", null],
     ["DONE", null, null],
   ];
-  const { code, out } = await cli("do", "--url", baseUrl, "--goal", "Search Kyoto", "--value", "City=Kyoto", "--close");
+  const { code, out } = await cli(
+    "do",
+    "--items",
+    ITEMS_ARG,
+    "--url",
+    baseUrl,
+    "--goal",
+    "Search Kyoto",
+    "--value",
+    "City=Kyoto",
+    "--close",
+  );
   expect(code).toBe(OK);
   const res = JSON.parse(out);
   expect(res.status).toBe("done");
@@ -132,7 +146,7 @@ test("do --close completes a goal in a single turn and confirms SiteMemory", asy
 
 test("read (summary, elements --query, extract), act (fill/clear/click/press), and verify (DOM + Playbook regression)", async () => {
   ScriptedJev.moves = [["DONE", null, null]];
-  const started = await cli("do", "--url", baseUrl, "--goal", "Open shop");
+  const started = await cli("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Open shop");
   expect(started.code).toBe(OK);
 
   // read summary
@@ -251,10 +265,14 @@ test("persistent MCP mode preserves live console, network, and tab inspection ac
       name: "stub",
       calls: [],
       config: () => ({ chooser: "stub" }),
-      choose: async (_p: Page, _pl: Plan) => new Decision("DONE"),
+      choose: async (_p: Page, pl: Plan) => {
+        const decision = new Decision("DONE");
+        decision.itemVerdicts = new Map((pl.ask_done ?? []).map((id) => [id, "MET" as const]));
+        return decision;
+      },
     }) as never;
 
-  const d = await executeDo({ url: baseUrl, goal: "Open demo" });
+  const d = await executeDo({ url: baseUrl, goal: "Open demo", items: GOAL_ITEMS });
   expect(d.status).toBe("done");
 
   // Click Trigger Error via read+act in persistent mode -> console & network logs captured!
@@ -285,7 +303,7 @@ test("session auth_save and do --auth restore login cookies across sessions", as
     ["CLICK", "Sign In", null],
     ["DONE", null, null],
   ];
-  expect((await cli("do", "--url", baseUrl, "--goal", "Sign in")).code).toBe(OK);
+  expect((await cli("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Sign in")).code).toBe(OK);
   expect((await cli("session", "auth_save", "demo_login")).code).toBe(OK);
   expect((await cli("session", "close", "--status", "done")).code).toBe(OK);
 
@@ -295,7 +313,20 @@ test("session auth_save and do --auth restore login cookies across sessions", as
   // New throwaway session restores saved login
   ScriptedJev.moves = [["DONE", null, null]];
   const restored = JSON.parse(
-    (await cli("do", "--url", baseUrl, "--goal", "Check signed in", "--auth", "demo_login", "--close")).out,
+    (
+      await cli(
+        "do",
+        "--items",
+        ITEMS_ARG,
+        "--url",
+        baseUrl,
+        "--goal",
+        "Check signed in",
+        "--auth",
+        "demo_login",
+        "--close",
+      )
+    ).out,
   );
   expect(restored.text).toContain("SignedIn");
 
@@ -304,7 +335,7 @@ test("session auth_save and do --auth restore login cookies across sessions", as
 
 test("read drilldown, act (navigate/select/scroll/press/resume), and verify (RECOVERED/production refusal)", async () => {
   ScriptedJev.moves = [["DONE", null, null]];
-  expect((await cli("do", "--url", baseUrl, "--goal", "Open shop")).code).toBe(OK);
+  expect((await cli("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Open shop")).code).toBe(OK);
 
   // read drilldown visits detail pages and extracts SKU & Rating fields
   const dd = await cli("read", "drilldown", "--link-text", "Details", "--fields", "SKU,Rating");
@@ -372,6 +403,7 @@ test("MCP browser_do captures screenshots and HAR beside log when screenshots/ha
     const res = await client.callTool({
       name: "browser_do",
       arguments: {
+        items: GOAL_ITEMS,
         url: baseUrl,
         goal: "Search Sapporo with artifacts",
         values: { City: "Sapporo" },
@@ -420,7 +452,16 @@ test("WEBHAND_HAR=1 and WEBHAND_SCREENSHOTS=1 save beside custom WEBHAND_LOG pat
   vi.stubEnv("WEBHAND_SCREENSHOTS", "1");
   try {
     ScriptedJev.moves = [["DONE", null, null]];
-    const { code, out } = await cli("do", "--url", baseUrl, "--goal", "Inspect start page", "--close");
+    const { code, out } = await cli(
+      "do",
+      "--items",
+      ITEMS_ARG,
+      "--url",
+      baseUrl,
+      "--goal",
+      "Inspect start page",
+      "--close",
+    );
     expect(code).toBe(OK);
     const res = JSON.parse(out) as { log: string; har?: string; screenshots?: string };
     expect(res.log).toBe(customLog);

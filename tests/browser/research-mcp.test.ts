@@ -33,6 +33,17 @@ const HOTEL_FILTER_MOVES: Move[] = [
   ["DONE", null, null],
 ];
 
+/** One natural-language item: ScriptedJev answers its done verdict MET on DONE. */
+const GOAL_ITEMS = [{ id: "goal", what: "Achieve the goal", done_when: "The goal is achieved." }];
+
+/** One predicate item per hotel_filter step, so each becomes done as its move lands. */
+const HOTEL_ITEMS = [
+  { id: "search", what: "Destination is Lisbon", done_when: "field:Destination=Lisbon" },
+  { id: "cat", what: "Category is Design", done_when: "field:Stay category=Design" },
+  { id: "free", what: "Free cancellation is on", done_when: "checked:Free cancellation" },
+  { id: "open", what: "Casa Flora is open", done_when: "text:Casa Flora" },
+];
+
 let cleanup: () => Promise<void>;
 let activeServer: Server | null = null;
 
@@ -94,6 +105,7 @@ test("browser_do(..., close: true) via createResearchMcpHooks preserves host goa
   await withMcpClient(createResearchMcpHooks("hotel_filter"), async (call) => {
     const result = await call("browser_do", {
       session: "temp-hotel-1",
+      items: HOTEL_ITEMS,
       goal: "Custom host goal",
       url: task.startUrl(ROOT),
       values: { Destination: "Lisbon" },
@@ -125,6 +137,7 @@ test("browser_session(close) records run_end.verified in <task>.jsonl while hidi
     ScriptedJev.moves = [["DONE", null, null]];
     const doUnmet = await call("browser_do", {
       session: "two-turn-unmet",
+      items: GOAL_ITEMS,
       goal: "Unmet attempt",
       url: task.startUrl(ROOT),
     });
@@ -141,6 +154,7 @@ test("browser_session(close) records run_end.verified in <task>.jsonl while hidi
     ScriptedJev.moves = [...HOTEL_FILTER_MOVES];
     await call("browser_do", {
       session: "two-turn-met",
+      items: HOTEL_ITEMS,
       goal: "Met attempt",
       url: task.startUrl(ROOT),
       values: { Destination: "Lisbon" },
@@ -171,6 +185,7 @@ test("multiple sessions in one MCP server record sequential hotel_filter.jsonl f
     ScriptedJev.moves = [["DONE", null, null]];
     const first = await call("browser_do", {
       session: "s1",
+      items: GOAL_ITEMS,
       goal: "First session",
       url: task.startUrl(ROOT),
     });
@@ -179,6 +194,7 @@ test("multiple sessions in one MCP server record sequential hotel_filter.jsonl f
     ScriptedJev.moves = [...HOTEL_FILTER_MOVES];
     const second = await call("browser_do", {
       session: "s2",
+      items: HOTEL_ITEMS,
       goal: "Second session",
       url: task.startUrl(ROOT),
       values: { Destination: "Lisbon" },
@@ -291,6 +307,7 @@ test("createWebArenaMcpHooks attaches preAuthenticate, HAR recording, and webhan
   await withMcpClient(createWebArenaMcpHooks("108", outDir), async (call) => {
     const result = await call("browser_do", {
       session: "wa-mcp-1",
+      items: GOAL_ITEMS,
       url: `${baseUrl}task`,
       goal: "Custom WA goal",
       close: true,
@@ -404,6 +421,7 @@ test("MCP-exit fallback closes open sessions with research verify() even when SI
   await driveStdioMcp(createResearchMcpHooks("hotel_filter"), async (call, shutdownAndEmitSigterm) => {
     const res = await call("browser_do", {
       session: "mcp-exit-research",
+      items: HOTEL_ITEMS,
       goal: "Custom host goal",
       url: task.startUrl(ROOT),
       values: { Destination: "Lisbon" },
@@ -435,6 +453,7 @@ test("MCP-exit fallback without verify hooks records status=shutdown and verifie
   await driveStdioMcp(undefined, async (call, shutdownAndEmitSigterm) => {
     const res = await call("browser_do", {
       session: "mcp-exit-plain",
+      items: GOAL_ITEMS,
       goal: "Open page",
       url: "data:text/html,<title>Plain</title><p>Hello</p>",
     });
@@ -514,6 +533,7 @@ test("MCP-exit fallback flushes WebArena HAR and materializes canonical network.
   await driveStdioMcp(createWebArenaMcpHooks("109", outDir), async (call, shutdownAndEmitSigterm) => {
     const res = await call("browser_do", {
       session: "mcp-exit-wa",
+      items: GOAL_ITEMS,
       url: `${baseUrl}task`,
       goal: "Fallback WA goal",
     });
@@ -550,6 +570,7 @@ test("popup self-close during session logs page_closed (remaining_tabs: 1) witho
   await driveStdioMcp(createResearchMcpHooks("hotel_filter"), async (call, shutdownAndEmitSigterm) => {
     const res = await call("browser_do", {
       session: "mcp-exit-popup",
+      items: HOTEL_ITEMS,
       goal: "Custom host goal",
       url: task.startUrl(ROOT),
       values: { Destination: "Lisbon" },
@@ -588,6 +609,7 @@ test("real StdioClientTransport subprocess (research/webhand.ts mcp) closes open
   const doRes = await executeDo(
     {
       session: "stdio-subproc",
+      items: HOTEL_ITEMS,
       goal: "Filter hotels",
       url: task.startUrl(ROOT),
       values: { Destination: "Lisbon" },
@@ -657,6 +679,7 @@ test("browser_do(close: true) releases existing research_web lease when closing 
     await withMcpClient(createResearchMcpHooks("hotel_filter"), async (call) => {
       const res = await call("browser_do", {
         session: "lease-do-close",
+        items: HOTEL_ITEMS,
         goal: "Filter hotels",
         close: true,
       });
@@ -818,7 +841,12 @@ test("WebArena two-turn MCP close, continuing do(close: true), and startup-failu
   // 1. Two-turn: browser_do (no close) -> browser_session(close) materializes canonical HAR (0600).
   ScriptedJev.moves = [["DONE", null, null]];
   await withMcpClient(createWebArenaMcpHooks("110", outDir), async (call) => {
-    const r1 = await call("browser_do", { session: "wa-two-turn", url: `${baseUrl}task`, goal: "Start" });
+    const r1 = await call("browser_do", {
+      session: "wa-two-turn",
+      items: GOAL_ITEMS,
+      url: `${baseUrl}task`,
+      goal: "Start",
+    });
     expect(r1.status).toBe("done");
     expect(existsSync(canonicalHar)).toBe(false);
     const closed = await call("browser_session", { action: "close", session: "wa-two-turn", status: "done" });
@@ -834,7 +862,12 @@ test("WebArena two-turn MCP close, continuing do(close: true), and startup-failu
     ["DONE", null, null],
   ];
   await withMcpClient(createWebArenaMcpHooks("110", outDir), async (call) => {
-    const r1 = await call("browser_do", { session: "wa-resume-close", url: `${baseUrl}task`, goal: "Part 1" });
+    const r1 = await call("browser_do", {
+      session: "wa-resume-close",
+      items: GOAL_ITEMS,
+      url: `${baseUrl}task`,
+      goal: "Part 1",
+    });
     expect(r1.status).toBe("escalate");
     const r2 = await call("browser_do", { session: "wa-resume-close", goal: "Part 2", close: true });
     expect(r2.status).toBe("done");

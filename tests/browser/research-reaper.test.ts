@@ -13,6 +13,7 @@ import { processAlive, processGone, ROOT, research, tmpPath, watchersOf } from "
 import { isolate, ScriptedJev } from "../jev.ts";
 
 const IDLE_MS = 3_000;
+const ITEMS_ARG = '[{"id":"goal","what":"Achieve the goal","done_when":"The goal is achieved."}]';
 let cleanup: () => Promise<void>;
 
 beforeEach(() => {
@@ -98,7 +99,9 @@ test("a do command that ends without closing its browser is watched too", async 
   vi.stubEnv("WEBHAND_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
   const url = pathToFileURL(join(ROOT, "tasks", "fixtures", "hotel.html")).href;
   ScriptedJev.moves = [];
-  await expect(research("do", "--goal", "Find a stay", "--url", url)).rejects.toThrow("ran out of moves");
+  await expect(research("do", "--items", ITEMS_ARG, "--goal", "Find a stay", "--url", url)).rejects.toThrow(
+    "ran out of moves",
+  );
   const state = session.load();
   if (!state) throw new Error("do did not leave a session");
   await processGone(state.pid);

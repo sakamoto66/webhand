@@ -99,7 +99,15 @@ test("VisionFallback clicks an unseen Canvas seat via click_box and visual read/
     }) as never;
 
   // 1. `do` triggers VisionFallback on NOT_VISIBLE and clicks Canvas seat B4!
-  const ran = await cli("do", "--url", baseUrl, "--goal", "Pick green seat B4 on the canvas");
+  const ran = await cli(
+    "do",
+    "--items",
+    '[{"id":"goal","what":"Pick green seat B4","done_when":"text:Seat B4 Picked"}]',
+    "--url",
+    baseUrl,
+    "--goal",
+    "Pick green seat B4 on the canvas",
+  );
   expect(ran.code).toBe(OK);
   const res = JSON.parse(ran.out);
   expect(res.status).toBe("done");

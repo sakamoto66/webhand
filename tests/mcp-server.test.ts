@@ -39,10 +39,12 @@ test("MCP server exposes exactly 7 compact browser_* tools and concise instructi
       "browser_playbook",
       "browser_session",
     ]);
-    expect(SERVER_INSTRUCTIONS.length).toBeLessThan(1500);
-    expect(SERVER_INSTRUCTIONS).toContain("resume: true");
+    expect(SERVER_INSTRUCTIONS.length).toBeLessThan(1550);
+    expect(SERVER_INSTRUCTIONS).toContain("item_edits");
+    expect(SERVER_INSTRUCTIONS).not.toContain("resume: true");
     expect(SERVER_INSTRUCTIONS).toContain("allow_draft");
-    expect(JSON.stringify(MCP_TOOLS).length).toBeLessThan(10000);
+    // The checklist schema is part of browser_do now; keep the whole tool list compact without it.
+    expect(JSON.stringify(MCP_TOOLS).length).toBeLessThan(11500);
     const playbookDesc = listed.tools.find((t) => t.name === "browser_playbook")?.description ?? "";
     expect(playbookDesc).toContain("record_start");
     expect(playbookDesc).toContain("allow_draft");
@@ -53,6 +55,9 @@ test("MCP server exposes exactly 7 compact browser_* tools and concise instructi
     >;
     expect(doProps?.screenshots?.type).toBe("boolean");
     expect(doProps?.har?.type).toBe("boolean");
+    expect(doProps?.items?.type).toBe("array");
+    expect(doProps?.completed_items?.type).toBe("array");
+    for (const legacy of ["steps", "expect", "list_mode"]) expect(doProps).not.toHaveProperty(legacy);
 
     // Call browser_playbook(save -> list -> approve) over live MCP JSON-RPC
     const saved = await client.callTool({
@@ -249,6 +254,34 @@ test("createMcpServer toolHooks transform args, inject hooks, and run after() ev
       "before:browser_playbook:get",
       "after:browser_playbook",
     ]);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+test("createMcpServer disabledTools hides tools, rejects calls, and uses custom instructions", async () => {
+  const server = createMcpServer({
+    disabledTools: new Set(["browser_act", "browser_verify"]),
+    instructions: "restricted instructions",
+  });
+  const client = new Client({ name: "restricted-client", version: "1.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+  try {
+    const listed = await client.listTools();
+    expect(listed.tools.map((t) => t.name)).toEqual([
+      "browser_do",
+      "browser_read",
+      "browser_inspect",
+      "browser_playbook",
+      "browser_session",
+    ]);
+    expect(client.getInstructions()).toBe("restricted instructions");
+    const refused = await client.callTool({ name: "browser_act", arguments: { action: "click", target: "1" } });
+    expect(refused.isError).toBe(true);
+    expect((refused.content as { text: string }[])[0].text).toContain("browser_act is not available in this run");
   } finally {
     await client.close();
     await server.close();
@@ -503,7 +536,14 @@ test("runMcpStdioServer waits for browser_do(close: true) >500ms (including befo
       engine: "chrome",
       start_url: "https://demo.test/",
       page: { url: "https://demo.test/", title: "Demo", text: "ok", w: 1280, h: 720, actions: [] },
-      plan: { goal: "Demo", steps: [], values: [], notes: [], attempt: 1 },
+      plan: {
+        goal: "Demo",
+        values: [],
+        notes: [],
+        attempt: 1,
+        items: [{ id: "goal", what: "Goal", done_when: "text:ok" }],
+        checklist: { done: [] },
+      },
       history: [],
       decisions: 0,
       max_attempts: 2,
@@ -618,7 +658,14 @@ test("runMcpStdioServer aborts mid-runAgent (>500ms) without concurrent performC
       engine: "chrome",
       start_url: "https://demo.test/",
       page: { url: "https://demo.test/", title: "Demo", text: "ok", w: 1280, h: 720, actions: [] },
-      plan: { goal: "Demo", steps: [], values: [], notes: [], attempt: 1 },
+      plan: {
+        goal: "Demo",
+        values: [],
+        notes: [],
+        attempt: 1,
+        items: [{ id: "goal", what: "Goal", done_when: "text:This never appears" }],
+        checklist: { done: [] },
+      },
       history: [],
       decisions: 0,
       max_attempts: 2,
@@ -719,7 +766,14 @@ test("Round 3: slow policy exceeding shutdown budget does not append events afte
       engine: "chrome",
       start_url: "https://demo.test/",
       page: { url: "https://demo.test/", title: "Demo", text: "ok", w: 1280, h: 720, actions: [] },
-      plan: { goal: "Demo", steps: [], values: [], notes: [], attempt: 1 },
+      plan: {
+        goal: "Demo",
+        values: [],
+        notes: [],
+        attempt: 1,
+        items: [{ id: "goal", what: "Goal", done_when: "text:This never appears" }],
+        checklist: { done: [] },
+      },
       history: [],
       decisions: 0,
       max_attempts: 2,

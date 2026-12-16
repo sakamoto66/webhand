@@ -376,7 +376,7 @@ test("Jev chooses one of Claude's values by number", async () => {
     "1": "City: Lisbon",
     NONE: "No listed value belongs in the field",
   });
-  expect(body.state.plan.steps).toEqual(["1. Go"]);
+  expect(body.state.plan.steps).toBeUndefined();
   expect("NEEDS_HUMAN" in body.questions.operation.criteria).toBe(true);
 });
 

@@ -42,12 +42,15 @@ export function createMcpServer(options?: {
   inFlight?: Set<Promise<unknown>>;
   isShuttingDown?: () => boolean;
   isAbortingShutdown?: () => boolean;
+  /** Tools removed from the advertised list and rejected when called (research runs only). */
+  disabledTools?: ReadonlySet<string>;
+  instructions?: string;
 }): Server {
   const server = new Server(
     { name: "webhand", version: packageVersion() },
     {
       capabilities: { tools: {}, prompts: {} },
-      instructions: SERVER_INSTRUCTIONS,
+      instructions: options?.instructions ?? SERVER_INSTRUCTIONS,
     },
   );
 
@@ -61,7 +64,9 @@ export function createMcpServer(options?: {
   });
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: MCP_TOOLS,
+    tools: options?.disabledTools?.size
+      ? MCP_TOOLS.filter((tool) => !options.disabledTools?.has(tool.name))
+      : MCP_TOOLS,
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
@@ -72,6 +77,12 @@ export function createMcpServer(options?: {
       };
     }
     const { name, arguments: rawArgs } = request.params;
+    if (options?.disabledTools?.has(name)) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: JSON.stringify({ error: `Tool ${name} is not available in this run` }) }],
+      };
+    }
     const args = (rawArgs ?? {}) as Record<string, unknown>;
     const closeSet = options?.inFlight ? inFlightClosesFor.get(options.inFlight) : undefined;
     let isClose = isCloseToolCall(name, args);
@@ -114,6 +125,8 @@ export async function runMcpStdioServer(options?: {
   toolHooks?: McpToolHooks;
   stdin?: Readable;
   stdout?: Writable;
+  disabledTools?: ReadonlySet<string>;
+  instructions?: string;
 }): Promise<void> {
   enablePersistentMode(true);
   const stdin = options?.stdin ?? process.stdin;
@@ -128,6 +141,8 @@ export async function runMcpStdioServer(options?: {
     inFlight,
     isShuttingDown: () => shuttingDown,
     isAbortingShutdown: () => abortingShutdown,
+    disabledTools: options?.disabledTools,
+    instructions: options?.instructions,
   });
   const transport = new StdioServerTransport(stdin, stdout);
 

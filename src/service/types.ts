@@ -3,6 +3,7 @@
  * Both the MCP server (`src/mcp/`) and the 9-command CLI (`src/commands/`) call directly into `src/service/`.
  */
 
+import type { ChecklistReport, Item } from "../core/types.ts";
 import type { Format as ExtractFormat, Kind as ExtractKind, Rows as ExtractRows } from "../extract/index.ts";
 
 export type {
@@ -22,26 +23,26 @@ export type {
 
 export type SessionMode = "normal" | "read_only" | "explore";
 
-interface ListModeSpec {
-  kind: "compare" | "collect";
-  criterion: string;
-  more?: string;
-}
-
 export interface DoInput {
   goal?: string;
   url?: string;
+  /** The host agent's checklist. With items, the attempt works toward them instead of ordered steps. */
+  items?: Item[];
+  /** Explicit completion of host/human items after their work is done; Jev cannot set these. */
+  completed_items?: string[];
+  /**
+   * Delta edits to the session checklist (or to `items` when both are given): exempt/remove delete
+   * by id, upsert replaces by id in place or appends. Lets a replan resend only what changed.
+   */
+  item_edits?: { upsert?: Item[]; exempt?: string[]; remove?: string[] };
   values?: Record<string, string>;
   files?: Record<string, string>;
-  steps?: string[];
   playbook?: string;
   params?: Record<string, string>;
   allow_draft?: boolean;
   mode?: SessionMode;
   allow_domains?: string[];
   allow_controls?: string[];
-  expect?: string[];
-  list_mode?: ListModeSpec;
   focus?: string[];
   skip?: string[];
   read?: string[];
@@ -65,6 +66,8 @@ export interface DoInput {
 
 export type DoStatus =
   | "done"
+  | "needs_plan"
+  | "plan_invalid"
   | "needs_value"
   | "needs_human"
   | "escalate"
@@ -88,9 +91,39 @@ export interface DoResult {
   needs?: {
     why?: string;
     field?: Record<string, unknown>;
+    fields?: Record<string, unknown>[];
+    pending_items?: string[];
   };
   compared?: Record<string, unknown>;
   collected?: Record<string, unknown>;
+  checklist?: ChecklistReport;
+  /**
+   * What changed since the previous browser_do return on this session. When the page text is
+   * unchanged it is omitted from this return (`text`/`elements` absent) and was already sent before.
+   */
+  delta?: {
+    checklist_newly_done?: string[];
+    page_url_changed: boolean;
+    page_text_changed: boolean;
+    text_unchanged?: boolean;
+  };
+  /** A new session's page and field list, sent with `needs_plan` so the host agent can write items. */
+  plan_request?: {
+    goal: string;
+    url: string;
+    title: string;
+    fields: Record<string, unknown>[];
+    format: string[];
+    /** List-shape evidence detected deterministically from the opened page, for writing enumeration items. */
+    page_evidence?: {
+      scrollable: boolean;
+      pagination_controls: string[];
+      terminal_markers: string[];
+      visible_actions: number;
+    };
+    /** A starting checklist skeleton for whole-list goals; the host edits, exempts, or replaces it freely. */
+    suggested_items?: Item[];
+  };
   matched_playbook?: string;
   matched_site?: string;
   signals_count?: number;

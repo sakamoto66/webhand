@@ -37,6 +37,15 @@ export interface Compared {
   stopped: ScanStop;
   /** How many times Claude's control for more items was pressed; absent without --more. */
   pages?: number;
+  /** Continuation state when the scan stopped short of the end of the list. */
+  resume?: CompareResume;
+}
+
+/** Progress of an unfinished compare scan, persisted by the caller to resume with the best kept. */
+export interface CompareResume {
+  url: string | null;
+  y: number;
+  best: Best | null;
 }
 
 export interface Comparer {
@@ -86,10 +95,16 @@ export async function compareScan(
   plan: Plan,
   criterion: string,
   recorder: Recorder,
-  options: { attempt?: number; maxScrolls?: number; loadMore?: LoadMore | null } = {},
+  options: {
+    attempt?: number;
+    maxScrolls?: number;
+    maxPages?: number;
+    loadMore?: LoadMore | null;
+    resume?: CompareResume | null;
+  } = {},
 ): Promise<{ compared: Compared; page: Page }> {
   const attempt = options.attempt ?? plan.attempt ?? 1;
-  let best: Best | null = null;
+  let best: Best | null = options.resume?.best ?? null;
   const scan = await scanList(
     browser,
     options.maxScrolls ?? MAX_SCROLLS,
@@ -120,6 +135,8 @@ export async function compareScan(
       });
     },
     options.loadMore ?? null,
+    options.maxPages ?? MAX_PAGES,
+    options.resume ? { url: options.resume.url, y: options.resume.y } : null,
   );
   const { rounds, stopped } = scan;
   let page = scan.page;
@@ -140,7 +157,11 @@ export async function compareScan(
     rounds,
     stopped,
     ...(options.loadMore ? { pages: scan.pages } : {}),
+    ...(stopped !== "bottom"
+      ? { resume: { url: scan.endUrl, y: scan.endY, best: found } satisfies CompareResume }
+      : {}),
   };
-  recorder.event("compare_end", { attempt, ...compared, best_label: found?.label ?? null });
+  const { resume: _resume, ...comparedCounts } = compared;
+  recorder.event("compare_end", { attempt, ...comparedCounts, best_label: found?.label ?? null });
   return { compared, page };
 }

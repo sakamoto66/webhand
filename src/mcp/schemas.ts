@@ -2,11 +2,37 @@
 
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 
+const CHECKLIST_ITEM_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    what: { type: "string" },
+    done_when: { type: "string" },
+    requires: { type: "array" },
+    kind: { type: "string", enum: ["act", "condition", "compare", "collect", "read"] },
+    kind_args: {
+      type: "object",
+      properties: {
+        criterion: { type: "string" },
+        more: { type: "string" },
+        mode: { type: "string" },
+        query: { type: "string" },
+        columns: { type: "array", items: { type: "string" } },
+        max_pages: { type: "number" },
+        max_scrolls: { type: "number" },
+      },
+    },
+    actor: { type: "string", enum: ["agent", "human", "host"] },
+    type: { type: "string", enum: ["state", "event"] },
+  },
+  required: ["id", "what", "done_when"],
+};
+
 export const MCP_TOOLS: Tool[] = [
   {
     name: "browser_do",
     description:
-      "Run Jev toward a goal (auto-opens session, matches approved playbooks & site memory, falls back to Vision box). Pass text in `values` and `close: true` for one-shot runs.",
+      "Run Jev toward a host-written checklist (auto-opens session, matches approved playbooks & site memory, falls back to Vision box). First call without items returns needs_plan.",
     inputSchema: {
       type: "object",
       properties: {
@@ -18,6 +44,26 @@ export const MCP_TOOLS: Tool[] = [
           type: "string",
           description: "URL to open (required on a new session unless `playbook` provides `start_url`).",
         },
+        items: {
+          type: "array",
+          description: "Host checklist items (no order): id, what, done_when, requires?, kind?, actor?, type?.",
+          items: CHECKLIST_ITEM_SCHEMA,
+        },
+        item_edits: {
+          type: "object",
+          description:
+            "Delta replan by id: upsert replaces/appends, exempt/remove delete. Applies to this call's items if given, else the session checklist.",
+          properties: {
+            upsert: { type: "array", items: CHECKLIST_ITEM_SCHEMA },
+            exempt: { type: "array", items: { type: "string" } },
+            remove: { type: "array", items: { type: "string" } },
+          },
+        },
+        completed_items: {
+          type: "array",
+          items: { type: "string" },
+          description: "Item ids completed by the host or a person; never use for agent items.",
+        },
         values: {
           type: "object",
           additionalProperties: { type: "string" },
@@ -28,11 +74,6 @@ export const MCP_TOOLS: Tool[] = [
           type: "object",
           additionalProperties: { type: "string" },
           description: "Key-value pairs of local file paths Jev may upload (key = field label).",
-        },
-        steps: {
-          type: "array",
-          items: { type: "string" },
-          description: "Optional ordered step hints (prefix `[person] ` for human steps).",
         },
         playbook: { type: "string", description: "Explicit approved playbook id to run." },
         params: {
@@ -55,21 +96,6 @@ export const MCP_TOOLS: Tool[] = [
           type: "array",
           items: { type: "string" },
           description: "Allowed button labels in read_only mode.",
-        },
-        expect: {
-          type: "array",
-          items: { type: "string" },
-          description: "Self-verify claims checked before Jev reports done.",
-        },
-        list_mode: {
-          type: "object",
-          properties: {
-            kind: { type: "string", enum: ["compare", "collect"] },
-            criterion: { type: "string" },
-            more: { type: "string" },
-          },
-          required: ["kind", "criterion"],
-          description: "Scan a whole/paginated list to pick the best (`compare`) or gather all matches (`collect`).",
         },
         note: {
           type: "string",
@@ -278,6 +304,11 @@ export const MCP_TOOLS: Tool[] = [
         },
         session: { type: "string" },
         status: { type: "string", enum: ["done", "blocked", "budget", "error", "abandoned"] },
+        exempt_items: {
+          type: "array",
+          items: { type: "string" },
+          description: "Checklist item ids explicitly excused when closing as done; required for every open item.",
+        },
         reason: { type: "string" },
         name: { type: "string" },
         url: { type: "string" },
