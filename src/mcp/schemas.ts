@@ -44,15 +44,15 @@ export const MCP_TOOLS: Tool[] = [
           type: "string",
           description: "URL to open (required on a new session unless `playbook` provides `start_url`).",
         },
-        items: {
+        checklist: {
           type: "array",
           description: "Host checklist items (no order): id, what, done_when, requires?, kind?, actor?, type?.",
           items: CHECKLIST_ITEM_SCHEMA,
         },
-        item_edits: {
+        checklist_edits: {
           type: "object",
           description:
-            "Delta replan by id: upsert replaces/appends, exempt/remove delete. Applies to this call's items if given, else the session checklist.",
+            "Delta replan by id: upsert replaces/appends, exempt/remove delete. Applies to this call's checklist if given, else the session checklist.",
           properties: {
             upsert: { type: "array", items: CHECKLIST_ITEM_SCHEMA },
             exempt: { type: "array", items: { type: "string" } },

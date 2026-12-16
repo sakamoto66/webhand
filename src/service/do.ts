@@ -188,7 +188,7 @@ function planRequest(state: session.State): NonNullable<DoResult["plan_request"]
     page_evidence: evidence,
     ...(suggested ? { suggested_items: suggested } : {}),
     format: [
-      "items: [{ id, what, done_when, requires?, kind?, kind_args?, actor?, type? }]",
+      "checklist: [{ id, what, done_when, requires?, kind?, kind_args?, actor?, type? }]",
       "id: 1-32 letters, digits, _ or - (the host agent's own; other items refer to it)",
       "what: what must become true, in words; do not write how",
       "done_when: a check expectation (field:, checked:, count:, url:, title:, text:, no-text:) whenever the goal names a visible state, value, or end-of-list marker; otherwise a sentence Jev judges",
@@ -456,17 +456,18 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
     async ({ signal, markClosing }) => {
       let state = session.load(sid);
       if (state) migrateLegacyPlan(state);
-      // Delta edits merge onto the items this call carries, else the session checklist.
-      const editedItems = input.item_edits
-        ? applyItemEdits(input.items ?? state?.plan.items ?? [], input.item_edits)
-        : input.items;
-      const effectiveInput = editedItems === input.items ? input : { ...input, items: editedItems };
+      // The external name is `checklist`/`checklist_edits`; `items`/`item_edits` remain as aliases.
+      const rawItems = input.checklist ?? input.items;
+      const rawEdits = input.checklist_edits ?? input.item_edits;
+      // Delta edits merge onto the checklist this call carries, else the session checklist.
+      const editedItems = rawEdits ? applyItemEdits(rawItems ?? state?.plan.items ?? [], rawEdits) : rawItems;
+      const effectiveInput = editedItems ? { ...input, items: editedItems } : input;
       const itemProblems = effectiveInput.items?.length ? validateItems(effectiveInput.items) : [];
       const invalidItems = itemProblems.length ? itemProblems.join("; ") : null;
       // A rejected checklist is sent back to the host agent with the page, not thrown away.
       const safeInput = invalidItems ? { ...effectiveInput, items: undefined } : effectiveInput;
       const { matchedPb, matchedSite, domainFacts, allowedDomains, viewport } = resolvePlaybookContext(
-        input,
+        effectiveInput,
         Boolean(state),
       );
 
@@ -486,7 +487,7 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
       } else applySessionUpdates(state, safeInput);
       migrateLegacyPlan(state);
       // Exempting every item leaves an empty checklist, which pauses for a new plan below.
-      if (input.item_edits && editedItems !== input.items && editedItems?.length === 0) state.plan.items = [];
+      if (rawEdits && editedItems !== rawItems && editedItems?.length === 0) state.plan.items = [];
       // Any active session without a checklist must pause for the host to write one.
       const needsPlan = Boolean(invalidItems) || !state.plan.items?.length;
 

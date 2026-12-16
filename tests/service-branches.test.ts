@@ -1010,7 +1010,7 @@ test("a repeat browser_do on an unchanged page returns a delta instead of resend
     session: "delta-return",
     url: "https://demo.test/form",
     goal: "Save the form",
-    items: [{ id: "saved", what: "The form is saved", done_when: "text:Saved" }],
+    checklist: [{ id: "saved", what: "The form is saved", done_when: "text:Saved" }],
   });
   expect(first.status).toBe("done");
   expect(first.text).toContain("Saved");
@@ -1024,7 +1024,7 @@ test("a repeat browser_do on an unchanged page returns a delta instead of resend
   expect(second.elements).toBeUndefined();
 });
 
-test("item_edits replans by delta on an existing session, and invalid edits keep the old checklist", async () => {
+test("checklist_edits replans by delta (items/item_edits aliases still work) and invalid edits keep the old checklist", async () => {
   deps.startChrome = async () => ({ pid: 99994, port: 44443, engine: "chrome" }) as never;
   mockAttach({
     observe: async () => ({
@@ -1055,7 +1055,7 @@ test("item_edits replans by delta on an existing session, and invalid edits keep
 
   const edited = await executeDo({
     session: "needs-plan-edit",
-    item_edits: {
+    checklist_edits: {
       exempt: ["extra"],
       upsert: [{ id: "saved", what: "The form is saved for sure", done_when: "text:Saved" }],
     },

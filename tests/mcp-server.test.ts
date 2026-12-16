@@ -40,11 +40,11 @@ test("MCP server exposes exactly 7 compact browser_* tools and concise instructi
       "browser_session",
     ]);
     expect(SERVER_INSTRUCTIONS.length).toBeLessThan(1550);
-    expect(SERVER_INSTRUCTIONS).toContain("item_edits");
+    expect(SERVER_INSTRUCTIONS).toContain("checklist_edits");
     expect(SERVER_INSTRUCTIONS).not.toContain("resume: true");
     expect(SERVER_INSTRUCTIONS).toContain("allow_draft");
     // The checklist schema is part of browser_do now; keep the whole tool list compact without it.
-    expect(JSON.stringify(MCP_TOOLS).length).toBeLessThan(11500);
+    expect(JSON.stringify(MCP_TOOLS).length).toBeLessThan(11600);
     const playbookDesc = listed.tools.find((t) => t.name === "browser_playbook")?.description ?? "";
     expect(playbookDesc).toContain("record_start");
     expect(playbookDesc).toContain("allow_draft");
@@ -55,9 +55,11 @@ test("MCP server exposes exactly 7 compact browser_* tools and concise instructi
     >;
     expect(doProps?.screenshots?.type).toBe("boolean");
     expect(doProps?.har?.type).toBe("boolean");
-    expect(doProps?.items?.type).toBe("array");
+    expect(doProps?.checklist?.type).toBe("array");
+    expect(doProps?.checklist_edits?.type).toBe("object");
     expect(doProps?.completed_items?.type).toBe("array");
-    for (const legacy of ["steps", "expect", "list_mode"]) expect(doProps).not.toHaveProperty(legacy);
+    for (const legacy of ["steps", "expect", "list_mode", "items", "item_edits"])
+      expect(doProps).not.toHaveProperty(legacy);
 
     // Call browser_playbook(save -> list -> approve) over live MCP JSON-RPC
     const saved = await client.callTool({
