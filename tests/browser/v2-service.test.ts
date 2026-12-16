@@ -400,6 +400,11 @@ test("MCP browser_do captures screenshots and HAR beside log when screenshots/ha
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
   try {
+    const prime = await client.callTool({
+      name: "browser_do",
+      arguments: { url: baseUrl, goal: "Search Sapporo with artifacts", screenshots: true, har: true },
+    });
+    expect(JSON.parse((prime.content as { text: string }[])[0].text).status).toBe("needs_plan");
     const res = await client.callTool({
       name: "browser_do",
       arguments: {

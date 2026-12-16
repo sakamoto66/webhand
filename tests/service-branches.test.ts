@@ -992,6 +992,46 @@ test("needs_plan on a whole-list page carries list evidence and a suggested skel
   expect(suggested[2]?.requires).toEqual(["collect_all", "find_best"]);
 });
 
+test("via_mcp first call on a new session always pauses at needs_plan, then runs the resent checklist", async () => {
+  deps.startChrome = async () => ({ pid: 99997, port: 44446, engine: "chrome" }) as never;
+  mockAttach({
+    observe: async () => ({
+      url: "https://demo.test/form",
+      title: "Form",
+      text: "Saved",
+      w: 1280,
+      h: 720,
+      actions: [
+        { id: "f", kind: "fill", node: 1, role: "textbox", label: "Name", placeholder: "Your name" },
+        { id: "c", kind: "click", node: 3, role: "button", label: "Save" },
+      ],
+    }),
+    fresh: async () => true,
+  });
+
+  const first = await executeDo({
+    session: "forced-plan",
+    via_mcp: true,
+    url: "https://demo.test/form",
+    goal: "Save the form",
+    checklist: [{ id: "saved", what: "The form is saved", done_when: "text:Saved" }],
+  });
+  expect(first.status).toBe("needs_plan");
+  expect(first.needs?.why).toContain("first call on a new session");
+  expect(first.plan_request?.fields).toEqual([
+    { kind: "fill", label: "Name", role: "textbox", placeholder: "Your name" },
+  ]);
+  expect(session.load("forced-plan")?.plan.items).toEqual([]);
+
+  const second = await executeDo({
+    session: "forced-plan",
+    via_mcp: true,
+    checklist: [{ id: "saved", what: "The form is saved", done_when: "text:Saved" }],
+  });
+  expect(second.status).toBe("done");
+  expect(second.checklist).toEqual({ done: ["saved"], open: [] });
+});
+
 test("a repeat browser_do on an unchanged page returns a delta instead of resending text", async () => {
   deps.startChrome = async () => ({ pid: 99995, port: 44444, engine: "chrome" }) as never;
   mockAttach({
@@ -1010,7 +1050,7 @@ test("a repeat browser_do on an unchanged page returns a delta instead of resend
     session: "delta-return",
     url: "https://demo.test/form",
     goal: "Save the form",
-    items: [{ id: "saved", what: "The form is saved", done_when: "text:Saved" }],
+    checklist: [{ id: "saved", what: "The form is saved", done_when: "text:Saved" }],
   });
   expect(first.status).toBe("done");
   expect(first.text).toContain("Saved");
@@ -1024,7 +1064,7 @@ test("a repeat browser_do on an unchanged page returns a delta instead of resend
   expect(second.elements).toBeUndefined();
 });
 
-test("item_edits replans by delta on an existing session, and invalid edits keep the old checklist", async () => {
+test("checklist_edits replans by delta (items/item_edits aliases still work) and invalid edits keep the old checklist", async () => {
   deps.startChrome = async () => ({ pid: 99994, port: 44443, engine: "chrome" }) as never;
   mockAttach({
     observe: async () => ({
@@ -1055,7 +1095,7 @@ test("item_edits replans by delta on an existing session, and invalid edits keep
 
   const edited = await executeDo({
     session: "needs-plan-edit",
-    item_edits: {
+    checklist_edits: {
       exempt: ["extra"],
       upsert: [{ id: "saved", what: "The form is saved for sure", done_when: "text:Saved" }],
     },

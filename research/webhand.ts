@@ -160,7 +160,7 @@ export const RESEARCH_DISABLED_TOOLS: ReadonlySet<string> = new Set([
 export const RESEARCH_RESTRICTED_INSTRUCTIONS = [
   "webhand delegates browser actions to Jev (DOM + Vision fallback); you plan checklist items and judge the results, saving tokens. Jev is the only actor that operates the page.",
   "Workflow: browser_do for goals (text in `values` for every field the goal sets; `close: true` for one-shot); browser_read only for read/host items, replan evidence, or final judgment; browser_session only to close or list.",
-  "Checklist: on `needs_plan` add `items`. Use `requires` only for true prerequisites: independent parts stay parallel, so one blocked part does not wait on another. Prefer check expectations (`text:`, `field:`, `checked:`, `count:`, `url:`, `title:`) in `done_when` when the goal names a visible state, value, or end-of-list marker. For a goal over a whole list (all/every/lowest/highest), make the enumeration a `collect` item whose `kind_args.more` tells the scan to scroll/load/page until no new entries appear, then compare/act items that require it; completeness evidence comes from the scan result (`seen`/`stopped`), never from the rows a plain read happens to show; long lists may raise `kind_args.max_pages`/`max_scrolls` (clamped to 50/300). On replan calls, send `item_edits` (`upsert`/`exempt` by id) instead of resending the full items list; `values` already merge by label.",
+  "Checklist: on `needs_plan` add `checklist`. Use `requires` only for true prerequisites: independent parts stay parallel, so one blocked part does not wait on another. Prefer check expectations (`text:`, `field:`, `checked:`, `count:`, `url:`, `title:`) in `done_when` when the goal names a visible state, value, or end-of-list marker. For a goal over a whole list (all/every/lowest/highest), make the enumeration a `collect` item whose `kind_args.more` tells the scan to scroll/load/page until no new entries appear, then compare/act items that require it; completeness evidence comes from the scan result (`seen`/`stopped`), never from the rows a plain read happens to show; long lists may raise `kind_args.max_pages`/`max_scrolls` (clamped to 50/300). On replan calls, send `checklist_edits` (`upsert`/`exempt` by id) instead of resending the full checklist; `values` already merge by label.",
   'Recovery & close: when browser_do stops (stuck, needs_human, blocked, budget), do not operate the page yourself: edit the checklist (add, exempt, or change items/`requires`/`done_when`, add `values`) and call browser_do again. Do impossible/blocked parts first and the part that creates the goal\'s stopping state last, then close immediately without navigating away; before closing, confirm the stopping state appears in the last browser_do result, and if a later part moved away from it, replan to return to that state first. Finish independent parts before closing `blocked`, and do not close `done` while enumeration items are open or a scan stopped short of the end of the list (closing `done` with open items requires naming each in `exempt_items`). Without `close: true`, always call `browser_session(action: "close", status: "done"|"blocked"|"abandoned")` before ending.',
   "Safety:",
   "1. Confirm real-service mutations (booking, buying, sending, deleting) with the user.",
@@ -359,7 +359,7 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
   let opened = false;
   let remembered = false;
   try {
-    const hasItems = others.some((arg) => /^--items(=|$)/.test(arg));
+    const hasItems = others.some((arg) => /^--(checklist|items)(=|$)/.test(arg));
     const argv2 = [
       "do",
       "--goal",
@@ -368,7 +368,7 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
       researchStartUrl(task.startUrl(process.cwd()), process.cwd(), lease?.base),
       ...(hasItems
         ? []
-        : ["--items", JSON.stringify([{ id: "goal", what: task.GOAL, done_when: "The goal is achieved." }])]),
+        : ["--checklist", JSON.stringify([{ id: "goal", what: task.GOAL, done_when: "The goal is achieved." }])]),
       ...others,
     ];
     const code = await startWatched(argv2, io, {

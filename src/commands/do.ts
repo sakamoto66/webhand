@@ -14,9 +14,9 @@ function parseItems(raw: unknown): Item[] | undefined {
   try {
     parsed = JSON.parse(raw);
   } catch (error) {
-    throw new CliExit(`--items must be a JSON array: ${error instanceof Error ? error.message : String(error)}`);
+    throw new CliExit(`--checklist must be a JSON array: ${error instanceof Error ? error.message : String(error)}`);
   }
-  if (!Array.isArray(parsed)) throw new CliExit("--items must be a JSON array of item objects");
+  if (!Array.isArray(parsed)) throw new CliExit("--checklist must be a JSON array of item objects");
   return parsed as Item[];
 }
 
@@ -30,9 +30,15 @@ export const doCommand: CommandDef = {
       { name: "goal", type: "string", help: "Goal ending in a visible stopping state" },
       { name: "url", type: "string", help: "URL to open" },
       {
-        name: "items",
+        name: "checklist",
         type: "string",
         help: "Checklist items as JSON (id, what, done_when, requires, kind, kind_args, actor, type)",
+      },
+      {
+        name: "items",
+        type: "string",
+        hidden: true,
+        help: "Deprecated alias for --checklist",
       },
       {
         name: "completed-item",
@@ -73,7 +79,7 @@ export const doCommand: CommandDef = {
       session: args.id,
       goal: args.goal,
       url: args.url,
-      items: parseItems(args.items),
+      items: parseItems(args.checklist ?? args.items),
       completed_items: args.completed_item?.length ? args.completed_item : undefined,
       values: parseKv(args.value, "value"),
       files: parseKv(args.file, "file"),

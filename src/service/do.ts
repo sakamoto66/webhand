@@ -188,7 +188,7 @@ function planRequest(state: session.State): NonNullable<DoResult["plan_request"]
     page_evidence: evidence,
     ...(suggested ? { suggested_items: suggested } : {}),
     format: [
-      "items: [{ id, what, done_when, requires?, kind?, kind_args?, actor?, type? }]",
+      "checklist: [{ id, what, done_when, requires?, kind?, kind_args?, actor?, type? }]",
       "id: 1-32 letters, digits, _ or - (the host agent's own; other items refer to it)",
       "what: what must become true, in words; do not write how",
       "done_when: a check expectation (field:, checked:, count:, url:, title:, text:, no-text:) whenever the goal names a visible state, value, or end-of-list marker; otherwise a sentence Jev judges",
@@ -455,18 +455,20 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
     sid,
     async ({ signal, markClosing }) => {
       let state = session.load(sid);
+      const isNewSession = !state;
       if (state) migrateLegacyPlan(state);
-      // Delta edits merge onto the items this call carries, else the session checklist.
-      const editedItems = input.item_edits
-        ? applyItemEdits(input.items ?? state?.plan.items ?? [], input.item_edits)
-        : input.items;
-      const effectiveInput = editedItems === input.items ? input : { ...input, items: editedItems };
+      // The external name is `checklist`/`checklist_edits`; `items`/`item_edits` remain as aliases.
+      const rawItems = input.checklist ?? input.items;
+      const rawEdits = input.checklist_edits ?? input.item_edits;
+      // Delta edits merge onto the checklist this call carries, else the session checklist.
+      const editedItems = rawEdits ? applyItemEdits(rawItems ?? state?.plan.items ?? [], rawEdits) : rawItems;
+      const effectiveInput = editedItems ? { ...input, items: editedItems } : input;
       const itemProblems = effectiveInput.items?.length ? validateItems(effectiveInput.items) : [];
       const invalidItems = itemProblems.length ? itemProblems.join("; ") : null;
       // A rejected checklist is sent back to the host agent with the page, not thrown away.
       const safeInput = invalidItems ? { ...effectiveInput, items: undefined } : effectiveInput;
       const { matchedPb, matchedSite, domainFacts, allowedDomains, viewport } = resolvePlaybookContext(
-        input,
+        effectiveInput,
         Boolean(state),
       );
 
@@ -486,9 +488,18 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
       } else applySessionUpdates(state, safeInput);
       migrateLegacyPlan(state);
       // Exempting every item leaves an empty checklist, which pauses for a new plan below.
-      if (input.item_edits && editedItems !== input.items && editedItems?.length === 0) state.plan.items = [];
+      if (rawEdits && editedItems !== rawItems && editedItems?.length === 0) state.plan.items = [];
+      // The first MCP call on a new session always pauses at needs_plan after opening the page
+      // (H1 goal/url -> open -> needs_plan -> host writes checklist -> evaluate), unless an
+      // approved playbook already supplied the checklist. A checklist sent on that first call
+      // is dropped; the host resends it on the next call after seeing the page evidence.
+      const forcedPlan = Boolean(input.via_mcp && isNewSession && !matchedPb);
+      if (forcedPlan) {
+        state.plan.items = [];
+        state.plan.checklist = { done: [] };
+      }
       // Any active session without a checklist must pause for the host to write one.
-      const needsPlan = Boolean(invalidItems) || !state.plan.items?.length;
+      const needsPlan = Boolean(invalidItems) || forcedPlan || !state.plan.items?.length;
 
       const beforeCount = state.history.length;
       // Snapshot for the return delta: a replan call on an unchanged page need not resend its text.
@@ -551,7 +562,9 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
                     ? tooManyRejections
                       ? `checklist rejected more than 2 times; start a new session after correcting the items: ${invalidItems}`
                       : `items were rejected (correction ${rejections} of 2): ${invalidItems}`
-                    : "write the checklist for this page and call again with items",
+                    : forcedPlan
+                      ? "first call on a new session: the page is open; write the checklist for this page from the fields/evidence below and call again with checklist"
+                      : "write the checklist for this page and call again with checklist",
                   page: state.page,
                   actions: 0,
                   decisions: 0,

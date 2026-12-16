@@ -26,14 +26,24 @@ export type SessionMode = "normal" | "read_only" | "explore";
 export interface DoInput {
   goal?: string;
   url?: string;
-  /** The host agent's checklist. With items, the attempt works toward them instead of ordered steps. */
+  /**
+   * Set by the MCP dispatch layer (not part of the MCP schema): a new session's first MCP call
+   * always pauses at needs_plan after opening the page, so the host writes the checklist from
+   * the opened page. Direct service/CLI callers do not set this.
+   */
+  via_mcp?: boolean;
+  /** The host agent's checklist. With a checklist, the attempt works toward those items instead of ordered steps. */
+  checklist?: Item[];
+  /** Deprecated alias for `checklist`, accepted for older callers. */
   items?: Item[];
   /** Explicit completion of host/human items after their work is done; Jev cannot set these. */
   completed_items?: string[];
   /**
-   * Delta edits to the session checklist (or to `items` when both are given): exempt/remove delete
+   * Delta edits to the session checklist (or to `checklist` when both are given): exempt/remove delete
    * by id, upsert replaces by id in place or appends. Lets a replan resend only what changed.
    */
+  checklist_edits?: { upsert?: Item[]; exempt?: string[]; remove?: string[] };
+  /** Deprecated alias for `checklist_edits`, accepted for older callers. */
   item_edits?: { upsert?: Item[]; exempt?: string[]; remove?: string[] };
   values?: Record<string, string>;
   files?: Record<string, string>;

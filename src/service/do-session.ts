@@ -33,7 +33,7 @@ import type { DoInput, SessionMode } from "./types.ts";
  * Applies delta edits to a checklist: exempt/remove delete by id, upsert replaces by id in place
  * or appends. Order of untouched items is preserved; validation runs on the merged result.
  */
-export function applyItemEdits(items: Item[], edits: NonNullable<DoInput["item_edits"]>): Item[] {
+export function applyItemEdits(items: Item[], edits: NonNullable<DoInput["checklist_edits"]>): Item[] {
   const removed = new Set([...(edits.remove ?? []), ...(edits.exempt ?? [])]);
   const out = items.filter((item) => !removed.has(item.id));
   for (const item of edits.upsert ?? []) {
