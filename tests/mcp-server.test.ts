@@ -40,7 +40,8 @@ test("MCP server exposes exactly 7 compact browser_* tools and concise instructi
       "browser_session",
     ]);
     expect(SERVER_INSTRUCTIONS.length).toBeLessThan(1550);
-    expect(SERVER_INSTRUCTIONS).toContain("resume: true");
+    expect(SERVER_INSTRUCTIONS).toContain("item_edits");
+    expect(SERVER_INSTRUCTIONS).not.toContain("resume: true");
     expect(SERVER_INSTRUCTIONS).toContain("allow_draft");
     // The checklist schema is part of browser_do now; keep the whole tool list compact without it.
     expect(JSON.stringify(MCP_TOOLS).length).toBeLessThan(11500);
