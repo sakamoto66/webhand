@@ -9,7 +9,7 @@ import { Recorder } from "../src/core/metrics.ts";
 import { type ClaimVerdict, Decision, type Item, type Page, type Plan } from "../src/core/types.ts";
 import { collectScan } from "../src/scans/collect.ts";
 import { applyItemEdits, applySessionUpdates } from "../src/service/do-session.ts";
-import { tmpPath } from "./helpers.ts";
+import { readEvents, tmpPath } from "./helpers.ts";
 
 const ORDER = { id: "c", kind: "click", label: "Place order", node: 2 };
 
@@ -410,6 +410,34 @@ test("applyItemEdits exempts/removes by id and upserts in place or appends", () 
   expect(applyItemEdits([a, b, c], { exempt: ["a"], remove: ["c"], upsert: [b2, d] })).toEqual([b2, d]);
   expect(applyItemEdits([a, b], {})).toEqual([a, b]);
   expect(applyItemEdits([], { upsert: [a] })).toEqual([a]);
+});
+
+test("a commit click is refused while an enumeration scan item is still open", async () => {
+  const { browser, acts } = world();
+  const policy = {
+    name: "jev",
+    calls: [],
+    config: () => ({}),
+    choose: async () => new Decision("CLICK", ORDER),
+  };
+  const logPath = join(tmpPath(), "run.jsonl");
+  const rec = new Recorder(logPath);
+  const result = await runAgent(
+    browser,
+    policy,
+    plan({
+      items: [
+        item({ id: "order", what: "Place the order", done_when: "text:Order placed" }),
+        item({ id: "scan_all", kind: "collect", kind_args: { criterion: "every row" } }),
+      ],
+    }),
+    rec,
+  );
+  rec.close();
+  expect(acts).toEqual([]);
+  expect(result.outcome).toBe("STUCK");
+  const guards = readEvents(logPath).filter((event) => event.type === "scan_guard");
+  expect(guards.length).toBeGreaterThan(0);
 });
 
 test("a collect scan stopped short resumes from its cursor without re-asking seen rows", async () => {

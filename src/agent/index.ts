@@ -523,6 +523,32 @@ async function perform(loop: Loop, chosenDecision: Decision): Promise<AgentResul
     recorder.event("value_guard", { attempt, kind: "credential", target: action.label, refused: true });
     return run.finish(NEEDS_HUMAN, credential.detail);
   }
+  // While an enumeration scan (collect/compare) is still open, do not commit: choosing/submitting
+  // from a partial list is how a wrong entry gets acted on before the scan has seen every row.
+  const openScan = loop.checklist?.openItems().find((item) => item.kind === "collect" || item.kind === "compare");
+  if (
+    openScan &&
+    action.kind === "click" &&
+    /\b(choose|submit|send|pay|checkout|buy|order|delete|remove|subscribe)\b/i.test(action.label ?? "")
+  ) {
+    const detail =
+      `Refused "${action.label}" while enumeration item "${openScan.id}" is not done: ` +
+      `finish the scan (collect/compare) before committing to an entry.`;
+    recorder.event("scan_guard", { attempt, kind: "scan", target: action.label, refused: true });
+    run.tacticalHints.push(detail);
+    history.push({
+      step: history.length + 1,
+      attempt,
+      kind: "verify",
+      operation: "SCAN_GUARD",
+      action: detail,
+      text: null,
+      url: run.page.url,
+      page_changed: true,
+    });
+    run.onChange(run.page);
+    return null;
+  }
   if (action.offscreen) {
     const moved = await intoView(browser, run.page, decision, recorder, attempt);
     throwIfAborted(options.signal);
