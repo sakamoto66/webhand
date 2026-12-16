@@ -7,7 +7,7 @@ import { Checklist, validateItems } from "../src/agent/checklist.ts";
 import { type Actor, runAgent } from "../src/agent/index.ts";
 import { Recorder } from "../src/core/metrics.ts";
 import { type ClaimVerdict, Decision, type Item, type Page, type Plan } from "../src/core/types.ts";
-import { applySessionUpdates } from "../src/service/do-session.ts";
+import { applyItemEdits, applySessionUpdates } from "../src/service/do-session.ts";
 import { tmpPath } from "./helpers.ts";
 
 const ORDER = { id: "c", kind: "click", label: "Place order", node: 2 };
@@ -398,6 +398,17 @@ test("a checklist scan that stops short of the end does not complete its item", 
   expect(result.detail).toContain("stopped at limit");
   expect(result.checklist?.done).toEqual([]);
   expect(result.checklist?.open.map((openItem) => openItem.id)).toEqual(["a"]);
+});
+
+test("applyItemEdits exempts/removes by id and upserts in place or appends", () => {
+  const a = item({ id: "a" });
+  const b = item({ id: "b" });
+  const c = item({ id: "c" });
+  const b2 = item({ id: "b", what: "B, revised" });
+  const d = item({ id: "d" });
+  expect(applyItemEdits([a, b, c], { exempt: ["a"], remove: ["c"], upsert: [b2, d] })).toEqual([b2, d]);
+  expect(applyItemEdits([a, b], {})).toEqual([a, b]);
+  expect(applyItemEdits([], { upsert: [a] })).toEqual([a]);
 });
 
 test("an explicit host completion unlocks the dependent item", () => {

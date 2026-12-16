@@ -2,6 +2,30 @@
 
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 
+const CHECKLIST_ITEM_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    what: { type: "string" },
+    done_when: { type: "string" },
+    requires: { type: "array" },
+    kind: { type: "string", enum: ["act", "condition", "compare", "collect", "read"] },
+    kind_args: {
+      type: "object",
+      properties: {
+        criterion: { type: "string" },
+        more: { type: "string" },
+        mode: { type: "string" },
+        query: { type: "string" },
+        columns: { type: "array", items: { type: "string" } },
+      },
+    },
+    actor: { type: "string", enum: ["agent", "human", "host"] },
+    type: { type: "string", enum: ["state", "event"] },
+  },
+  required: ["id", "what", "done_when"],
+};
+
 export const MCP_TOOLS: Tool[] = [
   {
     name: "browser_do",
@@ -21,28 +45,16 @@ export const MCP_TOOLS: Tool[] = [
         items: {
           type: "array",
           description: "Host checklist items (no order): id, what, done_when, requires?, kind?, actor?, type?.",
-          items: {
-            type: "object",
-            properties: {
-              id: { type: "string" },
-              what: { type: "string" },
-              done_when: { type: "string" },
-              requires: { type: "array" },
-              kind: { type: "string", enum: ["act", "condition", "compare", "collect", "read"] },
-              kind_args: {
-                type: "object",
-                properties: {
-                  criterion: { type: "string" },
-                  more: { type: "string" },
-                  mode: { type: "string" },
-                  query: { type: "string" },
-                  columns: { type: "array", items: { type: "string" } },
-                },
-              },
-              actor: { type: "string", enum: ["agent", "human", "host"] },
-              type: { type: "string", enum: ["state", "event"] },
-            },
-            required: ["id", "what", "done_when"],
+          items: CHECKLIST_ITEM_SCHEMA,
+        },
+        item_edits: {
+          type: "object",
+          description:
+            "Delta replan by id: upsert replaces/appends, exempt/remove delete. Applies to this call's items if given, else the session checklist.",
+          properties: {
+            upsert: { type: "array", items: CHECKLIST_ITEM_SCHEMA },
+            exempt: { type: "array", items: { type: "string" } },
+            remove: { type: "array", items: { type: "string" } },
           },
         },
         completed_items: {

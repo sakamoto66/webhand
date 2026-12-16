@@ -29,6 +29,7 @@ import {
 import * as session from "../storage/session.ts";
 import {
   applyExternalChecklistCompletions,
+  applyItemEdits,
   applySessionUpdates,
   migrateLegacyPlan,
   openNewSession,
@@ -322,10 +323,15 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
     async ({ signal, markClosing }) => {
       let state = session.load(sid);
       if (state) migrateLegacyPlan(state);
-      const itemProblems = input.items?.length ? validateItems(input.items) : [];
+      // Delta edits merge onto the items this call carries, else the session checklist.
+      const editedItems = input.item_edits
+        ? applyItemEdits(input.items ?? state?.plan.items ?? [], input.item_edits)
+        : input.items;
+      const effectiveInput = editedItems === input.items ? input : { ...input, items: editedItems };
+      const itemProblems = effectiveInput.items?.length ? validateItems(effectiveInput.items) : [];
       const invalidItems = itemProblems.length ? itemProblems.join("; ") : null;
       // A rejected checklist is sent back to the host agent with the page, not thrown away.
-      const safeInput = invalidItems ? { ...input, items: undefined } : input;
+      const safeInput = invalidItems ? { ...effectiveInput, items: undefined } : effectiveInput;
       const { matchedPb, matchedSite, domainFacts, allowedDomains, viewport } = resolvePlaybookContext(
         input,
         Boolean(state),
@@ -346,6 +352,8 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
         if (input.completed_items?.length || input.human_done) applyExternalChecklistCompletions(state, input);
       } else applySessionUpdates(state, safeInput);
       migrateLegacyPlan(state);
+      // Exempting every item leaves an empty checklist, which pauses for a new plan below.
+      if (input.item_edits && editedItems !== input.items && editedItems?.length === 0) state.plan.items = [];
       // Any active session without a checklist must pause for the host to write one.
       const needsPlan = Boolean(invalidItems) || !state.plan.items?.length;
 

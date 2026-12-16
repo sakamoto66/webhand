@@ -989,6 +989,57 @@ test("needs_plan on a whole-list page carries list evidence and a suggested skel
   expect(suggested[2]?.requires).toEqual(["collect_all", "find_best"]);
 });
 
+test("item_edits replans by delta on an existing session, and invalid edits keep the old checklist", async () => {
+  deps.startChrome = async () => ({ pid: 99994, port: 44443, engine: "chrome" }) as never;
+  mockAttach({
+    observe: async () => ({
+      url: "https://demo.test/form",
+      title: "Form",
+      text: "Saved",
+      w: 1280,
+      h: 720,
+      actions: [{ id: "c", kind: "click", node: 3, role: "button", label: "Save" }],
+    }),
+    fresh: async () => true,
+  });
+
+  const first = await executeDo({
+    session: "needs-plan-edit",
+    url: "https://demo.test/form",
+    goal: "Save the form",
+    items: [
+      { id: "saved", what: "The form is saved", done_when: "text:Saved" },
+      { id: "extra", what: "An extra thing", done_when: "text:Saved" },
+    ],
+  });
+  expect(first.status).toBe("done");
+  expect(session.load("needs-plan-edit")?.plan.items?.map((entry: { id: string }) => entry.id)).toEqual([
+    "saved",
+    "extra",
+  ]);
+
+  const edited = await executeDo({
+    session: "needs-plan-edit",
+    item_edits: {
+      exempt: ["extra"],
+      upsert: [{ id: "saved", what: "The form is saved for sure", done_when: "text:Saved" }],
+    },
+  });
+  expect(edited.status).toBe("done");
+  const plan = session.load("needs-plan-edit")?.plan;
+  expect(plan?.items?.map((entry: { id: string }) => entry.id)).toEqual(["saved"]);
+  expect(plan?.items?.[0]?.what).toBe("The form is saved for sure");
+
+  const rejected = await executeDo({
+    session: "needs-plan-edit",
+    item_edits: { upsert: [{ id: "saved", what: "", done_when: "" }] },
+  });
+  expect(rejected.status).toBe("needs_plan");
+  expect(rejected.needs?.why).toContain("has no what");
+  expect(session.load("needs-plan-edit")?.plan.items?.map((entry: { id: string }) => entry.id)).toEqual(["saved"]);
+  expect(session.load("needs-plan-edit")?.plan.items?.[0]?.what).toBe("The form is saved for sure");
+});
+
 test("a host item is explicitly completed before its dependent browser item becomes ready", async () => {
   vi.stubEnv("TYPESAFE_API_KEY", "test");
   deps.startChrome = async () => ({ pid: 99993, port: 44443, engine: "chrome" }) as never;

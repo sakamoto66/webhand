@@ -30,6 +30,11 @@ export interface DoInput {
   items?: Item[];
   /** Explicit completion of host/human items after their work is done; Jev cannot set these. */
   completed_items?: string[];
+  /**
+   * Delta edits to the session checklist (or to `items` when both are given): exempt/remove delete
+   * by id, upsert replaces by id in place or appends. Lets a replan resend only what changed.
+   */
+  item_edits?: { upsert?: Item[]; exempt?: string[]; remove?: string[] };
   values?: Record<string, string>;
   files?: Record<string, string>;
   playbook?: string;
