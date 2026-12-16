@@ -3,6 +3,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { createResearchMcpHooks } from "../research/webhand.ts";
 import { Browser } from "../src/browser/index.ts";
 import { TabManager } from "../src/browser/tabs.ts";
 import { CHECK_INCONCLUSIVE, CliExit, deps, OK, STALE, UNCERTAIN } from "../src/commands/context.ts";
@@ -987,6 +988,7 @@ test("needs_plan on a whole-list page carries list evidence and a suggested skel
   expect(suggested[0]?.kind).toBe("collect");
   expect(suggested[0]?.done_when).toBe("text:All plans are shown.");
   expect(suggested[0]?.kind_args?.max_pages).toBe(25);
+  expect(suggested[0]?.kind_args?.max_scrolls).toBeUndefined();
   expect(suggested[2]?.requires).toEqual(["collect_all", "find_best"]);
 });
 
@@ -1041,7 +1043,7 @@ test("item_edits replans by delta on an existing session, and invalid edits keep
   expect(session.load("needs-plan-edit")?.plan.items?.[0]?.what).toBe("The form is saved for sure");
 });
 
-test("close(done) with open checklist items is refused until they are exempted", async () => {
+test("restricted research hooks refuse close(done) with open items; exempted close records them", async () => {
   const guardState = seedFakeSession("done-guard", {
     page: { url: "https://demo.test/", title: "Demo", text: "Saved", w: 1280, h: 720, actions: [] },
     plan: {
@@ -1057,12 +1059,23 @@ test("close(done) with open checklist items is refused until they are exempted",
     },
   });
 
-  await expect(executeSession({ action: "close", session: "done-guard", status: "done" })).rejects.toThrow(
-    "open checklist items: extra",
-  );
-  await expect(executeSession({ action: "close", session: "done-guard", status: "done" })).rejects.toThrow(
-    "collected seen=20 stopped=limit",
-  );
+  const hooks = createResearchMcpHooks(null, { restricted: true });
+  const beforeTool = hooks.beforeTool;
+  if (!beforeTool) throw new Error("research hooks must provide beforeTool");
+  await expect(
+    beforeTool("browser_session", { action: "close", session: "done-guard", status: "done" }),
+  ).rejects.toThrow("open checklist items: extra");
+  await expect(
+    beforeTool("browser_session", { action: "close", session: "done-guard", status: "done" }),
+  ).rejects.toThrow("collected seen=20 stopped=limit");
+  await expect(
+    beforeTool("browser_session", {
+      action: "close",
+      session: "done-guard",
+      status: "done",
+      exempt_items: ["extra"],
+    }),
+  ).resolves.toBeTruthy();
   expect(session.load("done-guard")).not.toBeNull();
 
   const closed = await executeSession({

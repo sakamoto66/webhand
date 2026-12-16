@@ -3,12 +3,10 @@
  */
 
 import { existsSync } from "node:fs";
-import { Checklist } from "../agent/checklist.ts";
 import * as agent from "../agent/index.ts";
 import { Browser } from "../browser/index.ts";
 import { CliExit, deps, type Hooks } from "../commands/context.ts";
 import { Recorder, safeUrl } from "../core/metrics.ts";
-import type { Item } from "../core/types.ts";
 import { listProfiles, profileDir, resolveChromeHost } from "../engines/chrome.ts";
 import { stopHarRecorder } from "../har/session.ts";
 import * as authStore from "../storage/auth.ts";
@@ -224,37 +222,6 @@ async function closeSessionInternal(
   }
 }
 
-/** Open checklist items blocking a `done` close, with scan evidence when the plan carries it. */
-function doneCloseBlockers(input: SessionInput, state: session.State): string | null {
-  if ((input.status ?? "done") !== "done") return null;
-  const items = state.plan?.items ?? [];
-  if (!items.length) return null;
-  // Read before constructing Checklist: its constructor re-syncs plan.checklist to event items only.
-  // Items judged done by the last loop count as done even when their sentence verdict cannot be
-  // recomputed from the plan alone; predicates must still pass now (via isDone below).
-  const judgedDone = new Set(state.plan.checklist?.done ?? []);
-  const checklist = new Checklist(state.plan);
-  if (state.page) checklist.evaluate(state.page);
-  const exempt = new Set(input.exempt_items ?? []);
-  const open = items
-    .filter((item: Item) => !judgedDone.has(item.id) && !checklist.isDone(item.id) && !exempt.has(item.id))
-    .map((item: Item) => item.id);
-  if (!open.length) return null;
-  const scanEvidence = [
-    state.plan.collected
-      ? `collected seen=${state.plan.collected.seen ?? "?"} stopped=${state.plan.collected.stopped ?? "?"}`
-      : null,
-    state.plan.compared ? `compared stopped=${state.plan.compared.stopped ?? "?"}` : null,
-  ]
-    .filter(Boolean)
-    .join("; ");
-  return (
-    `Cannot close as done with open checklist items: ${open.join(", ")}. ` +
-    `Replan with browser_do, or close with exempt_items naming each item you excuse (with a reason).` +
-    (scanEvidence ? ` Scan evidence: ${scanEvidence}.` : "")
-  );
-}
-
 async function handleClose(
   input: SessionInput,
   hooks: Hooks,
@@ -266,11 +233,6 @@ async function handleClose(
     );
   }
   const sid = useSession(input.session);
-  if (!internal?.shutdownFallback) {
-    const state = session.load(sid);
-    const blockers = state ? doneCloseBlockers(input, state) : null;
-    if (blockers) throw new CliExit(blockers);
-  }
   const { result } = await closeSessionInternal(sid, input, hooks, internal);
   return result;
 }

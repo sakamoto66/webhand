@@ -117,7 +117,6 @@ function suggestedItems(goal: string, evidence: PageEvidence): Item[] | undefine
         criterion: "every entry in the list on this page",
         more: "scroll to the end repeatedly, press the next-page/show-more control when present, until no new entries appear; then report every entry",
         max_pages: 25,
-        max_scrolls: 300,
       },
     },
     {

@@ -12,11 +12,13 @@
 
 import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { Checklist } from "../src/agent/checklist.ts";
 import { UsageError } from "../src/args.ts";
 import type { Browser } from "../src/browser/index.ts";
 import { type IO, main } from "../src/cli.ts";
 import { CliExit, type Hooks, OK } from "../src/commands/context.ts";
 import { WebhandError } from "../src/core/errors.ts";
+import type { Item } from "../src/core/types.ts";
 import { runMcpStdioServer } from "../src/mcp/server.ts";
 import type { McpToolHooks } from "../src/mcp/tools.ts";
 import * as session from "../src/storage/session.ts";
@@ -168,6 +170,44 @@ export const RESEARCH_RESTRICTED_INSTRUCTIONS = [
 ].join("\n");
 
 /**
+ * Research-only done-close guard: a `done` close is refused while checklist items remain open
+ * (not judged done by the last loop, not passing now, and not named in `exempt_items`).
+ * Production session close is unchanged; hosts that finish work outside `browser_do` are not
+ * blocked there. The refusal carries scan evidence when the plan has it.
+ */
+export function researchDoneCloseBlockers(args: Record<string, unknown>, state: session.State): string | null {
+  if ((args.status ?? "done") !== "done") return null;
+  const items = state.plan?.items ?? [];
+  if (!items.length) return null;
+  // Read before constructing Checklist: its constructor re-syncs plan.checklist to event items only.
+  const judgedDone = new Set(state.plan.checklist?.done ?? []);
+  const checklist = new Checklist(state.plan);
+  if (state.page) checklist.evaluate(state.page);
+  const exempt = new Set(
+    Array.isArray(args.exempt_items)
+      ? args.exempt_items.filter((entry): entry is string => typeof entry === "string")
+      : [],
+  );
+  const open = items
+    .filter((item: Item) => !judgedDone.has(item.id) && !checklist.isDone(item.id) && !exempt.has(item.id))
+    .map((item: Item) => item.id);
+  if (!open.length) return null;
+  const scanEvidence = [
+    state.plan.collected
+      ? `collected seen=${state.plan.collected.seen ?? "?"} stopped=${state.plan.collected.stopped ?? "?"}`
+      : null,
+    state.plan.compared ? `compared stopped=${state.plan.compared.stopped ?? "?"}` : null,
+  ]
+    .filter(Boolean)
+    .join("; ");
+  return (
+    `Cannot close as done with open checklist items: ${open.join(", ")}. ` +
+    `Replan with browser_do, or close with exempt_items naming each item you excuse (with a reason).` +
+    (scanEvidence ? ` Scan evidence: ${scanEvidence}.` : "")
+  );
+}
+
+/**
  * MCP tool hooks for research tasks: labels new sessions with `taskName` and runs `verify()` on close
  * (recording `run_end.verified` in the log while omitting `verified` from host tool responses),
  * without altering the host's `goal` or `url`.
@@ -215,6 +255,12 @@ export function createResearchMcpHooks(taskName: string | null, options?: { rest
         throw new CliExit(
           `browser_session action "${args.action}" is not available in this run; use "close" or "list"`,
         );
+      }
+      if (options?.restricted && name === "browser_session" && args.action === "close") {
+        const sid = sessionIdArg(args);
+        const state = session.load(sid);
+        const blockers = state ? researchDoneCloseBlockers(args, state) : null;
+        if (blockers) throw new CliExit(blockers);
       }
       if (name === "browser_do") {
         const sid = sessionIdArg(args);
