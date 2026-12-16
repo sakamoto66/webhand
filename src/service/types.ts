@@ -99,6 +99,15 @@ export interface DoResult {
     title: string;
     fields: Record<string, unknown>[];
     format: string[];
+    /** List-shape evidence detected deterministically from the opened page, for writing enumeration items. */
+    page_evidence?: {
+      scrollable: boolean;
+      pagination_controls: string[];
+      terminal_markers: string[];
+      visible_actions: number;
+    };
+    /** A starting checklist skeleton for whole-list goals; the host edits, exempts, or replaces it freely. */
+    suggested_items?: Item[];
   };
   matched_playbook?: string;
   matched_site?: string;

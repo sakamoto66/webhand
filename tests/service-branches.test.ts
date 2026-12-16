@@ -922,6 +922,13 @@ test("a new session with a goal and no steps returns needs_plan, then runs the i
     { kind: "fill", label: "Name", role: "textbox", placeholder: "Your name" },
   ]);
   expect(first.plan_request?.format.join("\n")).toContain("done_when");
+  expect(first.plan_request?.page_evidence).toEqual({
+    scrollable: false,
+    pagination_controls: [],
+    terminal_markers: [],
+    visible_actions: 3,
+  });
+  expect(first.plan_request?.suggested_items).toBeUndefined();
   expect(session.load("needs-plan")?.plan.items).toBeUndefined();
 
   const second = await executeDo({
@@ -943,6 +950,43 @@ test("a new session with a goal and no steps returns needs_plan, then runs the i
   expect(secondCorrection.status).toBe("needs_plan");
   const beyondLimit = await executeDo({ session: "needs-plan", items: [{ id: "saved", what: "", done_when: "" }] });
   expect(beyondLimit.status).toBe("plan_invalid");
+});
+
+test("needs_plan on a whole-list page carries list evidence and a suggested skeleton", async () => {
+  deps.startChrome = async () => ({ pid: 99992, port: 44442, engine: "chrome" }) as never;
+  mockAttach({
+    observe: async () => ({
+      url: "https://demo.test/plans",
+      title: "Plans",
+      text: "Plans\nAlpha €30\nBeta €21\nAll plans are shown.",
+      w: 1280,
+      h: 720,
+      scroll: { y: 0, h: 720, height: 3000 },
+      actions: [
+        { id: "n", kind: "click", node: 1, role: "button", label: "Next page" },
+        { id: "c", kind: "click", node: 2, role: "button", label: "Choose Alpha" },
+      ],
+    }),
+    fresh: async () => true,
+  });
+
+  const first = await executeDo({
+    session: "needs-plan-list",
+    url: "https://demo.test/plans",
+    goal: "Choose the plan with the lowest monthly price among all plans",
+  });
+  expect(first.status).toBe("needs_plan");
+  expect(first.plan_request?.page_evidence).toEqual({
+    scrollable: true,
+    pagination_controls: ["Next page"],
+    terminal_markers: ["All plans are shown."],
+    visible_actions: 2,
+  });
+  const suggested = first.plan_request?.suggested_items ?? [];
+  expect(suggested.map((item) => item.id)).toEqual(["collect_all", "find_best", "choose_best"]);
+  expect(suggested[0]?.kind).toBe("collect");
+  expect(suggested[0]?.done_when).toBe("text:All plans are shown.");
+  expect(suggested[2]?.requires).toEqual(["collect_all", "find_best"]);
 });
 
 test("a host item is explicitly completed before its dependent browser item becomes ready", async () => {

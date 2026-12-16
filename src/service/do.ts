@@ -68,6 +68,73 @@ const OUTCOME_STATUS: Record<string, DoStatus> = {
   [agent.JEV_FAILED]: "jev_failed",
 };
 
+/** List-shape evidence read deterministically from the opened page, so the host need not guess how a list loads. */
+function pageEvidence(page: Page | null | undefined) {
+  const actions: Array<Record<string, unknown>> = Array.isArray(page?.actions) ? page.actions : [];
+  const labels = actions.map((action) => (typeof action.label === "string" ? action.label : "")).filter(Boolean);
+  const text = typeof page?.text === "string" ? page.text : "";
+  const terminalMarkers = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line.length > 0 &&
+        line.length <= 120 &&
+        /shown\.?$|scroll down for more|no more|end of (the )?(list|table|results)/i.test(line),
+    )
+    .slice(0, 5);
+  const paginationControls = [
+    ...new Set(labels.filter((label) => /next page|previous page|show more|load more|show all/i.test(label))),
+  ].slice(0, 5);
+  const scroll = (page?.scroll ?? {}) as { h?: number; height?: number };
+  return {
+    scrollable: typeof scroll.height === "number" && typeof scroll.h === "number" && scroll.height > scroll.h,
+    pagination_controls: paginationControls,
+    terminal_markers: terminalMarkers,
+    visible_actions: actions.length,
+  };
+}
+
+type PageEvidence = ReturnType<typeof pageEvidence>;
+
+/** A starting skeleton for whole-list goals; the host edits, exempts, or replaces it freely. */
+function suggestedItems(goal: string, evidence: PageEvidence): Item[] | undefined {
+  const wholeListGoal =
+    /\b(all|every|whole|entire|lowest|highest|cheapest|most|best)\b/i.test(goal) ||
+    /全て|すべて|全件|最低|最安|最高|最大|一番/.test(goal);
+  const hasList =
+    evidence.scrollable || evidence.pagination_controls.length > 0 || evidence.terminal_markers.length > 0;
+  if (!wholeListGoal || !hasList) return undefined;
+  const terminal = evidence.terminal_markers[0];
+  return [
+    {
+      id: "collect_all",
+      what: "Every entry in the list on this page is loaded, scrolling/loading/paging until no new entries appear",
+      done_when: terminal ? `text:${terminal}` : "The end of the list is reached and no new entries load",
+      kind: "collect",
+      kind_args: {
+        criterion: "every entry in the list on this page",
+        more: "scroll to the end repeatedly, press the next-page/show-more control when present, until no new entries appear; then report every entry",
+      },
+    },
+    {
+      id: "find_best",
+      what: "The entry that best meets the goal is identified from the collected entries",
+      done_when: "The best entry and the evidence for it are known from the full collected list",
+      kind: "compare",
+      requires: ["collect_all"],
+      kind_args: { criterion: "the entry that best satisfies the goal over all collected entries" },
+    },
+    {
+      id: "choose_best",
+      what: "Act on the identified entry only",
+      done_when: "The goal's stopping state is shown after acting on the identified entry",
+      kind: "act",
+      requires: ["collect_all", "find_best"],
+    },
+  ];
+}
+
 /** What the host agent needs to write a checklist for a new session: the page, its fields, and the item format. */
 function planRequest(state: session.State): NonNullable<DoResult["plan_request"]> {
   const secret = (action: Record<string, unknown>): boolean =>
@@ -84,11 +151,15 @@ function planRequest(state: session.State): NonNullable<DoResult["plan_request"]
       }
       return field;
     });
+  const evidence = pageEvidence(state.page);
+  const suggested = suggestedItems(state.plan.goal, evidence);
   return {
     goal: state.plan.goal,
     url: String(state.page?.url ?? ""),
     title: String(state.page?.title ?? ""),
     fields,
+    page_evidence: evidence,
+    ...(suggested ? { suggested_items: suggested } : {}),
     format: [
       "items: [{ id, what, done_when, requires?, kind?, kind_args?, actor?, type? }]",
       "id: 1-32 letters, digits, _ or - (the host agent's own; other items refer to it)",
@@ -98,6 +169,9 @@ function planRequest(state: session.State): NonNullable<DoResult["plan_request"]
       "kind: act (default), condition, compare, collect, or read (read uses the host's browser_read)",
       "compare/collect kind_args: { criterion, more? }",
       "whole-list goals (all/every/lowest/highest over a loaded list): enumeration as a collect item whose kind_args.more tells the scan to scroll/load/page until no new entries appear, then compare/act items that require it; a scan that stops short of the end does not complete the item",
+      "page_evidence: list shape detected on this page (scrollable, pagination controls, end-of-list markers); use it to choose collect/compare items and terminal predicates",
+      "suggested_items (when present): a starting skeleton for a whole-list goal; edit, exempt, or replace it freely",
+      "values: supply a value for every field the goal sets, by the labels in fields; omit a label only when the goal gives it no value",
       "actor: agent (default), human (a person acts in the window), host (work outside the browser)",
       "type: state (default, judged again on every page) or event (stays done once seen done)",
       `at most ${MAX_ITEMS} items`,
