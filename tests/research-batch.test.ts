@@ -22,6 +22,7 @@ import {
 import { redactedWriter, runAcpx, stopGroup } from "../research/batch/acpx-run.ts";
 import { CLAUDE_ADAPTER, claudeSettings } from "../research/batch/agents/claude/index.ts";
 import { CODEX_ADAPTER, CODEX_MCP_ENV_VARS } from "../research/batch/agents/codex/index.ts";
+import { piDefaultModel } from "../research/batch/agents/pi/index.ts";
 import { defaults } from "../research/batch/deps.ts";
 import { register } from "../research/batch/registry.ts";
 import { waitForOpenMcpShutdown } from "../research/batch/runner.ts";
@@ -155,6 +156,7 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
     now: () => time,
     defaultAgent: () => "claude",
     parentModel: () => null,
+    piDefaultModel: () => null,
     webarenaIds: () => [0, 11, 423],
     webarenaTask: (id) => ({
       intent: `Intent of task ${id}`,
@@ -1051,6 +1053,41 @@ describe("research/batch.ts", () => {
         parentModel: () => "opencode/big-pickle",
       });
       expect(explicit.calls[0].args).not.toContain("opencode/big-pickle");
+    });
+
+    it("uses pi's configured default model for pi unless --model is given", async () => {
+      const out = tmpPath();
+      const host = fake({ hotel_filter: true });
+      await batch(["--tasks", "hotel_filter", "--agent", "pi", "--out", out], {
+        ...host.deps,
+        piDefaultModel: () => "openai/gpt-6-luna",
+      });
+      expect(host.calls[0].args).toContain("openai/gpt-6-luna");
+      expect(readEvents(join(out, "results.jsonl"))[0].model).toBe("openai/gpt-6-luna");
+      const explicit = fake({ hotel_filter: true });
+      await batch(args(tmpPath(), "--agent", "pi", "--model", "x/y"), {
+        ...explicit.deps,
+        piDefaultModel: () => "openai/gpt-6-luna",
+      });
+      expect(explicit.calls[0].args).not.toContain("openai/gpt-6-luna");
+      expect(explicit.calls[0].args).toContain("x/y");
+    });
+
+    it("reads pi's configured default model from its settings file", () => {
+      const dir = mkdtempSync(join(tmpdir(), "pi-settings-"));
+      try {
+        const env = { PI_CODING_AGENT_DIR: dir };
+        expect(piDefaultModel(env)).toBeNull();
+        writeFileSync(join(dir, "settings.json"), JSON.stringify({ defaultModel: "gpt-6-luna" }));
+        expect(piDefaultModel(env)).toBeNull();
+        writeFileSync(
+          join(dir, "settings.json"),
+          JSON.stringify({ defaultProvider: "openai", defaultModel: "gpt-6-luna" }),
+        );
+        expect(piDefaultModel(env)).toBe("openai/gpt-6-luna");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     });
 
     it("writes pi by acpx's name with --mcp-config and marks it unconfirmed and unpinned", async () => {

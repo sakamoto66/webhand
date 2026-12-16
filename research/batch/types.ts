@@ -152,6 +152,8 @@ export interface Deps {
   now(): number;
   defaultAgent(): AgentName;
   parentModel(): string | null;
+  /** Pi's configured startup model (`provider/model`); null when Pi names none. */
+  piDefaultModel(): string | null;
   /** The IDs in the WebArena dataset. */
   webarenaIds(): number[];
   /** What a user would ask for a WebArena task, and the files its run and its answer need. */
@@ -220,7 +222,7 @@ export interface AgentAdapter {
   launch(deps: Deps): { args: string[]; adapter: string; pinned: boolean; host: string | null };
   /**
    * The model for a run when --model is not given and the host has the caller's own to follow (OpenCode's selected
-   * model); null passes none. Absent for a host whose model is `defaultModel`.
+   * model, Pi's configured default); null passes none. Absent for a host whose model is `defaultModel`.
    */
   callerModel?(deps: Deps): string | null;
   /**

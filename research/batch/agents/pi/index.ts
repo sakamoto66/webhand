@@ -1,11 +1,27 @@
 /** Pi: started through acpx's own pi-acp, with the guard given as an extension that its command loads. */
 
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AgentAdapter, RunFile, TaskGuard } from "../../types.ts";
 import { denyRules } from "../rules.ts";
 import { guardScript, plainIsolation, quote, RULES } from "../shared.ts";
 
 const PI_COMMAND = ".webhand-guard/pi";
+
+/** Pi's configured startup model (`provider/model`) from its settings, for the child sessions; null when Pi names none. */
+export function piDefaultModel(env: Record<string, string | undefined> = process.env): string | null {
+  const dir = env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+  try {
+    const settings = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
+    const { defaultProvider: provider, defaultModel: model } = settings ?? {};
+    return typeof provider === "string" && provider && typeof model === "string" && model
+      ? `${provider}/${model}`
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Pi loads an extension named with `-e`, and pi-acp starts the pi that PI_ACP_PI_COMMAND names with its own arguments.
@@ -27,7 +43,9 @@ function guardFiles(guard: TaskGuard): RunFile[] {
 // `confirmed` is false: pi-acp's range is the one acpx 0.24.0 carries, and pi is not run on the research machine.
 export const pi: AgentAdapter = {
   name: "pi",
+  // No default of our own: callerModel names the model Pi itself is configured to start with, so a run records (and passes) the same one.
   defaultModel: null,
+  callerModel: (deps) => deps.piDefaultModel(),
   confirmed: false,
   mcp: "acpx",
   profile: () => "full",
