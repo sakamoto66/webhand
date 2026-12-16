@@ -361,7 +361,7 @@ test("a checklist scan item runs its scan handler and then stays done as an even
     {
       runChecklistAction: async (scanItem, page) => {
         seen.push(`${scanItem.kind}:${scanItem.kind_args?.criterion}`);
-        return page;
+        return { page, completed: true };
       },
     },
   );
@@ -370,6 +370,34 @@ test("a checklist scan item runs its scan handler and then stays done as an even
   expect(result.checklist?.done).toEqual(["a"]);
   expect(seen).toEqual(["compare:lowest price"]);
   expect(acts).toEqual([]);
+});
+
+test("a checklist scan that stops short of the end does not complete its item", async () => {
+  const { browser } = world();
+  const policy = {
+    name: "jev",
+    calls: [],
+    config: () => ({}),
+    choose: async () => {
+      throw new Error("incomplete scans end the attempt without a choose question");
+    },
+  };
+  const rec = recorder();
+  const result = await runAgent(
+    browser,
+    policy,
+    plan({ items: [item({ kind: "collect", kind_args: { criterion: "every plan" } })] }),
+    rec,
+    undefined,
+    {
+      runChecklistAction: async (_scanItem, page) => ({ page, completed: false, stopped: "limit" }),
+    },
+  );
+  rec.close();
+  expect(result.outcome).toBe("STUCK");
+  expect(result.detail).toContain("stopped at limit");
+  expect(result.checklist?.done).toEqual([]);
+  expect(result.checklist?.open.map((openItem) => openItem.id)).toEqual(["a"]);
 });
 
 test("an explicit host completion unlocks the dependent item", () => {

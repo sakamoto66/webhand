@@ -97,8 +97,12 @@ interface RunOptions {
   screenshots?: boolean;
   /** Optional abort signal used to interrupt the agent loop cleanly on MCP shutdown. */
   signal?: AbortSignal;
-  /** Executes checklist-owned read-only scans such as compare/collect, never an arbitrary browser mutation. */
-  runChecklistAction?: (item: Item, page: Page) => Promise<Page>;
+  /**
+   * Executes checklist-owned read-only scans such as compare/collect, never an arbitrary browser mutation.
+   * `completed` is false when the scan stopped before the end of the list, so its best/collected
+   * result covers only part of the list and must not mark the item done.
+   */
+  runChecklistAction?: (item: Item, page: Page) => Promise<{ page: Page; completed: boolean; stopped?: string }>;
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
@@ -243,10 +247,23 @@ async function step(loop: Loop): Promise<AgentResult | null> {
     });
   }
   if (focusedItem && (focusedItem.kind === "compare" || focusedItem.kind === "collect") && options.runChecklistAction) {
-    run.page = await options.runChecklistAction(focusedItem, run.page);
+    const scanned = await options.runChecklistAction(focusedItem, run.page);
+    run.page = scanned.page;
     throwIfAborted(options.signal);
-    checklist?.completeScan(focusedItem.id);
     run.onChange(run.page);
+    if (!scanned.completed) {
+      const reason = `checklist scan for item "${focusedItem.id}" stopped at ${scanned.stopped ?? "limit"} before the end of the list`;
+      checklist?.setStop(reason);
+      run.recorder.event("checklist_scan", {
+        attempt,
+        item: focusedItem.id,
+        kind: focusedItem.kind,
+        completed: false,
+        stopped: scanned.stopped ?? null,
+      });
+      return run.finish(STUCK, reason);
+    }
+    checklist?.completeScan(focusedItem.id);
     run.recorder.event("checklist_scan", {
       attempt,
       item: focusedItem.id,

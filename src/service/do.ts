@@ -93,10 +93,11 @@ function planRequest(state: session.State): NonNullable<DoResult["plan_request"]
       "items: [{ id, what, done_when, requires?, kind?, kind_args?, actor?, type? }]",
       "id: 1-32 letters, digits, _ or - (the host agent's own; other items refer to it)",
       "what: what must become true, in words; do not write how",
-      "done_when: a check expectation (field:, checked:, count:, url:, title:, text:, no-text:) or a sentence Jev judges",
+      "done_when: a check expectation (field:, checked:, count:, url:, title:, text:, no-text:) whenever the goal names a visible state, value, or end-of-list marker; otherwise a sentence Jev judges",
       "requires: an AND of ids; an entry that is an array is an OR of those ids",
       "kind: act (default), condition, compare, collect, or read (read uses the host's browser_read)",
       "compare/collect kind_args: { criterion, more? }",
+      "whole-list goals (all/every/lowest/highest over a loaded list): enumeration as a collect item whose kind_args.more tells the scan to scroll/load/page until no new entries appear, then compare/act items that require it; a scan that stops short of the end does not complete the item",
       "actor: agent (default), human (a person acts in the window), host (work outside the browser)",
       "type: state (default, judged again on every page) or event (stays done once seen done)",
       `at most ${MAX_ITEMS} items`,
@@ -119,7 +120,7 @@ async function runChecklistScan(
   policy: Policy,
   recorder: Recorder,
   item: Item,
-): Promise<Page> {
+): Promise<{ page: Page; completed: boolean; stopped?: string }> {
   const plan: Plan = state.plan;
   const ro = readonly.inForce(state);
   const refuse = ro ? (act: Parameters<typeof readonly.refusal>[0]) => readonly.refusal(act, ro) : null;
@@ -149,7 +150,7 @@ async function runChecklistScan(
       ...(compared.pages ? { pages: compared.pages } : {}),
     };
     state.page = page;
-    return page;
+    return { page, completed: compared.stopped === "bottom", stopped: compared.stopped };
   }
   if (item.kind === "collect") {
     const { collected, page } = await collectScan(driver, policy as unknown as Collector, plan, criterion, recorder, {
@@ -166,9 +167,9 @@ async function runChecklistScan(
       ...(collected.pages ? { pages: collected.pages } : {}),
     };
     state.page = page;
-    return page;
+    return { page, completed: collected.stopped === "bottom", stopped: collected.stopped };
   }
-  return state.page;
+  return { page: state.page, completed: true };
 }
 
 function resolvePlaybookContext(input: DoInput, hasSession: boolean) {
