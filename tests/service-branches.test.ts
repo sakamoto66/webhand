@@ -992,6 +992,38 @@ test("needs_plan on a whole-list page carries list evidence and a suggested skel
   expect(suggested[2]?.requires).toEqual(["collect_all", "find_best"]);
 });
 
+test("a repeat browser_do on an unchanged page returns a delta instead of resending text", async () => {
+  deps.startChrome = async () => ({ pid: 99995, port: 44444, engine: "chrome" }) as never;
+  mockAttach({
+    observe: async () => ({
+      url: "https://demo.test/form",
+      title: "Form",
+      text: "Saved",
+      w: 1280,
+      h: 720,
+      actions: [{ id: "c", kind: "click", node: 3, role: "button", label: "Save" }],
+    }),
+    fresh: async () => true,
+  });
+
+  const first = await executeDo({
+    session: "delta-return",
+    url: "https://demo.test/form",
+    goal: "Save the form",
+    items: [{ id: "saved", what: "The form is saved", done_when: "text:Saved" }],
+  });
+  expect(first.status).toBe("done");
+  expect(first.text).toContain("Saved");
+
+  const second = await executeDo({ session: "delta-return" });
+  expect(second.status).toBe("done");
+  expect(second.delta?.page_text_changed).toBe(false);
+  expect(second.delta?.text_unchanged).toBe(true);
+  expect(second.delta?.checklist_newly_done).toEqual([]);
+  expect(second.text).toBeUndefined();
+  expect(second.elements).toBeUndefined();
+});
+
 test("item_edits replans by delta on an existing session, and invalid edits keep the old checklist", async () => {
   deps.startChrome = async () => ({ pid: 99994, port: 44443, engine: "chrome" }) as never;
   mockAttach({

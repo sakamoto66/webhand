@@ -97,6 +97,16 @@ export interface DoResult {
   compared?: Record<string, unknown>;
   collected?: Record<string, unknown>;
   checklist?: ChecklistReport;
+  /**
+   * What changed since the previous browser_do return on this session. When the page text is
+   * unchanged it is omitted from this return (`text`/`elements` absent) and was already sent before.
+   */
+  delta?: {
+    checklist_newly_done?: string[];
+    page_url_changed: boolean;
+    page_text_changed: boolean;
+    text_unchanged?: boolean;
+  };
   /** A new session's page and field list, sent with `needs_plan` so the host agent can write items. */
   plan_request?: {
     goal: string;

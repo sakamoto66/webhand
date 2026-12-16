@@ -466,6 +466,11 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
       const needsPlan = Boolean(invalidItems) || !state.plan.items?.length;
 
       const beforeCount = state.history.length;
+      // Snapshot for the return delta: a replan call on an unchanged page need not resend its text.
+      const hadSession = beforeCount > 0 || Boolean(state.plan.checklist?.done?.length);
+      const beforeUrl = typeof state.page?.url === "string" ? state.page.url : null;
+      const beforeText = typeof state.page?.text === "string" ? state.page.text : null;
+      const beforeDone = new Set<string>(state.plan.checklist?.done ?? []);
       const rawTargetUrl = input.restart
         ? state.start_url
         : input.url && input.url !== state.page?.url
@@ -610,6 +615,24 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
       if (agentResult.checklist) state.plan.checklist = { done: [...agentResult.checklist.done] };
       saveActiveSession(sid, state);
       const result = buildDoResult(state, sid, beforeCount, agentResult);
+      if (hadSession) {
+        const textChanged =
+          beforeText === null || typeof state.page?.text !== "string" || state.page.text !== beforeText;
+        result.delta = {
+          ...(agentResult.checklist
+            ? {
+                checklist_newly_done: agentResult.checklist.done.filter((id) => !beforeDone.has(id)),
+              }
+            : {}),
+          page_url_changed: beforeUrl !== null && state.page?.url !== beforeUrl,
+          page_text_changed: textChanged,
+          ...(!textChanged ? { text_unchanged: true } : {}),
+        };
+        if (!textChanged) {
+          delete result.text;
+          delete result.elements;
+        }
+      }
       if (agentResult.outcome === agent.NEEDS_PLAN) result.plan_request = planRequest(state);
       if (input.close && result.status === "done" && !signal.aborted && !isSessionClosing(sid)) {
         markClosing();
