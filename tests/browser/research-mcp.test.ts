@@ -55,8 +55,27 @@ async function withMcpClient(
   const client = new Client({ name: "research-mcp-test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  const primed = new Set<string>();
   try {
     await fn(async (name, args) => {
+      // New MCP sessions always pause at needs_plan first; prime once per session so the
+      // checklist-bearing call below is the second call, as in the specified flow.
+      const sessionId = typeof args.session === "string" ? args.session : null;
+      if (name === "browser_do" && sessionId && (args.items || args.checklist) && !primed.has(sessionId)) {
+        primed.add(sessionId);
+        const {
+          items: _items,
+          checklist: _checklist,
+          item_edits: _ie,
+          checklist_edits: _ce,
+          close: _close,
+          ...primeArgs
+        } = args;
+        const prime = await client.callTool({ name, arguments: primeArgs });
+        expect(prime.isError, `prime ${name} failed: ${JSON.stringify(prime)}`).not.toBe(true);
+        const primeBody = JSON.parse((prime.content as { text: string }[])[0].text) as Record<string, unknown>;
+        expect(primeBody.status).toBe("needs_plan");
+      }
       const res = await client.callTool({ name, arguments: args });
       expect(res.isError, `${name} failed: ${JSON.stringify(res)}`).not.toBe(true);
       return JSON.parse((res.content as { text: string }[])[0].text) as Record<string, unknown>;
@@ -399,13 +418,31 @@ async function driveStdioMcp(
     await running;
   };
   try {
-    await fn(async (name, args) => {
+    const callOnce = async (name: string, args: Record<string, unknown>) => {
       const res = (await request("tools/call", { name, arguments: args })) as {
         isError?: boolean;
         content: Array<{ text: string }>;
       };
       expect(res.isError, `${name} failed: ${JSON.stringify(res)}`).not.toBe(true);
       return JSON.parse(res.content[0].text) as Record<string, unknown>;
+    };
+    const primed = new Set<string>();
+    await fn(async (name, args) => {
+      const sessionId = typeof args.session === "string" ? args.session : null;
+      if (name === "browser_do" && sessionId && (args.items || args.checklist) && !primed.has(sessionId)) {
+        primed.add(sessionId);
+        const {
+          items: _items,
+          checklist: _checklist,
+          item_edits: _ie,
+          checklist_edits: _ce,
+          close: _close,
+          ...primeArgs
+        } = args;
+        const primeBody = await callOnce(name, primeArgs);
+        expect(primeBody.status).toBe("needs_plan");
+      }
+      return callOnce(name, args);
     }, shutdownAndEmitSigterm);
   } finally {
     await shutdownAndEmitSigterm();

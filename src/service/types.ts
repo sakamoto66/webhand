@@ -26,6 +26,12 @@ export type SessionMode = "normal" | "read_only" | "explore";
 export interface DoInput {
   goal?: string;
   url?: string;
+  /**
+   * Set by the MCP dispatch layer (not part of the MCP schema): a new session's first MCP call
+   * always pauses at needs_plan after opening the page, so the host writes the checklist from
+   * the opened page. Direct service/CLI callers do not set this.
+   */
+  via_mcp?: boolean;
   /** The host agent's checklist. With a checklist, the attempt works toward those items instead of ordered steps. */
   checklist?: Item[];
   /** Deprecated alias for `checklist`, accepted for older callers. */

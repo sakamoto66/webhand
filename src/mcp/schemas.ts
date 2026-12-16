@@ -32,7 +32,7 @@ export const MCP_TOOLS: Tool[] = [
   {
     name: "browser_do",
     description:
-      "Run Jev toward a host-written checklist (auto-opens session, matches approved playbooks & site memory, falls back to Vision box). First call without items returns needs_plan.",
+      "Run Jev toward a host-written checklist (auto-opens session, matches approved playbooks & site memory, falls back to Vision box). First call on a new session returns needs_plan; send checklist on the next call.",
     inputSchema: {
       type: "object",
       properties: {
