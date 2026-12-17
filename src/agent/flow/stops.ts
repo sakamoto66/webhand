@@ -28,7 +28,7 @@ export function decideBeforeStep({ run, checklist }: Loop, budget: Budget): Befo
 }
 
 /** RET: every item is done and no number differs from the plan's value. */
-function returnDone({ run, checklist }: Loop): AgentResult {
+export function returnDone({ run, checklist }: Loop): AgentResult {
   return run.finish(GOAL_REPORTED, "every checklist item is done", { checklist: checklist?.report() });
 }
 
@@ -66,7 +66,7 @@ export async function stopWithExemptions(loop: Loop, reason: string): Promise<Ag
 }
 
 /** VR: a stop of the attempt, after Vision and a tactical recovery had their turn. "retry" goes back to E. */
-async function recoverFromStop(loop: Loop, stop: [string, string]): Promise<AgentResult | "retry"> {
+export async function recoverFromStop(loop: Loop, stop: [string, string]): Promise<AgentResult | "retry"> {
   const { run, checklist, options } = loop;
   if (stop[0] === STUCK && loop.vision.canTry(run)) {
     const visual = await loop.vision.tryLocateAndAct(run, {
@@ -87,18 +87,4 @@ async function recoverFromStop(loop: Loop, stop: [string, string]): Promise<Agen
     stopped.checklist = checklist.report(stop[1]);
   }
   return stopped;
-}
-
-/** Does what the decision says. "retry" goes back to E; a result ends the attempt; null goes on to the step. */
-export async function followBeforeStep(loop: Loop, action: BeforeStep): Promise<AgentResult | "retry" | null> {
-  switch (action.next) {
-    case "done":
-      return returnDone(loop);
-    case "stop_checklist":
-      return stopWithExemptions(loop, action.reason);
-    case "stop_attempt":
-      return recoverFromStop(loop, action.stop);
-    case "step":
-      return null;
-  }
 }
