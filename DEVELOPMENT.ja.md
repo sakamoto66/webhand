@@ -66,7 +66,7 @@ src/                 CLI 本体（`npm run build` で dist/ として配布）
   mcp/               stdio MCP サーバー（`server.ts`）、7 ツールのスキーマ（`schemas.ts`）、オンデマンドプロンプト（`prompts.ts`）、ディスパッチ・instructions（`tools.ts`）、出力整形（`format.ts`）
   policies/          行動空間・モデル state（`base.ts`）、Jev クライアント（`jev*.ts`）、用途ごとの質問と回答の読み取り（`tasks/`、`vision.ts` 含む）、テスト用ダブル
   scans/             一覧全体のスキャン（`--compare`, `--collect`, `--more`）、ドリルダウン（`drilldown.ts`、部品は `drilldown/`）
-  service/           MCP・CLI 共通のコア処理（`do.ts`, `do-session.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`）
+  service/           MCP・CLI 共通のコア処理（`do.ts`, `do-session.ts`, `do-plan-request.ts`, `do-result.ts`, `do-scan.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`）
   storage/           TOML Playbook とサイトプロファイル（`playbook.ts`、部品は `playbook/`: `format.ts`, `distill.ts`, `migrate.ts`, `batch.ts`）、保存ログイン（`auth.ts`）、サイト記憶（`memory.ts`、正規化は `memory-shape.ts`）、セッション状態（`session.ts`, パスは `session-paths.ts`, 型は `state.ts`）
 assets/              Chrome に注入するスクリプト（`snapshot/`, `extract.js`, `recorder.js`）
 examples/playbooks/  コピーしてすぐ使えるスターター `draft` Playbook

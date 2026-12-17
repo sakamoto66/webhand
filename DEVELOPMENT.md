@@ -66,7 +66,7 @@ src/                 the CLI (shipped as dist/ after `npm run build`)
   mcp/               stdio MCP server (`server.ts`), 7 tool schemas (`schemas.ts`), on-demand prompts (`prompts.ts`), dispatch & instructions (`tools.ts`), compact formatting (`format.ts`)
   policies/          action space, model state (`base.ts`), Jev client (`jev*.ts`), questions and answer parsing per task (`tasks/`, including `vision.ts`), scripted test double
   scans/             whole-list scans (`--compare`, `--collect`, `--more`) and drill-down (`drilldown.ts`, parts in `drilldown/`)
-  service/           shared core verbs (`do.ts`, `do-session.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`) called by both MCP and CLI
+  service/           shared core verbs (`do.ts`, `do-session.ts`, `do-plan-request.ts`, `do-result.ts`, `do-scan.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`) called by both MCP and CLI
   storage/           TOML playbooks & site profiles (`playbook.ts`, helpers in `playbook/`: `format.ts`, `distill.ts`, `migrate.ts`, `batch.ts`), saved logins (`auth.ts`), site memory (`memory.ts`, sanitizers in `memory-shape.ts`), session state (`session.ts`, paths in `session-paths.ts`, type in `state.ts`)
 assets/              page scripts injected into Chrome (`snapshot/`, `extract.js`, `recorder.js`)
 examples/playbooks/  copy-and-adapt starter `draft` playbooks
