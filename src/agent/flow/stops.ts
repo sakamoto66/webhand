@@ -6,17 +6,30 @@ import { type AgentResult, GOAL_REPORTED, STUCK } from "../outcomes.ts";
 import { mismatch } from "../value-guard.ts";
 import { type Loop, throwIfAborted } from "./context.ts";
 
-/** E: judges the items written as predicates against the page. */
-export function evaluateItems({ run, checklist }: Loop): void {
-  checklist?.evaluate(run.page);
+/** What the attempt does before a step, as L, CS and S decide it. */
+export type BeforeStep =
+  | { next: "done" }
+  | { next: "stop_checklist"; reason: string }
+  | { next: "stop_attempt"; stop: [string, string] }
+  | { next: "step" };
+
+/** E, then L, CS and S: the first that applies ends the decision. Counts the iteration when CS does not stop. */
+export function decideBeforeStep({ run, checklist }: Loop, budget: Budget): BeforeStep {
+  if (checklist) {
+    checklist.evaluate(run.page); // E
+    const numberDiffers = Boolean(mismatch(run.page, run.plan.values ?? []));
+    if (checklist.allDone() && !numberDiffers) return { next: "done" }; // L
+    const reason = checklist.stop(); // CS
+    if (reason) return { next: "stop_checklist", reason };
+    checklist.noteIteration();
+  }
+  const stop = stopReason(run.history, run.page, run.number, budget, run.decisions); // S
+  return stop ? { next: "stop_attempt", stop } : { next: "step" };
 }
 
-/** L → RET: every item is done and no number differs from the plan's value. */
-export function returnIfDone({ run, checklist }: Loop): AgentResult | null {
-  if (!checklist) return null;
-  const expectsDoneCheck = Boolean(mismatch(run.page, run.plan.values ?? []));
-  if (!checklist.allDone() || expectsDoneCheck) return null;
-  return run.finish(GOAL_REPORTED, "every checklist item is done", { checklist: checklist.report() });
+/** RET: every item is done and no number differs from the plan's value. */
+function returnDone({ run, checklist }: Loop): AgentResult {
+  return run.finish(GOAL_REPORTED, "every checklist item is done", { checklist: checklist?.report() });
 }
 
 /** EX: exemption judgments are evidence for the host only; policy failures cannot alter the run's terminal decision. */
@@ -52,16 +65,6 @@ export async function stopWithExemptions(loop: Loop, reason: string): Promise<Ag
   return run.finish(STUCK, reason, { checklist: checklist.report(reason) });
 }
 
-/** CS: the checklist's own stop conditions. Counts the iteration when none applies. */
-export async function stopByChecklist(loop: Loop): Promise<AgentResult | null> {
-  const { checklist } = loop;
-  if (!checklist) return null;
-  const reason = checklist.stop();
-  if (reason) return stopWithExemptions(loop, reason);
-  checklist.noteIteration();
-  return null;
-}
-
 /** VR: a stop of the attempt, after Vision and a tactical recovery had their turn. "retry" goes back to E. */
 async function recoverFromStop(loop: Loop, stop: [string, string]): Promise<AgentResult | "retry"> {
   const { run, checklist, options } = loop;
@@ -86,9 +89,16 @@ async function recoverFromStop(loop: Loop, stop: [string, string]): Promise<Agen
   return stopped;
 }
 
-/** S: the stop conditions of every attempt (budget, no change, repeats). Null when none applies. */
-export async function stopByAttempt(loop: Loop, budget: Budget): Promise<AgentResult | "retry" | null> {
-  const { run } = loop;
-  const stop = stopReason(run.history, run.page, run.number, budget, run.decisions);
-  return stop ? recoverFromStop(loop, stop) : null;
+/** Does what the decision says. "retry" goes back to E; a result ends the attempt; null goes on to the step. */
+export async function followBeforeStep(loop: Loop, action: BeforeStep): Promise<AgentResult | "retry" | null> {
+  switch (action.next) {
+    case "done":
+      return returnDone(loop);
+    case "stop_checklist":
+      return stopWithExemptions(loop, action.reason);
+    case "stop_attempt":
+      return recoverFromStop(loop, action.stop);
+    case "step":
+      return null;
+  }
 }

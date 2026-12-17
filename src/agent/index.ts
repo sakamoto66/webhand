@@ -11,11 +11,10 @@ import { Checklist } from "./checklist.ts";
 import { DeadEnd } from "./dead-end.ts";
 import { Decline } from "./decline.ts";
 import { captureScreenshot, checkPage, execute, noteDropped, noteRefused } from "./execute.ts";
-import { askJev, handReadItem, runScan, scanFor } from "./flow/ask.ts";
 import { type Loop, type RunOptions, throwIfAborted } from "./flow/context.ts";
-import { followDecision } from "./flow/decide.ts";
-import { advanceChecklist } from "./flow/focus.ts";
-import { evaluateItems, returnIfDone, stopByAttempt, stopByChecklist } from "./flow/stops.ts";
+import { decideFocus, pickByJev } from "./flow/focus.ts";
+import { followFocus } from "./flow/follow.ts";
+import { decideBeforeStep, followBeforeStep } from "./flow/stops.ts";
 import { executed } from "./guards.ts";
 import {
   type Actor,
@@ -109,12 +108,9 @@ export async function runAgent(
 
   while (true) {
     throwIfAborted(options.signal);
-    evaluateItems(loop);
-    const ended = returnIfDone(loop) ?? (await stopByChecklist(loop));
+    const ended = await followBeforeStep(loop, decideBeforeStep(loop, budget));
+    if (ended === "retry") continue;
     if (ended) return ended;
-    const stopped = await stopByAttempt(loop, budget);
-    if (stopped === "retry") continue;
-    if (stopped) return stopped;
     run.decision = null;
     const executedBefore = history.length;
     try {
@@ -140,16 +136,10 @@ async function step(loop: Loop): Promise<AgentResult | null> {
   const { run, options } = loop;
   if (!(await run.browser.fresh(run.page))) run.page = await run.browser.observe();
   throwIfAborted(options.signal);
-  const advanced = await advanceChecklist(loop);
+  let action = decideFocus(loop);
+  if (action.next === "pick_item") action = decideFocus(loop, await pickByJev(loop));
   throwIfAborted(options.signal);
-  if (advanced.ended) return advanced.ended;
-  if (advanced.restart) return null;
-  const item = loop.checklist?.items.find((candidate) => candidate.id === advanced.focus);
-  const handed = handReadItem(loop, item);
-  if (handed) return handed;
-  const scan = scanFor(item, options);
-  if (scan) return runScan(loop, scan);
-  return followDecision(loop, await askJev(loop, advanced.focus));
+  return followFocus(loop, action);
 }
 
 /** The page changed under the step: observes it again and logs what was not done. */
