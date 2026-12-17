@@ -54,7 +54,7 @@ src/                 the CLI (shipped as dist/ after `npm run build`)
   output.ts          formatting for what the agent reads (pages, plans, actions)
   explore.ts         host allowlists (parseHostList/parseAllow/hostAllowed) and explore findings
   record.ts          recording a person's demonstration
-  agent/             Jev loop: observe, choose, execute, vision fallback (`vision-fallback.ts`); returns an outcome, never claims success
+  agent/             Jev loop: observe, choose, execute, vision fallback (`vision-fallback.ts`); one function per flow-chart box in `flow/`; returns an outcome, never claims success
   browser/           Playwright + CDP session: observation, actions, freshness, downloads, tabs (`tabs.ts`), telemetry (`telemetry.ts`), point inspection (`point.ts`), settle (`settle.ts`), launch/attach (`open.ts`), explore watcher
   check/             deterministic acceptance checks (`webhand verify`)
   commands/          one file per CLI command (`mcp`, `do`, `read`, `act`, `verify`, `inspect`, `playbook`, `session`, `doctor`), registered in `commands/index.ts`

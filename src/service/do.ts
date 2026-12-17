@@ -96,7 +96,38 @@ function readChecklistInput(input: DoInput, state: session.State | null) {
   return { effectiveInput, safeInput, invalidItems, emptiedByEdits };
 }
 
-/** Opens the session or updates its plan, and decides whether the call stops for the host to write a checklist. */
+/** W1: the first call of a session opens it on the start page, with the plan the input or the playbook gives. */
+async function openFirstCall(
+  sid: string,
+  input: DoInput,
+  safeInput: DoInput,
+  context: ReturnType<typeof resolvePlaybookContext>,
+  hooks: Hooks,
+  signal: AbortSignal,
+): Promise<session.State> {
+  const { matchedPb, matchedSite, domainFacts, allowedDomains, viewport } = context;
+  const state = await openNewSession(
+    sid,
+    safeInput,
+    hooks,
+    matchedPb,
+    matchedSite,
+    domainFacts,
+    allowedDomains,
+    viewport,
+    signal,
+  );
+  if (input.completed_items?.length || input.human_done) applyExternalChecklistCompletions(state, input);
+  return state;
+}
+
+/** A: a later call keeps the open page and updates the session's plan with what the host sent. */
+function updateFromHost(state: session.State, safeInput: DoInput): session.State {
+  applySessionUpdates(state, safeInput);
+  return state;
+}
+
+/** NP: opens the session or updates its plan, and decides whether the call stops for the host to write a checklist. */
 async function prepareSession(
   sid: string,
   input: DoInput,
@@ -107,26 +138,10 @@ async function prepareSession(
   const isNewSession = !loaded;
   if (loaded) migrateLegacyPlan(loaded);
   const { effectiveInput, safeInput, invalidItems, emptiedByEdits } = readChecklistInput(input, loaded);
-  const { matchedPb, matchedSite, domainFacts, allowedDomains, viewport } = resolvePlaybookContext(
-    effectiveInput,
-    Boolean(loaded),
-  );
-
-  let state = loaded;
-  if (!state) {
-    state = await openNewSession(
-      sid,
-      safeInput,
-      hooks,
-      matchedPb,
-      matchedSite,
-      domainFacts,
-      allowedDomains,
-      viewport,
-      signal,
-    );
-    if (input.completed_items?.length || input.human_done) applyExternalChecklistCompletions(state, input);
-  } else applySessionUpdates(state, safeInput);
+  const context = resolvePlaybookContext(effectiveInput, Boolean(loaded));
+  const state = loaded
+    ? updateFromHost(loaded, safeInput)
+    : await openFirstCall(sid, input, safeInput, context, hooks, signal);
   migrateLegacyPlan(state);
   // Exempting every item leaves an empty checklist, which pauses for a new plan below.
   if (emptiedByEdits) state.plan.items = [];
@@ -134,7 +149,7 @@ async function prepareSession(
   // (H1 goal/url -> open -> needs_plan -> host writes checklist -> evaluate), unless an
   // approved playbook already supplied the checklist. A checklist sent on that first call
   // is dropped; the host resends it on the next call after seeing the page evidence.
-  const forcedPlan = Boolean(input.via_mcp && isNewSession && !matchedPb);
+  const forcedPlan = Boolean(input.via_mcp && isNewSession && !context.matchedPb);
   if (forcedPlan) {
     state.plan.items = [];
     state.plan.checklist = { done: [] };
