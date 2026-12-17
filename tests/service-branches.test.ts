@@ -1179,6 +1179,19 @@ test("restricted research hooks refuse close(done) with open items; exempted clo
   expect(blocked.status).toBe("blocked");
 });
 
+test("compareCrossCheck tells the host that a compare item without more saw only the page in view", () => {
+  const rows = ["Pyrite €30", "Tuff €11"];
+  const without = compareCrossCheck("lowest monthly price", "Choose Pyrite", rows, "find-lowest");
+  expect(without.ok).toBe(false);
+  expect(without.detail).toContain('item "find-lowest" has no kind_args.more');
+  expect(without.detail).toContain("only the page in view");
+  expect(compareCrossCheck("lowest monthly price", "Choose Pyrite", rows).detail).not.toContain("kind_args.more");
+  expect(compareCrossCheck("lowest monthly price", "Choose Tuff", rows, "find-lowest")).toEqual({
+    checked: true,
+    ok: true,
+  });
+});
+
 test("compareCrossCheck rejects a best entry whose price is not the collected extremum", () => {
   const rows = ["Pyrite 200 GB €22", "Garnet 20 GB €21", "Tuff 200 GB €11", "Basalt 50 GB €27"];
   expect(compareCrossCheck("lowest monthly price", "Choose Pyrite", rows).ok).toBe(false);
