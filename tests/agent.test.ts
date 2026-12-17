@@ -373,6 +373,20 @@ test("the log counts what was offered in view and beyond it when a target was no
   expect(readEvents(path)[0].offered).toMatchObject({ in_view: 2, offscreen: 1, omitted_beyond: 4 });
 });
 
+test("a missing target's history entry names the scrollable regions offered, and only when there are some", async () => {
+  const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
+  const region = { id: "scroll_area_2_down", kind: "scroll_element", label: "Scroll area 2 down", node: 9 };
+  const history: HistoryEntry[] = [];
+  const decision = new Decision("NOT_VISIBLE", null, { wanted: "CLICK" });
+  await noteNotVisible(new FakeBrowser(), recorder, history, { ...page(), actions: [CLICK, region] }, decision, 1);
+  await noteNotVisible(new FakeBrowser(), recorder, history, { ...page(), actions: [CLICK] }, decision, 1);
+  recorder.close();
+  expect(history[0].action).toBe(
+    "Wanted to CLICK, but the needed element was not listed. Nothing ran. Scrollable regions offered: SCROLL_AREA_2_DOWN",
+  );
+  expect(history[1].action).toBe("Wanted to CLICK, but the needed element was not listed. Nothing ran");
+});
+
 test("three targets Jev cannot see are stuck", async () => {
   const missing = new Decision("NOT_VISIBLE", null, { wanted: "CLICK" });
   const result = await run(new FakeBrowser(), [missing, missing, missing]);
