@@ -145,7 +145,8 @@ test("collect_pages: Next page is looked for where the cards end, above a long s
   recorder.close();
   // Forty cards and the six link-list items under them, which are the same on every page.
   expect(collected).toMatchObject({ matched: 4, seen: 46, pages: 3, stopped: "bottom" });
-  expect(page.url).toMatch(/\?page=4$/);
+  // The scan went through four pages and came back to the one it started on.
+  expect(page.url).toMatch(/collect_pages\.html$/);
   expect(page.scroll.y).toBe(0);
 });
 
