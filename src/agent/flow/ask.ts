@@ -15,21 +15,9 @@ export function handReadItem({ run, checklist }: Loop, item: Item | undefined): 
   });
 }
 
-/** SC: the scan to run for the focused item, or null when the step asks Jev for an operation. */
-export function scanFor(
-  item: Item | undefined,
-  options: RunOptions,
-): { item: Item; scan: NonNullable<RunOptions["runChecklistAction"]> } | null {
-  if (!item || (item.kind !== "compare" && item.kind !== "collect") || !options.runChecklistAction) return null;
-  return { item, scan: options.runChecklistAction };
-}
-
 /** SCAN: the item is done only when the scan reached the end of the list. */
-export async function runScan(
-  { run, checklist, options }: Loop,
-  { item, scan }: NonNullable<ReturnType<typeof scanFor>>,
-): Promise<AgentResult | null> {
-  const scanned = await scan(item, run.page);
+export async function runScan({ run, checklist, options }: Loop, item: Item): Promise<AgentResult | null> {
+  const scanned = await (options.runChecklistAction as NonNullable<RunOptions["runChecklistAction"]>)(item, run.page);
   run.page = scanned.page;
   throwIfAborted(options.signal);
   run.onChange(run.page);

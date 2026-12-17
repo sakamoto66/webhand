@@ -1,20 +1,32 @@
-/** D: what follows Jev's choice — VZ Vision, V verify DONE, DE dead end, DC decline, or the guarded action. */
+/** D: Jev's choice as events — VZ Vision, V verify DONE, DE dead end, DC decline, or the guarded action. */
 
 import type { Decision } from "../../core/types.ts";
 import { noteDropped, noteNotVisible } from "../execute.ts";
 import { type AgentResult, BLOCKED, ESCALATE, GOAL_REPORTED, NEEDS_HUMAN } from "../outcomes.ts";
 import { type Loop, throwIfAborted } from "./context.ts";
-import { applyItemVerdicts, perform } from "./perform.ts";
+import { applyItemVerdicts } from "./perform.ts";
 import { stopWithExemptions } from "./stops.ts";
 
-const TERMINAL_OUTCOMES: Record<string, string> = {
-  DONE: GOAL_REPORTED,
-  NEEDS_HUMAN,
-  ESCALATE,
-};
+/** What Jev's choice leads to. `chose_no_action` is the step every choice without an action takes first. */
+export type ChoiceEvent =
+  | { next: "chose_not_visible"; decision: Decision }
+  | { next: "chose_operate"; decision: Decision }
+  | { next: "chose_no_action"; decision: Decision }
+  | { next: "chose_done"; decision: Decision }
+  | { next: "chose_blocked"; decision: Decision }
+  | { next: "chose_escalate"; decision: Decision }
+  | { next: "chose_needs_human"; decision: Decision }
+  | { next: "chose_nothing"; decision: Decision };
+
+/** D: the choice an element is missing for, an operation to guard and run, or one that ends in a conclusion. */
+export function decideChoice(decision: Decision): ChoiceEvent {
+  if (decision.operation === "NOT_VISIBLE") return { next: "chose_not_visible", decision };
+  if (decision.action === null) return { next: "chose_no_action", decision };
+  return { next: "chose_operate", decision };
+}
 
 /** VZ: the element was not listed. Vision looks for it; failing that, the miss is noted and the page observed again. */
-async function locateByVision(loop: Loop, decision: Decision): Promise<AgentResult | null> {
+export async function locateByVision(loop: Loop, decision: Decision): Promise<AgentResult | null> {
   const { run, options } = loop;
   const { browser, recorder, history, number: attempt } = run;
   if (loop.vision.canTry(run)) {
@@ -71,28 +83,50 @@ async function findDecline(loop: Loop): Promise<Decision | null> {
   return declined;
 }
 
-/** A choice without an action: DONE, a request to Claude, or nothing to do. */
-async function conclude(loop: Loop, decision: Decision): Promise<AgentResult | null> {
-  const { run, options } = loop;
+/** A choice without an action on a page that changed is dropped; otherwise its item verdicts count, then it is sorted by what Jev chose. */
+export async function settleNoAction(loop: Loop, decision: Decision): Promise<ChoiceEvent | null> {
   if (await dropIfStale(loop, decision)) return null;
-  throwIfAborted(options.signal);
+  throwIfAborted(loop.options.signal);
   applyItemVerdicts(loop, decision.itemVerdicts);
-  if (decision.operation === "DONE") {
-    const verified = await verifyDone(loop);
-    if (verified) return verified === "retry" ? null : verified;
+  switch (decision.operation) {
+    case "DONE":
+      return { next: "chose_done", decision };
+    case "BLOCKED":
+      return { next: "chose_blocked", decision };
+    case ESCALATE:
+      return { next: "chose_escalate", decision };
+    case NEEDS_HUMAN:
+      return { next: "chose_needs_human", decision };
+    default:
+      return { next: "chose_nothing", decision };
   }
-  if (decision.operation === "BLOCKED" && (await leaveDeadEnd(loop))) return null;
-  if (decision.operation === ESCALATE) {
-    const declined = await findDecline(loop);
-    if (declined) return perform(loop, declined);
-  }
-  throwIfAborted(options.signal);
-  return run.finish(TERMINAL_OUTCOMES[decision.operation] ?? BLOCKED, `Jev chose ${decision.operation}`);
 }
 
-/** D. */
-export async function followDecision(loop: Loop, decision: Decision): Promise<AgentResult | null> {
-  if (decision.operation === "NOT_VISIBLE") return locateByVision(loop, decision);
-  if (decision.action === null) return conclude(loop, decision);
-  return perform(loop, decision);
+function finish({ run, options }: Loop, decision: Decision, outcome: string): AgentResult {
+  throwIfAborted(options.signal);
+  return run.finish(outcome, `Jev chose ${decision.operation}`);
 }
+
+/** V: DONE stands, unless items or numbers are unmet. */
+export async function concludeDone(loop: Loop, decision: Decision): Promise<AgentResult | null> {
+  const verified = await verifyDone(loop);
+  if (verified) return verified === "retry" ? null : verified;
+  return finish(loop, decision, GOAL_REPORTED);
+}
+
+/** DE: another way into the page, or the attempt is blocked. */
+export async function concludeBlocked(loop: Loop, decision: Decision): Promise<AgentResult | null> {
+  if (await leaveDeadEnd(loop)) return null;
+  return finish(loop, decision, BLOCKED);
+}
+
+/** DC: the click that declines the step is an operation to guard; with none, the request goes to the host agent. */
+export async function concludeEscalate(loop: Loop, decision: Decision): Promise<AgentResult | ChoiceEvent> {
+  const declined = await findDecline(loop);
+  if (declined) return { next: "chose_operate", decision: declined };
+  return finish(loop, decision, ESCALATE);
+}
+
+export const concludeNeedsHuman = (loop: Loop, decision: Decision): AgentResult => finish(loop, decision, NEEDS_HUMAN);
+
+export const concludeNothing = (loop: Loop, decision: Decision): AgentResult => finish(loop, decision, BLOCKED);
