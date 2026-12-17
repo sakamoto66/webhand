@@ -40,6 +40,8 @@ export function compareCrossCheck(
   criterion: string,
   best: string | null,
   rows: string[] | undefined,
+  /** The id of a compare item that names no control for more: it saw only the page in view. */
+  withoutMore?: string,
 ): { checked: boolean; ok: boolean; detail?: string } {
   const unchecked = { checked: false, ok: true };
   if (!best || !rows?.length) return unchecked;
@@ -66,7 +68,10 @@ export function compareCrossCheck(
     ok: false,
     detail:
       `compare best "${name}" (${bestRow.value}) is not the ${direction} collected price (${extremum}) ` +
-      `across ${rows.length} collected rows; replan the comparison or choose from the collected rows`,
+      `across ${rows.length} collected rows; replan the comparison or choose from the collected rows` +
+      (withoutMore
+        ? `; item "${withoutMore}" has no kind_args.more, so it compared only the page in view: name the control that shows the other pages`
+        : ""),
   };
 }
 
@@ -129,7 +134,7 @@ export async function runChecklistScan(
       plan.scan_resume = { ...(plan.scan_resume ?? {}), [item.id]: compared.resume ?? null };
     }
     state.page = page;
-    const cross = compareCrossCheck(criterion, compared.best, plan.collected_rows);
+    const cross = compareCrossCheck(criterion, compared.best, plan.collected_rows, more ? undefined : item.id);
     return {
       page,
       completed: compared.stopped === "bottom" && cross.ok,
