@@ -19,7 +19,10 @@ export interface PlanDecision {
 
 /** The names of the first three are the statuses the host agent sees. `plan_exec` runs the loop. */
 export type NextAction =
-  { next: "plan_invalid" | "needs_plan" | "needs_value"; result: agent.AgentResult } | { next: "plan_exec" };
+  | { next: "plan_invalid"; result: agent.AgentResult }
+  | { next: "needs_plan"; result: agent.AgentResult }
+  | { next: "needs_value"; result: agent.AgentResult }
+  | { next: "plan_exec" };
 
 /**
  * A stepper reaches its number by clicks alone, so no fill ever asks for a value mid-loop and ValueGuard would stay
@@ -47,7 +50,7 @@ function needsValue(recorder: Recorder, state: session.State): agent.AgentResult
 export function decideNextAction(recorder: Recorder, decision: PlanDecision): NextAction {
   if (decision.needsPlan) {
     const result = pauseForPlan(recorder, decision);
-    return { next: result.outcome === agent.PLAN_INVALID ? "plan_invalid" : "needs_plan", result };
+    return result.outcome === agent.PLAN_INVALID ? { next: "plan_invalid", result } : { next: "needs_plan", result };
   }
   const result = needsValue(recorder, decision.state);
   return result ? { next: "needs_value", result } : { next: "plan_exec" };
