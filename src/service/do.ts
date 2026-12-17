@@ -10,7 +10,6 @@
 import { validateItems } from "../agent/checklist.ts";
 import * as agent from "../agent/index.ts";
 import * as readonly from "../agent/readonly.ts";
-import { missingNumericValue } from "../agent/value-guard.ts";
 import type { Hooks } from "../commands/context.ts";
 import type { Recorder } from "../core/metrics.ts";
 import type { Page, Policy } from "../core/types.ts";
@@ -24,7 +23,8 @@ import {
   siteForPlaybook,
 } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
-import { pauseForPlan, planRequest } from "./do-plan-request.ts";
+import { decideNextAction, type PlanDecision } from "./do-next-action.ts";
+import { planRequest } from "./do-plan-request.ts";
 import { addDelta, buildDoResult, snapshotSession } from "./do-result.ts";
 import { runChecklistScan } from "./do-scan.ts";
 import {
@@ -135,8 +135,11 @@ function readRequest(input: DoInput, loaded: session.State | null) {
 
 type Request = ReturnType<typeof readRequest>;
 
-/** NP: whether the call stops for the host agent to write a checklist. */
-function decidePlan(state: session.State, { input, isNewSession, context, invalidItems, emptiedByEdits }: Request) {
+/** NP, the first half: what the checklist of this call is, and whether it needs the host agent to write one. */
+function decidePlan(
+  state: session.State,
+  { input, isNewSession, context, invalidItems, emptiedByEdits }: Request,
+): PlanDecision {
   migrateLegacyPlan(state);
   // Exempting every item leaves an empty checklist, which pauses for a new plan below.
   if (emptiedByEdits) state.plan.items = [];
@@ -154,7 +157,7 @@ function decidePlan(state: session.State, { input, isNewSession, context, invali
   return { state, needsPlan, forcedPlan, invalidItems };
 }
 
-type Prepared = ReturnType<typeof decidePlan>;
+type Prepared = PlanDecision;
 
 /** The page this call opens before the loop: the start page on a restart, or a new `url`. */
 function targetUrlFor(input: DoInput, state: session.State): string | null {
@@ -174,28 +177,9 @@ interface AttemptDeps {
   captureShots: boolean;
 }
 
-/** Runs Jev's loop, unless a number the goal needs has no value yet. */
+/** Runs Jev's loop on the plan. */
 async function runJevLoop(state: session.State, deps: AttemptDeps): Promise<agent.AgentResult> {
   const { driver, policy, recorder, signal, memory, captureShots } = deps;
-  // A stepper reaches its number by clicks alone, so no fill ever asks for a value mid-loop and
-  // ValueGuard would stay blind. Ask up front instead: the host re-calls with values, or accepts
-  // the shown number by supplying it.
-  const numericMissing = missingNumericValue(state.page, state.plan);
-  if (numericMissing) {
-    recorder.event("needs_value", {
-      attempt: state.plan.attempt ?? 1,
-      label: numericMissing.field.label,
-    });
-    return {
-      outcome: agent.NEEDS_VALUE,
-      detail: numericMissing.detail,
-      field: numericMissing.field,
-      page: state.page,
-      actions: 0,
-      decisions: 0,
-      elapsed_ms: 0,
-    };
-  }
   const exploreLeft = exploreActionsLeft(state);
   return await agent.runAgent(
     driver,
@@ -248,7 +232,7 @@ async function runAttempt(
   targetUrl: string | null,
   deps: AttemptDeps,
 ): Promise<agent.AgentResult> {
-  const { state, needsPlan } = prepared;
+  const { state } = prepared;
   const { driver, recorder, signal, captureShots } = deps;
   try {
     if (targetUrl) {
@@ -268,8 +252,10 @@ async function runAttempt(
       );
       throwIfOpAborted(signal);
     }
-    if (needsPlan) return pauseForPlan(recorder, prepared);
-    const res = await runJevLoop(state, deps);
+    const action = decideNextAction(recorder, prepared); // NA
+    if (action.next === "plan_invalid" || action.next === "needs_plan") return action.result;
+    // A needs_value reply is recorded like a loop result; a needs_plan reply is not.
+    const res = action.next === "needs_value" ? action.result : await runJevLoop(state, deps);
     await noteLoopResult(state, res, deps);
     return res;
   } catch (error) {
