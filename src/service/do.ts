@@ -338,6 +338,20 @@ function replyFor(
   return result;
 }
 
+/** H1: the first call of a session opens the page, then decides whether the host agent writes the checklist. */
+async function firstCall(sid: string, input: DoInput, hooks: Hooks, signal: AbortSignal): Promise<Prepared> {
+  const request = readRequest(input, null);
+  const state = await openFirstCall(sid, request, hooks, signal); // W1
+  return decidePlan(state, request); // NP
+}
+
+/** H2: a later call, whether it writes the checklist after `needs_plan` or edits it after a stop, updates the open session. */
+function laterCall(loaded: session.State, input: DoInput): Prepared {
+  const request = readRequest(input, loaded);
+  const state = updateFromHost(loaded, request.safeInput); // A
+  return decidePlan(state, request); // NP
+}
+
 export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSignal?: AbortSignal): Promise<DoResult> {
   const sid = useSession(input.session);
   const hooks = getHooks(hooksOverride);
@@ -345,11 +359,10 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
     sid,
     async ({ signal, markClosing }) => {
       const loaded = session.load(sid);
-      const request = readRequest(input, loaded);
-      const state = loaded
-        ? updateFromHost(loaded, request.safeInput) // H2 / H3 -> A
-        : await openFirstCall(sid, request, hooks, signal); // H1 -> W1
-      const prepared = decidePlan(state, request); // NP
+      const prepared = loaded
+        ? laterCall(loaded, input) // H2
+        : await firstCall(sid, input, hooks, signal); // H1
+      const { state } = prepared;
       const before = snapshotSession(state);
       const agentResult = await driveSession(sid, input, prepared, signal); // R1, or the loop from NV
       const result = replyFor(sid, state, before, agentResult); // RET / RH2
