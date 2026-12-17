@@ -177,6 +177,14 @@ export async function intoView(
   return { page: next, decision: chosen };
 }
 
+/** Names the scrollable regions offered on the page, as a hint that the missing element may be inside one. */
+function regionHint(page: Page): string {
+  const ids = (page.actions ?? [])
+    .filter((a: Action) => a.kind === "scroll_element")
+    .map((a: Action) => String(a.id).toUpperCase());
+  return ids.length ? `. Scrollable regions offered: ${ids.join(", ")}` : "";
+}
+
 /** Jev said the element it needs was not listed: noted in the history and the log. Nothing ran. */
 export async function noteNotVisible(
   browser: Actor,
@@ -191,7 +199,7 @@ export async function noteNotVisible(
     attempt,
     operation: "NOT_VISIBLE",
     kind: MISSING,
-    action: `Wanted to ${decision.wanted}, but the needed element was not listed. Nothing ran`,
+    action: `Wanted to ${decision.wanted}, but the needed element was not listed. Nothing ran${regionHint(page)}`,
     text: null,
     url: page.url,
     page_changed: false,
