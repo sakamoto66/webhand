@@ -141,7 +141,7 @@ export function totalUsage(rows: Json[]): UsageCounts {
 const isEnvFile = (name: string) => name === ".env" || name.startsWith(".env.");
 
 /** What a run's working directory does not carry: git, instruction files, runtime output, and folders it never reads. */
-const NOT_COPIED = new Set([
+export const NOT_COPIED = new Set([
   ".git",
   ".github",
   ".husky",

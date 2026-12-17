@@ -1217,6 +1217,28 @@ describe("research/batch.ts", () => {
   });
 
   it.each([
+    ["?? docs/notes.md"],
+    ['?? "docs/\\345\\255\\246.md"'],
+    [" M AGENTS.md\n?? tests/new.test.ts"],
+    ["R  docs/old.md -> docs/new.md"],
+  ])("does not stop for changes a run's directory does not carry: %s", async (status) => {
+    const host = fake({ hotel_filter: true });
+    const deps = withGit(host.deps, "status", () => status);
+    await batch(args(tmpPath()), deps);
+    expect(host.commands()).toHaveLength(1);
+  });
+
+  it.each([["?? README.md"], ["R  docs/old.md -> src/new.ts"], ["?? docs/a.md\n M research/batch.ts"]])(
+    "still stops for a change a run's directory carries: %s",
+    async (status) => {
+      const host = fake({ hotel_filter: true });
+      const deps = withGit(host.deps, "status", () => status);
+      await expect(batch(args(tmpPath()), deps)).rejects.toThrow("Commit, stash or ignore");
+      expect(host.calls).toEqual([]);
+    },
+  );
+
+  it.each([
     ["rev-parse", "b".repeat(40), "HEAD moved"],
     ["status", " M research/batch.ts", "research/batch.ts"],
   ])("stops before the next run when git %s changes during the batch", async (command, changed, message) => {
