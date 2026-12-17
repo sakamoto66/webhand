@@ -10,12 +10,23 @@ import { noteDropped, noteRefused } from "../execute.ts";
 import type { AgentResult, Budget } from "../outcomes.ts";
 import { askJev, handReadItem, runScan } from "./ask.ts";
 import { type Loop, throwIfAborted } from "./context.ts";
-import { followDecision } from "./decide.ts";
+import {
+  type ChoiceEvent,
+  concludeBlocked,
+  concludeDone,
+  concludeEscalate,
+  concludeNeedsHuman,
+  concludeNothing,
+  decideChoice,
+  locateByVision,
+  settleNoAction,
+} from "./decide.ts";
 import { decideFocus, type FocusAction, handOver, pickByJev } from "./focus.ts";
+import { perform } from "./perform.ts";
 import { type BeforeStep, decideBeforeStep, recoverFromStop, returnDone, stopWithExemptions } from "./stops.ts";
 
 /** What happens next: the head of the loop (B), a decision before the step, or one the step's item decided. */
-type LoopEvent = { next: "before_step" } | BeforeStep | FocusAction;
+type LoopEvent = { next: "before_step" } | BeforeStep | FocusAction | ChoiceEvent;
 
 /** An event to go on with, or the result that ends the attempt. */
 type Handled = LoopEvent | AgentResult;
@@ -31,7 +42,7 @@ type Handlers = {
 const BEFORE_STEP: LoopEvent = { next: "before_step" };
 
 /** A step that ended without a result goes back to the head of the loop. */
-const orBeforeStep = (result: AgentResult | null): Handled => result ?? BEFORE_STEP;
+const orBeforeStep = (result: AgentResult | LoopEvent | null): Handled => result ?? BEFORE_STEP;
 
 const handlers: Handlers = {
   // B: E, L, CS and S decide.
@@ -59,7 +70,16 @@ const handlers: Handlers = {
   read_focus: async (loop, event) => orBeforeStep(await handReadItem(loop, event.item)),
   stop: (loop, event) => stopWithExemptions(loop, event.reason),
   scan: async (loop, event) => orBeforeStep(await runScan(loop, event.item)),
-  ask_jev: async (loop, event) => orBeforeStep(await followDecision(loop, await askJev(loop, event.focus))),
+  ask_jev: async (loop, event) => decideChoice(await askJev(loop, event.focus)),
+  // D: Jev's choice.
+  chose_not_visible: async (loop, event) => orBeforeStep(await locateByVision(loop, event.decision)),
+  chose_operate: async (loop, event) => orBeforeStep(await perform(loop, event.decision)),
+  chose_no_action: async (loop, event) => orBeforeStep(await settleNoAction(loop, event.decision)),
+  chose_done: async (loop, event) => orBeforeStep(await concludeDone(loop, event.decision)),
+  chose_blocked: async (loop, event) => orBeforeStep(await concludeBlocked(loop, event.decision)),
+  chose_escalate: (loop, event) => concludeEscalate(loop, event.decision),
+  chose_needs_human: (loop, event) => concludeNeedsHuman(loop, event.decision),
+  chose_nothing: (loop, event) => concludeNothing(loop, event.decision),
   restart: () => BEFORE_STEP,
 };
 
