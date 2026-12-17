@@ -11,6 +11,7 @@ import {
   endsWithQuestion,
   KILL_GRACE_MS,
   LIMIT_S,
+  NOT_COPIED,
   readAcpxLog,
   runEnv,
   workspaceEnv,
@@ -245,9 +246,22 @@ export async function runTask(
   };
 }
 
-/** HEAD, refused with uncommitted or untracked files: they change the conditions and the commit does not show them. */
+/** True when a `git status --porcelain` line names a file a run's working directory carries (see NOT_COPIED). */
+function reachesRun(line: string): boolean {
+  const paths = line.slice(3).split(" -> ");
+  return paths.some((path) => !NOT_COPIED.has(path.replace(/^"/, "").split("/")[0] ?? ""));
+}
+
+/**
+ * HEAD, refused with uncommitted or untracked files: they change the conditions and the commit does not show them.
+ * A change to what a run's working directory does not carry (docs, tests, instruction files) cannot change them.
+ */
 export function cleanCommit(deps: Deps): string {
-  const changed = deps.git("status", "--porcelain", "--untracked-files=normal");
+  const changed = deps
+    .git("status", "--porcelain", "--untracked-files=normal")
+    .split("\n")
+    .filter((line) => line && reachesRun(line))
+    .join("\n");
   if (changed) throw new Error(`Commit, stash or ignore these files first:\n${changed}`);
   return deps.git("rev-parse", "HEAD");
 }
