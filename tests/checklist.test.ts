@@ -440,6 +440,65 @@ test("a commit click is refused while an enumeration scan item is still open", a
   expect(guards.length).toBeGreaterThan(0);
 });
 
+/** A list of three pages whose own control moves to the next one; every page fits in one screen. */
+function pagedList() {
+  let current = 1;
+  const gone: string[] = [];
+  const pageNow = () =>
+    ({
+      url: `p${current}`,
+      title: "t",
+      text: "",
+      w: 1280,
+      h: 100,
+      scroll: { y: 0, h: 100, height: 100 },
+      actions: [],
+    }) as Page;
+  const browser = {
+    observe: async () => pageNow(),
+    fresh: async () => true,
+    act: async () => pageNow(),
+    goto: async (url: string) => {
+      gone.push(url);
+      current = Number(url.slice(1));
+    },
+    rows: async () => [`Row ${current}`],
+  } as never;
+  const more = async () => {
+    if (current === 3) return null;
+    current += 1;
+    return pageNow();
+  };
+  const collector = {
+    calls: [],
+    collect: async (_page: Page, _plan: Plan, _criterion: string, rows: Array<{ key: string; text: string }>) =>
+      new Set(rows.map((row) => row.key)),
+  };
+  return { browser, more, collector, gone };
+}
+
+test("a collect scan that went through the pages comes back to the page it started on", async () => {
+  const { browser, more, collector, gone } = pagedList();
+  const plan = { goal: "collect rows", values: [], attempt: 1 } as Plan;
+  const { collected, page } = await collectScan(browser, collector, plan, "every row", recorder(), { loadMore: more });
+  expect(collected.stopped).toBe("bottom");
+  expect(collected.items).toEqual(["Row 1", "Row 2", "Row 3"]);
+  expect(gone).toEqual(["p1"]);
+  expect(page.url).toBe("p1");
+});
+
+test("a collect scan stopped short of the last page stays where it stopped, to resume from there", async () => {
+  const { browser, more, collector, gone } = pagedList();
+  const plan = { goal: "collect rows", values: [], attempt: 1 } as Plan;
+  const { collected, page } = await collectScan(browser, collector, plan, "every row", recorder(), {
+    loadMore: more,
+    maxPages: 1,
+  });
+  expect(collected.stopped).toBe("pages");
+  expect(gone).toEqual([]);
+  expect(page.url).toBe("p2");
+});
+
 test("a collect scan stopped short resumes from its cursor without re-asking seen rows", async () => {
   const H = 100;
   const HEIGHT = 1000;

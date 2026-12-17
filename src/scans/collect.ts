@@ -106,6 +106,12 @@ export async function collectScan(
     options.resume ? { url: options.resume.url, y: options.resume.y } : null,
   );
   let page = scan.page;
+  // A finished scan that pressed the control for more items ends on a later page; the next scan starts where this one did.
+  // An unfinished one stays: it resumes from where it stopped.
+  if (scan.stopped === "bottom" && page.url !== scan.startUrl && browser.goto) {
+    await browser.goto(scan.startUrl);
+    page = await browser.observe();
+  }
   // Back to where the page was; on a later page, to its top, where a page's own form usually is.
   const y = page.url === scan.startUrl ? scan.startY : 0;
   if (page.scroll.y !== y) {
