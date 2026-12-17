@@ -96,37 +96,47 @@ function readChecklistInput(input: DoInput, state: session.State | null) {
   return { effectiveInput, safeInput, invalidItems, emptiedByEdits };
 }
 
-/** Opens the session or updates its plan, and decides whether the call stops for the host to write a checklist. */
-async function prepareSession(
+/** W1: the first call of a session opens it on the start page, with the plan the input or the playbook gives. */
+async function openFirstCall(
   sid: string,
-  input: DoInput,
-  loaded: session.State | null,
+  { input, safeInput, context }: Request,
   hooks: Hooks,
   signal: AbortSignal,
-) {
-  const isNewSession = !loaded;
-  if (loaded) migrateLegacyPlan(loaded);
-  const { effectiveInput, safeInput, invalidItems, emptiedByEdits } = readChecklistInput(input, loaded);
-  const { matchedPb, matchedSite, domainFacts, allowedDomains, viewport } = resolvePlaybookContext(
-    effectiveInput,
-    Boolean(loaded),
+): Promise<session.State> {
+  const { matchedPb, matchedSite, domainFacts, allowedDomains, viewport } = context;
+  const state = await openNewSession(
+    sid,
+    safeInput,
+    hooks,
+    matchedPb,
+    matchedSite,
+    domainFacts,
+    allowedDomains,
+    viewport,
+    signal,
   );
+  if (input.completed_items?.length || input.human_done) applyExternalChecklistCompletions(state, input);
+  return state;
+}
 
-  let state = loaded;
-  if (!state) {
-    state = await openNewSession(
-      sid,
-      safeInput,
-      hooks,
-      matchedPb,
-      matchedSite,
-      domainFacts,
-      allowedDomains,
-      viewport,
-      signal,
-    );
-    if (input.completed_items?.length || input.human_done) applyExternalChecklistCompletions(state, input);
-  } else applySessionUpdates(state, safeInput);
+/** A: a later call keeps the open page and updates the session's plan with what the host sent. */
+function updateFromHost(state: session.State, safeInput: DoInput): session.State {
+  applySessionUpdates(state, safeInput);
+  return state;
+}
+
+/** What this call asks for: the checklist with its edits applied, and the playbook it runs under. */
+function readRequest(input: DoInput, loaded: session.State | null) {
+  if (loaded) migrateLegacyPlan(loaded);
+  const checklist = readChecklistInput(input, loaded);
+  const context = resolvePlaybookContext(checklist.effectiveInput, Boolean(loaded));
+  return { ...checklist, input, isNewSession: !loaded, context };
+}
+
+type Request = ReturnType<typeof readRequest>;
+
+/** NP: whether the call stops for the host agent to write a checklist. */
+function decidePlan(state: session.State, { input, isNewSession, context, invalidItems, emptiedByEdits }: Request) {
   migrateLegacyPlan(state);
   // Exempting every item leaves an empty checklist, which pauses for a new plan below.
   if (emptiedByEdits) state.plan.items = [];
@@ -134,7 +144,7 @@ async function prepareSession(
   // (H1 goal/url -> open -> needs_plan -> host writes checklist -> evaluate), unless an
   // approved playbook already supplied the checklist. A checklist sent on that first call
   // is dropped; the host resends it on the next call after seeing the page evidence.
-  const forcedPlan = Boolean(input.via_mcp && isNewSession && !matchedPb);
+  const forcedPlan = Boolean(input.via_mcp && isNewSession && !context.matchedPb);
   if (forcedPlan) {
     state.plan.items = [];
     state.plan.checklist = { done: [] };
@@ -144,7 +154,7 @@ async function prepareSession(
   return { state, needsPlan, forcedPlan, invalidItems };
 }
 
-type Prepared = Awaited<ReturnType<typeof prepareSession>>;
+type Prepared = ReturnType<typeof decidePlan>;
 
 /** The page this call opens before the loop: the start page on a restart, or a new `url`. */
 function targetUrlFor(input: DoInput, state: session.State): string | null {
@@ -311,23 +321,38 @@ async function closeSession(result: DoResult, sid: string, reason: string, hooks
   if (closed.screenshots) result.screenshots = closed.screenshots;
 }
 
+/** RET / RH2: saves what the call left on the session and builds the reply. */
+function replyFor(
+  sid: string,
+  state: session.State,
+  before: ReturnType<typeof snapshotSession>,
+  agentResult: agent.AgentResult,
+): DoResult {
+  // Persist the loop's final done set (state items judged by Jev are not rebuilt from the plan
+  // alone), so a later done-close can tell judged-done items from never-completed ones.
+  if (agentResult.checklist) state.plan.checklist = { done: [...agentResult.checklist.done] };
+  saveActiveSession(sid, state);
+  const result = buildDoResult(state, sid, before.actions, agentResult);
+  addDelta(result, before, state, agentResult);
+  if (agentResult.outcome === agent.NEEDS_PLAN) result.plan_request = planRequest(state);
+  return result;
+}
+
 export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSignal?: AbortSignal): Promise<DoResult> {
   const sid = useSession(input.session);
   const hooks = getHooks(hooksOverride);
   return await runSessionOp(
     sid,
     async ({ signal, markClosing }) => {
-      const prepared = await prepareSession(sid, input, session.load(sid), hooks, signal);
-      const { state } = prepared;
+      const loaded = session.load(sid);
+      const request = readRequest(input, loaded);
+      const state = loaded
+        ? updateFromHost(loaded, request.safeInput) // H2 / H3 -> A
+        : await openFirstCall(sid, request, hooks, signal); // H1 -> W1
+      const prepared = decidePlan(state, request); // NP
       const before = snapshotSession(state);
-      const agentResult = await driveSession(sid, input, prepared, signal);
-      // Persist the loop's final done set (state items judged by Jev are not rebuilt from the plan
-      // alone), so a later done-close can tell judged-done items from never-completed ones.
-      if (agentResult.checklist) state.plan.checklist = { done: [...agentResult.checklist.done] };
-      saveActiveSession(sid, state);
-      const result = buildDoResult(state, sid, before.actions, agentResult);
-      addDelta(result, before, state, agentResult);
-      if (agentResult.outcome === agent.NEEDS_PLAN) result.plan_request = planRequest(state);
+      const agentResult = await driveSession(sid, input, prepared, signal); // R1, or the loop from NV
+      const result = replyFor(sid, state, before, agentResult); // RET / RH2
       if (input.close && result.status === "done" && !signal.aborted && !isSessionClosing(sid)) {
         markClosing();
         await closeSession(result, sid, agentResult.detail ?? "Goal completed", hooks);

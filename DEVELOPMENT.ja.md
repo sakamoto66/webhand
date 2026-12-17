@@ -54,7 +54,7 @@ src/                 CLI 本体（`npm run build` で dist/ として配布）
   output.ts          エージェント向けの画面・計画・操作履歴の整形
   explore.ts         ホスト許可リスト（parseHostList/parseAllow/hostAllowed）と探索 findings
   record.ts          人の実演操作の録画
-  agent/             Jev ループ（観測→選択→実行、Vision フォールバック `vision-fallback.ts`）。結果コードのみ返し、成功を主張しない
+  agent/             Jev ループ（観測→選択→実行、Vision フォールバック `vision-fallback.ts`。フロー図の枠は `flow/`）。結果コードのみ返し、成功を主張しない
   browser/           Playwright + CDP セッション（観測、操作、鮮度確認、DL、タブ `tabs.ts`、テレメトリ `telemetry.ts`、座標検査 `point.ts`、待機 `settle.ts`、起動接続 `open.ts`、探索監視）
   check/             決定的な受け入れ照合（`webhand verify`）
   commands/          各 CLI コマンド定義（`mcp`, `do`, `read`, `act`, `verify`, `inspect`, `playbook`, `session`, `doctor`）。`commands/index.ts` に登録
