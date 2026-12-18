@@ -208,7 +208,7 @@ webhand exposes **7 MCP tools** (`webhand mcp`) and a 1-to-1 **9-command CLI**. 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `TYPESAFE_API_KEY` | *(required for `do` / `read visual` / `act --visual` / `verify visual:` / `doctor --vision`)* | Jev (TypeSafe API) key. Read only from the environment, never from `.env` |
-| `TYPESAFE_MODEL` | `jev-latest` | Model name sent to the TypeSafe API |
+| `TYPESAFE_MODEL` | `jev-1.16.0` | Model name sent to the TypeSafe API |
 | `WEBHAND_HOME` | `~/.webhand` | User data root (`playbooks/`, `playbooks-state/`, `memory/`, `runs/`, `state/`) |
 | `WEBHAND_LOG` | `~/.webhand/runs/<stamp>/<name>.jsonl` | Override the JSONL run log file path (default creates a timestamped folder under `runs/`) |
 | `WEBHAND_RUNS_KEEP_DAYS` | `30` | New `do` sessions remove run folders older than this many days (at most once a day; `0` keeps all) |

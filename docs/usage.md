@@ -173,7 +173,7 @@ For all 7 MCP tools, 9 CLI commands, exit codes, and environment variables, see 
 | --- | --- |
 | Setup issue or unsure what is missing | Run `webhand doctor` and follow its `fix:` lines |
 | `TYPESAFE_API_KEY` is not set | Export it in your shell profile (`~/.bashrc`, `~/.zshrc`) and restart your coding agent; never put it in `.env` |
-| `doctor --vision` fails | Confirm `TYPESAFE_API_KEY` is valid and `TYPESAFE_MODEL` (default `jev-latest`) supports Vision |
+| `doctor --vision` fails | Confirm `TYPESAFE_API_KEY` is valid and `TYPESAFE_MODEL` (default `jev-1.16.0`) supports Vision |
 | On WSL, Windows Chrome is not used | Enable `networkingMode=mirrored` in `%USERPROFILE%\.wslconfig`, run `wsl --shutdown`, and pass `--chrome windows` or `WEBHAND_ENGINE=chrome:windows` ([WSL setup](reference.md#using-windows-chrome-from-wsl)) |
 | Inside this repo, `npx -y webhand@<version>` says `not found` | Run `npm run build && npm link`, or use `npx -y webhand@latest` |
 | Playbook is refused as `draft` | Trial with `--allow-draft`; run `playbook approve <id>` only after reviewing |

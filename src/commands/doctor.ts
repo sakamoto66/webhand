@@ -111,7 +111,7 @@ function checkNode(): DoctorCheck {
 function checkApiKey(): DoctorCheck {
   const key = process.env.TYPESAFE_API_KEY?.trim() ?? "";
   const model = process.env.TYPESAFE_MODEL?.trim();
-  const modelLabel = model ? model : "jev-latest (default)";
+  const modelLabel = model ? model : "jev-1.16.0 (default)";
   if (key.length > 0) {
     return { name: "typesafe_api_key", status: "OK", detail: `set (model: ${modelLabel})` };
   }
@@ -216,7 +216,7 @@ async function checkVision(): Promise<DoctorCheck> {
       name: "jev_vision",
       status: "FAIL",
       detail: `${error instanceof Error ? error.message : String(error)}${diag}`,
-      fix: "Verify TYPESAFE_API_KEY and a vision-capable model (e.g. TYPESAFE_MODEL=jev-latest or jev-1.14.0).",
+      fix: "Verify TYPESAFE_API_KEY and a vision-capable model (e.g. TYPESAFE_MODEL=jev-1.16.0 or jev-latest).",
     };
   } finally {
     await policy.close?.();

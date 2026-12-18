@@ -33,7 +33,7 @@
 | 分離 | `isolation` = `{applied, not_applied}`（§2）。エージェントごとに異なる |
 | commit | `commit`（HEAD）。起動直前は未コミット変更なし。実行中の変更は行になく、ログの `run_start.git.dirty` |
 | 版 | Chrome の版は行になく、ログの `run_start.chrome`。`batch_node_version` は batch プロセスの Node |
-| Jev のモデル | 行になく、ログの `call` の `model`（応答にあればその値）。既定の指定は `jev-latest` で固定されない |
+| Jev のモデル | 行になく、ログの `call` の `model`（応答にあればその値）。既定の指定は `jev-1.16.0`（`TYPESAFE_MODEL` で変えられる） |
 | 終了理由 | `end_reason`（`run_end`・`timeout`・`interrupted`・`permission_denied`・`acpx_error`・`wrapper_bypassed`・`needs_input`・`no_run_end`・`launch_failed`）、`untracked_logs`（ラッパー未経由の `.jsonl` がある場合）、`error`。`run_end` があれば終了コードが非 0 でも `run_end` |
 
 起動前に失敗した行や `run_end` がない行は `log` が null で、ログ側の項目は取れないことがある。`blocked`・`tokens`・`auto_answers`・`session_id`・`restarts`・`claude_version`・`opencode_version`・`launch` は廃止した（権限は全許可、質問は `needs_input`）。

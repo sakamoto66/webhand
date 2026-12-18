@@ -60,7 +60,7 @@ Additional CLI setup commands: `webhand mcp` (start MCP stdio server) and `webha
 
 ```bash
 echo 'export TYPESAFE_API_KEY=...' >> ~/.bashrc   # or ~/.zshrc
-# Optional: export TYPESAFE_MODEL=jev-latest
+# Optional: export TYPESAFE_MODEL=jev-1.16.0
 ```
 
 ### 2. Add `webhand` as an MCP server
