@@ -36,6 +36,7 @@ This page is for people who *run* research experiments: batches, the dashboard, 
 - Both research skills use this when more than one task is named.
 - `--serial` tasks (those that change a site's data) run one at a time after all the others.
 - During a batch it scores finished runs every `--eval-every N` runs (default 10, `0` only at the end), and `--max-ng N` starts no more runs once N runs are NG.
+- `--memory cold` records site memory but never offers it to Jev. `--memory warmup` makes every run share `OUT/memory` and runs them one at a time. `--memory-from DIR` gives each run its own copy of a finished warmup batch's `DIR` (`OUT/memory`). Each arm needs its own `--out`; the lines of `results.jsonl` carry `memory`. Compare arms with the same model, tasks and commit, and judge by `verify()` only; the warmup batch's own results are not scored.
 - It stops on uncommitted or untracked files, and when a line in DIR or the next run is on another commit. DIR must be outside the repository or ignored by git.
 
 ### Choosing the host agent

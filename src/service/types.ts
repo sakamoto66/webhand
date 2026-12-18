@@ -69,6 +69,8 @@ export interface DoInput {
   engine?: string;
   chrome?: string;
   note?: string;
+  /** A fact about this kind of page worth keeping for later runs (a format, a quirk). Saved to site memory; `note` is not. */
+  lesson?: string;
   restart?: boolean;
   human_done?: boolean;
   close?: boolean;
@@ -133,6 +135,12 @@ export interface DoResult {
     };
     /** A starting checklist skeleton for whole-list goals; the host edits, exempts, or replaces it freely. */
     suggested_items?: Item[];
+    /** What is already known about this page: site facts, operations that worked before, and lessons. */
+    site_knowledge?: {
+      facts?: string[];
+      worked?: { operation: string; label: string; worked: string; goes_to?: string }[];
+      lessons?: string[];
+    };
   };
   matched_playbook?: string;
   matched_site?: string;

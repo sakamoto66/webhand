@@ -43,7 +43,8 @@ export const researchSource: TaskSource = {
       "Use a new temporary session. I cannot answer questions or sign in while you work."
     );
   },
-  env: (job) => ({ WEBHAND_TASK: job.task }),
+  // The fixtures' server takes a new port at each start, so their site memory is keyed by name instead of by address.
+  env: (job) => ({ WEBHAND_TASK: job.task, WEBHAND_MEMORY_SITE: "research-fixtures" }),
   workspace: () => ({
     skills: [],
     command: "research/webhand.ts",

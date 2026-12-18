@@ -127,7 +127,7 @@ flowchart LR
   ```bash
   webhand playbook run hotel-planisphere/reserve --input examples/playbooks/hotel-planisphere/guests.sample.csv
   ```
-- **Automatic Site Memory**: webhand automatically records successful transitions, non-PII lessons (`do --note`), and Vision landmarks per page shape in `~/.webhand/memory/<host>.json` and injects them only into Jev. Inspect or clear it with `webhand playbook memory [HOST] [--clear]`.
+- **Automatic Site Memory**: webhand automatically records successful transitions, non-PII lessons (`do --lesson`; `--note` is not remembered), and Vision landmarks per page shape in `~/.webhand/memory/<host>.json` and injects them only into Jev. Inspect or clear it with `webhand playbook memory [HOST] [--clear]`.
 
 ---
 

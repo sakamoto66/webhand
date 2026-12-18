@@ -1,6 +1,6 @@
 /**
  * What webhand remembers about a site from its own runs, kept in the user's folder:
- * $WEBHAND_HOME/memory/<host>.json. For each kind of page (the address with ids and query values taken out),
+ * $WEBHAND_HOME/memory/<host>.json (a local address: projects/<project>/<host>.json or sites/<site>.json). For each kind of page (the address with ids and query values taken out),
  * the operations tried on it (kind and label) and what each did: how often the page changed, and where it went.
  * Only labels of controls that read as plain names are kept, and none from inside a list item; typed text,
  * values, query values, and anything that looks like personal data never are.
@@ -10,6 +10,7 @@ import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "../core/fs.ts";
 import type { NormalizedBox } from "../core/types.ts";
+import { pageKey } from "./memory-key.ts";
 import {
   defaultMemoryDir,
   type HostMemory,
@@ -28,6 +29,18 @@ const MAX_PAGES = 200;
 const MAX_TRANSITIONS = 30;
 const MAX_LESSONS = 15;
 const MAX_LANDMARKS = 15;
+/** An operation that left the page unchanged this many times in a row is no longer offered; at DROP_MISSES it is forgotten. */
+const HIDE_MISSES = 3;
+const DROP_MISSES = 5;
+/** What worked this long ago is no longer offered (the site has probably changed). */
+const STALE_DAYS = 180;
+
+const today = (): string => new Date().toISOString().slice(0, 10);
+
+function isStale(okAt: string | undefined): boolean {
+  if (!okAt) return false;
+  return Date.now() - Date.parse(okAt) > STALE_DAYS * 86_400_000;
+}
 const MAX_HINTS = 5;
 const RECORDED_KINDS = new Set(["click", "select", "hover"]);
 // Entries in a run's history that are not an operation. After a step, an answer or a NOT_VISIBLE choice means the run was stuck there.
@@ -44,7 +57,8 @@ export class SiteMemory {
   }
 
   private file(host: string): string {
-    return join(this.dir, `${host.replace(/[^a-z0-9.-]/g, "_")}.json`);
+    const parts = host.split("/").map((part) => part.replace(/[^a-z0-9.-]/g, "_"));
+    return join(this.dir, ...parts.slice(0, -1), `${parts.at(-1)}.json`);
   }
 
   private save(host: string, memory: HostMemory): void {
@@ -77,9 +91,9 @@ export class SiteMemory {
   }): boolean {
     if (!RECORDED_KINDS.has(step.kind) || step.inItem) return false;
     const label = plainLabel(step.label);
-    const from = pageShape(step.from);
+    const from = pageKey(step.from);
     if (!label || !from) return false;
-    const to = pageShape(step.to);
+    const to = pageKey(step.to);
     const memory = this.load(from.host);
     const page = this.ensurePage(memory, from.shape);
     if (!page) return false;
@@ -89,6 +103,13 @@ export class SiteMemory {
     page.transitions[key] ??= { kind: step.kind, label, tried: 0, changed: 0, to: {} };
     const transition = page.transitions[key];
     transition.tried += 1;
+    transition.miss = step.changed ? 0 : (transition.miss ?? 0) + 1;
+    if (!transition.miss) delete transition.miss;
+    if (transition.miss && transition.miss >= DROP_MISSES) {
+      delete page.transitions[key];
+      this.save(from.host, memory);
+      return true;
+    }
     if (step.changed) {
       transition.changed += 1;
       if (to && to.host === from.host && to.shape !== from.shape) {
@@ -102,7 +123,7 @@ export class SiteMemory {
   /** Records a short non-PII lesson learned for a page shape (e.g. format quirk or obstacle). */
   recordLesson(url: unknown, lesson: unknown): boolean {
     const clean = safeLesson(lesson);
-    const from = pageShape(url);
+    const from = pageKey(url);
     if (!clean || !from) return false;
     const memory = this.load(from.host);
     const page = this.ensurePage(memory, from.shape);
@@ -118,7 +139,7 @@ export class SiteMemory {
   /** Records a visual bounding box hit on a page shape so future Jev Vision fallbacks have prior hints. */
   recordLandmark(url: unknown, intent: unknown, box: NormalizedBox): boolean {
     const clean = plainLabel(intent);
-    const from = pageShape(url);
+    const from = pageKey(url);
     if (!clean || !from) return false;
     const memory = this.load(from.host);
     const page = this.ensurePage(memory, from.shape);
@@ -138,14 +159,14 @@ export class SiteMemory {
 
   /** Stored lessons for this page shape (fed only to Jev, never to host LLM by default). */
   lessons(url: unknown): string[] {
-    const from = pageShape(url);
+    const from = pageKey(url);
     if (!this.use || !from) return [];
     return [...(this.load(from.host).pages[from.shape]?.lessons ?? [])];
   }
 
   /** Stored visual landmarks for this page shape. */
   landmarks(url: unknown): VisualLandmark[] {
-    const from = pageShape(url);
+    const from = pageKey(url);
     if (!this.use || !from) return [];
     return [...(this.load(from.host).pages[from.shape]?.landmarks ?? [])];
   }
@@ -155,7 +176,7 @@ export class SiteMemory {
     const seen = new Set<string>();
     history.forEach((step, i) => {
       const label = plainLabel(step.action);
-      const from = pageShape(step.url);
+      const from = pageKey(step.url);
       if (!label || !from || !RECORDED_KINDS.has(String(step.kind)) || step.page_changed === false) return;
       if (DEAD_END.has(String(history[i + 1]?.kind))) return;
       const memory = this.load(from.host);
@@ -164,6 +185,7 @@ export class SiteMemory {
       if (!transition || seen.has(mark)) return;
       seen.add(mark);
       transition.ok = (transition.ok ?? 0) + 1;
+      transition.ok_at = today();
       this.save(from.host, memory);
     });
   }
@@ -172,7 +194,7 @@ export class SiteMemory {
   hosts(): { host: string; pages: number; operations: number; worked: number }[] {
     let files: string[] = [];
     try {
-      files = readdirSync(this.dir).filter((name) => name.endsWith(".json"));
+      files = (readdirSync(this.dir, { recursive: true }) as string[]).filter((name) => name.endsWith(".json"));
     } catch {
       return [];
     }
@@ -222,13 +244,16 @@ export class SiteMemory {
 
   /** What worked before on this kind of page: operations of runs that finished as done, the most often first. */
   hints(url: unknown): { operation: string; label: string; worked: string; goes_to?: string }[] {
-    const from = pageShape(url);
+    const from = pageKey(url);
     if (!this.use || !from) return [];
     const page = this.load(from.host).pages[from.shape];
     if (!page) return [];
     return Object.values(page.transitions)
-      .filter((t) => (t.ok ?? 0) > 0)
-      .sort((a, b) => (b.ok ?? 0) - (a.ok ?? 0) || b.changed / b.tried - a.changed / a.tried)
+      .filter((t) => (t.ok ?? 0) > 0 && (t.miss ?? 0) < HIDE_MISSES && !isStale(t.ok_at))
+      .sort(
+        (a, b) =>
+          (b.ok ?? 0) - (b.miss ?? 0) - ((a.ok ?? 0) - (a.miss ?? 0)) || b.changed / b.tried - a.changed / a.tried,
+      )
       .slice(0, MAX_HINTS)
       .map((t) => {
         const goes = Object.entries(t.to).sort((a, b) => b[1] - a[1])[0]?.[0];

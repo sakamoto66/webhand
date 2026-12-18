@@ -136,7 +136,8 @@ test("v2: a run remembers what its clicks did for the next run, and never what w
   ];
   await runAgent(browser, new ScriptedPolicy(script), plan, recorder, new Budget(), { memory: new SiteMemory(dir) });
   recorder.close();
-  const saved = JSON.parse(readFileSync(join(dir, "local.json"), "utf8"));
+  const [entry] = new SiteMemory(dir).hosts();
+  const saved = JSON.parse(readFileSync(join(dir, `${entry?.host}.json`), "utf8"));
   const transitions = Object.values(saved.pages).flatMap((p) =>
     Object.keys((p as { transitions: object }).transitions),
   );
@@ -162,7 +163,8 @@ test("v2: a run that finished as done leaves hints, and the next run's Jev state
   expect((await menu.verify(browser)).success).toBe(true);
   expect(memory.hints(menu.startUrl(ROOT))).toEqual([]);
   // The invoice's Download sits in a list item: its label (a month) is the page's content, so it is not kept.
-  expect(readFileSync(join(dir, "local.json"), "utf8")).not.toContain("Download March");
+  const file = join(dir, `${memory.hosts()[0]?.host}.json`);
+  expect(readFileSync(file, "utf8")).not.toContain("Download March");
   memory.confirm(history);
   const hints = memory.hints(menu.startUrl(ROOT));
   expect(hints.map((h) => h.label)).toEqual(["More"]);

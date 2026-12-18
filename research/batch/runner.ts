@@ -1,7 +1,7 @@
 /** One run through acpx, and the small guards around it. */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { sleep } from "../../src/core/format.ts";
 import {
@@ -137,6 +137,18 @@ export async function leaseWeb(job: Job, task: TaskSource, deps: Deps) {
   return deps.researchWeb();
 }
 
+/** Gives the run's home the site memory its arm calls for (see MemoryArm). */
+function prepareMemory(home: string, options: Options): void {
+  const memory = options.memory;
+  if (memory?.arm === "warmup") {
+    const shared = join(options.out, "memory");
+    mkdirSync(shared, { recursive: true });
+    symlinkSync(resolve(shared), join(home, "memory"));
+  } else if (memory?.arm === "from") {
+    cpSync(memory.dir, join(home, "memory"), { recursive: true });
+  }
+}
+
 /** One run: starts the host through acpx in a working directory of its own and waits for it to exit. */
 export async function runTask(
   job: Job,
@@ -157,6 +169,7 @@ export async function runTask(
   let prompt: string | null = null;
   try {
     mkdirSync(home, { recursive: true });
+    prepareMemory(home, options);
     mkdirSync(dirname(acpxLog), { recursive: true });
     const run = runEnv(job, home, options, task);
     // Awaited only when needed: the browser is only started for the run that uses it.

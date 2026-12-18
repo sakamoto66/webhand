@@ -55,6 +55,7 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 - `--serial` のタスクは他がすべて終わってから 1 件ずつ実行します（サイトのデータを変えるタスク）。
 - バッチの途中で `--eval-every N`（既定 10 件ごと、`0` で最後だけ）に採点します。
 - `--max-ng N` を指定すると NG が N 件に達した時点でそれ以上の実行を始めません。
+- `--memory cold` はサイト記憶を記録しますが Jev には見せません。`--memory warmup` は全実行で `OUT/memory` を共有し、1件ずつ実行します。`--memory-from DIR` は、終わった warmup の `DIR`（`OUT/memory`）のコピーを実行ごとに渡します。アームごとに別の `--out` を使い、`results.jsonl` の行に `memory` が付きます。比べるときはモデル、タスク、コミットを揃え、判定は `verify()` だけにします。warmup の結果は得点に数えません。
 - 20 分で `run_end` がない実行は記録して次へ進み、再試行しません。
 - 未コミット変更・未追跡ファイルがある場合と、DIR の行や次の実行の commit が違う場合は停止します。DIR はリポジトリ外か git の無視対象にします。
 

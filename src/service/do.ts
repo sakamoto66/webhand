@@ -215,7 +215,10 @@ async function driveSession(
 
 /** Closes the session for `close: true` and carries the close's log and artifacts into the result. */
 async function closeSession(result: DoResult, sid: string, reason: string, hooks: Hooks): Promise<void> {
-  const closed = await executeSession({ action: "close", session: sid, status: "done", reason }, hooks);
+  const closed = await executeSession(
+    { action: "close", session: sid, status: "done", reason, unconfirmed: true },
+    hooks,
+  );
   if (closed.status !== "already_closed") {
     result.closed = true;
   }

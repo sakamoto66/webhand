@@ -180,7 +180,7 @@ webhand exposes **7 MCP tools** (`webhand mcp`) and a 1-to-1 **9-command CLI**. 
 
 ### Key options per command
 
-- **`do`**: `--id`, `--goal`, `--url`, `--items JSON`, `--completed-item ID`, `--value LABEL=VALUE`, `--file LABEL=PATH`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--mode normal|read_only|explore`, `--allow-domain HOST`, `--allow-control LABEL`, `--focus REGION`, `--skip REGION`, `--read KIND`, `--note TEXT`, `--restart`, `--human-done`, `--profile NAME`, `--auth NAME`, `--headed`, `--engine ENGINE`, `--chrome auto|linux|windows`, `--har PATH`, `--screenshots`, `--download-dir DIR`, `--max-actions N`, `--max-total-actions N`, `--recover`, `--close`.
+- **`do`**: `--id`, `--goal`, `--url`, `--items JSON`, `--completed-item ID`, `--value LABEL=VALUE`, `--file LABEL=PATH`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--mode normal|read_only|explore`, `--allow-domain HOST`, `--allow-control LABEL`, `--focus REGION`, `--skip REGION`, `--read KIND`, `--note TEXT`, `--lesson TEXT`, `--restart`, `--human-done`, `--profile NAME`, `--auth NAME`, `--headed`, `--engine ENGINE`, `--chrome auto|linux|windows`, `--har PATH`, `--screenshots`, `--download-dir DIR`, `--max-actions N`, `--max-total-actions N`, `--recover`, `--close`.
 - **`read [summary|elements|extract|drilldown|visual]`**: `--id`, `--query KW`, `--all`, `--read KIND`, `--kind table|list|link|fields|text`, `--within REGION`, `--columns A,B`, `--table N`, `--rows raw|data`, `--expect-count N`, `--format json|table|csv|markdown`, `--out PATH`, `--match COND`, `--link-text TEXT`, `--fields A,B`, `--max-items N`, `--more LABEL`, `--question Q`, `--choice OPT`.
 - **`act <navigate|click|fill|select|scroll|press|wait|upload|tab> [TARGET]`**: `--id`, `--visual DESC`, `--text STR`, `--url URL`, `--direction down|up`, `--key NAME`, `--file PATH`, `--tab N`, `--resume`.
 - **`verify`**: `--id`, `--check SPEC`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--production`, `--read-whole`.
@@ -216,6 +216,8 @@ webhand exposes **7 MCP tools** (`webhand mcp`) and a 1-to-1 **9-command CLI**. 
 | `WEBHAND_VIEWPORT` | `1280x720` | Viewport override `WIDTHxHEIGHT` (`200..8192`; overridden by Playbook `viewport`) |
 | `WEBHAND_MEMORY` | `1` | Set `0` to disable site-memory recording and offering (legacy: `WEBHAND_KNOWLEDGE`) |
 | `WEBHAND_MEMORY_USE` | `1` | Set `0` to keep recording but stop offering site memory to Jev (legacy: `WEBHAND_KNOWLEDGE_USE`) |
+| `WEBHAND_MEMORY_SITE` | unset | A site id that keys the site memory of local addresses (loopback, private IP, `file://`), whatever the port. Without it, an approved site profile's id is used, else the project plus host:port |
+| `WEBHAND_PLAN_KNOWLEDGE` | `1` | Set `0` to leave `site_knowledge` (site facts, operations that worked, lessons) out of the `needs_plan` reply to the host; Jev is offered them either way |
 | `WEBHAND_SCREENSHOTS` | *(off)* | Set `1` (or pass `screenshots: true` / `--screenshots`) to save PNG screenshots alongside the run log (`<log>-screenshots/`, not sent to Jev) |
 | `WEBHAND_HAR` | *(off)* | Set `1` (or pass `har: true` in MCP / `--har PATH` in CLI) to record a CDP HAR 1.2 file beside the run log (`<log>.har`, local Chrome engines only; never share/commit) |
 | `WEBHAND_HEADLESS_SHELL` | *(auto-detect)* | Explicit path to the `chrome-headless-shell` binary |
@@ -233,7 +235,7 @@ For Docker CDP environment variables (`WEBHAND_CLOAKBROWSER_*`, `CLOAKBROWSER_LI
 webhand stores automatic experience in `~/.webhand/memory/<host>.json` (mode `0600`; migrates `~/.webhand/knowledge/` on first use). Per URL shape (numeric segments become `:n`, hex/UUIDs become `:id`, query values are stripped), it stores:
 
 - **Transitions**: `click`, `select`, and `hover` controls (excluding controls inside list items/cards/rows and anything resembling email/URLs/long numbers), with `tried`, `changed`, `ok` (confirmed when `session close --status done` / `do --close` finishes), and target page shapes (`to`). Up to `200` pages/host and `30` transitions/page.
-- **Lessons**: Short non-PII operational lessons (`<= 140` chars, up to `15`/page) recorded from `do --note` and injected only into Jev.
+- **Lessons**: Short non-PII operational lessons (`<= 140` chars, up to `15`/page) recorded from `do --lesson` (not `--note`, which only guides the current run) and injected into Jev and, in `site_knowledge`, the host. An operation that left the page unchanged 3 times in a row, or that last worked over 180 days ago, is no longer offered; 5 misses in a row forget it.
 - **Visual landmarks**: Normalized bounding boxes (`landmarks`, up to `15`/page) recorded when Vision fallback or `act --visual` succeeds.
 
 ### Playbooks & Site Profiles (`_site.toml`)

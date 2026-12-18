@@ -52,10 +52,12 @@ export function runEnv(job: Job, home: string, options: Options, task: TaskSourc
     "WEBHAND_CLOAKBROWSER_ARGS",
     "WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS",
     "WEBHAND_STARTUP_MS",
+    "WEBHAND_PLAN_KNOWLEDGE",
   ]) {
     const value = process.env[name];
     if (value) env[name] = value;
   }
+  if (options.memory?.arm === "cold") env.WEBHAND_MEMORY_USE = "0";
   return { ...env, ...task.env(job, options) };
 }
 

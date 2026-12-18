@@ -1,7 +1,7 @@
 /** The batch command line: validates the options, resumes a DIR, and works through the runs. */
 
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { writeFileAtomic } from "../../src/core/fs.ts";
@@ -15,12 +15,12 @@ import { cleanCommit, leaseWeb, runTask } from "./runner.ts";
 import { refreshSessions, saveKey, trySessions } from "./sessions.ts";
 import { jsonLines, list } from "./shared.ts";
 import { parseJobs, resolveSerial, sourceFor, TASK_SOURCES } from "./tasks/index.ts";
-import type { AgentAdapter, Deps, Job, Json } from "./types.ts";
+import type { AgentAdapter, Deps, Job, Json, MemoryArm } from "./types.ts";
 
 const USAGE =
   `usage: node research/batch.ts [--tasks A,B,webarena/0] [--webarena 0,11] (give one or both) [--model MODEL] --out DIR ` +
   `[--agent ${AGENT_CHOICES.join("|")}] [--repeat N] [--parallel N] [--serial A,B,webarena/0] [--reset-serial] [--full] ` +
-  "[--eval-every N] [--max-ng N]";
+  "[--eval-every N] [--max-ng N] [--memory cold|warmup | --memory-from DIR]";
 
 const split = (text: string | undefined) => (text ?? "").split(",").filter(Boolean);
 
@@ -41,6 +41,8 @@ function readOptions(argv: string[], deps: Deps) {
       full: { type: "boolean", default: false },
       "eval-every": { type: "string", default: "10" },
       "max-ng": { type: "string" },
+      memory: { type: "string" },
+      "memory-from": { type: "string" },
     },
   });
   const { full } = values;
@@ -62,7 +64,10 @@ function readOptions(argv: string[], deps: Deps) {
     throw new Error(USAGE);
   const specs = [...split(values.tasks), ...split(values.webarena).map((id) => `webarena/${id}`)];
   if (specs.length === 0) throw new Error(USAGE);
-  const parallel = Math.min(asked, MAX_RUNNING);
+  const memory = readMemory(values.memory, values["memory-from"]);
+  // Runs that share one memory folder take turns, so that no run's record is lost to another's.
+  const parallel = memory?.arm === "warmup" ? 1 : Math.min(asked, MAX_RUNNING);
+  if (memory?.arm === "warmup" && asked > 1) deps.out("NOTE: --memory warmup runs one at a time");
   if (asked > MAX_RUNNING) {
     deps.out(`NOTE: --parallel ${asked} is ${MAX_RUNNING}: a batch has no more than ${MAX_RUNNING} runs under way`);
   }
@@ -78,8 +83,21 @@ function readOptions(argv: string[], deps: Deps) {
     resetSerial: values["reset-serial"],
     evalEvery,
     maxNg,
+    memory,
     out: values.out,
   };
+}
+
+/** The memory arm asked for: cold, warmup, or a copy of a finished warmup batch's folder; undefined for none. */
+function readMemory(arm: string | undefined, from: string | undefined): MemoryArm | undefined {
+  if (arm !== undefined && arm !== "cold" && arm !== "warmup") throw new Error(USAGE);
+  if (arm !== undefined && from !== undefined) throw new Error(USAGE);
+  if (from !== undefined) {
+    const dir = resolve(from);
+    if (!existsSync(dir)) throw new Error(`--memory-from ${from} is not a folder (a warmup batch's OUT/memory)`);
+    return { arm: "from", dir };
+  }
+  return arm === undefined ? undefined : { arm };
 }
 
 /** The runs to make, refusing a repeat of a source that holds one run per output folder. */
@@ -111,7 +129,7 @@ function serialSpecs(text: string | undefined, all: Job[]): Set<string> {
 }
 
 /** HEAD and the runs already in results.jsonl, which have to be of this commit and agent. */
-function checkResults(out: string, results: string, agent: string, deps: Deps) {
+function checkResults(out: string, results: string, agent: string, arm: string, deps: Deps) {
   if (!relative(process.cwd(), out).startsWith("..")) {
     try {
       deps.git("check-ignore", "-q", results);
@@ -128,6 +146,10 @@ function checkResults(out: string, results: string, agent: string, deps: Deps) {
     throw new Error(
       `${results} has a run of agent ${otherAgent.agent ?? DEFAULT_AGENT}, not ${agent}. Use a new --out.`,
     );
+  }
+  const otherArm = existing.find((row) => (row.memory ?? "none") !== arm);
+  if (otherArm) {
+    throw new Error(`${results} has a run of memory arm ${otherArm.memory ?? "none"}, not ${arm}. Use a new --out.`);
   }
   return { commit, existing };
 }
@@ -169,6 +191,8 @@ interface Batch {
   deps: Deps;
   /** Score the finished runs every this many runs (--eval-every); 0 scores them only at the end. */
   evalEvery: number;
+  /** How the runs treat site memory; absent when each starts empty. */
+  memory: MemoryArm | undefined;
   /** Start no more runs once this many runs of this batch are NG (--max-ng); null never stops. */
   maxNg: number | null;
   /** The runs this batch has made, and those of them not scored yet by evalEvery. */
@@ -236,9 +260,9 @@ async function runQueued(
   }
   deps.out(`RUN ${job.task} #${key.n} (${profile})`);
   started(home);
-  const guarded = Boolean(source.guard?.(job, source.env(job, { model, full, out }), out));
+  const options = { model, full, out, ...(batch.memory ? { memory: batch.memory } : {}) };
+  const guarded = Boolean(source.guard?.(job, source.env(job, options), out));
   const launch = describeLaunch(adapter, deps, guarded, full);
-  const options = { model, full, out };
   const run = await runTask(
     job,
     source,
@@ -252,7 +276,16 @@ async function runQueued(
   const read = source.sessions;
   const sessions = read ? trySessions(() => read(job, home), home, deps.out) : null;
   // The line is written even when the sessions cannot be read; without them the run is counted as unchecked.
-  const row = { ...key, commit, ...launch, serial, ...run, home, ...(sessions ? { sessions } : {}) };
+  const row = {
+    ...key,
+    commit,
+    ...launch,
+    serial,
+    ...(batch.memory ? { memory: batch.memory.arm } : {}),
+    ...run,
+    home,
+    ...(sessions ? { sessions } : {}),
+  };
   appendFileSync(results, `${JSON.stringify(row)}\n`);
   deps.out(`  ${job.task} #${key.n} ${source.resultLine(row)} end_reason=${row.end_reason} exit=${row.exit_code}`);
   if (row.end_reason === "wrapper_bypassed") {
@@ -458,12 +491,12 @@ function report(batch: Batch, all: Job[]): void {
 export async function batch(argv: string[], deps: Deps = defaults): Promise<void> {
   const read = readOptions(argv, deps);
   const options = { ...read, adapter: onceLaunched(read.adapter) };
-  const { adapter, agent, model, full, repeat, parallel, resetSerial, evalEvery, maxNg } = options;
+  const { adapter, agent, model, full, repeat, parallel, resetSerial, evalEvery, maxNg, memory } = options;
   const all = readJobs(options.specs, repeat, deps);
   const serial = serialSpecs(options.serial, all);
   const out = resolve(options.out);
   const results = join(out, "results.jsonl");
-  const { commit, existing } = checkResults(out, results, agent, deps);
+  const { commit, existing } = checkResults(out, results, agent, memory?.arm ?? "none", deps);
   // Stops here, with nothing recorded, when the pinned acpx cannot run; also fetches it before the parallel runs do.
   deps.out(`ACPX ${deps.acpxVersion()}`);
   try {
@@ -504,6 +537,7 @@ export async function batch(argv: string[], deps: Deps = defaults): Promise<void
     deps,
     evalEvery,
     maxNg,
+    memory,
     made: [],
     unscored: [],
     stop: null,

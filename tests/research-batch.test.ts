@@ -2,7 +2,16 @@
 
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -191,6 +200,55 @@ describe("research/batch.ts", () => {
     const [call] = host.calls;
     expect(call.prompt).not.toMatch(/webhand-research|--task|session: new/);
     expect(call.env.WEBHAND_TASK).toBe("hotel_filter");
+  });
+
+  it("keys the fixtures' site memory by name, since their server's port changes", async () => {
+    const host = fake({ hotel_filter: true });
+    await batch(args(tmpPath()), host.deps);
+    expect(host.calls[0].env.WEBHAND_MEMORY_SITE).toBe("research-fixtures");
+    expect(host.calls[0].env.WEBHAND_MEMORY_USE).toBeUndefined();
+  });
+
+  it("--memory cold records but does not offer site memory, and marks its lines", async () => {
+    const host = fake({ hotel_filter: true });
+    const out = tmpPath();
+    await batch(args(out, "--memory", "cold"), host.deps);
+    expect(host.calls[0].env.WEBHAND_MEMORY_USE).toBe("0");
+    const [row] = readFileSync(join(out, "results.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    expect(row.memory).toBe("cold");
+  });
+
+  it("--memory warmup shares OUT/memory between runs, one at a time; --memory-from copies it for each run", async () => {
+    const warm = fake({ hotel_filter: true }, (call) => {
+      writeFileSync(join(call.home, "memory", `${call.home.split("/").at(-1)}.json`), "{}");
+      return {};
+    });
+    const out = tmpPath();
+    await batch(args(out, "--memory", "warmup", "--repeat", "2", "--parallel", "3"), warm.deps);
+    expect(readdirSync(join(out, "memory"))).toHaveLength(2);
+    expect(warm.output.join("\n")).toContain("NOTE: --memory warmup runs one at a time");
+
+    const measured = fake({ hotel_filter: true });
+    const out2 = tmpPath();
+    await batch(args(out2, "--memory-from", join(out, "memory")), measured.deps);
+    const copy = join(measured.calls[0].home, "memory");
+    expect(readdirSync(copy)).toHaveLength(2);
+    expect(lstatSync(copy).isSymbolicLink()).toBe(false);
+    writeFileSync(join(copy, "new.json"), "{}");
+    expect(readdirSync(join(out, "memory"))).toHaveLength(2);
+  });
+
+  it("refuses a results file of another memory arm, and a missing --memory-from folder", async () => {
+    const out = tmpPath();
+    await batch(args(out, "--memory", "cold"), fake({ hotel_filter: true }).deps);
+    await expect(batch(args(out), fake({ hotel_filter: true }).deps)).rejects.toThrow(/memory arm cold, not none/);
+    await expect(batch(args(tmpPath(), "--memory-from", join(out, "nope")), fake({}).deps)).rejects.toThrow(
+      /not a folder/,
+    );
+    await expect(batch(args(tmpPath(), "--memory", "hot"), fake({}).deps)).rejects.toThrow(/usage/);
   });
 
   it("names a start URL on the research web server, which it releases when the run is over", async () => {

@@ -180,7 +180,7 @@ webhand は **7 つの MCP ツール**（`webhand mcp`）と 1 対 1 対応の *
 
 ### コマンド別の主なオプション
 
-- **`do`**: `--id`, `--goal`, `--url`, `--items JSON`, `--completed-item ID`, `--value LABEL=VALUE`, `--file LABEL=PATH`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--mode normal|read_only|explore`, `--allow-domain HOST`, `--allow-control LABEL`, `--focus REGION`, `--skip REGION`, `--read KIND`, `--note TEXT`, `--restart`, `--human-done`, `--profile NAME`, `--auth NAME`, `--headed`, `--engine ENGINE`, `--chrome auto|linux|windows`, `--har PATH`, `--screenshots`, `--download-dir DIR`, `--max-actions N`, `--max-total-actions N`, `--recover`, `--close`.
+- **`do`**: `--id`, `--goal`, `--url`, `--items JSON`, `--completed-item ID`, `--value LABEL=VALUE`, `--file LABEL=PATH`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--mode normal|read_only|explore`, `--allow-domain HOST`, `--allow-control LABEL`, `--focus REGION`, `--skip REGION`, `--read KIND`, `--note TEXT`, `--lesson TEXT`, `--restart`, `--human-done`, `--profile NAME`, `--auth NAME`, `--headed`, `--engine ENGINE`, `--chrome auto|linux|windows`, `--har PATH`, `--screenshots`, `--download-dir DIR`, `--max-actions N`, `--max-total-actions N`, `--recover`, `--close`.
 - **`read [summary|elements|extract|drilldown|visual]`**: `--id`, `--query KW`, `--all`, `--read KIND`, `--kind table|list|link|fields|text`, `--within REGION`, `--columns A,B`, `--table N`, `--rows raw|data`, `--expect-count N`, `--format json|table|csv|markdown`, `--out PATH`, `--match COND`, `--link-text TEXT`, `--fields A,B`, `--max-items N`, `--more LABEL`, `--question Q`, `--choice OPT`.
 - **`act <navigate|click|fill|select|scroll|press|wait|upload|tab> [TARGET]`**: `--id`, `--visual DESC`, `--text STR`, `--url URL`, `--direction down|up`, `--key NAME`, `--file PATH`, `--tab N`, `--resume`.
 - **`verify`**: `--id`, `--check SPEC`, `--playbook ID`, `--param K=V`, `--allow-draft`, `--production`, `--read-whole`.
@@ -216,6 +216,8 @@ webhand は **7 つの MCP ツール**（`webhand mcp`）と 1 対 1 対応の *
 | `WEBHAND_VIEWPORT` | `1280x720` | ビューポート指定 `WIDTHxHEIGHT`（`200..8192`。Playbook の `viewport` が優先） |
 | `WEBHAND_MEMORY` | `1` | `0` でサイト記憶の記録・提示を無効化（旧名互換: `WEBHAND_KNOWLEDGE`） |
 | `WEBHAND_MEMORY_USE` | `1` | `0` で記録のみ続け Jev への提示を停止（旧名互換: `WEBHAND_KNOWLEDGE_USE`） |
+| `WEBHAND_MEMORY_SITE` | 未設定 | ローカルのアドレス（loopback、プライベート IP、`file://`）のサイト記憶を、ポートによらずこの site id のキーにする。未設定なら、承認済みの Site Profile の id、なければプロジェクト + host:port |
+| `WEBHAND_PLAN_KNOWLEDGE` | `1` | `0` で `needs_plan` の返答（ホストへ）から `site_knowledge`（サイトの facts、うまくいった操作、lesson）を外す。Jev へはどちらでも提示される |
 | `WEBHAND_SCREENSHOTS` | *(無効)* | `1`（または `screenshots: true` / `--screenshots`）で実行ログ横に PNG スクリーンショットを保存（`<log>-screenshots/`、Jev には送らない） |
 | `WEBHAND_HAR` | *(無効)* | `1`（または MCP の `har: true` / CLI の `--har PATH`）で実行ログ横に CDP HAR 1.2 を記録（`<log>.har`、ローカル Chrome 系のみ。共有・コミット厳禁） |
 | `WEBHAND_HEADLESS_SHELL` | *(自動検出)* | `chrome-headless-shell` バイナリの明示パス |
@@ -233,7 +235,7 @@ Docker CDP 系の環境変数（`WEBHAND_CLOAKBROWSER_*`, `CLOAKBROWSER_LICENSE_
 webhand は自動学習した操作経験を `~/.webhand/memory/<host>.json`（`0600`。初回利用時に旧 `~/.webhand/knowledge/` から自動移行）に保存します。パス上の数値は `:n`、UUID/16 進 ID は `:id`、クエリ値は除去してページ形状ごとに管理します：
 
 - **遷移（`transitions`）**: `click`・`select`・`hover` の操作対象（一覧行・カード内の項目やメール／URL／長大数値を含むラベルは除外）と `tried`・`changed`・`ok`（`session close --status done` / `do --close` で確定）・遷移先形状（`to`）。1 ホストあたり `200` ページ・1 ページあたり `30` 遷移まで。
-- **レッスン（`lessons`）**: `do --note` から記録される非 PII の短い教訓（140 文字以内、1 ページ `15` 件まで）。Jev にのみ注入されます。
+- **レッスン（`lessons`）**: `do --lesson` から記録される非 PII の短い教訓（140 文字以内、1 ページ `15` 件まで。今回の実行だけの `--note` は記録しません）。Jev と、`site_knowledge` としてホストに渡されます。操作が3回続けてページを変えなかった、または最後に成功してから180日を超えたときは提示せず、5回続けたときは忘れます。
 - **視覚ランドマーク（`landmarks`）**: Vision フォールバックまたは `act --visual` 成功時に記録される正規化矩形（1 ページ `15` 件まで）。
 
 ### Playbook とサイトプロファイル（`_site.toml`）

@@ -1,0 +1,117 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, expect, test, vi } from "vitest";
+import { SiteMemory } from "../src/storage/memory.ts";
+import { isLocalHostname, pageKey, projectId } from "../src/storage/memory-key.ts";
+import { approveSite, saveSite } from "../src/storage/playbook.ts";
+import { tmpPath } from "./helpers.ts";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+function project(name: string): string {
+  const cwd = join(tmpPath(), name);
+  mkdirSync(join(cwd, ".webhand"), { recursive: true });
+  vi.spyOn(process, "cwd").mockReturnValue(cwd);
+  return cwd;
+}
+
+test("local hostnames are loopback, private ranges and link-local; public hosts are not", () => {
+  for (const name of [
+    "localhost",
+    "app.localhost",
+    "127.0.0.1",
+    "[::1]",
+    "10.1.2.3",
+    "192.168.0.5",
+    "172.20.0.1",
+    "169.254.1.1",
+  ]) {
+    expect(isLocalHostname(name), name).toBe(true);
+  }
+  for (const name of ["example.com", "172.32.0.1", "8.8.8.8", "192.169.0.1"])
+    expect(isLocalHostname(name), name).toBe(false);
+});
+
+test("a public host keeps the host as its key", () => {
+  project("a");
+  expect(pageKey("https://shop.example.com/items/3")).toEqual({ host: "shop.example.com", shape: "/items/:n" });
+});
+
+test("a local address is keyed by the project and host:port, so two projects on one port stay apart", () => {
+  project("alpha");
+  const a = pageKey("http://localhost:3000/cart");
+  project("beta");
+  const b = pageKey("http://localhost:3000/cart");
+  expect(a?.host).toMatch(/^projects\/alpha-[0-9a-f]{8}\/localhost:3000$/);
+  expect(b?.host).toMatch(/^projects\/beta-[0-9a-f]{8}\/localhost:3000$/);
+  expect(a?.host).not.toBe(b?.host);
+  expect(a?.shape).toBe("/cart");
+});
+
+test("a local address outside any project keeps the host", () => {
+  const cwd = tmpPath();
+  vi.spyOn(process, "cwd").mockReturnValue(cwd);
+  expect(projectId(cwd)).toBeNull();
+  expect(pageKey("http://localhost:3000/")?.host).toBe("localhost:3000");
+});
+
+test("file pages are split by directory within a project", () => {
+  project("alpha");
+  const x = pageKey("file:///tmp/one/a.html")?.host;
+  const y = pageKey("file:///tmp/two/a.html")?.host;
+  const z = pageKey("file:///tmp/one/b.html")?.host;
+  expect(x).toMatch(/^projects\/alpha-[0-9a-f]{8}\/local-[0-9a-f]{8}$/);
+  expect(x).not.toBe(y);
+  expect(x).toBe(z);
+});
+
+test("WEBHAND_MEMORY_SITE keys local addresses by site, whatever the port", () => {
+  project("alpha");
+  vi.stubEnv("WEBHAND_MEMORY_SITE", "Research Fixtures");
+  expect(pageKey("http://127.0.0.1:44703/t.html")?.host).toBe("sites/research_fixtures");
+  expect(pageKey("http://127.0.0.1:50000/t.html")?.host).toBe("sites/research_fixtures");
+  expect(pageKey("https://shop.example.com/")?.host).toBe("shop.example.com");
+});
+
+test("an approved site profile keys its local address by the site id", () => {
+  const cwd = project("alpha");
+  saveSite(
+    {
+      site: "shop",
+      title: "Shop",
+      description: "d",
+      status: "draft",
+      base_url: "http://localhost:3000/",
+      domains: ["localhost:3000"],
+      pages: [],
+      facts: [],
+    },
+    "project",
+    cwd,
+  );
+  expect(pageKey("http://localhost:3000/cart")?.host).toMatch(/^projects\//);
+  approveSite("shop", cwd);
+  expect(pageKey("http://localhost:3000/cart")?.host).toBe("sites/shop");
+  expect(pageKey("http://localhost:3001/cart")?.host).toMatch(/^projects\//);
+});
+
+test("memory for a local address lands in a subfolder, is listed, described and forgotten", () => {
+  project("alpha");
+  const memory = new SiteMemory(join(tmpPath(), "memory"));
+  memory.record({
+    from: "http://localhost:3000/",
+    to: "http://localhost:3000/cart",
+    kind: "click",
+    label: "Cart",
+    changed: true,
+  });
+  const [entry] = memory.hosts();
+  expect(entry?.host).toMatch(/^projects\/alpha-[0-9a-f]{8}\/localhost:3000$/);
+  expect(entry?.operations).toBe(1);
+  expect(memory.describe(entry?.host ?? "").join("\n")).toContain('CLICK "Cart"');
+  expect(memory.forget(null)).toBe(1);
+  expect(memory.hosts()).toEqual([]);
+});
