@@ -5,7 +5,7 @@
 
 import { validateItems } from "../agent/checklist.ts";
 import type { Hooks } from "../commands/context.ts";
-import { matchPlaybooks, type Playbook, type SiteProfile, siteForPlaybook } from "../storage/playbook.ts";
+import { fillParams, matchPlaybooks, type Playbook, type SiteProfile, siteForPlaybook } from "../storage/playbook.ts";
 import type * as session from "../storage/session.ts";
 import type { PlanDecision } from "./do-next-action.ts";
 import {
@@ -14,6 +14,7 @@ import {
   applySessionUpdates,
   migrateLegacyPlan,
   openNewSession,
+  playbookItems,
   recordHostLesson,
 } from "./do-session.ts";
 import { loadCheckedPlaybook } from "./runtime.ts";
@@ -120,7 +121,9 @@ function decidePlan(
   // evidence. An approved playbook's steps go to the host as suggested_items, not straight to Jev.
   const forcedPlan = Boolean(input.via_mcp && isNewSession);
   if (forcedPlan) {
-    if (context.matchedPb?.steps.length && state.plan.items?.length) state.playbook_items = state.plan.items;
+    // The playbook's own steps: state.plan.items may be the checklist the host sent with this call.
+    const steps = context.matchedPb?.steps ?? [];
+    if (steps.length) state.playbook_items = playbookItems(steps.map((step) => fillParams(step, input.params ?? {})));
     state.plan.items = [];
     state.plan.checklist = { done: [] };
   }

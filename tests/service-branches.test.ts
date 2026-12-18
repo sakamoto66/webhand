@@ -1918,4 +1918,13 @@ test("over MCP an approved playbook's steps are a draft for the host, and a stop
   });
   expect(stopped.status).not.toBe("done");
   expect(stopped.site_knowledge?.facts).toEqual(["Terms first"]);
+
+  // A checklist sent with the first call is dropped, and must not come back as the playbook's steps.
+  const early = await executeDo({
+    session: "early",
+    via_mcp: true,
+    playbook: "steps/go",
+    checklist: [{ id: "own", what: "The host's own plan", done_when: "text:Own" }],
+  });
+  expect(early.plan_request?.suggested_items?.map((item) => item.what)).toEqual(["Open the terms", "Sign the terms"]);
 });
