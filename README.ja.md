@@ -26,7 +26,7 @@
 - **コンパクトで省トークンなインターフェース**: 型安全な **7 つの MCP ツール**（`browser_do`・`browser_read`・`browser_act`・`browser_verify`・`browser_inspect`・`browser_playbook`・`browser_session`）と ~250 トークンの最小 `instructions` に集約。単純なタスクは `browser_do(..., close: true)` の **1 ターン** で完結します。
 - **ハイブリッド DOM + Jev Vision（`box` / `noul`）**: 通常操作は軽量 DOM で高速・低コストに実行し、DOM で見えない要素（Canvas・アイコンボタン・ラベルなし入力欄）や視覚質問／視覚検証（`mode: "visual"`・`visual:`・`visual_target`）だけ Jev の画像認識を使用。**ホスト LLM へ画像は送信しないため画像トークンは 0** です。
 - **2 層の過去経験（ホストトークン 0 で自動活用）**:
-  1. **Site Memory**（`~/.wiz-browser/memory/<host>.json`。プロジェクト内で開いたローカルのページは、そのプロジェクトの `.wiz-browser/memory/`）: 成功遷移と視覚ランドマークをページ形状ごとに自動記録し、成功遷移は Jev と、`needs_plan` の返答でホストに提示します。ホストが `lesson` で渡した非 PII の教訓は候補として保存し、ユーザーが承認すると facts になります。
+  1. **Site Memory**（`~/.wiz-browser/memory/<host>.json`。プロジェクト内で開いたローカルのページは、そのプロジェクトの `.wiz-browser/memory/`）: 成功遷移と視覚ランドマークをページ形状ごとに自動記録します。通常の操作では使わず、成功遷移は停止したときにホストへ、ランドマークは Vision で探すときにだけ提示します。ホストが `lesson` で渡した非 PII の教訓は候補として保存し、ユーザーが承認すると facts になります。
   2. **Playbooks とサイトプロファイル**（Git 管理の `.wiz-browser/playbooks/<id>.toml`・`<site>/_site.toml` / 個人用 `~/.wiz-browser/playbooks/`）: ドメインやローカルパスから自動マッチする軽量手順書とサイト共通知識（`facts`・`login`・`pages`・`params`・`checks`）。必要に応じて `browser_playbook`（または MCP プロンプト `teach_playbook`）で録画・ログ・ソースコードから作成できます。
 - **コードで担保する安全性**: 既定は使い捨て分離プロファイル。`draft` Playbook は明示的な承認まで通常実行拒否、`mode: "read_only"`・`allow_domains` をコードで強制し、変更操作は盲目的に再試行せず（`uncertain` で即停止）、資格情報・2FA・CAPTCHA は Chrome で人が直接入力します（`needs_human`）。
 

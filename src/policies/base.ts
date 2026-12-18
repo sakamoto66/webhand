@@ -205,14 +205,6 @@ export function modelState(
   }
   if (page.hidden_elements) shown.hidden_elements = page.hidden_elements;
   state.page = shown;
-  if (page.known?.length) {
-    state.known_from_earlier_runs = {
-      note:
-        "Operations from earlier runs on this site, for pages like this one. " +
-        "They may not fit this goal: use one only when it serves the goal and is offered below.",
-      operations: page.known,
-    };
-  }
   state.elements = elements.map(compactElement);
   state.action_history = history.slice(-HISTORY_LIMIT).map((h) => {
     const entry: Record<string, unknown> = {

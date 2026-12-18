@@ -127,7 +127,7 @@ flowchart LR
   ```bash
   wiz-browser playbook run hotel-planisphere/reserve --input examples/playbooks/hotel-planisphere/guests.sample.csv
   ```
-- **自動 Site Memory**: 成功遷移と Vision ランドマークをページ形状ごとに自動記録し、Jev と `needs_plan` の返答でホストに提示します。保存先は `~/.wiz-browser/memory/<host>.json` で、プロジェクト内で開いたローカルのページはそのプロジェクトの `.wiz-browser/memory/` です。ホストが `do --lesson` / `session close --lesson` で渡した非 PII の教訓は候補として保存するだけで、ユーザーが `wiz-browser playbook approve --url URL --lesson "…"` で承認すると Site Profile の facts になります（却下は `playbook memory --clear --url URL --lesson "…"`）。`wiz-browser playbook memory [HOST] [--clear]` で確認・消去できます。
+- **自動 Site Memory**: 成功遷移と Vision ランドマークをページ形状ごとに自動記録し、通常の操作では使いません。成功遷移は停止の返答でホストに、ランドマークは Vision で探すときに提示します。保存先は `~/.wiz-browser/memory/<host>.json` で、プロジェクト内で開いたローカルのページはそのプロジェクトの `.wiz-browser/memory/` です。ホストが `do --lesson` / `session close --lesson` で渡した非 PII の教訓は候補として保存するだけで、ユーザーが `wiz-browser playbook approve --url URL --lesson "…"` で承認すると Site Profile の facts になります（却下は `playbook memory --clear --url URL --lesson "…"`）。`wiz-browser playbook memory [HOST] [--clear]` で確認・消去できます。
 
 ---
 

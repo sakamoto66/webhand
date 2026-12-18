@@ -10,7 +10,7 @@
 import * as agent from "../agent/index.ts";
 import * as readonly from "../agent/readonly.ts";
 import type { Hooks } from "../commands/context.ts";
-import type { Recorder } from "../core/metrics.ts";
+import { Recorder } from "../core/metrics.ts";
 import type { Page, Policy } from "../core/types.ts";
 import type { Driver } from "../ipc/remote.ts";
 import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
@@ -21,6 +21,7 @@ import { decideNextAction, type NextAction } from "./do-next-action.ts";
 import { planRequest } from "./do-plan-request.ts";
 import { addDelta, buildDoResult, snapshotSession } from "./do-result.ts";
 import { runChecklistScan } from "./do-scan.ts";
+import { refreshFacts, siteKnowledge } from "./knowledge.ts";
 import {
   attachDriver,
   exploreActionsLeft,
@@ -228,6 +229,18 @@ async function closeSession(result: DoResult, sid: string, reason: string, hooks
   if (closed.screenshots) result.screenshots = closed.screenshots;
 }
 
+/** Outcomes the host does not answer with a new checklist, or that already carry `plan_request`. */
+const NOT_REPLANNED = new Set<string>([agent.GOAL_REPORTED, agent.UNCERTAIN, agent.NEEDS_PLAN, agent.PLAN_INVALID]);
+
+function recordOffered(state: session.State, count: number): void {
+  const recorder = new Recorder(state.log);
+  try {
+    recorder.event("known_offered", { attempt: state.plan.attempt ?? 1, count });
+  } finally {
+    recorder.close();
+  }
+}
+
 /** RET / RH2: saves what the call left on the session and builds the reply. */
 function replyFor(
   sid: string,
@@ -238,10 +251,19 @@ function replyFor(
   // Persist the loop's final done set (state items judged by Jev are not rebuilt from the plan
   // alone), so a later done-close can tell judged-done items from never-completed ones.
   if (agentResult.checklist) state.plan.checklist = { done: [...agentResult.checklist.done] };
+  const stopped = !NOT_REPLANNED.has(agentResult.outcome);
+  if (stopped) refreshFacts(state);
+  // Before the save: writing the request adds the facts of the page to the session.
+  const planned = agentResult.outcome === agent.NEEDS_PLAN ? planRequest(state) : null;
   saveActiveSession(sid, state);
   const result = buildDoResult(state, sid, before.actions, agentResult);
   addDelta(result, before, state, agentResult);
-  if (agentResult.outcome === agent.NEEDS_PLAN) result.plan_request = planRequest(state);
+  if (planned) result.plan_request = planned;
+  const knowledge = stopped ? siteKnowledge(state, { stopped }) : undefined;
+  if (knowledge) {
+    result.site_knowledge = knowledge;
+    if (knowledge.worked) recordOffered(state, knowledge.worked.length);
+  }
   return result;
 }
 

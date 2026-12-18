@@ -1879,3 +1879,43 @@ test("site memory counts a done close as worked unless it only follows Jev's DON
   await closeAs("checked.test", { unconfirmed: true }, [{ id: "a", what: "A", done_when: "text:Order placed" }]);
   expect(worked("checked.test")).toBe(1);
 });
+
+test("over MCP an approved playbook's steps are a draft for the host, and a stop carries what is known", async () => {
+  deps.startChrome = async () => ({ pid: 99994, port: 44443, engine: "chrome" }) as never;
+  mockAttach({
+    observe: async () => ({ url: "https://steps.test/", title: "Steps", text: "Go", w: 1280, h: 720, actions: [] }),
+    fresh: async () => true,
+  });
+  savePlaybook(
+    {
+      id: "steps/go",
+      title: "Go",
+      status: "approved",
+      domains: ["steps.test"],
+      allowed_domains: [],
+      start_url: "https://steps.test/",
+      mode: "normal",
+      facts: ["Terms first"],
+      params: {},
+      steps: ["Open the terms", "[person] Sign the terms"],
+      checks: [],
+    },
+    "user",
+  );
+
+  const first = await executeDo({ session: "steps", via_mcp: true, playbook: "steps/go" });
+  expect(first.status).toBe("needs_plan");
+  expect(first.plan_request?.suggested_items?.map((item) => [item.what, item.actor])).toEqual([
+    ["Open the terms", "agent"],
+    ["Sign the terms", "human"],
+  ]);
+  expect(first.plan_request?.site_knowledge?.facts).toEqual(["Terms first"]);
+
+  const stopped = await executeDo({
+    session: "steps",
+    via_mcp: true,
+    checklist: [{ id: "sign", what: "The terms are signed", done_when: "text:Signed", actor: "human" }],
+  });
+  expect(stopped.status).not.toBe("done");
+  expect(stopped.site_knowledge?.facts).toEqual(["Terms first"]);
+});
