@@ -6,6 +6,7 @@ import { parse as parseToml } from "smol-toml";
 import { writeFileAtomic } from "../../core/fs.ts";
 import * as workspace from "../../core/workspace.ts";
 import {
+  assertScopeAllowsUrls,
   inferHostsFromUrls,
   type PlaybookMode,
   type PlaybookScope,
@@ -261,6 +262,7 @@ export function migrateLegacyServices(
           const siteSpec = convertServiceToml(serviceToml, svcName, keepApproved);
           siteId = siteSpec.site;
           siteDomains = siteSpec.domains;
+          assertScopeAllowsUrls(loc.scope, [siteSpec.base_url, ...siteSpec.pages.map((page) => page.url)]);
           const outPath = join(playbooksRoot, siteId, "_site.toml");
           if (existsSync(outPath)) {
             skipped.push(outPath);
@@ -312,6 +314,12 @@ export function migrateLegacyServices(
         if (existsSync(outPath)) {
           skipped.push(outPath);
         } else {
+          try {
+            assertScopeAllowsUrls(loc.scope, [spec.start_url]);
+          } catch (err) {
+            warnings.push(`${spec.id}: ${err instanceof Error ? err.message : String(err)}`);
+            continue;
+          }
           if (!dryRun) {
             mkdirSync(dirname(outPath), { recursive: true });
             writeFileAtomic(outPath, serializePlaybook(spec));
