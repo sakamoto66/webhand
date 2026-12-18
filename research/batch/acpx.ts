@@ -56,6 +56,7 @@ export function runEnv(job: Job, home: string, options: Options, task: TaskSourc
     const value = process.env[name];
     if (value) env[name] = value;
   }
+  if (options.memory?.arm === "cold") env.WEBHAND_MEMORY_USE = "0";
   return { ...env, ...task.env(job, options) };
 }
 

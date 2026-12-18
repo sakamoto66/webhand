@@ -91,10 +91,18 @@ export interface TaskSource {
   serialAlias?(name: string, selected: ReadonlySet<string>): string | null;
 }
 
+/**
+ * How a batch treats the site memory (what webhand records about a site), so that two batches differ in one thing:
+ * cold records but never offers it; warmup lets every run share one folder (OUT/memory), one run at a time; from gives
+ * each run its own copy of a finished warmup batch's folder. Absent: each run has a home of its own and starts empty.
+ */
+export type MemoryArm = { arm: "cold" } | { arm: "warmup" } | { arm: "from"; dir: string };
+
 export interface Options {
   model: string | null;
   full: boolean;
   out: string;
+  memory?: MemoryArm;
 }
 
 export interface ProcessInfo {
