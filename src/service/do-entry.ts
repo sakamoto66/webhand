@@ -14,6 +14,7 @@ import {
   applySessionUpdates,
   migrateLegacyPlan,
   openNewSession,
+  recordHostLesson,
 } from "./do-session.ts";
 import { loadCheckedPlaybook } from "./runtime.ts";
 import type { DoInput } from "./types.ts";
@@ -85,6 +86,7 @@ async function openFirstCall(
     signal,
   );
   if (input.completed_items?.length || input.human_done) applyExternalChecklistCompletions(state, input);
+  recordHostLesson(state, input);
   return state;
 }
 

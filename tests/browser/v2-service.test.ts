@@ -18,6 +18,7 @@ import {
   executeRead,
   executeSession,
 } from "../../src/service/index.ts";
+import { SiteMemory } from "../../src/storage/memory.ts";
 import { cli, tmpPath } from "../helpers.ts";
 import { isolate, ScriptedJev } from "../jev.ts";
 
@@ -465,4 +466,10 @@ test("WIZ_BROWSER_HAR=1 and WIZ_BROWSER_SCREENSHOTS=1 save beside custom WIZ_BRO
     vi.stubEnv("WIZ_BROWSER_HAR", "");
     vi.stubEnv("WIZ_BROWSER_SCREENSHOTS", "");
   }
+});
+
+test("a lesson on the first call of a session is kept", async () => {
+  ScriptedJev.moves = [["DONE", null, null]];
+  await cli("do", "--url", baseUrl, "--goal", "Look", "--items", ITEMS_ARG, "--lesson", "Dates are YYYY-MM-DD");
+  expect(new SiteMemory().lessons(baseUrl)).toEqual(["Dates are YYYY-MM-DD"]);
 });

@@ -353,6 +353,13 @@ export async function openNewSession(
   }
 }
 
+/** Keeps the lesson a call carries in site memory, under the kind of page the session is on. */
+export function recordHostLesson(state: session.State, input: DoInput): void {
+  if (input.lesson && memoryEnabled() && state.page?.url) {
+    new SiteMemory(undefined, memoryUseEnabled()).recordLesson(state.page.url, input.lesson);
+  }
+}
+
 export function applySessionUpdates(state: session.State, input: DoInput): void {
   migrateLegacyPlan(state);
   const plan: Plan = state.plan;
@@ -384,9 +391,7 @@ export function applySessionUpdates(state: session.State, input: DoInput): void 
       plan.whole_urls = [...new Set([...(plan.whole_urls ?? []), String(state.page.url)])];
     }
   }
-  if (input.lesson && memoryEnabled() && state.page?.url) {
-    new SiteMemory(undefined, memoryUseEnabled()).recordLesson(state.page.url, input.lesson);
-  }
+  recordHostLesson(state, input);
   if (input.restart) {
     const nextAttempt = (plan.attempt ?? 1) + 1;
     if (nextAttempt > state.max_attempts) {

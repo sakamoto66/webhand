@@ -127,7 +127,7 @@ flowchart LR
   ```bash
   wiz-browser playbook run hotel-planisphere/reserve --input examples/playbooks/hotel-planisphere/guests.sample.csv
   ```
-- **Automatic Site Memory**: wiz-browser automatically records successful transitions, non-PII lessons (`do --lesson`; `--note` is not remembered), and Vision landmarks per page shape in `~/.wiz-browser/memory/<host>.json` and injects them only into Jev. Inspect or clear it with `wiz-browser playbook memory [HOST] [--clear]`.
+- **Automatic Site Memory**: wiz-browser automatically records successful transitions and Vision landmarks per page shape, plus the non-PII lessons the host passes with `do --lesson` (`--note` is not remembered), in `~/.wiz-browser/memory/<host>.json`; a local page opened inside a project goes to that project's `.wiz-browser/memory/`. They are offered to Jev, and the transitions and lessons also to the host in the `needs_plan` reply. Inspect or clear it with `wiz-browser playbook memory [HOST] [--clear]`.
 
 ---
 
