@@ -217,6 +217,7 @@ webhand は **7 つの MCP ツール**（`webhand mcp`）と 1 対 1 対応の *
 | `WEBHAND_MEMORY` | `1` | `0` でサイト記憶の記録・提示を無効化（旧名互換: `WEBHAND_KNOWLEDGE`） |
 | `WEBHAND_MEMORY_USE` | `1` | `0` で記録のみ続け Jev への提示を停止（旧名互換: `WEBHAND_KNOWLEDGE_USE`） |
 | `WEBHAND_MEMORY_SITE` | 未設定 | ローカルのアドレス（loopback、プライベート IP、`file://`）のサイト記憶を、ポートによらずこの site id のキーにする。未設定なら、承認済みの Site Profile の id、なければプロジェクト + host:port |
+| `WEBHAND_PLAN_KNOWLEDGE` | `1` | `0` で `needs_plan` の返答（ホストへ）から `site_knowledge`（サイトの facts、うまくいった操作、lesson）を外す。Jev へはどちらでも提示される |
 | `WEBHAND_SCREENSHOTS` | *(無効)* | `1`（または `screenshots: true` / `--screenshots`）で実行ログ横に PNG スクリーンショットを保存（`<log>-screenshots/`、Jev には送らない） |
 | `WEBHAND_HAR` | *(無効)* | `1`（または MCP の `har: true` / CLI の `--har PATH`）で実行ログ横に CDP HAR 1.2 を記録（`<log>.har`、ローカル Chrome 系のみ。共有・コミット厳禁） |
 | `WEBHAND_HEADLESS_SHELL` | *(自動検出)* | `chrome-headless-shell` バイナリの明示パス |

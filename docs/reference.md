@@ -217,6 +217,7 @@ webhand exposes **7 MCP tools** (`webhand mcp`) and a 1-to-1 **9-command CLI**. 
 | `WEBHAND_MEMORY` | `1` | Set `0` to disable site-memory recording and offering (legacy: `WEBHAND_KNOWLEDGE`) |
 | `WEBHAND_MEMORY_USE` | `1` | Set `0` to keep recording but stop offering site memory to Jev (legacy: `WEBHAND_KNOWLEDGE_USE`) |
 | `WEBHAND_MEMORY_SITE` | unset | A site id that keys the site memory of local addresses (loopback, private IP, `file://`), whatever the port. Without it, an approved site profile's id is used, else the project plus host:port |
+| `WEBHAND_PLAN_KNOWLEDGE` | `1` | Set `0` to leave `site_knowledge` (site facts, operations that worked, lessons) out of the `needs_plan` reply to the host; Jev is offered them either way |
 | `WEBHAND_SCREENSHOTS` | *(off)* | Set `1` (or pass `screenshots: true` / `--screenshots`) to save PNG screenshots alongside the run log (`<log>-screenshots/`, not sent to Jev) |
 | `WEBHAND_HAR` | *(off)* | Set `1` (or pass `har: true` in MCP / `--har PATH` in CLI) to record a CDP HAR 1.2 file beside the run log (`<log>.har`, local Chrome engines only; never share/commit) |
 | `WEBHAND_HEADLESS_SHELL` | *(auto-detect)* | Explicit path to the `chrome-headless-shell` binary |
