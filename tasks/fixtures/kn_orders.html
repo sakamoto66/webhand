@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Orders · Kinari</title>
+<style>
+  body { font: 16px/1.6 system-ui, sans-serif; margin: 48px auto; max-width: 560px; padding: 0 24px; color: #333; }
+  #answer { margin-top: 16px; padding: 8px 12px; background: #f4f4f4; min-height: 1.6em; }
+</style></head>
+<body>
+  <h1>Order status</h1>
+  <form id="lookup">
+    <label>Order reference <input name="ref" type="text" autocomplete="off"></label>
+    <button type="submit">Look up</button>
+  </form>
+  <div id="answer" role="status"></div>
+<script>
+  document.getElementById("lookup").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const ref = new FormData(event.target).get("ref").trim();
+    const out = document.getElementById("answer");
+    if (ref === "ORD-000017") {
+      document.body.dataset.shown = ref;
+      out.textContent = "Order " + ref + ": Shipped";
+    } else {
+      delete document.body.dataset.shown;
+      out.textContent = "No order found.";
+    }
+  });
+</script>
+</body>
+</html>

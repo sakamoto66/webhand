@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Account · Kinari</title>
+<style>
+  body { font: 16px/1.6 system-ui, sans-serif; margin: 48px auto; max-width: 560px; padding: 0 24px; color: #333; }
+  nav a { margin-right: 16px; }
+</style></head>
+<body>
+  <h1>Your account</h1>
+  <nav aria-label="Account">
+    <a href="#profile">Profile</a>
+    <a href="#addresses">Addresses</a>
+    <a href="#payment">Payment methods</a>
+    <a href="#help">Help</a>
+  </nav>
+  <p id="note">Select a section above.</p>
+<script>
+  for (const link of document.querySelectorAll("nav a")) {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      document.getElementById("note").textContent = link.textContent + ": nothing to change right now.";
+    });
+  }
+</script>
+</body>
+</html>
