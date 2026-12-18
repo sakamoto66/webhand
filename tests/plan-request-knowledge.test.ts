@@ -24,8 +24,9 @@ function remember(): void {
   memory.recordLesson(URL, "The order button is below the terms");
 }
 
-test("without facts or memory the plan request has no site_knowledge", () => {
+test("without facts or memory the plan request has no site_knowledge and does not mention it", () => {
   expect(planRequest(state()).site_knowledge).toBeUndefined();
+  expect(planRequest(state()).format.join("\n")).not.toContain("site_knowledge");
 });
 
 test("site facts, operations that worked and lessons reach the host", () => {
@@ -34,6 +35,7 @@ test("site facts, operations that worked and lessons reach the host", () => {
   expect(knowledge?.facts).toEqual(["Dates are DD/MM/YYYY"]);
   expect(knowledge?.lessons).toEqual(["The order button is below the terms"]);
   expect(knowledge?.worked?.map((one) => one.label)).toEqual(["Place order"]);
+  expect(planRequest(state(["f"])).format.join("\n")).toContain("site_knowledge");
   expect(planRequest(state()).format.join("\n")).toContain("site_knowledge");
 });
 
