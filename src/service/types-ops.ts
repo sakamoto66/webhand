@@ -156,6 +156,8 @@ export interface SessionInput {
   reason?: string;
   /** Checklist item ids the host explicitly excuses when closing as done. */
   exempt_items?: string[];
+  /** Set by `browser_do` with `close: true`: the close only follows Jev's DONE, which site memory does not count. */
+  unconfirmed?: boolean;
   name?: string;
   url?: string;
   chrome?: string;

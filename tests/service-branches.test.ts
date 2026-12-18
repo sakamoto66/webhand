@@ -1848,3 +1848,34 @@ test("Round 3 hardening: SiteMemory shutdown+null skip, resolveHooks throw, safe
   const emptyTabs = new TabManager("empty-tabs");
   await expect(emptyTabs.rememberedTab({ pages: () => [] } as never)).rejects.toThrow("Every tab is closed");
 });
+
+test("site memory counts a done close as worked unless it only follows Jev's DONE without a code-judged item", async () => {
+  const worked = (host: string) => new SiteMemory().hosts().find((h) => h.host === host)?.worked;
+  const closeAs = async (
+    host: string,
+    input: { unconfirmed?: boolean },
+    items?: { id: string; what: string; done_when: string }[],
+  ) => {
+    const url = `https://${host}/`;
+    new SiteMemory().record({ from: url, to: `${url}next`, kind: "click", label: "Go", changed: true });
+    const state = seedFakeSession(host.replace(".test", ""), {
+      history: [{ step: 1, attempt: 1, kind: "click", action: "Go", url, page_changed: true }],
+    });
+    if (items) state.plan.items = items;
+    session.save(state);
+    mockAttach({ observe: async () => state.page });
+    await executeSession({ action: "close", session: host.replace(".test", ""), status: "done", ...input });
+  };
+
+  await closeAs("host-says.test", {});
+  expect(worked("host-says.test")).toBe(1);
+
+  await closeAs("jev-only.test", { unconfirmed: true });
+  expect(worked("jev-only.test")).toBe(0);
+
+  await closeAs("sentence.test", { unconfirmed: true }, [{ id: "a", what: "A", done_when: "The order is placed" }]);
+  expect(worked("sentence.test")).toBe(0);
+
+  await closeAs("checked.test", { unconfirmed: true }, [{ id: "a", what: "A", done_when: "text:Order placed" }]);
+  expect(worked("checked.test")).toBe(1);
+});

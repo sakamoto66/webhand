@@ -5,8 +5,10 @@
 import { existsSync } from "node:fs";
 import * as agent from "../agent/index.ts";
 import { Browser } from "../browser/index.ts";
+import { parseExpectation } from "../check/index.ts";
 import { CliExit, deps, type Hooks } from "../commands/context.ts";
 import { Recorder, safeUrl } from "../core/metrics.ts";
+import type { Item } from "../core/types.ts";
 import { listProfiles, profileDir, resolveChromeHost } from "../engines/chrome.ts";
 import { stopHarRecorder } from "../har/session.ts";
 import * as authStore from "../storage/auth.ts";
@@ -76,6 +78,26 @@ async function runVerifyHook(
   }
 }
 
+/** True when `done_when` is a check expectation (field:, text:, url:, ...), which code judges, not a sentence. */
+function judgedByCode(doneWhen: string): boolean {
+  try {
+    parseExpectation(doneWhen);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a run that ended as done is evidence enough for site memory to count its operations as worked: the host
+ * said so itself, the task's verify() passed, or at least one checklist item was judged by code. A close that
+ * only follows Jev's own DONE (`close: true`) is not.
+ */
+function doneIsEvidenced(state: session.State, input: SessionInput, verified: boolean | null): boolean {
+  if (verified === true || !input.unconfirmed) return true;
+  return (state.plan?.items ?? []).some((item: Item) => judgedByCode(item.done_when));
+}
+
 async function performClose(
   sid: string,
   input: SessionInput,
@@ -121,7 +143,7 @@ async function performClose(
     const harResult =
       state.har && typeof state.har === "object" ? await stopHarRecorder(state.har).catch(() => null) : null;
     if (
-      ((status === "done" && !effectivePageClosed && verified !== false) ||
+      ((status === "done" && !effectivePageClosed && verified !== false && doneIsEvidenced(state, input, verified)) ||
         (status === "shutdown" && verified === true)) &&
       memoryEnabled() &&
       Array.isArray(state.history) &&
