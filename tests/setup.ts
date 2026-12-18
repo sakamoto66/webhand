@@ -2,10 +2,20 @@
 
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, vi } from "vitest";
 import { defaults } from "../research/batch/deps.ts";
 import { deps } from "../src/commands/context.ts";
+
+// Tests run from the checkout, which is itself a project: its site memory must not be read or written.
+vi.mock("../src/core/workspace.ts", async (load) => {
+  const real = await load<typeof import("../src/core/workspace.ts")>();
+  const checkout = resolve(import.meta.dirname, "..");
+  return {
+    ...real,
+    projectHome: (cwd = process.cwd()) => (resolve(cwd) === checkout ? null : real.projectHome(cwd)),
+  };
+});
 
 const blockJev = () => {
   throw new Error("Tests never call Jev. Replace deps.policy");

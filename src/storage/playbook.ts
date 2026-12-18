@@ -8,7 +8,7 @@
  * Safety rule preserved: `status = "draft"` playbooks/sites never run automatically until explicitly approved.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PlaybookError } from "../core/errors.ts";
@@ -367,10 +367,17 @@ export function approveSite(site: string, cwd = process.cwd()): SiteProfile {
   );
 }
 
-/** Loads the last recorded check verdict for regression comparison. */
-export function loadCheckRecord(id: string): PlaybookCheckRecord | null {
-  const safeName = validatePlaybookId(id).replace(/\//g, "__");
-  const file = join(stateDir(), `${safeName}.json`);
+type CheckedPlaybook = Pick<Playbook, "id" | "scope" | "digest">;
+
+const checkRecordName = (id: string) => `${validatePlaybookId(id).replace(/\//g, "__")}.json`;
+
+/** A project's playbook keeps its history in the project: another project may use the same id. */
+function checkRecordDir(pb: CheckedPlaybook): string {
+  const project = pb.scope === "project" ? projectRoot() : null;
+  return project ? join(project, "playbooks-state") : stateDir();
+}
+
+function readCheckRecord(file: string): PlaybookCheckRecord | null {
   if (!existsSync(file)) return null;
   try {
     return JSON.parse(readFileSync(file, "utf8")) as PlaybookCheckRecord;
@@ -379,8 +386,21 @@ export function loadCheckRecord(id: string): PlaybookCheckRecord | null {
   }
 }
 
-export function saveCheckRecord(record: PlaybookCheckRecord): void {
-  const safeName = validatePlaybookId(record.id).replace(/\//g, "__");
-  mkdirSync(stateDir(), { recursive: true });
-  writeFileAtomic(join(stateDir(), `${safeName}.json`), JSON.stringify(record, null, 2), { mode: 0o600 });
+/** The last recorded verdicts of this playbook. */
+export function loadCheckRecord(pb: CheckedPlaybook): PlaybookCheckRecord | null {
+  const name = checkRecordName(pb.id);
+  const dir = checkRecordDir(pb);
+  const record = readCheckRecord(join(dir, name));
+  if (record || dir === stateDir()) return record;
+  // A project's history used to be in the user's folder; take it over only for the same file content.
+  const earlier = readCheckRecord(join(stateDir(), name));
+  return earlier?.digest === pb.digest ? earlier : null;
+}
+
+export function saveCheckRecord(record: PlaybookCheckRecord, pb: CheckedPlaybook): void {
+  const dir = checkRecordDir(pb);
+  mkdirSync(dir, { recursive: true });
+  writeFileAtomic(join(dir, checkRecordName(record.id)), JSON.stringify(record, null, 2), { mode: 0o600 });
+  const ignore = join(dir, ".gitignore");
+  if (dir !== stateDir() && !existsSync(ignore)) writeFileSync(ignore, "*\n");
 }

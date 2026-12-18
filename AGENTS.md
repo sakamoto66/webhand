@@ -26,7 +26,7 @@
 - `draft` の Playbook を通常実行に使わない。`approved` にするのはユーザーの承認後のみ。
 - 資格情報は人が Chrome に直接入力する。ホストエージェントは受け取らず、CLI/MCP にも渡さない。
 - `.env`、`runs/`、`state/`（保存プロファイルを含む）はコミットしない。テストから有料 API を呼ばない。
-- Playbook はプロジェクト（`.wiz-browser/playbooks/<id>.toml`）とユーザー（`~/.wiz-browser/playbooks/<id>.toml`）に置く。サイト自動記憶（`~/.wiz-browser/memory/`）、ログイン状態、実行記録はユーザー側にだけ置く。Jev の API キーは環境変数（`TYPESAFE_API_KEY`）からだけ読み、`.env` などのファイルから読まない。
+- Playbook はプロジェクト（`.wiz-browser/playbooks/<id>.toml`）とユーザー（`~/.wiz-browser/playbooks/<id>.toml`）に置く。サイト自動記憶（`~/.wiz-browser/memory/`）、ログイン状態、実行記録はユーザー側にだけ置く。例外はローカルのページ（`file://`、loopback、プライベート IP）のサイト自動記憶で、プロジェクトの `.wiz-browser/memory/` に置き、Git に載せない。Jev の API キーは環境変数（`TYPESAFE_API_KEY`）からだけ読み、`.env` などのファイルから読まない。
 - `tasks/`（独立検証）と `research/`（`--task` 付きの CLI ラッパー、smoke）は研究用リポジトリにだけ置き、npm の配布物に含めない。配布する CLI/MCP に `--task` を戻さない。研究の実行は `/wiz-browser-research NAME` で行う。
 
 ## チェック
