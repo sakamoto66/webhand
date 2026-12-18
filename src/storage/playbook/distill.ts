@@ -85,13 +85,19 @@ export function distillFromHistory(options: {
   let paramCounter = 1;
   let lastFillLabel: string | null = null;
 
+  // The last press that was kept: a press with nothing to show for it, right after the same one that changed the page,
+  // is a repeat that was needed (a counter the page does not display).
+  let pressed: string | null = null;
+
   for (const entry of options.history) {
     if (maxAttempt !== null && typeof entry.attempt === "number" && entry.attempt !== maxAttempt) continue;
     const kind = String(entry.kind ?? "");
     if (!kind || SKIP_KINDS.has(kind)) continue;
-    if (entry.page_changed === false && NOOP_CHECK_KINDS.has(kind)) continue;
-
     const label = cleanLabel(entry.action);
+    const press = `${kind}|${label}`;
+    if (entry.page_changed === false && NOOP_CHECK_KINDS.has(kind) && press !== pressed) continue;
+    pressed = press;
+
     if (kind === "fill" || kind === "fill_box") {
       if (lastFillLabel !== null && lastFillLabel === label && label) continue;
       const paramKey = slugParamKey(label) || `value_${paramCounter++}`;
