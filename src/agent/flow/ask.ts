@@ -50,9 +50,6 @@ export async function askJev({ run, checklist, options }: Loop, focus: string | 
   const { recorder, history, number: attempt } = run;
   run.decisions += 1;
   options.onDecision?.(run.decisions);
-  const known = options.memory?.hints(run.page.url) ?? [];
-  if (known.length) recorder.event("known_offered", { attempt, count: known.length });
-  const shown = known.length ? { ...run.page, known } : run.page;
   const active = checklist
     ? {
         ...run.activePlan(),
@@ -61,7 +58,7 @@ export async function askJev({ run, checklist, options }: Loop, focus: string | 
         ask_done: checklist.askDone(focus),
       }
     : run.activePlan();
-  const decision = await run.policy.choose(markForGuard(shown, run.plan.values ?? []), active, history);
+  const decision = await run.policy.choose(markForGuard(run.page, run.plan.values ?? []), active, history);
   throwIfAborted(options.signal);
   run.decision = decision;
   run.flushCalls();

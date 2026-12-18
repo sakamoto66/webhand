@@ -23,6 +23,13 @@ export type {
 
 import type { RunReview } from "./types-ops.ts";
 
+/** What the host agent reads before it writes or corrects a checklist (src/service/knowledge.ts). */
+export interface SiteKnowledge {
+  facts?: string[];
+  worked?: { operation: string; label: string; worked: string; goes_to?: string }[];
+  note: string;
+}
+
 export type SessionMode = "normal" | "read_only" | "explore";
 
 export interface DoInput {
@@ -139,12 +146,11 @@ export interface DoResult {
     };
     /** A starting checklist skeleton for whole-list goals; the host edits, exempts, or replaces it freely. */
     suggested_items?: Item[];
-    /** What is already known about this page: site facts, and operations that worked before. */
-    site_knowledge?: {
-      facts?: string[];
-      worked?: { operation: string; label: string; worked: string; goes_to?: string }[];
-    };
+    /** The approved facts for this page. */
+    site_knowledge?: SiteKnowledge;
   };
+  /** After a stop: the facts for the page it stopped on, and what worked there before. */
+  site_knowledge?: SiteKnowledge;
   matched_playbook?: string;
   matched_site?: string;
   signals_count?: number;

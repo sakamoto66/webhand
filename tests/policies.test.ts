@@ -441,16 +441,6 @@ test("Claude's answers reach Jev only when there are some, and ESCALATE is offer
   expect(Object.keys(ops)).toContain("ESCALATE");
 });
 
-test("what worked before on this kind of page reaches Jev's state only when there is something", () => {
-  expect(modelState(PAGE, [], PLAN).known_from_earlier_runs).toBeUndefined();
-  const state = modelState(
-    { ...PAGE, known: [{ operation: "CLICK", label: "More", worked: "1 of 2 tries" }] },
-    [],
-    PLAN,
-  );
-  expect(state.known_from_earlier_runs).toMatchObject({ operations: [{ label: "More" }] });
-});
-
 test("when select choices exceed 255, fitChoose drops the largest select without dropping buttons or inputs", async () => {
   const actions = [
     { id: "e1", kind: "fill", node: 1, role: "textbox", label: "Street", value: "" },

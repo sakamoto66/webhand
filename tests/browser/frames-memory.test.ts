@@ -144,7 +144,7 @@ test("v2: a run remembers what its clicks did for the next run, and never what w
   expect(transitions).toEqual(expect.arrayContaining(["click|Weekly summary on", "click|Save settings"]));
 });
 
-test("v2: a run that finished as done leaves hints, and the next run's Jev state offers them on the same page", async () => {
+test("v2: a run that finished as done leaves hints, which Jev is not offered", async () => {
   const { SiteMemory } = await import("../../src/storage/memory.ts");
   const menu = await loadTask("menu_invoice");
   const dir = join(tmpPath(), "memory");
@@ -168,30 +168,23 @@ test("v2: a run that finished as done leaves hints, and the next run's Jev state
   memory.confirm(history);
   const hints = memory.hints(menu.startUrl(ROOT));
   expect(hints.map((h) => h.label)).toEqual(["More"]);
-  // The next run sees them in the state Jev is asked about, on the start page only.
+  // They are for the host after a stop: the state Jev is asked about does not carry them.
   const seen: unknown[] = [];
   const spy = {
     name: "spy",
     calls: [],
     config: () => ({}),
     choose: async (page: Page) => {
-      seen.push(page.known ?? null);
+      seen.push((page as { known?: unknown }).known ?? null);
       return new ScriptedPolicy([]).choose(page, plan, []);
     },
   };
   await browser.close();
   await open(menu.startUrl(ROOT));
-  const againLog = join(tmpPath(), "again.jsonl");
-  const again = new Recorder(againLog);
+  const again = new Recorder(join(tmpPath(), "again.jsonl"));
   await runAgent(browser, spy as never, plan, again, new Budget(), { memory: new SiteMemory(dir) });
   again.close();
-  expect(seen[0]).toEqual(hints);
-  const offered = readFileSync(againLog, "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line))
-    .filter((e) => e.type === "known_offered");
-  expect(offered[0]).toMatchObject({ count: 1 });
+  expect(seen[0]).toBeNull();
 });
 
 test("menu_orders: a scripted run opens the Orders page, and the verifier reads the page that is open", async () => {
