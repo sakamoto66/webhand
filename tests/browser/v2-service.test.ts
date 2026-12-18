@@ -114,7 +114,7 @@ afterEach(async () => {
   await cleanup();
 });
 
-test("do --close completes a goal in a single turn and confirms SiteMemory", async () => {
+test("do --close completes a goal in a single turn; Jev's DONE alone does not make SiteMemory count it as worked", async () => {
   ScriptedJev.moves = [
     ["TYPE_TEXT", "City", "City"],
     ["CLICK", "Search", null],
@@ -138,10 +138,10 @@ test("do --close completes a goal in a single turn and confirms SiteMemory", asy
   expect(res.closed).toBe(true);
   expect(res.text).toContain("Results for Kyoto");
 
-  // SiteMemory confirmed the click on Search
+  // SiteMemory recorded the click on Search, but a close that only follows Jev's DONE does not count it as worked
   const mem = JSON.parse((await cli("playbook", "memory")).out);
   expect(mem.memory.hosts.length).toBeGreaterThanOrEqual(1);
-  expect(mem.memory.hosts[0].worked).toBeGreaterThanOrEqual(1);
+  expect(mem.memory.hosts[0].worked).toBe(0);
 });
 
 test("read (summary, elements --query, extract), act (fill/clear/click/press), and verify (DOM + Playbook regression)", async () => {
