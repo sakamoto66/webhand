@@ -15,6 +15,10 @@ interface Transition {
   changed: number;
   /** How many runs that finished as done had this operation among their steps. */
   ok?: number;
+  /** The day (YYYY-MM-DD) a run last counted this operation as worked. */
+  ok_at?: string;
+  /** How many times in a row the operation left the page unchanged; a change clears it. */
+  miss?: number;
   /** Where the page went when it changed: shape of the new address, with how many times. */
   to: Record<string, number>;
 }

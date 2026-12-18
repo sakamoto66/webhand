@@ -222,3 +222,49 @@ test("a control inside a list item is not recorded: its label is the page's cont
   expect(memory.record({ ...step, label: "Next page", inItem: false })).toBe(true);
   expect(memory.hosts()).toEqual([{ host: "s.test", pages: 1, operations: 1, worked: 0 }]);
 });
+
+test("an operation that keeps leaving the page unchanged is hidden, then forgotten; one that last worked long ago is hidden", () => {
+  const dir = join(tmpPath(), "memory");
+  const memory = new SiteMemory(dir);
+  const url = "https://s.test/items";
+  const click = (changed: boolean) =>
+    memory.record({ from: url, to: changed ? "https://s.test/cart" : url, kind: "click", label: "Add", changed });
+  click(true);
+  memory.confirm([{ kind: "click", action: "Add", url, page_changed: true }]);
+  expect(memory.hints(url).map((h) => h.label)).toEqual(["Add"]);
+
+  click(false);
+  click(false);
+  expect(memory.hints(url)).toHaveLength(1);
+  click(false);
+  expect(memory.hints(url)).toEqual([]);
+  click(true);
+  expect(memory.hints(url)).toHaveLength(1);
+
+  for (let i = 0; i < 5; i += 1) click(false);
+  expect(memory.describe("s.test").join("\n")).not.toContain('CLICK "Add"');
+
+  click(true);
+  memory.confirm([{ kind: "click", action: "Add", url, page_changed: true }]);
+  const file = join(dir, "s.test.json");
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  saved.pages["/items"].transitions["click|Add"].ok_at = "2020-01-01";
+  writeFileSync(file, JSON.stringify(saved));
+  expect(memory.hints(url)).toEqual([]);
+});
+
+test("a worked operation is ranked down by its recent misses", () => {
+  const dir = join(tmpPath(), "memory");
+  const memory = new SiteMemory(dir);
+  const url = "https://r.test/";
+  for (const label of ["Old", "New"]) {
+    memory.record({ from: url, to: "https://r.test/x", kind: "click", label, changed: true });
+    memory.confirm([{ kind: "click", action: label, url, page_changed: true }]);
+  }
+  memory.record({ from: url, to: "https://r.test/x", kind: "click", label: "Old", changed: true });
+  memory.confirm([{ kind: "click", action: "Old", url, page_changed: true }]);
+  expect(memory.hints(url).map((h) => h.label)).toEqual(["Old", "New"]);
+  memory.record({ from: url, to: url, kind: "click", label: "Old", changed: false });
+  memory.record({ from: url, to: url, kind: "click", label: "Old", changed: false });
+  expect(memory.hints(url).map((h) => h.label)).toEqual(["New", "Old"]);
+});

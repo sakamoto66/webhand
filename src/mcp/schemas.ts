@@ -99,8 +99,9 @@ export const MCP_TOOLS: Tool[] = [
         },
         note: {
           type: "string",
-          description: "Hint to resume after `escalate`/`stuck` (saved as a non-PII lesson).",
+          description: "Hint to resume after `escalate`/`stuck`.",
         },
+        lesson: { type: "string", description: "Non-PII fact about this page, kept." },
         restart: { type: "boolean", description: "Start a fresh attempt from `start_url`." },
         human_done: { type: "boolean", description: "Resume after the user finished a `needs_human` step." },
         session: { type: "string", description: 'Session id (default: "default").' },

@@ -29,6 +29,18 @@ const MAX_PAGES = 200;
 const MAX_TRANSITIONS = 30;
 const MAX_LESSONS = 15;
 const MAX_LANDMARKS = 15;
+/** An operation that left the page unchanged this many times in a row is no longer offered; at DROP_MISSES it is forgotten. */
+const HIDE_MISSES = 3;
+const DROP_MISSES = 5;
+/** What worked this long ago is no longer offered (the site has probably changed). */
+const STALE_DAYS = 180;
+
+const today = (): string => new Date().toISOString().slice(0, 10);
+
+function isStale(okAt: string | undefined): boolean {
+  if (!okAt) return false;
+  return Date.now() - Date.parse(okAt) > STALE_DAYS * 86_400_000;
+}
 const MAX_HINTS = 5;
 const RECORDED_KINDS = new Set(["click", "select", "hover"]);
 // Entries in a run's history that are not an operation. After a step, an answer or a NOT_VISIBLE choice means the run was stuck there.
@@ -91,6 +103,13 @@ export class SiteMemory {
     page.transitions[key] ??= { kind: step.kind, label, tried: 0, changed: 0, to: {} };
     const transition = page.transitions[key];
     transition.tried += 1;
+    transition.miss = step.changed ? 0 : (transition.miss ?? 0) + 1;
+    if (!transition.miss) delete transition.miss;
+    if (transition.miss && transition.miss >= DROP_MISSES) {
+      delete page.transitions[key];
+      this.save(from.host, memory);
+      return true;
+    }
     if (step.changed) {
       transition.changed += 1;
       if (to && to.host === from.host && to.shape !== from.shape) {
@@ -166,6 +185,7 @@ export class SiteMemory {
       if (!transition || seen.has(mark)) return;
       seen.add(mark);
       transition.ok = (transition.ok ?? 0) + 1;
+      transition.ok_at = today();
       this.save(from.host, memory);
     });
   }
@@ -229,8 +249,11 @@ export class SiteMemory {
     const page = this.load(from.host).pages[from.shape];
     if (!page) return [];
     return Object.values(page.transitions)
-      .filter((t) => (t.ok ?? 0) > 0)
-      .sort((a, b) => (b.ok ?? 0) - (a.ok ?? 0) || b.changed / b.tried - a.changed / a.tried)
+      .filter((t) => (t.ok ?? 0) > 0 && (t.miss ?? 0) < HIDE_MISSES && !isStale(t.ok_at))
+      .sort(
+        (a, b) =>
+          (b.ok ?? 0) - (b.miss ?? 0) - ((a.ok ?? 0) - (a.miss ?? 0)) || b.changed / b.tried - a.changed / a.tried,
+      )
       .slice(0, MAX_HINTS)
       .map((t) => {
         const goes = Object.entries(t.to).sort((a, b) => b[1] - a[1])[0]?.[0];

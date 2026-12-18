@@ -46,3 +46,12 @@ test("WEBHAND_PLAN_KNOWLEDGE=0 leaves it out; WEBHAND_MEMORY_USE=0 keeps only th
   vi.stubEnv("WEBHAND_PLAN_KNOWLEDGE", "0");
   expect(planRequest(state(["f"])).site_knowledge).toBeUndefined();
 });
+
+test("a lesson is remembered; a note only guides the run", async () => {
+  const { applySessionUpdates } = await import("../src/service/do-session.ts");
+  const memory = new SiteMemory();
+  applySessionUpdates(state(), { note: "Only two guests this time" } as never);
+  expect(memory.lessons(URL)).toEqual([]);
+  applySessionUpdates(state(), { lesson: "Dates are DD/MM/YYYY" } as never);
+  expect(memory.lessons(URL)).toEqual(["Dates are DD/MM/YYYY"]);
+});

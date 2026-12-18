@@ -69,6 +69,8 @@ export interface DoInput {
   engine?: string;
   chrome?: string;
   note?: string;
+  /** A fact about this kind of page worth keeping for later runs (a format, a quirk). Saved to site memory; `note` is not. */
+  lesson?: string;
   restart?: boolean;
   human_done?: boolean;
   close?: boolean;
