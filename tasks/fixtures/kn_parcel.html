@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Parcel · Kinari</title>
+<style>
+  body { font: 16px/1.6 system-ui, sans-serif; margin: 48px auto; max-width: 560px; padding: 0 24px; color: #333; }
+  #result { margin-top: 16px; padding: 8px 12px; background: #f4f4f4; min-height: 1.6em; }
+</style></head>
+<body>
+  <h1>Parcel details</h1>
+  <form id="parcel">
+    <label>Weight <input name="weight" type="text" inputmode="decimal" autocomplete="off"></label>
+    <button type="submit">Save</button>
+  </form>
+  <div id="result" role="status"></div>
+<script>
+  document.getElementById("parcel").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const weight = new FormData(event.target).get("weight").trim();
+    if (!weight) return;
+    document.body.dataset.weight = weight;
+    document.getElementById("result").textContent = "Saved";
+  });
+</script>
+</body>
+</html>

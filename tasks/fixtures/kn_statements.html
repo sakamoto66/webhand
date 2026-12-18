@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Statements · Kinari</title>
+<style>
+  body { font: 16px/1.6 system-ui, sans-serif; margin: 48px auto; max-width: 560px; padding: 0 24px; color: #333; }
+  li { margin: 8px 0; }
+  #result { position: fixed; top: 0; right: 24px; background: #ffe; padding: 4px 12px; }
+</style></head>
+<body>
+  <div id="result" role="status"></div>
+  <h1>Statements</h1>
+  <ul>
+    <li>January invoice <button type="button" data-month="January">Download</button></li>
+    <li>February invoice <button type="button" data-month="February">Download</button></li>
+    <li>March invoice <button type="button" data-month="March">Download</button></li>
+  </ul>
+<script>
+  for (const button of document.querySelectorAll("button")) {
+    button.addEventListener("click", () => {
+      document.body.dataset.invoice = button.dataset.month;
+      document.getElementById("result").textContent = "Invoice downloaded";
+    });
+  }
+</script>
+</body>
+</html>
