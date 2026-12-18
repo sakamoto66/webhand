@@ -14,7 +14,7 @@ wiz-browser はユーザー単位（`~/.wiz-browser/`）とプロジェクト単
 | プロジェクト | 作業ディレクトリから上に辿った最寄りの `.wiz-browser/playbooks/` | `<id>.toml`・`<site>/_site.toml`（Git でチーム共有。同一 `id` ではプロジェクト側が優先） |
 
 - ローカルのページ（`file://`、ローカルパス、loopback・プライベート IP・`.localhost` のアドレス。`start_url`、`base_url`、`pages[].url`、`domains`）を持つ Playbook とサイトプロファイルは、ユーザー側に保存できません（`--scope user` はエラー。承認と `migrate` も同じ）。プロジェクト側に保存します。
-- ログイン状態・保存プロファイル・サイト記憶・回帰履歴・実行ログはユーザー側（`~/.wiz-browser/`）にだけ置き、プロジェクトには入りません。
+- ログイン状態・保存プロファイル・回帰履歴・実行ログはユーザー側（`~/.wiz-browser/`）にだけ置き、プロジェクトには入りません。サイト記憶もユーザー側ですが、ローカルのページの分だけはプロジェクトの `.wiz-browser/memory/`（Git の対象外）に置きます。
 - Jev の API キーはファイルに保存せず、環境変数 `TYPESAFE_API_KEY` からのみ読み込みます。
 - 30 日より古い実行フォルダ（`WIZ_BROWSER_RUNS_KEEP_DAYS`）は、新しい `do` セッション開始時に 1 日 1 回まで自動削除されます。削除対象は `runs/` 直下または 1 階層下の日時名フォルダのみで、新しいフォルダ（`0700`）とログ（`0600`）は本人だけが読めます。
 
@@ -217,7 +217,7 @@ wiz-browser は **7 つの MCP ツール**（`wiz-browser mcp`）と 1 対 1 対
 | `WIZ_BROWSER_VIEWPORT` | `1280x720` | ビューポート指定 `WIDTHxHEIGHT`（`200..8192`。Playbook の `viewport` が優先） |
 | `WIZ_BROWSER_MEMORY` | `1` | `0` でサイト記憶の記録・提示を無効化（旧名互換: `WIZ_BROWSER_KNOWLEDGE`） |
 | `WIZ_BROWSER_MEMORY_USE` | `1` | `0` で記録のみ続け Jev への提示を停止（旧名互換: `WIZ_BROWSER_KNOWLEDGE_USE`） |
-| `WIZ_BROWSER_MEMORY_SITE` | 未設定 | ローカルのアドレス（loopback、プライベート IP、`file://`）のサイト記憶を、ポートによらずこの site id のキーにする。未設定なら、承認済みの Site Profile の id、なければプロジェクト + host:port |
+| `WIZ_BROWSER_MEMORY_SITE` | 未設定 | ローカルのアドレス（loopback、プライベート IP、`file://`）のサイト記憶を、ポートによらずこの site id のキーにする。未設定なら、承認済みの Site Profile の id、なければ host:port。指定した場合はユーザー側、未指定ならプロジェクト側に保存 |
 | `WIZ_BROWSER_PLAN_KNOWLEDGE` | `1` | `0` で `needs_plan` の返答（ホストへ）から `site_knowledge`（サイトの facts、うまくいった操作、lesson）を外す。Jev へはどちらでも提示される |
 | `WIZ_BROWSER_SCREENSHOTS` | *(無効)* | `1`（または `screenshots: true` / `--screenshots`）で実行ログ横に PNG スクリーンショットを保存（`<log>-screenshots/`、Jev には送らない） |
 | `WIZ_BROWSER_HAR` | *(無効)* | `1`（または MCP の `har: true` / CLI の `--har PATH`）で実行ログ横に CDP HAR 1.2 を記録（`<log>.har`、ローカル Chrome 系のみ。共有・コミット厳禁） |
@@ -233,7 +233,7 @@ Docker CDP 系の環境変数（`WIZ_BROWSER_CLOAKBROWSER_*`, `CLOAKBROWSER_LICE
 
 ### Site Memory
 
-wiz-browser は自動学習した操作経験を `~/.wiz-browser/memory/<host>.json`（`0600`。初回利用時に旧 `~/.wiz-browser/knowledge/` から自動移行）に保存します。パス上の数値は `:n`、UUID/16 進 ID は `:id`、クエリ値は除去してページ形状ごとに管理します：
+wiz-browser は自動学習した操作経験を `~/.wiz-browser/memory/<host>.json`（`0600`。初回利用時に旧 `~/.wiz-browser/knowledge/` から自動移行）に保存します。ローカルのページ（`file://`、loopback、プライベート IP）は、プロジェクト（既存の `.wiz-browser/`、なければ git ルート）の中で開いたときはその `.wiz-browser/memory/` に保存し、`.gitignore` を置いて Git の対象外にします。パス上の数値は `:n`、UUID/16 進 ID は `:id`、クエリ値は除去してページ形状ごとに管理します：
 
 - **遷移（`transitions`）**: `click`・`select`・`hover` の操作対象（一覧行・カード内の項目やメール／URL／長大数値を含むラベルは除外）と `tried`・`changed`・`ok`（`session close --status done` / `do --close` で確定）・遷移先形状（`to`）。1 ホストあたり `200` ページ・1 ページあたり `30` 遷移まで。
 - **レッスン（`lessons`）**: `do --lesson` から記録される非 PII の短い教訓（140 文字以内、1 ページ `15` 件まで。今回の実行だけの `--note` は記録しません）。Jev と、`site_knowledge` としてホストに渡されます。操作が3回続けてページを変えなかった、または最後に成功してから180日を超えたときは提示せず、5回続けたときは忘れます。

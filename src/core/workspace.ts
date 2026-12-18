@@ -9,6 +9,7 @@
  *   state/           open sessions, saved profiles, and saved sign-ins (auth/)
  * project  the nearest .wiz-browser/ from the current directory up
  *   playbooks/       the same for this project; a project file wins over the user's
+ *   memory/          site memory of local pages (kept out of git)
  *
  * The old name was webhand: a ~/.webhand is moved to ~/.wiz-browser once (src/core/legacy.ts), and a project's .webhand/ is still read.
  *
@@ -59,13 +60,28 @@ export function projectRoot(cwd = process.cwd()): string | null {
   return null;
 }
 
+const gitRoots = new Map<string, string | null>();
+
 function gitRoot(cwd: string): string | null {
+  if (!gitRoots.has(cwd)) gitRoots.set(cwd, findGitRoot(cwd));
+  return gitRoots.get(cwd) ?? null;
+}
+
+function findGitRoot(cwd: string): string | null {
   try {
     const out = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, stdio: ["ignore", "pipe", "ignore"] });
     return out.toString().trim() || null;
   } catch {
     return null;
   }
+}
+
+/** The .wiz-browser/ of the project the cwd is in (an existing one, or a git repository's); null outside any. */
+export function projectHome(cwd = process.cwd()): string | null {
+  const existing = projectRoot(cwd);
+  if (existing) return existing;
+  const root = gitRoot(cwd);
+  return root ? join(root, FOLDER) : null;
 }
 
 /** Where a project's .wiz-browser/ is or will be: the nearest one, else the git root's, else the cwd's. */

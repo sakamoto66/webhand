@@ -2,13 +2,14 @@
  * Which remembered-experience file a page belongs to.
  * A development server's address says little about the app behind it: two projects both use localhost:3000, and one
  * app gets a new port on every start. So a local address is keyed by what the user declared (an approved site
- * profile, or $WIZ_BROWSER_MEMORY_SITE) or else by the project it was opened from. Public hosts keep the host as the key.
+ * profile, or $WIZ_BROWSER_MEMORY_SITE). Its memory lives in the project it was opened from ("project/..." keys),
+ * except under a name declared in $WIZ_BROWSER_MEMORY_SITE. Public hosts keep the host as the key, in the user's folder.
  */
 import { createHash } from "node:crypto";
-import { basename, dirname } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isLocalHostname } from "../core/hosts.ts";
-import { projectRoot } from "../core/workspace.ts";
+import { projectHome } from "../core/workspace.ts";
 import { pageShape } from "./memory-shape.ts";
 import { matchPlaybooks } from "./playbook.ts";
 
@@ -16,17 +17,14 @@ function short(text: string): string {
   return createHash("sha1").update(text).digest("hex").slice(0, 8);
 }
 
-/** A stable id for the project the process runs in, or null outside any project. */
-export function projectId(cwd = process.cwd()): string | null {
-  const root = projectRoot(cwd);
-  if (!root) return null;
-  const folder = dirname(root);
-  return `${
-    basename(folder)
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") || "project"
-  }-${short(folder)}`;
+const PROJECT_PREFIX = "project/";
+
+/** The folder that holds a key's file, and the key's path under it. */
+export function memoryLocation(key: string, userDir: string): { dir: string; name: string } {
+  const project = key.startsWith(PROJECT_PREFIX) ? projectHome() : null;
+  return project
+    ? { dir: join(project, "memory"), name: key.slice(PROJECT_PREFIX.length) }
+    : { dir: userDir, name: key };
 }
 
 function siteKey(id: string): string {
@@ -43,9 +41,13 @@ export function pageKey(url: unknown): { host: string; shape: string } | null {
   const declared = process.env.WIZ_BROWSER_MEMORY_SITE?.trim();
   if (declared) return { ...page, host: siteKey(declared) };
   const site = matchPlaybooks(url).matchedSite;
-  if (site) return { ...page, host: siteKey(site.site) };
-  const project = projectId();
-  if (!project) return page;
-  const where = parsed.protocol === "file:" ? `local-${short(dirname(fileURLToPath(parsed)))}` : page.host;
-  return { ...page, host: `projects/${project}/${where}` };
+  const project = projectHome();
+  if (!project) return site ? { ...page, host: siteKey(site.site) } : page;
+  if (site) return { ...page, host: `${PROJECT_PREFIX}${siteKey(site.site)}` };
+  // A file's folder is named relative to the project, so a moved checkout keeps its memory.
+  const where =
+    parsed.protocol === "file:"
+      ? `local-${short(relative(dirname(project), dirname(fileURLToPath(parsed))))}`
+      : page.host;
+  return { ...page, host: `${PROJECT_PREFIX}${where}` };
 }

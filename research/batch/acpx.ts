@@ -216,7 +216,9 @@ function fill(repo: string, dir: string, settings: Record<string, unknown> | nul
       filter: (source) =>
         !isEnvFile(basename(source)) &&
         !source.endsWith(`${sep}settings.local.json`) &&
-        !source.includes(`${sep}.claude${sep}worktrees`),
+        !source.includes(`${sep}.claude${sep}worktrees`) &&
+        // Site memory recorded in the checkout must not reach a run: each run starts from its arm's memory.
+        !source.endsWith(`${sep}.wiz-browser${sep}memory`),
     });
   }
   if (existsSync(join(repo, "node_modules"))) symlinkSync(join(repo, "node_modules"), join(dir, "node_modules"));

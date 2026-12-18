@@ -217,7 +217,7 @@ wiz-browser exposes **7 MCP tools** (`wiz-browser mcp`) and a 1-to-1 **9-command
 | `WIZ_BROWSER_VIEWPORT` | `1280x720` | Viewport override `WIDTHxHEIGHT` (`200..8192`; overridden by Playbook `viewport`) |
 | `WIZ_BROWSER_MEMORY` | `1` | Set `0` to disable site-memory recording and offering (legacy: `WIZ_BROWSER_KNOWLEDGE`) |
 | `WIZ_BROWSER_MEMORY_USE` | `1` | Set `0` to keep recording but stop offering site memory to Jev (legacy: `WIZ_BROWSER_KNOWLEDGE_USE`) |
-| `WIZ_BROWSER_MEMORY_SITE` | unset | A site id that keys the site memory of local addresses (loopback, private IP, `file://`), whatever the port. Without it, an approved site profile's id is used, else the project plus host:port |
+| `WIZ_BROWSER_MEMORY_SITE` | unset | A site id that keys the site memory of local addresses (loopback, private IP, `file://`), whatever the port. Without it, an approved site profile's id is used, else host:port. A declared id is stored user-wide; otherwise the memory is stored in the project |
 | `WIZ_BROWSER_PLAN_KNOWLEDGE` | `1` | Set `0` to leave `site_knowledge` (site facts, operations that worked, lessons) out of the `needs_plan` reply to the host; Jev is offered them either way |
 | `WIZ_BROWSER_SCREENSHOTS` | *(off)* | Set `1` (or pass `screenshots: true` / `--screenshots`) to save PNG screenshots alongside the run log (`<log>-screenshots/`, not sent to Jev) |
 | `WIZ_BROWSER_HAR` | *(off)* | Set `1` (or pass `har: true` in MCP / `--har PATH` in CLI) to record a CDP HAR 1.2 file beside the run log (`<log>.har`, local Chrome engines only; never share/commit) |
@@ -233,7 +233,7 @@ For Docker CDP environment variables (`WIZ_BROWSER_CLOAKBROWSER_*`, `CLOAKBROWSE
 
 ### Site Memory
 
-wiz-browser stores automatic experience in `~/.wiz-browser/memory/<host>.json` (mode `0600`; migrates `~/.wiz-browser/knowledge/` on first use). Per URL shape (numeric segments become `:n`, hex/UUIDs become `:id`, query values are stripped), it stores:
+wiz-browser stores automatic experience in `~/.wiz-browser/memory/<host>.json` (mode `0600`; migrates `~/.wiz-browser/knowledge/` on first use). A local page (`file://`, loopback, private IP) opened inside a project (an existing `.wiz-browser/`, else the git root) is stored in that project's `.wiz-browser/memory/`, with a `.gitignore` that keeps it out of git. Per URL shape (numeric segments become `:n`, hex/UUIDs become `:id`, query values are stripped), it stores:
 
 - **Transitions**: `click`, `select`, and `hover` controls (excluding controls inside list items/cards/rows and anything resembling email/URLs/long numbers), with `tried`, `changed`, `ok` (confirmed when `session close --status done` / `do --close` finishes), and target page shapes (`to`). Up to `200` pages/host and `30` transitions/page.
 - **Lessons**: Short non-PII operational lessons (`<= 140` chars, up to `15`/page) recorded from `do --lesson` (not `--note`, which only guides the current run) and injected into Jev and, in `site_knowledge`, the host. An operation that left the page unchanged 3 times in a row, or that last worked over 180 days ago, is no longer offered; 5 misses in a row forget it.

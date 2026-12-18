@@ -1,16 +1,16 @@
 /**
  * What wiz-browser remembers about a site from its own runs, kept in the user's folder:
- * $WIZ_BROWSER_HOME/memory/<host>.json (a local address: projects/<project>/<host>.json or sites/<site>.json). For each kind of page (the address with ids and query values taken out),
+ * $WIZ_BROWSER_HOME/memory/<host>.json, and for a local page .wiz-browser/memory/ of the project (see memory-key.ts). For each kind of page (the address with ids and query values taken out),
  * the operations tried on it (kind and label) and what each did: how often the page changed, and where it went.
  * Only labels of controls that read as plain names are kept, and none from inside a list item; typed text,
  * values, query values, and anything that looks like personal data never are.
  */
 
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "../core/fs.ts";
 import type { NormalizedBox } from "../core/types.ts";
-import { pageKey } from "./memory-key.ts";
+import { memoryLocation, pageKey } from "./memory-key.ts";
 import {
   defaultMemoryDir,
   type HostMemory,
@@ -57,12 +57,17 @@ export class SiteMemory {
   }
 
   private file(host: string): string {
-    const parts = host.split("/").map((part) => part.replace(/[^a-z0-9.-]/g, "_"));
-    return join(this.dir, ...parts.slice(0, -1), `${parts.at(-1)}.json`);
+    const { dir, name } = memoryLocation(host, this.dir);
+    const parts = name.split("/").map((part) => part.replace(/[^a-z0-9.-]/g, "_"));
+    return join(dir, ...parts.slice(0, -1), `${parts.at(-1)}.json`);
   }
 
   private save(host: string, memory: HostMemory): void {
     writeFileAtomic(this.file(host), JSON.stringify(memory, null, 1), { mode: 0o600 });
+    // Recorded with no one reviewing it: a project keeps it out of git.
+    const { dir } = memoryLocation(host, this.dir);
+    const ignore = join(dir, ".gitignore");
+    if (dir !== this.dir && !existsSync(ignore)) writeFileSync(ignore, "*\n");
   }
 
   private ensurePage(memory: HostMemory, shape: string): PageMemory | null {
@@ -192,14 +197,20 @@ export class SiteMemory {
 
   /** The sites that have remembered experience, with how much. */
   hosts(): { host: string; pages: number; operations: number; worked: number }[] {
-    let files: string[] = [];
-    try {
-      files = (readdirSync(this.dir, { recursive: true }) as string[]).filter((name) => name.endsWith(".json"));
-    } catch {
-      return [];
-    }
-    return files.sort().map((name) => {
-      const memory = JSON.parse(readFileSync(join(this.dir, name), "utf8")) as HostMemory;
+    // The user's folder, and the current project's (the same key prefix leads there).
+    const dirs = [...new Set([this.dir, memoryLocation("project/", this.dir).dir])];
+    const files = dirs.flatMap((dir) => {
+      try {
+        return (readdirSync(dir, { recursive: true }) as string[])
+          .filter((name) => name.endsWith(".json"))
+          .sort()
+          .map((name) => join(dir, name));
+      } catch {
+        return [];
+      }
+    });
+    return files.map((file) => {
+      const memory = JSON.parse(readFileSync(file, "utf8")) as HostMemory;
       const transitions = Object.values(memory.pages).flatMap((page) => Object.values(page.transitions));
       return {
         host: memory.host,
