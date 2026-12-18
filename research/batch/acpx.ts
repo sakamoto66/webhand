@@ -59,6 +59,8 @@ export function runEnv(job: Job, home: string, options: Options, task: TaskSourc
     if (value) env[name] = value;
   }
   if (options.memory?.arm === "cold") env.WIZ_BROWSER_MEMORY_USE = "0";
+  // A measured run ends at its close: asking the host to review it would add work no user asked for.
+  env.WIZ_BROWSER_REVIEW = "0";
   return { ...env, ...task.env(job, options) };
 }
 

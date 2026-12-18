@@ -21,6 +21,8 @@ export type {
   VerifyResult,
 } from "./types-ops.ts";
 
+import type { RunReview } from "./types-ops.ts";
+
 export type SessionMode = "normal" | "read_only" | "explore";
 
 export interface DoInput {
@@ -92,6 +94,8 @@ export type DoStatus =
   | "error";
 
 export interface DoResult {
+  /** With `close: true`: the material for keeping what the run taught. */
+  review?: RunReview;
   status: DoStatus;
   session: string;
   url: string;
@@ -135,11 +139,10 @@ export interface DoResult {
     };
     /** A starting checklist skeleton for whole-list goals; the host edits, exempts, or replaces it freely. */
     suggested_items?: Item[];
-    /** What is already known about this page: site facts, operations that worked before, and lessons. */
+    /** What is already known about this page: site facts, and operations that worked before. */
     site_knowledge?: {
       facts?: string[];
       worked?: { operation: string; label: string; worked: string; goes_to?: string }[];
-      lessons?: string[];
     };
   };
   matched_playbook?: string;

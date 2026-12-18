@@ -81,6 +81,11 @@ export const playbookCommand: CommandDef = {
       { name: "engine", type: "string", help: "Browser engine" },
       { name: "chrome", type: "string", choices: ["auto", "linux", "windows"], help: "Chrome host" },
       { name: "clear", type: "boolean", default: false, help: "Clear site memory (action=memory)" },
+      {
+        name: "lesson",
+        type: "string",
+        help: "A candidate lesson, with --url: `approve` makes it a fact, `memory --clear` rejects it",
+      },
     ],
   }),
   async run(args) {
@@ -122,6 +127,7 @@ export const playbookCommand: CommandDef = {
 
     const result = await executePlaybook({
       action: args.action as PlaybookAction,
+      lesson: args.lesson ?? undefined,
       id: args.action !== "memory" ? args.target : undefined,
       kind: args.kind as "playbook" | "site" | undefined,
       host: args.action === "memory" ? args.target : undefined,

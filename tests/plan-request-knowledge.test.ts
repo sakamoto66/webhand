@@ -29,11 +29,11 @@ test("without facts or memory the plan request has no site_knowledge and does no
   expect(planRequest(state()).format.join("\n")).not.toContain("site_knowledge");
 });
 
-test("site facts, operations that worked and lessons reach the host", () => {
+test("site facts and operations that worked reach the host; an unapproved lesson does not", () => {
   remember();
   const knowledge = planRequest(state(["Dates are DD/MM/YYYY"])).site_knowledge;
   expect(knowledge?.facts).toEqual(["Dates are DD/MM/YYYY"]);
-  expect(knowledge?.lessons).toEqual(["The order button is below the terms"]);
+  expect(JSON.stringify(knowledge)).not.toContain("below the terms");
   expect(knowledge?.worked?.map((one) => one.label)).toEqual(["Place order"]);
   expect(planRequest(state(["f"])).format.join("\n")).toContain("site_knowledge");
   expect(planRequest(state()).format.join("\n")).toContain("site_knowledge");
@@ -51,7 +51,7 @@ test("a lesson is remembered; a note only guides the run", async () => {
   const { applySessionUpdates } = await import("../src/service/do-session.ts");
   const memory = new SiteMemory();
   applySessionUpdates(state(), { note: "Only two guests this time" } as never);
-  expect(memory.lessons(URL)).toEqual([]);
+  expect(memory.candidates(URL)).toEqual([]);
   applySessionUpdates(state(), { lesson: "Dates are DD/MM/YYYY" } as never);
-  expect(memory.lessons(URL)).toEqual(["Dates are DD/MM/YYYY"]);
+  expect(memory.candidates(URL)).toEqual(["Dates are DD/MM/YYYY"]);
 });

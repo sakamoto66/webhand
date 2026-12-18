@@ -218,7 +218,8 @@ wiz-browser は **7 つの MCP ツール**（`wiz-browser mcp`）と 1 対 1 対
 | `WIZ_BROWSER_MEMORY` | `1` | `0` でサイト記憶の記録・提示を無効化（旧名互換: `WIZ_BROWSER_KNOWLEDGE`） |
 | `WIZ_BROWSER_MEMORY_USE` | `1` | `0` で記録のみ続け Jev への提示を停止（旧名互換: `WIZ_BROWSER_KNOWLEDGE_USE`） |
 | `WIZ_BROWSER_MEMORY_SITE` | 未設定 | ローカルのアドレス（loopback、プライベート IP、`file://`）のサイト記憶を、ポートによらずこの site id のキーにする。未設定なら、承認済みの Site Profile の id、なければ host:port。指定した場合はユーザー側、未指定ならプロジェクト側に保存 |
-| `WIZ_BROWSER_PLAN_KNOWLEDGE` | `1` | `0` で `needs_plan` の返答（ホストへ）から `site_knowledge`（サイトの facts、うまくいった操作、lesson）を外す。Jev へはどちらでも提示される |
+| `WIZ_BROWSER_PLAN_KNOWLEDGE` | `1` | `0` で `needs_plan` の返答（ホストへ）から `site_knowledge`（サイトの facts、うまくいった操作）を外す。Jev へはどちらでも提示される |
+| `WIZ_BROWSER_REVIEW` | `1` | `0` で close の返答の `review` を省略 |
 | `WIZ_BROWSER_SCREENSHOTS` | *(無効)* | `1`（または `screenshots: true` / `--screenshots`）で実行ログ横に PNG スクリーンショットを保存（`<log>-screenshots/`、Jev には送らない） |
 | `WIZ_BROWSER_HAR` | *(無効)* | `1`（または MCP の `har: true` / CLI の `--har PATH`）で実行ログ横に CDP HAR 1.2 を記録（`<log>.har`、ローカル Chrome 系のみ。共有・コミット厳禁） |
 | `WIZ_BROWSER_HEADLESS_SHELL` | *(自動検出)* | `chrome-headless-shell` バイナリの明示パス |
@@ -236,7 +237,8 @@ Docker CDP 系の環境変数（`WIZ_BROWSER_CLOAKBROWSER_*`, `CLOAKBROWSER_LICE
 wiz-browser は自動学習した操作経験を `~/.wiz-browser/memory/<host>.json`（`0600`。初回利用時に旧 `~/.wiz-browser/knowledge/` から自動移行）に保存します。ローカルのページ（`file://`、loopback、プライベート IP）は、プロジェクト（既存の `.wiz-browser/`、なければ git ルート）の中で開いたときはその `.wiz-browser/memory/` に保存し、`.gitignore` を置いて Git の対象外にします。パス上の数値は `:n`、UUID/16 進 ID は `:id`、クエリ値は除去してページ形状ごとに管理します：
 
 - **遷移（`transitions`）**: `click`・`select`・`hover` の操作対象（一覧行・カード内の項目やメール／URL／長大数値を含むラベルは除外）と `tried`・`changed`・`ok`（`session close --status done` / `do --close` で確定）・遷移先形状（`to`）。1 ホストあたり `200` ページ・1 ページあたり `30` 遷移まで。
-- **レッスン（`lessons`）**: `do --lesson` から記録される非 PII の短い教訓（140 文字以内、1 ページ `15` 件まで。今回の実行だけの `--note` は記録しません）。Jev と、`site_knowledge` としてホストに渡されます。操作が3回続けてページを変えなかった、または最後に成功してから180日を超えたときは提示せず、5回続けたときは忘れます。
+- **教訓の候補（`lessons`）**: `do --lesson`・`session close --lesson` で渡す非 PII の短い教訓（140 文字以内、1 ページ `15` 件まで。`--note` は記録しません）。**Jev にもホストにも提示しません。** `playbook memory HOST` で確認し、ユーザーが `playbook approve --url URL --lesson TEXT` で承認すると Site Profile の `facts` になります（プロファイルがなければ作成。下書きのプロファイルがある場合は先にその承認が必要）。却下は `playbook memory --clear --url URL --lesson TEXT`。MCP では `browser_playbook` の `approve` / `memory` に `url` と `lesson` を渡します。
+- **振り返り（`review`）**: `session close`（と `close: true`）の返答が、共有する経験の材料を返します。成功なら実行した手順（手順書と `facts` の下書きを提案する）、失敗なら実行した手順と、承認済みの手順書か同じサイトの成功ログの手順（比べて原因と対策を lesson にする）。何も書き込まず、保存と承認はユーザーの同意の後、コミットはユーザーが行います。`WIZ_BROWSER_REVIEW=0` で省略します。
 - **視覚ランドマーク（`landmarks`）**: Vision フォールバックまたは `act --visual` 成功時に記録される正規化矩形（1 ページ `15` 件まで）。
 
 ### Playbook とサイトプロファイル（`_site.toml`）

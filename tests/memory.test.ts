@@ -157,7 +157,7 @@ test("SiteMemory v2 stores non-PII lessons and visual landmarks per page shape",
   const memory = new SiteMemory();
   expect(memory.recordLesson("https://a.test/form/123", "Check-in date takes YYYY/MM/DD")).toBe(true);
   expect(memory.recordLesson("https://a.test/form/123", "email me at user@example.com")).toBe(false);
-  expect(memory.lessons("https://a.test/form/999")).toEqual(["Check-in date takes YYYY/MM/DD"]);
+  expect(memory.candidates("https://a.test/form/999")).toEqual(["Check-in date takes YYYY/MM/DD"]);
 
   expect(
     memory.recordLandmark("https://a.test/seats/5", "Green seat B4", { top: 0.2, bottom: 0.3, left: 0.4, right: 0.5 }),
@@ -173,7 +173,9 @@ test("SiteMemory v2 stores non-PII lessons and visual landmarks per page shape",
   const landmarks = memory.landmarks("https://a.test/seats/1");
   expect(landmarks).toHaveLength(1);
   expect(landmarks[0].hits).toBe(2);
-  expect(memory.describe("a.test").join("\n")).toContain("LESSON: Check-in date takes YYYY/MM/DD");
+  expect(memory.describe("a.test").join("\n")).toContain(
+    "CANDIDATE LESSON (not used until approved): Check-in date takes YYYY/MM/DD",
+  );
   expect(memory.describe("a.test").join("\n")).toContain('VISUAL "Green seat B4": hits 2');
 });
 

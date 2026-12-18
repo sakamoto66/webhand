@@ -205,13 +205,12 @@ export function modelState(
   }
   if (page.hidden_elements) shown.hidden_elements = page.hidden_elements;
   state.page = shown;
-  if (page.known?.length || page.lessons?.length) {
+  if (page.known?.length) {
     state.known_from_earlier_runs = {
       note:
-        "Operations and lessons from earlier runs on this site, for pages like this one. " +
+        "Operations from earlier runs on this site, for pages like this one. " +
         "They may not fit this goal: use one only when it serves the goal and is offered below.",
-      ...(page.known?.length ? { operations: page.known } : {}),
-      ...(page.lessons?.length ? { lessons: page.lessons } : {}),
+      operations: page.known,
     };
   }
   state.elements = elements.map(compactElement);

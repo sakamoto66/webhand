@@ -51,7 +51,7 @@ test("a local address is remembered in the project it was opened from, kept out 
   expect(new SiteMemory().hosts().map((h) => h.host)).toEqual(["project/localhost:3000"]);
 
   project("beta");
-  expect(new SiteMemory().lessons("http://localhost:3000/cart")).toEqual([]);
+  expect(new SiteMemory().candidates("http://localhost:3000/cart")).toEqual([]);
   expect(new SiteMemory().hosts()).toEqual([]);
 });
 

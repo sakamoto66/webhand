@@ -224,6 +224,7 @@ async function closeSession(result: DoResult, sid: string, reason: string, hooks
   }
   result.log = closed.log ?? result.log;
   if (closed.har) result.har = closed.har;
+  if (closed.review) result.review = closed.review;
   if (closed.screenshots) result.screenshots = closed.screenshots;
 }
 

@@ -14,6 +14,7 @@ import { stopHarRecorder } from "../har/session.ts";
 import * as authStore from "../storage/auth.ts";
 import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
 import * as session from "../storage/session.ts";
+import { reviewRun } from "./review.ts";
 import {
   abortSessionForShutdown,
   allPagesClosedFor,
@@ -98,6 +99,15 @@ function doneIsEvidenced(state: session.State, input: SessionInput, verified: bo
   return (state.plan?.items ?? []).some((item: Item) => judgedByCode(item.done_when));
 }
 
+/** Keeps the lesson a close carries as a candidate, and tells the host how the user approves it. */
+function keepCandidate(state: session.State, lesson: string | undefined): string | null {
+  const url = state.page?.url;
+  if (!lesson || !url || !memoryEnabled()) return null;
+  if (!new SiteMemory().recordLesson(url, lesson)) return null;
+  const { protocol, host, pathname } = new URL(url);
+  return `Lesson kept as a candidate, not used yet. If the user agrees it is true: browser_playbook(action="approve", url="${protocol}//${host}${pathname}", lesson=<the same text>).`;
+}
+
 async function performClose(
   sid: string,
   input: SessionInput,
@@ -139,6 +149,9 @@ async function performClose(
     const { verified, evidence } = effectivePageClosed
       ? { verified: null, evidence: undefined }
       : await runVerifyHook(sid, state, hooks);
+
+    const lessonNote = keepCandidate(state, input.lesson);
+    const review = reviewRun(state, status);
 
     const harResult =
       state.har && typeof state.har === "object" ? await stopHarRecorder(state.har).catch(() => null) : null;
@@ -200,6 +213,8 @@ async function performClose(
       log: state.log,
       ...sessionArtifacts(state),
       ...(verified !== null && !hooks.hideVerified ? { verified } : {}),
+      ...(lessonNote ? { note: lessonNote } : {}),
+      ...(review ? { review } : {}),
     };
   } finally {
     markSessionClosing(sid, false);
