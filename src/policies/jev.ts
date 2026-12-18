@@ -72,7 +72,7 @@ export class JevPolicy implements Policy {
     const key = process.env.TYPESAFE_API_KEY;
     if (!key) throw new PolicyError("TYPESAFE_API_KEY is not set.");
     this.key = key;
-    this.model = process.env.TYPESAFE_MODEL ?? "jev-latest";
+    this.model = process.env.TYPESAFE_MODEL ?? "jev-1.16.0";
     this.signal = options.signal;
     if (options.fetch) {
       this.fetchJson = options.fetch;

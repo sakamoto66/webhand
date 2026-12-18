@@ -208,7 +208,7 @@ webhand は **7 つの MCP ツール**（`webhand mcp`）と 1 対 1 対応の *
 | 変数 | 既定値 | 用途 |
 | --- | --- | --- |
 | `TYPESAFE_API_KEY` | *(do / read visual / act --visual / verify visual: / doctor --vision で必須)* | Jev（TypeSafe API）のキー。環境変数のみから読み、`.env` からは読まない |
-| `TYPESAFE_MODEL` | `jev-latest` | TypeSafe API に送るモデル名 |
+| `TYPESAFE_MODEL` | `jev-1.16.0` | TypeSafe API に送るモデル名 |
 | `WEBHAND_HOME` | `~/.webhand` | ユーザーデータ保存先（`playbooks/`, `playbooks-state/`, `memory/`, `runs/`, `state/`） |
 | `WEBHAND_LOG` | `~/.webhand/runs/<stamp>/<name>.jsonl` | 実行ログ（JSONL）の出力先ファイルパスを上書き（既定は `runs/` 配下に実行ごとのフォルダを作成） |
 | `WEBHAND_RUNS_KEEP_DAYS` | `30` | 新規 `do` 時にこの日数より古いログフォルダを 1 日 1 回自動削除（`0` で無期限保持） |

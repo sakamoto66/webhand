@@ -37,7 +37,7 @@ test("doctor reports READY when all prerequisites pass and never prints the API 
   expect(out).toContain("node");
   expect(out).toContain("v24.1.0 (>= 22)");
   expect(out).toContain("typesafe_api_key");
-  expect(out).toContain("set (model: jev-latest (default))");
+  expect(out).toContain("set (model: jev-1.16.0 (default))");
   expect(out).toContain("linux (/usr/bin/google-chrome)");
   expect(out).toContain("installed (/opt/chrome-headless-shell)");
   expect(out).toContain("READY");

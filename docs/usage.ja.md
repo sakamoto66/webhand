@@ -173,7 +173,7 @@ webhand mcp                                                        # MCP stdio �
 | --- | --- |
 | 環境の何が足りないか分からない | まず `webhand doctor` を実行し、`fix:` の案内どおりに直す |
 | `TYPESAFE_API_KEY` が未設定と言われる | シェルの設定ファイル（`~/.bashrc`・`~/.zshrc` 等）で export し、コーディングエージェントを再起動する（`.env` には置かない） |
-| `doctor --vision` が失敗する | `TYPESAFE_API_KEY` と Vision 対応の `TYPESAFE_MODEL`（既定 `jev-latest`）を確認する |
+| `doctor --vision` が失敗する | `TYPESAFE_API_KEY` と Vision 対応の `TYPESAFE_MODEL`（既定 `jev-1.16.0`）を確認する |
 | WSL で Windows 側の Chrome が使われない | `%USERPROFILE%\.wslconfig` に `networkingMode=mirrored` を設定して `wsl --shutdown` し、`--chrome windows` または `WEBHAND_ENGINE=chrome:windows` を使う（[WSL 設定](reference.ja.md#wsl-で-windows-側の-chrome-を使う)） |
 | このリポジトリ内で `npx -y webhand@<版>` が `not found` になる | `npm run build && npm link` するか、`npx -y webhand@latest` を使う |
 | `draft` の Playbook が拒否される | 試行時のみ `--allow-draft` を付け、内容確認後に `playbook approve <id>` で承認する |

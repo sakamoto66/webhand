@@ -60,7 +60,7 @@
 
 ```bash
 echo 'export TYPESAFE_API_KEY=...' >> ~/.bashrc   # または ~/.zshrc
-# 任意: export TYPESAFE_MODEL=jev-latest
+# 任意: export TYPESAFE_MODEL=jev-1.16.0
 ```
 
 ### 2. `webhand` を MCP サーバーとして追加する
