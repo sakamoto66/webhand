@@ -69,7 +69,7 @@ export function reviewRun(state: session.State, status: string): RunReview | nul
     return {
       outcome: "success",
       tried,
-      next: 'Only if the result is confirmed: tell the user what could be kept for the team (this procedure, and any caution worth knowing as facts). If they agree: browser_playbook(action="save", id="<site>/<task>", from_log=<log>, facts=[...]) writes a draft; show it, then action="approve" after they agree. The user commits the file.',
+      next: 'End your final answer with one sentence asking the user whether to keep this procedure for the team (name any caution worth keeping); skip the question only if the run did not reach the goal. If they agree: browser_playbook(action="save", id="<site>/<task>", from_log=<log>, facts=[...]) writes a draft; show it, then action="approve" after they agree. The user commits the file.',
     };
   }
   const approved = playbooksFor(url).find((pb) => pb.steps.length);
@@ -78,6 +78,6 @@ export function reviewRun(state: session.State, status: string): RunReview | nul
     outcome: "failure",
     tried,
     ...(worked ? { worked_before: worked } : {}),
-    next: `${worked ? "Compare tried with worked_before" : "No earlier success is known; look at tried"} and state the cause and the countermeasure in one sentence (<= 140 chars, no secrets or personal data). Show it to the user. If they agree: browser_playbook(action="memory", url="${url.split("?")[0]}", lesson=<sentence>), then action="approve" with the same url and lesson. The user commits the file.`,
+    next: `${worked ? "Compare tried with worked_before" : "No earlier success is known; look at tried"} and state the cause and the countermeasure in one sentence (<= 140 chars, no secrets or personal data). End your final answer with that sentence and a question asking the user whether to keep it for the team. If they agree: browser_playbook(action="memory", url="${url.split("?")[0]}", lesson=<sentence>), then action="approve" with the same url and lesson. The user commits the file.`,
   };
 }
