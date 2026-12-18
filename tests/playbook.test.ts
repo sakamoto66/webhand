@@ -459,7 +459,7 @@ test("fillParams, validatePlaybookId, check records, and CSV/JSON batch loading"
   expect(loadBatchInputRows(jsonFile)).toEqual([{ city: "Osaka", nights: "3" }]);
 });
 
-test("scope user refuses file:// URLs and local paths, scope project takes them", () => {
+test("scope user refuses local pages (file, path, local address), scope project takes them", () => {
   const cwd = tmpPath();
   mkdirSync(cwd, { recursive: true });
   const playbook = (start_url: string) => ({
@@ -485,13 +485,24 @@ test("scope user refuses file:// URLs and local paths, scope project takes them"
     facts: [],
   });
 
-  for (const url of ["file:///tmp/a.html", "pages/a.html", "/tmp/a.html", "C:\\pages\\a.html"]) {
+  for (const url of [
+    "file:///tmp/a.html",
+    "pages/a.html",
+    "/tmp/a.html",
+    "C:\\pages\\a.html",
+    "http://localhost:3000/",
+    "http://127.0.0.1/",
+    "https://192.168.0.10/x",
+    "http://[::1]:8080/",
+    "http://app.localhost:{port}/",
+  ]) {
     expect(() => savePlaybook(playbook(url), "user", cwd)).toThrow('scope "user"');
     expect(() => saveSite(site(url, "https://shop.test/"), "user", cwd)).toThrow('scope "user"');
     expect(() => saveSite(site("https://shop.test/", url), "user", cwd)).toThrow('scope "user"');
     expect(savePlaybook(playbook(url), "project", cwd).start_url).toBe(url);
   }
-  for (const url of ["", "{url}", "https://shop.test/", "http://localhost:3000/"]) {
+  expect(() => savePlaybook({ ...playbook(""), domains: ["localhost:3000"] }, "user", cwd)).toThrow('scope "user"');
+  for (const url of ["", "{url}", "https://shop.test/", "http://shop.test:8080/"]) {
     expect(savePlaybook(playbook(url), "user", cwd).scope).toBe("user");
   }
 });

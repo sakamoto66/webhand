@@ -1,8 +1,9 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import { isLocalHostname } from "../src/core/hosts.ts";
 import { SiteMemory } from "../src/storage/memory.ts";
-import { isLocalHostname, pageKey, projectId } from "../src/storage/memory-key.ts";
+import { pageKey, projectId } from "../src/storage/memory-key.ts";
 import { approveSite, saveSite } from "../src/storage/playbook.ts";
 import { tmpPath } from "./helpers.ts";
 

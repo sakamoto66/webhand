@@ -78,6 +78,7 @@ const DETAIL_HTML = (id: string) => `<!doctype html>
 let server: Server;
 let baseUrl: string;
 let cleanup: () => Promise<void>;
+const startDirectory = process.cwd();
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -106,12 +107,17 @@ afterAll(async () => {
 
 beforeEach(() => {
   ({ cleanup } = isolate());
+  // The fixture pages are local, so saved playbooks belong to a project: give each test a throwaway one.
+  const project = tmpPath();
+  mkdirSync(project, { recursive: true });
+  process.chdir(project);
 });
 
 afterEach(async () => {
   enablePersistentMode(false);
   await closeAllPersistentSessions();
   await cleanup();
+  process.chdir(startDirectory);
 });
 
 test("do --close completes a goal in a single turn; Jev's DONE alone does not make SiteMemory count it as worked", async () => {
@@ -186,18 +192,7 @@ test("read (summary, elements --query, extract), act (fill/clear/click/press), a
 
   // Save draft playbook from session, approve it, and run regression check (PASS -> NEW FAIL)
   const saved = JSON.parse(
-    (
-      await cli(
-        "playbook",
-        "save",
-        "demo/shop",
-        "--scope",
-        "user",
-        "--from-session",
-        "--check",
-        "text:Results for Sapporo",
-      )
-    ).out,
+    (await cli("playbook", "save", "demo/shop", "--from-session", "--check", "text:Results for Sapporo")).out,
   );
   expect(saved.playbook.status).toBe("draft");
   expect((await cli("playbook", "approve", "demo/shop")).code).toBe(OK);
@@ -229,8 +224,6 @@ test("playbook run --input rows.csv executes batch rows cleanly", async () => {
     "playbook",
     "save",
     "demo/batch",
-    "--scope",
-    "user",
     "--url",
     baseUrl,
     "--param",
@@ -361,17 +354,7 @@ test("read drilldown, act (navigate/select/scroll/press/resume), and verify (REC
   expect(nav.url).toContain("/detail/2");
 
   // verify playbook production refusal (normal mode refused with --production)
-  await cli(
-    "playbook",
-    "save",
-    "demo/detail",
-    "--scope",
-    "user",
-    "--url",
-    `${baseUrl}detail/2`,
-    "--check",
-    "text:SKU-2",
-  );
+  await cli("playbook", "save", "demo/detail", "--url", `${baseUrl}detail/2`, "--check", "text:SKU-2");
   await cli("playbook", "approve", "demo/detail");
   await expect(cli("verify", "--playbook", "demo/detail", "--production")).rejects.toThrow("read_only");
 

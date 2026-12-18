@@ -6,6 +6,7 @@ import { relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse as parseToml } from "smol-toml";
 import { PlaybookError } from "../../core/errors.ts";
+import { isLocalHostname } from "../../core/hosts.ts";
 
 export type PlaybookStatus = "draft" | "approved";
 export type PlaybookMode = "normal" | "read_only";
@@ -141,21 +142,30 @@ export function resolvePlaybookUrl(rawUrl: string, baseDir: string, options: { m
   return `${pathToFileURL(file).href}${query}${hash}`;
 }
 
-/**
- * A local page belongs to the project that holds it, so a user-wide entry must not point at one.
- * A URL with no scheme is a local path (see resolvePlaybookUrl); one that starts with a `{param}` is not known yet.
- */
-export function assertScopeAllowsUrls(scope: PlaybookScope, urls: string[]): void {
+/** The hostname of an http(s) URL or of a `domains` entry, also when its port is still a `{param}`. */
+function hostnameOf(value: string): string {
+  const authority = value.replace(/^https?:\/\//i, "").split(/[/?#]/)[0] ?? "";
+  const host = authority.slice(authority.lastIndexOf("@") + 1);
+  if (host.startsWith("[")) return host.slice(0, host.indexOf("]") + 1);
+  return host.split(":").length > 2 ? host : (host.split(":")[0] ?? "");
+}
+
+/** A `file:` URL, a path (a URL with no scheme; see resolvePlaybookUrl) or an http(s) URL of a local address. */
+function isLocalUrl(url: string): boolean {
+  if (/^https?:/i.test(url)) return isLocalHostname(hostnameOf(url));
+  if (url.startsWith("{")) return false; // Not known until the params are filled in.
+  return /^file:|^[A-Za-z]:/i.test(url) || !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(url);
+}
+
+/** A local page belongs to the project that holds it, so a user-wide entry must not point at one. */
+export function assertScopeAllowsLocations(scope: PlaybookScope, urls: string[], domains: string[]): void {
   if (scope !== "user") return;
-  const local = urls
-    .map((url) => url.trim())
-    .find(
-      (url) =>
-        url && !url.startsWith("{") && (/^file:|^[A-Za-z]:/i.test(url) || !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(url)),
-    );
+  const local =
+    urls.map((url) => url.trim()).find((url) => url && isLocalUrl(url)) ??
+    domains.find((domain) => isLocalHostname(hostnameOf(domain.trim())));
   if (local) {
     throw new PlaybookError(
-      `A file:// URL or local path cannot be saved with scope "user" (got "${local}"). Save it with scope "project".`,
+      `A local page (file://, a local path or a local address) cannot be saved with scope "user" (got "${local}"). Save it with scope "project".`,
     );
   }
 }
