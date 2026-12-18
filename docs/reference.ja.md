@@ -216,7 +216,7 @@ wiz-browser は **7 つの MCP ツール**（`wiz-browser mcp`）と 1 対 1 対
 | `WIZ_BROWSER_ENGINE` | `auto` | `--engine` の既定値（`auto`, `chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:chrome`, `cloudflare:kitesurf`, `docker:cloakbrowser`, `docker:kitesurf`, `docker`） |
 | `WIZ_BROWSER_VIEWPORT` | `1280x720` | ビューポート指定 `WIDTHxHEIGHT`（`200..8192`。Playbook の `viewport` が優先） |
 | `WIZ_BROWSER_MEMORY` | `1` | `0` でサイト記憶の記録・提示を無効化（旧名互換: `WIZ_BROWSER_KNOWLEDGE`） |
-| `WIZ_BROWSER_MEMORY_USE` | `1` | `0` で記録のみ続け、提示を停止（停止の返答の `worked` と Vision の landmarks。旧名互換: `WIZ_BROWSER_KNOWLEDGE_USE`） |
+| `WIZ_BROWSER_MEMORY_USE` | `1` | `0` で記録のみ続け、提示を停止（Vision の landmarks。旧名互換: `WIZ_BROWSER_KNOWLEDGE_USE`） |
 | `WIZ_BROWSER_MEMORY_SITE` | 未設定 | ローカルのアドレス（loopback、プライベート IP、`file://`）のサイト記憶を、ポートによらずこの site id のキーにする。未設定なら、承認済みの Site Profile の id、なければ host:port。指定した場合はユーザー側、未指定ならプロジェクト側に保存 |
 | `WIZ_BROWSER_PLAN_KNOWLEDGE` | `1` | `0` で `needs_plan` と停止の返答（ホストへ）から `site_knowledge` を外す。Jev の facts はそのまま |
 | `WIZ_BROWSER_REVIEW` | `1` | `0` で close の返答の `review` を省略 |
@@ -238,7 +238,7 @@ wiz-browser は自動学習した操作経験を `~/.wiz-browser/memory/<host>.j
 
 - **遷移（`transitions`）**: `click`・`select`・`hover` の操作対象（一覧行・カード内の項目やメール／URL／長大数値を含むラベルは除外）と `tried`・`changed`・`ok`（`session close --status done` / `do --close` で確定）・遷移先形状（`to`）。1 ホストあたり `200` ページ・1 ページあたり `30` 遷移まで。
 - **教訓の候補（`lessons`）**: `do --lesson`・`session close --lesson` で渡す非 PII の短い教訓（140 文字以内、1 ページ `15` 件まで。`--note` は記録しません）。**Jev にもホストにも提示しません。** `playbook memory HOST` で確認し、ユーザーが `playbook approve --url URL --lesson TEXT` で承認すると Site Profile の `facts` になります（プロファイルがなければ作成。下書きのプロファイルがある場合は先にその承認が必要）。却下は `playbook memory --clear --url URL --lesson TEXT`。MCP では `browser_playbook` の `approve` / `memory` に `url` と `lesson` を渡します。
-- **ホストが読む知識（`site_knowledge`）**: `needs_plan` の返答には、今のページの承認済み facts が入ります。停止の返答には、facts に加えて、同じ形のページで以前うまくいった操作（`worked`、最大5件）が入ります。`worked` は通常の操作選びでは Jev にもホストにも渡しません。信じる順は、今のページ、facts、`worked` です。MCP の新規セッションは、承認済みの手順書が一致しても `needs_plan` を返し、手順は `suggested_items`（下書き）になります。CLI の手順書の実行は、手順をそのまま実行します。
+- **ホストが読む知識（`site_knowledge`）**: `needs_plan` の返答には、今のページの承認済み facts が入ります。停止の返答にも、止まったページの分を含めて facts が入ります。Site Memory が「うまくいった」と記録した操作は、Jev にもホストにも渡しません。信じる順は、今のページ、facts です。MCP の新規セッションは、承認済みの手順書が一致しても `needs_plan` を返し、手順は `suggested_items`（下書き）になります。CLI の手順書の実行は、手順をそのまま実行します。
 - **振り返り（`review`）**: `session close`（と `close: true`）の返答が、共有する経験の材料を返します。成功なら実行した手順（手順書と `facts` の下書きを提案する）、失敗なら実行した手順と、承認済みの手順書か同じサイトの成功ログの手順（比べて原因と対策を lesson にする）。何も書き込まず、保存と承認はユーザーの同意の後、コミットはユーザーが行います。`WIZ_BROWSER_REVIEW=0` で省略します。
 - **視覚ランドマーク（`landmarks`）**: Vision フォールバックまたは `act --visual` 成功時に記録される正規化矩形（1 ページ `15` 件まで）。
 
@@ -336,7 +336,7 @@ nav#2
 | `step` / `step_result` | 実行操作、領域、入力値のラベルと `text_chars`（入力本文なし）、`decided_by`、確信度、`page_changed` |
 | `into_view` / `not_visible` / `stale` / `decision_dropped` | 要素へのスクロール、見つからない選択、鮮度切れ拒否（`changed` 箇所）、再取得による破棄 |
 | `vision_fallback` | Jev Vision フォールバックの `attempt`・`visible`・`confidence`・`found` |
-| `self_verify` / `tactical_recovery` / `known_offered` | `--expect` 自己検証、`--recover` 回復結果、停止の返答でホストに示した操作の件数 |
+| `self_verify` / `tactical_recovery` | `--expect` 自己検証、`--recover` 回復結果 |
 | `read_only_refused` / `repeat_refused` | `read_only` または副作用クリック重複ガードによる拒否 |
 | `finding` | 異常候補シグナル（`console_error`・`pageerror`・`http_5xx`・`request_failed`・`dead_end`・`out_of_scope`） |
 | `window_ignored` | 単一タブエンジンで無視されたポップアップ URL |

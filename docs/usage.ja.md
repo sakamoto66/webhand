@@ -36,7 +36,7 @@ HOTEL PLANISPHERE で来月の第1土曜から2泊、2名で予約して
 
 進み方：
 1. **計画と事前確認**: エージェントが Playbook 一覧（`browser_playbook` / `wiz-browser playbook list`）を確認し、GOAL・手順ヒント・入力値（`values` / `--value LABEL=VALUE`）を組み立て、不足している値を質問します。予約・購入・送信・削除など実サービスを変更する操作の前にはユーザーに確認します。
-2. **自動起動と自動マッチ**: `browser_do` / `wiz-browser do` は分離された使い捨てセッション（または指定した `--profile` / `--auth`）を自動で開き、ドメイン・目的に合う承認済み Playbook を自動適用し、Site Memory（`~/.wiz-browser/memory/`）をホストトークン 0 で Jev に注入します。
+2. **自動起動と自動マッチ**: `browser_do` / `wiz-browser do` は分離された使い捨てセッション（または指定した `--profile` / `--auth`）を自動で開き、ドメイン・目的に合う承認済み Playbook を自動適用し、Site Memory（`~/.wiz-browser/memory/`）を記録します。
 3. **操作（ハイブリッド DOM + Vision）**: Jev は観測済み要素と渡された `values` の番号だけを使って操作します。DOM で見えない要素（Canvas・アイコンボタン・ラベルなし入力欄）があるときは viewport JPEG から Jev Vision `box` へ自動フォールバックし、ホスト LLM には画像を送りません。パスワード・2FA・CAPTCHA が必要な場面（`needs_human`）では `--headed` の Chrome を人に渡し、入力後に `human_done: true` / `--human-done` で再開します。
 4. **ワンショットと複数ターン**: 単純な単発タスクは `close: true` / `--close` を付けると `done` 時に 1 ターンで自動終了します。複数ターンの作業は `--note "..."`（または `--restart --note "..."`）で続行し、`status: "stuck"` 時は `browser_act` / `wiz-browser act ... --resume` を 1 回だけ挟んで再開し、最後は必ず `browser_session(action: "close")` / `wiz-browser session close` で閉じます。
 
@@ -127,7 +127,7 @@ flowchart LR
   ```bash
   wiz-browser playbook run hotel-planisphere/reserve --input examples/playbooks/hotel-planisphere/guests.sample.csv
   ```
-- **自動 Site Memory**: 成功遷移と Vision ランドマークをページ形状ごとに自動記録し、通常の操作では使いません。成功遷移は停止の返答でホストに、ランドマークは Vision で探すときに提示します。保存先は `~/.wiz-browser/memory/<host>.json` で、プロジェクト内で開いたローカルのページはそのプロジェクトの `.wiz-browser/memory/` です。ホストが `do --lesson` / `session close --lesson` で渡した非 PII の教訓は候補として保存するだけで、ユーザーが `wiz-browser playbook approve --url URL --lesson "…"` で承認すると Site Profile の facts になります（却下は `playbook memory --clear --url URL --lesson "…"`）。`wiz-browser playbook memory [HOST] [--clear]` で確認・消去できます。
+- **自動 Site Memory**: 成功遷移と Vision ランドマークをページ形状ごとに自動記録し、通常の操作では使いません。ランドマークは Vision で探すときにだけ提示し、成功遷移は人が確認するための記録（`playbook memory`）です。保存先は `~/.wiz-browser/memory/<host>.json` で、プロジェクト内で開いたローカルのページはそのプロジェクトの `.wiz-browser/memory/` です。ホストが `do --lesson` / `session close --lesson` で渡した非 PII の教訓は候補として保存するだけで、ユーザーが `wiz-browser playbook approve --url URL --lesson "…"` で承認すると Site Profile の facts になります（却下は `playbook memory --clear --url URL --lesson "…"`）。`wiz-browser playbook memory [HOST] [--clear]` で確認・消去できます。
 
 ---
 

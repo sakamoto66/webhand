@@ -74,23 +74,23 @@ test("a page the site has too many of is not added past the limit", () => {
   ).toBe(false);
 });
 
-test("hints offer only what worked in runs that finished as done, the most often first, and nothing when switched off", () => {
-  const dir = join(tmpPath(), "memory");
-  const memory = new SiteMemory(dir);
+/** The controls of a site that are recorded as having worked, as the listing shows them. */
+const workedLabels = (memory: SiteMemory, host: string): string[] =>
+  memory.describe(host).flatMap((line) => / "(.*)": .*, worked [1-9]/.exec(line)?.[1] ?? []);
+
+test("only operations of runs that finished as done are counted as worked", () => {
+  const memory = new SiteMemory(join(tmpPath(), "memory"));
   const from = "https://s.test/home";
   memory.record({ from, to: "https://s.test/tools", kind: "click", label: "Tools", changed: true });
   memory.record({ from, to: "https://s.test/more", kind: "click", label: "More", changed: true });
-  memory.record({ from, to: "https://s.test/more", kind: "click", label: "More", changed: true });
-  // Nothing worked yet: nothing is offered.
-  expect(memory.hints(from)).toEqual([]);
+  expect(workedLabels(memory, "s.test")).toEqual([]);
   memory.confirm([
     { kind: "click", action: "More", url: from },
     { kind: "click", action: "More", url: from },
     { kind: "fill", action: "Name", url: from },
   ]);
-  expect(memory.hints(from)).toEqual([{ operation: "CLICK", label: "More", worked: "1 of 2 tries", goes_to: "/more" }]);
-  expect(memory.hints("https://s.test/other")).toEqual([]);
-  expect(new SiteMemory(dir, false).hints(from)).toEqual([]);
+  expect(workedLabels(memory, "s.test")).toEqual(["More"]);
+  expect(memory.describe("s.test").join("\n")).toContain('CLICK "More": tried 1, page changed 1, worked 1');
 });
 
 test("a step that led nowhere is not marked as the way that worked", () => {
@@ -109,9 +109,7 @@ test("a step that led nowhere is not marked as the way that worked", () => {
     { kind: "click", action: "Nothing", url: tools, page_changed: false },
     { kind: "click", action: "Billing", url: tools, page_changed: true },
   ]);
-  expect(memory.hints(homeUrl)).toEqual([]);
-  expect(memory.hints(more).map((h) => h.label)).toEqual(["Tools"]);
-  expect(memory.hints(tools).map((h) => h.label)).toEqual(["Billing"]);
+  expect(workedLabels(memory, "s.test").sort()).toEqual(["Billing", "Tools"]);
 });
 
 test("what is remembered can be listed, read and forgotten", () => {
@@ -225,48 +223,14 @@ test("a control inside a list item is not recorded: its label is the page's cont
   expect(memory.hosts()).toEqual([{ host: "s.test", pages: 1, operations: 1, worked: 0 }]);
 });
 
-test("an operation that keeps leaving the page unchanged is hidden, then forgotten; one that last worked long ago is hidden", () => {
-  const dir = join(tmpPath(), "memory");
-  const memory = new SiteMemory(dir);
+test("an operation that keeps leaving the page unchanged is forgotten", () => {
+  const memory = new SiteMemory(join(tmpPath(), "memory"));
   const url = "https://s.test/items";
   const click = (changed: boolean) =>
     memory.record({ from: url, to: changed ? "https://s.test/cart" : url, kind: "click", label: "Add", changed });
   click(true);
-  memory.confirm([{ kind: "click", action: "Add", url, page_changed: true }]);
-  expect(memory.hints(url).map((h) => h.label)).toEqual(["Add"]);
-
+  for (let i = 0; i < 4; i += 1) click(false);
+  expect(memory.describe("s.test").join("\n")).toContain('CLICK "Add"');
   click(false);
-  click(false);
-  expect(memory.hints(url)).toHaveLength(1);
-  click(false);
-  expect(memory.hints(url)).toEqual([]);
-  click(true);
-  expect(memory.hints(url)).toHaveLength(1);
-
-  for (let i = 0; i < 5; i += 1) click(false);
   expect(memory.describe("s.test").join("\n")).not.toContain('CLICK "Add"');
-
-  click(true);
-  memory.confirm([{ kind: "click", action: "Add", url, page_changed: true }]);
-  const file = join(dir, "s.test.json");
-  const saved = JSON.parse(readFileSync(file, "utf8"));
-  saved.pages["/items"].transitions["click|Add"].ok_at = "2020-01-01";
-  writeFileSync(file, JSON.stringify(saved));
-  expect(memory.hints(url)).toEqual([]);
-});
-
-test("a worked operation is ranked down by its recent misses", () => {
-  const dir = join(tmpPath(), "memory");
-  const memory = new SiteMemory(dir);
-  const url = "https://r.test/";
-  for (const label of ["Old", "New"]) {
-    memory.record({ from: url, to: "https://r.test/x", kind: "click", label, changed: true });
-    memory.confirm([{ kind: "click", action: label, url, page_changed: true }]);
-  }
-  memory.record({ from: url, to: "https://r.test/x", kind: "click", label: "Old", changed: true });
-  memory.confirm([{ kind: "click", action: "Old", url, page_changed: true }]);
-  expect(memory.hints(url).map((h) => h.label)).toEqual(["Old", "New"]);
-  memory.record({ from: url, to: url, kind: "click", label: "Old", changed: false });
-  memory.record({ from: url, to: url, kind: "click", label: "Old", changed: false });
-  expect(memory.hints(url).map((h) => h.label)).toEqual(["New", "Old"]);
 });

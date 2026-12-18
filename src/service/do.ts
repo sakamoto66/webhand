@@ -10,7 +10,7 @@
 import * as agent from "../agent/index.ts";
 import * as readonly from "../agent/readonly.ts";
 import type { Hooks } from "../commands/context.ts";
-import { Recorder } from "../core/metrics.ts";
+import type { Recorder } from "../core/metrics.ts";
 import type { Page, Policy } from "../core/types.ts";
 import type { Driver } from "../ipc/remote.ts";
 import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
@@ -232,15 +232,6 @@ async function closeSession(result: DoResult, sid: string, reason: string, hooks
 /** Outcomes the host does not answer with a new checklist, or that already carry `plan_request`. */
 const NOT_REPLANNED = new Set<string>([agent.GOAL_REPORTED, agent.UNCERTAIN, agent.NEEDS_PLAN, agent.PLAN_INVALID]);
 
-function recordOffered(state: session.State, count: number): void {
-  const recorder = new Recorder(state.log);
-  try {
-    recorder.event("known_offered", { attempt: state.plan.attempt ?? 1, count });
-  } finally {
-    recorder.close();
-  }
-}
-
 /** RET / RH2: saves what the call left on the session and builds the reply. */
 function replyFor(
   sid: string,
@@ -259,11 +250,8 @@ function replyFor(
   const result = buildDoResult(state, sid, before.actions, agentResult);
   addDelta(result, before, state, agentResult);
   if (planned) result.plan_request = planned;
-  const knowledge = stopped ? siteKnowledge(state, { stopped }) : undefined;
-  if (knowledge) {
-    result.site_knowledge = knowledge;
-    if (knowledge.worked) recordOffered(state, knowledge.worked.length);
-  }
+  const knowledge = stopped ? siteKnowledge(state) : undefined;
+  if (knowledge) result.site_knowledge = knowledge;
   return result;
 }
 

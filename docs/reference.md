@@ -216,7 +216,7 @@ wiz-browser exposes **7 MCP tools** (`wiz-browser mcp`) and a 1-to-1 **9-command
 | `WIZ_BROWSER_ENGINE` | `auto` | Default for `--engine` (`auto`, `chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:chrome`, `cloudflare:kitesurf`, `docker:cloakbrowser`, `docker:kitesurf`, `docker`) |
 | `WIZ_BROWSER_VIEWPORT` | `1280x720` | Viewport override `WIDTHxHEIGHT` (`200..8192`; overridden by Playbook `viewport`) |
 | `WIZ_BROWSER_MEMORY` | `1` | Set `0` to disable site-memory recording and offering (legacy: `WIZ_BROWSER_KNOWLEDGE`) |
-| `WIZ_BROWSER_MEMORY_USE` | `1` | Set `0` to keep recording but stop offering it (`worked` in a stop reply, and Vision landmarks; legacy: `WIZ_BROWSER_KNOWLEDGE_USE`) |
+| `WIZ_BROWSER_MEMORY_USE` | `1` | Set `0` to keep recording but stop offering it (Vision landmarks; legacy: `WIZ_BROWSER_KNOWLEDGE_USE`) |
 | `WIZ_BROWSER_MEMORY_SITE` | unset | A site id that keys the site memory of local addresses (loopback, private IP, `file://`), whatever the port. Without it, an approved site profile's id is used, else host:port. A declared id is stored user-wide; otherwise the memory is stored in the project |
 | `WIZ_BROWSER_PLAN_KNOWLEDGE` | `1` | Set `0` to leave `site_knowledge` out of the `needs_plan` and stop replies to the host; Jev keeps its facts |
 | `WIZ_BROWSER_REVIEW` | `1` | Set `0` to leave `review` out of the close reply |
@@ -238,7 +238,7 @@ wiz-browser stores automatic experience in `~/.wiz-browser/memory/<host>.json` (
 
 - **Transitions**: `click`, `select`, and `hover` controls (excluding controls inside list items/cards/rows and anything resembling email/URLs/long numbers), with `tried`, `changed`, `ok` (confirmed when `session close --status done` / `do --close` finishes), and target page shapes (`to`). Up to `200` pages/host and `30` transitions/page.
 - **Candidate lessons (`lessons`)**: Short non-PII lessons (`<= 140` chars, up to `15`/page) passed with `do --lesson` or `session close --lesson` (not `--note`). **They are offered to neither Jev nor the host.** List them with `playbook memory HOST`; when the user approves one with `playbook approve --url URL --lesson TEXT`, it becomes a site-profile `fact` (the profile is created if there is none; a draft profile must be approved first). Reject one with `playbook memory --clear --url URL --lesson TEXT`. Over MCP, pass `url` and `lesson` to `browser_playbook` `approve` / `memory`.
-- **What the host reads (`site_knowledge`)**: a `needs_plan` reply carries the approved facts for the current page. A stop reply carries the facts and the operations that worked on this kind of page before (`worked`, up to 5). `worked` reaches neither Jev nor the host during normal operation. Trust the page first, then facts, then `worked`. A new MCP session returns `needs_plan` even when an approved playbook matches, with its steps as `suggested_items`; a CLI playbook run still runs the steps as they are.
+- **What the host reads (`site_knowledge`)**: a `needs_plan` reply carries the approved facts for the current page. A stop reply carries the facts again, including those of the page it stopped on. The operations Site Memory recorded as having worked are shown to neither Jev nor the host. Trust the page first, then facts. A new MCP session returns `needs_plan` even when an approved playbook matches, with its steps as `suggested_items`; a CLI playbook run still runs the steps as they are.
 - **Review (`review`)**: the reply to `session close` (and to `close: true`) hands over the material for shared experience: after a success the steps taken (propose a draft playbook and `facts`), after a failure the steps tried and those of an approved playbook or an earlier successful run on the site (compare them and record cause and countermeasure as a lesson). Nothing is written; saving and approving wait for the user's agreement, and the user commits. `WIZ_BROWSER_REVIEW=0` leaves it out.
 - **Visual landmarks**: Normalized bounding boxes (`landmarks`, up to `15`/page) recorded when Vision fallback or `act --visual` succeeds.
 
@@ -340,7 +340,7 @@ Logs are written as append-only JSONL under `~/.wiz-browser/runs/<stamp>-<hex>/`
 | `step` / `step_result` | Executed action, region, typed value label & `text_chars` (never value text), `decided_by`, confidence, `page_changed` |
 | `into_view` / `not_visible` / `stale` / `decision_dropped` | Scroll-into-view, missing targets, stale refusals (with `changed` part names), dropped decisions |
 | `vision_fallback` | `attempt`, `visible`, `confidence`, `found` from Jev Vision fallback |
-| `self_verify` / `tactical_recovery` / `known_offered` | Self-verification (`--expect`), `--recover` outcome, how many remembered operations a stop reply showed the host |
+| `self_verify` / `tactical_recovery` | Self-verification (`--expect`), `--recover` outcome |
 | `read_only_refused` / `repeat_refused` | Actions blocked by `read_only` or non-idempotent repeat click guard |
 | `finding` | Anomaly signals (`console_error`, `pageerror`, `http_5xx`, `request_failed`, `dead_end`, `out_of_scope`) |
 | `window_ignored` | Blocked popup URLs on single-tab engines |
