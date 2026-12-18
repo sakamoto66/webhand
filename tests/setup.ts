@@ -25,6 +25,9 @@ const blockAcpx = () => {
   throw new Error("Tests never start acpx. Give batch() a fake deps.acpx");
 };
 
+// A git hook in a linked worktree sets these, and git then takes any temporary folder for a repository.
+for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete process.env[name];
+
 deps.policy = blockJev;
 // The batch's real deps: a test that forgets to pass its own would start a host on the person's subscription.
 defaults.acpx = blockAcpx;
