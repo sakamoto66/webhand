@@ -51,12 +51,8 @@ export async function askJev({ run, checklist, options }: Loop, focus: string | 
   run.decisions += 1;
   options.onDecision?.(run.decisions);
   const known = options.memory?.hints(run.page.url) ?? [];
-  const lessons = options.memory?.lessons(run.page.url) ?? [];
   if (known.length) recorder.event("known_offered", { attempt, count: known.length });
-  const shown =
-    known.length || lessons.length
-      ? { ...run.page, ...(known.length ? { known } : {}), ...(lessons.length ? { lessons } : {}) }
-      : run.page;
+  const shown = known.length ? { ...run.page, known } : run.page;
   const active = checklist
     ? {
         ...run.activePlan(),

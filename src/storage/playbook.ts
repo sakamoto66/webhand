@@ -212,6 +212,25 @@ function entryMatchesTarget(
   return false;
 }
 
+/** The approved playbooks for this url. */
+export function playbooksFor(url: string, cwd = process.cwd()): Playbook[] {
+  const { targetHost, targetFile } = parseTargetUrl(url, cwd);
+  if (!targetHost && !targetFile) return [];
+  return listPlaybooks(cwd).filter(
+    (pb) =>
+      pb.status === "approved" && entryMatchesTarget(pb.domains, [pb.start_url], pb.baseDir, targetHost, targetFile),
+  );
+}
+
+/** Every site profile for this url, drafts included. */
+export function sitesFor(url: string, cwd = process.cwd()): SiteProfile[] {
+  const { targetHost, targetFile } = parseTargetUrl(url, cwd);
+  if (!targetHost && !targetFile) return [];
+  return listSites(cwd).filter((s) =>
+    entryMatchesTarget(s.domains, [s.base_url, ...s.pages.map((p) => p.url)], s.baseDir, targetHost, targetFile),
+  );
+}
+
 /**
  * Finds approved site profiles and playbooks matching a URL (HTTP host or local `file://` path).
  * - `allowedDomains` comes ONLY from explicit `allowed_domains` (never inferred from `domains`).

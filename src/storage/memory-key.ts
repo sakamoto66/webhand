@@ -32,7 +32,7 @@ function siteKey(id: string): string {
 }
 
 /** The page's shape and the key of the memory file that holds it. */
-export function pageKey(url: unknown): { host: string; shape: string } | null {
+export function pageKey(url: unknown, bySite = true): { host: string; shape: string } | null {
   const page = pageShape(url);
   if (!page || typeof url !== "string") return null;
   const parsed = new URL(url);
@@ -40,7 +40,7 @@ export function pageKey(url: unknown): { host: string; shape: string } | null {
   if (!local) return page;
   const declared = process.env.WIZ_BROWSER_MEMORY_SITE?.trim();
   if (declared) return { ...page, host: siteKey(declared) };
-  const site = matchPlaybooks(url).matchedSite;
+  const site = bySite ? matchPlaybooks(url).matchedSite : null;
   const project = projectHome();
   if (!project) return site ? { ...page, host: siteKey(site.site) } : page;
   if (site) return { ...page, host: `${PROJECT_PREFIX}${siteKey(site.site)}` };

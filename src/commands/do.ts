@@ -58,7 +58,7 @@ export const doCommand: CommandDef = {
       { name: "skip", type: "string", multiple: true, help: "Page regions to skip" },
       { name: "read", type: "string", multiple: true, help: "Read layer kinds (text/table/list/outline/link/none)" },
       { name: "note", type: "string", help: "Guidance to continue after escalate/stuck" },
-      { name: "lesson", type: "string", help: "A short fact about this kind of page, kept for later runs" },
+      { name: "lesson", type: "string", help: "A short fact for next time, used once the user approves it" },
       { name: "restart", type: "boolean", default: false, help: "Restart attempt from start_url" },
       { name: "human-done", type: "boolean", default: false, help: "Resume after a human step" },
       { name: "profile", type: "string", help: "Saved wiz-browser Chrome profile name" },

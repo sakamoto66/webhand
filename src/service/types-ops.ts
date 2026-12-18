@@ -103,6 +103,8 @@ export interface PlaybookInput {
   /** memory options */
   host?: string;
   clear?: boolean;
+  /** With approve (and url): the candidate lesson that becomes a fact. With memory + clear: the one to reject. */
+  lesson?: string;
 }
 
 export interface PlaybookResult {
@@ -156,6 +158,8 @@ export interface SessionInput {
   reason?: string;
   /** Checklist item ids the host explicitly excuses when closing as done. */
   exempt_items?: string[];
+  /** A non-PII lesson from this session, kept as a candidate for the user to approve. */
+  lesson?: string;
   /** Set by `browser_do` with `close: true`: the close only follows Jev's DONE, which site memory does not count. */
   unconfirmed?: boolean;
   name?: string;
@@ -163,7 +167,16 @@ export interface SessionInput {
   chrome?: string;
 }
 
+/** The material for keeping what a closed run taught (src/service/review.ts). */
+export interface RunReview {
+  outcome: "success" | "failure";
+  tried: string[];
+  worked_before?: { source: string; steps: string[] };
+  next: string;
+}
+
 export interface SessionResult {
+  review?: RunReview;
   action: SessionAction;
   session?: string;
   status?: string;

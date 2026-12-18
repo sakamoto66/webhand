@@ -471,5 +471,5 @@ test("WIZ_BROWSER_HAR=1 and WIZ_BROWSER_SCREENSHOTS=1 save beside custom WIZ_BRO
 test("a lesson on the first call of a session is kept", async () => {
   ScriptedJev.moves = [["DONE", null, null]];
   await cli("do", "--url", baseUrl, "--goal", "Look", "--items", ITEMS_ARG, "--lesson", "Dates are YYYY-MM-DD");
-  expect(new SiteMemory().lessons(baseUrl)).toEqual(["Dates are YYYY-MM-DD"]);
+  expect(new SiteMemory().candidates(baseUrl)).toEqual(["Dates are YYYY-MM-DD"]);
 });

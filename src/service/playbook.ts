@@ -29,6 +29,7 @@ import {
   savePlaybook,
   saveSite,
   siteForPlaybook,
+  sitesFor,
   validatePlaybookId,
   validateSiteId,
 } from "../storage/playbook.ts";
@@ -272,7 +273,62 @@ function handleSave(input: PlaybookInput): PlaybookResult {
   };
 }
 
+/** The candidate lesson `url` and `lesson` name; an error when there is none. */
+function findCandidate(memory: SiteMemory, input: PlaybookInput): { url: string; lesson: string } {
+  const url = input.url ?? input.start_url;
+  const lesson = input.lesson?.replace(/\s+/g, " ").trim();
+  if (!url || !lesson) throw new CliExit("`url` and `lesson` are required for a candidate lesson.");
+  if (!memory.candidates(url).includes(lesson)) throw new CliExit(`No candidate lesson for ${url}: "${lesson}"`);
+  return { url, lesson };
+}
+
+/** A site id from the address, for a profile that does not exist yet. */
+function siteIdFor(url: URL): string {
+  const name = url.protocol === "file:" ? (url.pathname.split("/").pop() ?? "") : url.host;
+  return validateSiteId(
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "site",
+  );
+}
+
+/** Makes a candidate lesson a fact of the url's site profile, creating an approved profile when there is none. */
+function approveLesson(input: PlaybookInput): PlaybookResult {
+  const memory = new SiteMemory();
+  const { url, lesson } = findCandidate(memory, input);
+  const found = sitesFor(url);
+  const approved = found.find((s) => s.status === "approved");
+  // Approving one line must not approve the rest of a draft that no one has read.
+  if (!approved && found[0]) {
+    throw new CliExit(`Site profile "${found[0].site}" is a draft. Review and approve it, then approve the lesson.`);
+  }
+  const parsed = new URL(url);
+  const id = approved?.site ?? siteIdFor(parsed);
+  if (!approved && loadSite(id)) throw new CliExit(`Site profile "${id}" exists for another address.`);
+  // Before the profile is saved: it can change the key this url's memory is under.
+  memory.dropLesson(url, lesson);
+  const base = parsed.protocol === "file:" ? `file://${parsed.pathname}` : `${parsed.origin}/`;
+  const site = saveSite(
+    approved
+      ? { ...approved, facts: [...new Set([...approved.facts, lesson])] }
+      : {
+          site: id,
+          title: id,
+          description: "",
+          status: "approved",
+          base_url: base,
+          domains: inferHostsFromUrls([base]),
+          pages: [],
+          facts: [lesson],
+        },
+    approved?.scope ?? input.scope ?? "project",
+  );
+  return { action: "approve", site, note: `Added the lesson to the facts of site profile "${site.site}".` };
+}
+
 function handleApprove(input: PlaybookInput): PlaybookResult {
+  if (input.lesson) return approveLesson(input);
   if (!input.id) throw new CliExit('`id` is required for action="approve".');
   if (input.kind === "site") {
     const approved = approveSite(input.id);
@@ -299,6 +355,23 @@ function handleApprove(input: PlaybookInput): PlaybookResult {
 
 function handleMemory(input: PlaybookInput): PlaybookResult {
   const memory = new SiteMemory(undefined, memoryUseEnabled());
+  if (input.clear && input.lesson) {
+    const { url, lesson } = findCandidate(memory, input);
+    memory.dropLesson(url, lesson);
+    return { action: "memory", memory: { removed: 1 }, note: `Rejected the candidate lesson: "${lesson}"` };
+  }
+  const url = input.url ?? input.start_url;
+  if (input.lesson && url && !input.clear) {
+    // A lesson drawn after the session closed (see review.ts): a candidate like any other.
+    const kept = memory.recordLesson(url, input.lesson);
+    return {
+      action: "memory",
+      memory: {},
+      note: kept
+        ? 'Kept as a candidate, not used until approved: action="approve" with the same url and lesson.'
+        : "Not kept: it is already a candidate, too long, or looks like personal data.",
+    };
+  }
   if (input.clear) {
     const removed = memory.forget(input.host ?? null);
     return {

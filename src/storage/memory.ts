@@ -46,6 +46,11 @@ const RECORDED_KINDS = new Set(["click", "select", "hover"]);
 // Entries in a run's history that are not an operation. After a step, an answer or a NOT_VISIBLE choice means the run was stuck there.
 const DEAD_END = new Set(["answer", "missing"]);
 
+/** The memory keys a site's records may be under: with and without its approved site profile. */
+function siteKeys(url: unknown): string[] {
+  return [...new Set([pageKey(url)?.host, pageKey(url, false)?.host])].filter((host) => host !== undefined);
+}
+
 export class SiteMemory {
   private readonly dir: string;
   private readonly use: boolean;
@@ -125,7 +130,7 @@ export class SiteMemory {
     return true;
   }
 
-  /** Records a short non-PII lesson learned for a page shape (e.g. format quirk or obstacle). */
+  /** Keeps a short non-PII lesson as a candidate under the page shape it was learned on. */
   recordLesson(url: unknown, lesson: unknown): boolean {
     const clean = safeLesson(lesson);
     const from = pageKey(url);
@@ -162,11 +167,30 @@ export class SiteMemory {
     return true;
   }
 
-  /** Stored lessons for this page shape (fed only to Jev, never to host LLM by default). */
-  lessons(url: unknown): string[] {
-    const from = pageKey(url);
-    if (!this.use || !from) return [];
-    return [...(this.load(from.host).pages[from.shape]?.lessons ?? [])];
+  /**
+   * Lessons waiting for the user's approval, anywhere on this url's site. They are offered to no one: an approved
+   * one becomes a fact of the site profile. A profile changes a local page's key, so the key without it is read too.
+   */
+  candidates(url: unknown): string[] {
+    const found = siteKeys(url).flatMap((host) => Object.values(this.load(host).pages).flatMap((p) => p.lessons ?? []));
+    return [...new Set(found)];
+  }
+
+  /** Removes a candidate lesson (approved or rejected). Returns whether there was one. */
+  dropLesson(url: unknown, lesson: string): boolean {
+    let dropped = false;
+    for (const host of siteKeys(url)) {
+      const memory = this.load(host);
+      let changed = false;
+      for (const page of Object.values(memory.pages)) {
+        if (!page.lessons?.includes(lesson)) continue;
+        page.lessons = page.lessons.filter((l) => l !== lesson);
+        changed = true;
+      }
+      if (changed) this.save(host, memory);
+      dropped ||= changed;
+    }
+    return dropped;
   }
 
   /** Stored visual landmarks for this page shape. */
@@ -230,7 +254,7 @@ export class SiteMemory {
         const goes = Object.entries(t.to).sort((a, b) => b[1] - a[1])[0]?.[0];
         return `  ${t.kind.toUpperCase()} "${t.label}": tried ${t.tried}, page changed ${t.changed}, worked ${t.ok ?? 0}${goes ? `, goes to ${goes}` : ""}`;
       }),
-      ...(page.lessons ?? []).map((l) => `  LESSON: ${l}`),
+      ...(page.lessons ?? []).map((l) => `  CANDIDATE LESSON (not used until approved): ${l}`),
       ...(page.landmarks ?? []).map(
         (lm) =>
           `  VISUAL "${lm.intent}": hits ${lm.hits} box=[${lm.box.left.toFixed(2)},${lm.box.top.toFixed(2)},${lm.box.right.toFixed(2)},${lm.box.bottom.toFixed(2)}]`,
