@@ -60,7 +60,7 @@ function mergeValues(existing: Value[], incoming: Value[]): Value[] {
 }
 
 /** Converts persisted ordered Playbook steps into checklist items at the storage boundary. */
-function playbookItems(steps: string[]): Item[] {
+export function playbookItems(steps: string[]): Item[] {
   let previous: string | undefined;
   return steps.map((raw, index) => {
     const instruction = raw.trim().replace(/^\[person\]\s+/i, "");
