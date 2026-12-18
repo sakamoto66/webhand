@@ -17,7 +17,7 @@ import { home, projectRoot, projectWriteRoot } from "../core/workspace.ts";
 import { loadBatchInputRows } from "./playbook/batch.ts";
 import { type DistillSummary, distillFromHistory, distillFromLog } from "./playbook/distill.ts";
 import {
-  assertScopeAllowsUrls,
+  assertScopeAllowsLocations,
   fillParams,
   type Playbook,
   type PlaybookCheckRecord,
@@ -297,7 +297,7 @@ export function matchPlaybooks(
 /** Saves a playbook (always starting as `draft` unless explicitly approving an existing draft). */
 export function savePlaybook(spec: PlaybookSpec, scope: PlaybookScope = "project", cwd = process.cwd()): Playbook {
   const id = validatePlaybookId(spec.id);
-  assertScopeAllowsUrls(scope, [spec.start_url]);
+  assertScopeAllowsLocations(scope, [spec.start_url], spec.domains);
   const root =
     scope === "project" ? projectPlaybooksWriteDir(cwd) : { dir: userPlaybooksDir(), baseDir: home(), scope };
   const filePath = join(root.dir, `${id}.toml`);
@@ -309,7 +309,7 @@ export function savePlaybook(spec: PlaybookSpec, scope: PlaybookScope = "project
 /** Saves a site profile (`<site>/_site.toml`). */
 export function saveSite(spec: SiteSpec, scope: PlaybookScope = "project", cwd = process.cwd()): SiteProfile {
   const site = validateSiteId(spec.site);
-  assertScopeAllowsUrls(scope, [spec.base_url, ...spec.pages.map((page) => page.url)]);
+  assertScopeAllowsLocations(scope, [spec.base_url, ...spec.pages.map((page) => page.url)], spec.domains);
   const root =
     scope === "project" ? projectPlaybooksWriteDir(cwd) : { dir: userPlaybooksDir(), baseDir: home(), scope };
   const filePath = join(root.dir, site, "_site.toml");

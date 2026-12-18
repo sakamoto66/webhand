@@ -7,21 +7,10 @@
 import { createHash } from "node:crypto";
 import { basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isLocalHostname } from "../core/hosts.ts";
 import { projectRoot } from "../core/workspace.ts";
 import { pageShape } from "./memory-shape.ts";
 import { matchPlaybooks } from "./playbook.ts";
-
-/** A host with no meaning outside this machine or network: loopback, private ranges, link-local, `.localhost`. */
-export function isLocalHostname(hostname: string): boolean {
-  const name = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (name === "localhost" || name.endsWith(".localhost") || name === "::1") return true;
-  const parts = name.split(".").map(Number);
-  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
-  const [a = 0, b = 0] = parts;
-  return (
-    a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254)
-  );
-}
 
 function short(text: string): string {
   return createHash("sha1").update(text).digest("hex").slice(0, 8);
