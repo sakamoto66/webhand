@@ -1,4 +1,4 @@
-/** `webhand act`: single-shot DOM or Jev Vision (`--visual`) action override. */
+/** `wiz-browser act`: single-shot DOM or Jev Vision (`--visual`) action override. */
 
 import { compactJson } from "../mcp/format.ts";
 import { executeAct } from "../service/act.ts";

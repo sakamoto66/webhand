@@ -1,4 +1,4 @@
-/** `webhand session`: close/list sessions and manage saved profiles and logins (`auth`). */
+/** `wiz-browser session`: close/list sessions and manage saved profiles and logins (`auth`). */
 
 import { compactJson } from "../mcp/format.ts";
 import { executeSession } from "../service/session.ts";

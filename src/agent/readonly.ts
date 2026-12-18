@@ -1,7 +1,7 @@
 /**
  * Read-only sessions (`start --read-only`): what is refused before it runs. The snapshot marks each action it can
  * tell may change something (`change`: a submit of a form that is not a plain GET, a button outside
- * any form). Anything it cannot tell is not caught: this is a refusal of what webhand can classify, not a guarantee.
+ * any form). Anything it cannot tell is not caught: this is a refusal of what wiz-browser can classify, not a guarantee.
  */
 
 import { quote } from "../core/format.ts";

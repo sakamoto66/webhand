@@ -1,4 +1,4 @@
-/** Verifies starter Playbooks, site profiles, sample CSV, and repo `.webhand/playbooks/` parse cleanly and follow safety rules. */
+/** Verifies starter Playbooks, site profiles, sample CSV, and repo `.wiz-browser/playbooks/` parse cleanly and follow safety rules. */
 
 import { cpSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -21,7 +21,7 @@ test("starter playbooks, site profiles, and sample CSV under examples/playbooks/
   mkdirSync(userDir, { recursive: true });
   cpSync(join(examplesDir, "hotel-planisphere"), join(userDir, "hotel-planisphere"), { recursive: true });
   cpSync(join(examplesDir, "internal-form"), join(userDir, "internal-form"), { recursive: true });
-  vi.spyOn(process, "cwd").mockReturnValue(process.env.WEBHAND_HOME as string);
+  vi.spyOn(process, "cwd").mockReturnValue(process.env.WIZ_BROWSER_HOME as string);
 
   const hotelSite = loadSite("hotel-planisphere");
   expect(hotelSite).not.toBeNull();
@@ -51,7 +51,7 @@ test("starter playbooks, site profiles, and sample CSV under examples/playbooks/
   }
 });
 
-test("repository .webhand/playbooks/ contains migrated sites and playbooks with no legacy services/", () => {
+test("repository .wiz-browser/playbooks/ contains migrated sites and playbooks with no legacy services/", () => {
   expect(detectLegacyServices(ROOT)).toEqual([]);
   expect(listSites(ROOT).map((s) => s.site)).toEqual(["hotel", "hotel-site", "kinari"]);
   expect(loadSite("kinari", ROOT)?.status).toBe("approved");

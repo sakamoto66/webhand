@@ -10,7 +10,7 @@ import { writeFileAtomic } from "../../src/core/fs.ts";
 import { jsonLines, list } from "./shared.ts";
 import type { Json, Session } from "./types.ts";
 
-/** The task's session logs in a run's home, oldest first; webhand query's adhoc.jsonl is not one of them. */
+/** The task's session logs in a run's home, oldest first; wiz-browser query's adhoc.jsonl is not one of them. */
 const sessionLogs = (home: string, task: string): string[] =>
   list(join(home, "runs"))
     .sort()

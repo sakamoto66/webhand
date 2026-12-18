@@ -75,7 +75,7 @@ test("JevPolicy.locateBox sends TypeSafe-Danger-Zone-Images header with multipar
   expect(captured[0].rawText).toContain('name="request"');
   expect(captured[0].rawText).toContain('name="viewport-jpeg"');
   expect(captured[0].body.assets).toEqual({
-    "webhand-viewport-img": { type: "image", part: "viewport-jpeg" },
+    "wiz-browser-viewport-img": { type: "image", part: "viewport-jpeg" },
   });
   expect(res).toEqual({
     visible: 0.92,
@@ -123,7 +123,7 @@ test("JevPolicy.verifyVisualClaims maps noul scores to MET / NOT_MET / UNKNOWN",
 });
 
 test("runAgent triggers VisionFallback on NOT_VISIBLE, clicks box center, and records visual landmark", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "webhand-vision-"));
+  const dir = mkdtempSync(join(tmpdir(), "wiz-browser-vision-"));
   const recorder = new Recorder(join(dir, "run.jsonl"));
   const memory = new SiteMemory(join(dir, "mem"));
   let clicked: Record<string, unknown> | null = null;
@@ -175,7 +175,7 @@ test("runAgent triggers VisionFallback on NOT_VISIBLE, clicks box center, and re
 });
 
 test("VisionFallback enforces read-only refusal when inspectPoint finds a mutating form button", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "webhand-vision-ro-"));
+  const dir = mkdtempSync(join(tmpdir(), "wiz-browser-vision-ro-"));
   const recorder = new Recorder(join(dir, "run.jsonl"));
   const browser: Actor = {
     observe: async () => ({ url: "https://shop.test/pay", title: "Pay", text: "Pay", w: 1000, h: 500, actions: [] }),

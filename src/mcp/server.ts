@@ -1,5 +1,5 @@
 /**
- * webhand MCP stdio server (`webhand mcp`).
+ * wiz-browser MCP stdio server (`wiz-browser mcp`).
  * Keeps browser sessions alive in-process across tool calls and cleans up throwaway browsers on exit.
  */
 
@@ -47,7 +47,7 @@ export function createMcpServer(options?: {
   instructions?: string;
 }): Server {
   const server = new Server(
-    { name: "webhand", version: packageVersion() },
+    { name: "wiz-browser", version: packageVersion() },
     {
       capabilities: { tools: {}, prompts: {} },
       instructions: options?.instructions ?? SERVER_INSTRUCTIONS,

@@ -1,4 +1,4 @@
-/** `webhand read`: compact page summary, element search, deterministic extraction, drilldown, and visual Q&A. */
+/** `wiz-browser read`: compact page summary, element search, deterministic extraction, drilldown, and visual Q&A. */
 
 import type { Format, Kind, Rows } from "../extract/index.ts";
 import { compactJson } from "../mcp/format.ts";

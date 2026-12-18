@@ -1,4 +1,4 @@
-# webhand reference
+# wiz-browser reference
 
 English | [日本語](reference.ja.md)
 
@@ -6,20 +6,20 @@ Complete specification behind the [README](../README.md): storage layout, role b
 
 ## Where things are stored
 
-webhand uses two locations: one per user (`~/.webhand/`) and one per project (`.webhand/`).
+wiz-browser uses two locations: one per user (`~/.wiz-browser/`) and one per project (`.wiz-browser/`).
 
 | Scope | Path | Contents |
 | --- | --- | --- |
-| User | `~/.webhand/` (override with `WEBHAND_HOME`) | `playbooks/<id>.toml` and `playbooks/<site>/_site.toml` (personal playbooks & site profiles), `playbooks-state/<id>.json` (mode `0600`; regression check history), `memory/<host>.json` (site memory; migrates legacy `knowledge/` automatically), `runs/` (JSONL run & recording logs and optional screenshots), `state/` (open session files, saved Chrome profiles, and `auth/` saved logins) |
-| Project | Nearest `.webhand/playbooks/` walking up from cwd | `<id>.toml` and `<site>/_site.toml` (project-shared in Git; overrides user entries on duplicate id) |
+| User | `~/.wiz-browser/` (override with `WIZ_BROWSER_HOME`) | `playbooks/<id>.toml` and `playbooks/<site>/_site.toml` (personal playbooks & site profiles), `playbooks-state/<id>.json` (mode `0600`; regression check history), `memory/<host>.json` (site memory; migrates legacy `knowledge/` automatically), `runs/` (JSONL run & recording logs and optional screenshots), `state/` (open session files, saved Chrome profiles, and `auth/` saved logins) |
+| Project | Nearest `.wiz-browser/playbooks/` walking up from cwd | `<id>.toml` and `<site>/_site.toml` (project-shared in Git; overrides user entries on duplicate id) |
 
-- Login state, saved profiles, site memory, regression state, and run logs live only in the user folder (`~/.webhand/`), never in the project.
+- Login state, saved profiles, site memory, regression state, and run logs live only in the user folder (`~/.wiz-browser/`), never in the project.
 - The Jev API key is never stored in a file; it is read only from the `TYPESAFE_API_KEY` environment variable.
-- Run folders older than 30 days (`WEBHAND_RUNS_KEEP_DAYS`) are pruned automatically at most once a day when a new `do` session starts. Only folders named by timestamp under `runs/` (or one level below) are removed. New run folders (`0700`) and logs (`0600`) are readable by you only.
+- Run folders older than 30 days (`WIZ_BROWSER_RUNS_KEEP_DAYS`) are pruned automatically at most once a day when a new `do` session starts. Only folders named by timestamp under `runs/` (or one level below) are removed. New run folders (`0700`) and logs (`0600`) are readable by you only.
 
 ```mermaid
 flowchart LR
-  AG["Coding Agent<br>(MCP / CLI)"] -->|"browser_do / webhand do"| RT["webhand Runtime"]
+  AG["Coding Agent<br>(MCP / CLI)"] -->|"browser_do / wiz-browser do"| RT["wiz-browser Runtime"]
   PB["Playbooks (.toml)<br>& Site Memory"] -->|"auto-matched"| RT
   RT -->|"CDP"| BR["Browser<br>(Chrome / headless-shell / Docker / Cloud)"]
   RT -->|"DOM state + Vision JPEG"| JEV["Jev (TypeSafe API)<br>chooses element/value or box/noul"]
@@ -31,9 +31,9 @@ flowchart LR
 | --- | --- |
 | Host coding agent | Plans the goal and steps, provides typed `values` / `files`, confirms real-service mutations with the user, checks results (`read` / `verify`), intervenes (`act` / `--note`), and closes sessions |
 | Jev (TypeSafe API) | Picks observed element indices and host-provided value indices toward the goal, and answers Vision `box` / `noul` / `choice` queries on viewport JPEGs |
-| Runtime (`webhand`) | Restricts choices to observed elements and host values, checks freshness immediately before each action, enforces `read_only` / `allow_domains` / `explore` guards, never retries uncertain mutations, and runs research `verify()` hooks |
+| Runtime (`wiz-browser`) | Restricts choices to observed elements and host values, checks freshness immediately before each action, enforces `read_only` / `allow_domains` / `explore` guards, never retries uncertain mutations, and runs research `verify()` hooks |
 
-### `browser_do` / `webhand do` status outcomes
+### `browser_do` / `wiz-browser do` status outcomes
 
 | Status | Meaning | Next action by host agent |
 | --- | --- | --- |
@@ -54,42 +54,42 @@ flowchart LR
 
 - Normal steps run on lightweight DOM observations (`0` images sent).
 - When DOM cannot locate a target (`NOT_VISIBLE`) or the loop is about to stop with `STUCK`, `VisionFallback` (`src/agent/vision-fallback.ts`) captures a compressed viewport JPEG (quality `70`) and asks Jev Vision `box` + `noul` (`visible`) to locate the target control (up to `2` fallbacks per URL, skipping identical unchanged page states).
-- Before clicking, webhand inspects the underlying DOM point (`inspectPoint`) so `mode: "read_only"` still refuses unapproved controls or form submissions. Successful visual actions that change the page record a landmark in Site Memory.
-- **Zero image tokens reach the host LLM**: screenshots are exchanged strictly between webhand and Jev.
+- Before clicking, wiz-browser inspects the underlying DOM point (`inspectPoint`) so `mode: "read_only"` still refuses unapproved controls or form submissions. Successful visual actions that change the page record a landmark in Site Memory.
+- **Zero image tokens reach the host LLM**: screenshots are exchanged strictly between wiz-browser and Jev.
 
 ### Non-idempotent repeat click guard
 
-When Jev chooses again a click that sent an HTTP request (any method other than `GET`, `HEAD`, or `OPTIONS`) and left the page unchanged, webhand refuses to run it and stops with `status: "stuck"` (`REPEATED_CLICK`) so the server is not hit twice blindly.
+When Jev chooses again a click that sent an HTTP request (any method other than `GET`, `HEAD`, or `OPTIONS`) and left the page unchanged, wiz-browser refuses to run it and stops with `status: "stuck"` (`REPEATED_CLICK`) so the server is not hit twice blindly.
 
 ## Sessions
 
 | Option | Description |
 | --- | --- |
 | Default (neither `--profile` nor `--auth`) | A temporary profile, starts logged out and deleted on `session close` / `do --close` |
-| `--profile NAME` (`profile`) | A persistent Chrome profile dedicated to webhand (`chrome` / `chrome:windows` only) |
-| `--auth NAME` (`auth`) | A new session seeded with saved cookies and localStorage from `~/.webhand/state/auth/NAME.json` (works on any engine) |
+| `--profile NAME` (`profile`) | A persistent Chrome profile dedicated to wiz-browser (`chrome` / `chrome:windows` only) |
+| `--auth NAME` (`auth`) | A new session seeded with saved cookies and localStorage from `~/.wiz-browser/state/auth/NAME.json` (works on any engine) |
 
 ```bash
-webhand session profile_login work --url https://example.com/login   # user signs in, then closes Chrome
-webhand session profile_list
-webhand session profile_delete work
+wiz-browser session profile_login work --url https://example.com/login   # user signs in, then closes Chrome
+wiz-browser session profile_list
+wiz-browser session profile_delete work
 
 # Or snapshot cookies + localStorage from an active session for headless / any-engine reuse:
-webhand do --headed --goal "Wait for manual login" --url https://example.com/login --step "[person] Sign in"
-webhand session auth_save work
-webhand do --auth work --goal "..." --url https://example.com/ --close
-webhand session auth_list
-webhand session auth_delete work
+wiz-browser do --headed --goal "Wait for manual login" --url https://example.com/login --step "[person] Sign in"
+wiz-browser session auth_save work
+wiz-browser do --auth work --goal "..." --url https://example.com/ --close
+wiz-browser session auth_list
+wiz-browser session auth_delete work
 ```
 
-- webhand never connects to your everyday Chrome profile (Chrome 136+ also refuses remote debugging on the default profile). Saved Chrome profiles live in `~/.webhand/state/profiles/` on Linux and `%LOCALAPPDATA%\webhand\profiles\` on Windows.
+- wiz-browser never connects to your everyday Chrome profile (Chrome 136+ also refuses remote debugging on the default profile). Saved Chrome profiles live in `~/.wiz-browser/state/profiles/` on Linux and `%LOCALAPPDATA%\wiz-browser\profiles\` on Windows.
 - `--auth` cannot be combined with `--profile` on the same session. Auth files (`mode 0600`) act as credentials: never print, paste, or commit them.
 - **Several sessions at once**: pass `--id NAME` (MCP `session`; `1–40` characters matching `[A-Za-z0-9_-]`, default `"default"`). Each session keeps its own browser process, lock (`state/session[-ID].lock`), state (`state/session[-ID].json`), and remembered tab (`state/tab[-ID]`). Only one command runs on a given session ID at a time.
 - **Pages viewed while signed in (and viewport JPEGs for Vision) are sent to Jev (TypeSafe API).** Inform the user before using `--profile` or `--auth`.
 
 ## Using Windows Chrome from WSL
 
-Use `--engine chrome:windows` (or `--chrome windows`, or `WEBHAND_ENGINE=chrome:windows`) to launch Windows `chrome.exe` from WSL. The default (`auto`) uses `headless-shell` or Linux `chrome`.
+Use `--engine chrome:windows` (or `--chrome windows`, or `WIZ_BROWSER_ENGINE=chrome:windows`) to launch Windows `chrome.exe` from WSL. The default (`auto`) uses `headless-shell` or Linux `chrome`.
 
 Windows Chrome listens for debugging on Windows `127.0.0.1`, so WSL networking must be set to mirrored:
 
@@ -105,8 +105,8 @@ Then restart WSL by running `wsl --shutdown` in PowerShell. Local file URLs are 
 
 `--engine headless-shell` (or `--engine auto` when installed and neither `--headed` nor `--profile` is passed) runs the session on `chrome-headless-shell`, Chromium's windowless build. It is the same Chromium engine as Chrome (real layout, multiple tabs, page stays between commands) without needing a daemon, using roughly half the memory of `chrome --headless=new` (~240–260 MB vs ~350–470 MB).
 
-- **Discovery**: Searches `WEBHAND_HEADLESS_SHELL`, `PATH`, or Playwright's cache (`~/.cache/ms-playwright` / `PLAYWRIGHT_BROWSERS_PATH`).
-- **Viewport**: The universal default viewport across engines is **`1280x720`** (configurable via `WEBHAND_VIEWPORT=WIDTHxHEIGHT` or a Playbook's `viewport`, valid range `200..8192`). Chrome adds `87px` of height for browser UI (`--window-size=1280,807`), whereas `headless-shell` has no UI (`1280,720`), keeping the observed page area identical.
+- **Discovery**: Searches `WIZ_BROWSER_HEADLESS_SHELL`, `PATH`, or Playwright's cache (`~/.cache/ms-playwright` / `PLAYWRIGHT_BROWSERS_PATH`).
+- **Viewport**: The universal default viewport across engines is **`1280x720`** (configurable via `WIZ_BROWSER_VIEWPORT=WIDTHxHEIGHT` or a Playbook's `viewport`, valid range `200..8192`). Chrome adds `87px` of height for browser UI (`--window-size=1280,807`), whereas `headless-shell` has no UI (`1280,720`), keeping the observed page area identical.
 - **Limits**: No visible window and no saved Chrome profile (`--headed`, `[person]` steps, `playbook record`, and `--profile` are refused). Use `--auth` when headless runs need sign-in.
 
 ## Lightpanda
@@ -121,9 +121,9 @@ Limits:
 
 ## Obscura
 
-`--engine obscura` runs the session on [Obscura](https://github.com/h4ckf0r0day/obscura) (Rust, V8) via `src/ipc/daemon.ts` (`WEBHAND_OBSCURA` or `PATH`). Unlike Lightpanda, it renders real layout and screenshots.
+`--engine obscura` runs the session on [Obscura](https://github.com/h4ckf0r0day/obscura) (Rust, V8) via `src/ipc/daemon.ts` (`WIZ_BROWSER_OBSCURA` or `PATH`). Unlike Lightpanda, it renders real layout and screenshots.
 
-- Set `WEBHAND_OBSCURA_ALLOW_PRIVATE=1` only for local/private test pages (Obscura blocks loopback/private addresses by default).
+- Set `WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE=1` only for local/private test pages (Obscura blocks loopback/private addresses by default).
 - Same window/profile/file limits as Lightpanda; additionally refuses `allow_domains` / Playbook `allowed_domains` (cannot intercept redirects before sending).
 - Injects compatibility shims (`src/browser/scripts/compat.ts`) for `select.selectedOptions`, `isContentEditable`, and named form controls. `window.open` logs `window_ignored`; `target="_blank"` navigates in the same tab.
 
@@ -147,7 +147,7 @@ Playbook / site-profile `allowed_domains` (opt-in) and `do --allow-domain HOST` 
 | Engine | What is blocked |
 | --- | --- |
 | `lightpanda` | Every document request and redirect hop from start until close |
-| `chrome`, `chrome:windows`, `headless-shell` | Every document request in every tab and frame (including redirects) while a webhand command is running; background navigations between commands are not blocked |
+| `chrome`, `chrome:windows`, `headless-shell` | Every document request in every tab and frame (including redirects) while a wiz-browser command is running; background navigations between commands are not blocked |
 | `obscura`, `cloudflare:*`, `docker:*` | Refused at startup (`allowedDomains: false`) |
 
 This is a safety guard, not a network firewall; use a proxy or firewall where hard network isolation is required.
@@ -158,25 +158,25 @@ This is a safety guard, not a network firewall; use a proxy or firewall where ha
 
 ## Commands
 
-webhand exposes **7 MCP tools** (`webhand mcp`) and a 1-to-1 **9-command CLI**. If not installed globally, prefix `webhand` with `npx -y webhand@latest`. Run `webhand COMMAND --help` for full CLI option help.
+wiz-browser exposes **7 MCP tools** (`wiz-browser mcp`) and a 1-to-1 **9-command CLI**. If not installed globally, prefix `wiz-browser` with `npx -y wiz-browser@latest`. Run `wiz-browser COMMAND --help` for full CLI option help.
 
 | MCP Tool | CLI Command | Purpose |
 | --- | --- | --- |
-| *(server)* | `webhand mcp` | Start the MCP stdio server exposing the 7 `browser_*` tools |
-| `browser_do` | `webhand do` | Goal-driven Jev execution (auto-session, auto-playbook, Site Memory, DOM + Vision fallback, optional `--close`) |
-| `browser_read` | `webhand read [MODE]` | `summary`, keyword-filtered `elements` (`--query` / `--all`), deterministic DOM `extract`, `drilldown`, or Jev `visual` Q&A |
-| `browser_act` | `webhand act ACTION [TARGET]` | Single surgical DOM or `--visual` action (`navigate`, `click`, `fill`, `select`, `scroll`, `press`, `wait`, `upload`, `tab`, optional `--resume`) |
-| `browser_verify` | `webhand verify` | Deterministic DOM checks (`text:`, `no-text:`, `field:`, `checked:`, `count:`, `url:`, `title:`), Jev Vision `visual:` checks, and Playbook regression diffs |
-| `browser_inspect` | `webhand inspect WHAT` | `tabs` (`--tab-action list\|switch\|new\|close`), `console`, `network`, `findings`, `downloads` |
-| `browser_playbook` | `webhand playbook ACTION [TARGET]` | `list`, `get`, `save` (`--from-session` / `--from-log` / `--kind site`), `approve`, `record` / `record_start` / `record_stop`, `migrate`, `memory` (`--clear`), and CLI-only `run <id> [--input FILE]` |
-| `browser_session` | `webhand session ACTION [NAME]` | `close` (`--status done\|blocked\|budget\|error\|abandoned`), `list`, `profile_login\|profile_list\|profile_delete`, `auth_save\|auth_list\|auth_delete` |
-| *(setup)* | `webhand doctor` | Read-only environment diagnostic (`--engine`, `--vision`, `--json`) |
+| *(server)* | `wiz-browser mcp` | Start the MCP stdio server exposing the 7 `browser_*` tools |
+| `browser_do` | `wiz-browser do` | Goal-driven Jev execution (auto-session, auto-playbook, Site Memory, DOM + Vision fallback, optional `--close`) |
+| `browser_read` | `wiz-browser read [MODE]` | `summary`, keyword-filtered `elements` (`--query` / `--all`), deterministic DOM `extract`, `drilldown`, or Jev `visual` Q&A |
+| `browser_act` | `wiz-browser act ACTION [TARGET]` | Single surgical DOM or `--visual` action (`navigate`, `click`, `fill`, `select`, `scroll`, `press`, `wait`, `upload`, `tab`, optional `--resume`) |
+| `browser_verify` | `wiz-browser verify` | Deterministic DOM checks (`text:`, `no-text:`, `field:`, `checked:`, `count:`, `url:`, `title:`), Jev Vision `visual:` checks, and Playbook regression diffs |
+| `browser_inspect` | `wiz-browser inspect WHAT` | `tabs` (`--tab-action list\|switch\|new\|close`), `console`, `network`, `findings`, `downloads` |
+| `browser_playbook` | `wiz-browser playbook ACTION [TARGET]` | `list`, `get`, `save` (`--from-session` / `--from-log` / `--kind site`), `approve`, `record` / `record_start` / `record_stop`, `migrate`, `memory` (`--clear`), and CLI-only `run <id> [--input FILE]` |
+| `browser_session` | `wiz-browser session ACTION [NAME]` | `close` (`--status done\|blocked\|budget\|error\|abandoned`), `list`, `profile_login\|profile_list\|profile_delete`, `auth_save\|auth_list\|auth_delete` |
+| *(setup)* | `wiz-browser doctor` | Read-only environment diagnostic (`--engine`, `--vision`, `--json`) |
 
 - Prefix any step in `steps` / `--step` with `[person] ` to mark a human-executed step (requires `--headed`).
 - `items` (MCP) / `--items JSON` (CLI) replaces ordered steps with an unordered checklist. Code judges `done_when` when it is a `check` expectation (`field:`, `url:`, `text:`, …); Jev judges the others and picks the next item when more than one is ready. `requires` is an AND of ids, and an array entry is an OR. `actor: "human"` and `actor: "host"` items stop for the person or the host agent. `type: "event"` items stay done across attempts; `type: "state"` items are judged again on every page.
 - Every new session without `items` returns `needs_plan` with the observed page, fields, and checklist format. Existing sessions without a checklist are also paused for planning. Ordered `steps`, separate `expect`, and `list_mode` are no longer accepted; use checklist items (`kind: "compare"` / `"collect"`) and `done_when` predicates instead.
 - `actor: "human"` items stop for the person. Resume with `human_done: true`; `actor: "host"` and `kind: "read"` items return `escalate`, then report completed IDs in `completed_items` after host-side work.
-- `--har PATH` (or `WEBHAND_HAR=1` / MCP `har: true`) on `do` (Chrome or `headless-shell` only) runs a detached CDP HAR 1.2 recorder across commands and writes the HAR file atomically (mode `0600`) when `session close` / `do --close` runs (defaulting to `<log>.har` beside the log when `WEBHAND_HAR=1` or `har: true`). HAR files contain cookies, query strings, and payloads: never commit or share them.
+- `--har PATH` (or `WIZ_BROWSER_HAR=1` / MCP `har: true`) on `do` (Chrome or `headless-shell` only) runs a detached CDP HAR 1.2 recorder across commands and writes the HAR file atomically (mode `0600`) when `session close` / `do --close` runs (defaulting to `<log>.har` beside the log when `WIZ_BROWSER_HAR=1` or `har: true`). HAR files contain cookies, query strings, and payloads: never commit or share them.
 
 ### Key options per command
 
@@ -209,30 +209,30 @@ webhand exposes **7 MCP tools** (`webhand mcp`) and a 1-to-1 **9-command CLI**. 
 | --- | --- | --- |
 | `TYPESAFE_API_KEY` | *(required for `do` / `read visual` / `act --visual` / `verify visual:` / `doctor --vision`)* | Jev (TypeSafe API) key. Read only from the environment, never from `.env` |
 | `TYPESAFE_MODEL` | `jev-1.16.0` | Model name sent to the TypeSafe API |
-| `WEBHAND_HOME` | `~/.webhand` | User data root (`playbooks/`, `playbooks-state/`, `memory/`, `runs/`, `state/`) |
-| `WEBHAND_LOG` | `~/.webhand/runs/<stamp>/<name>.jsonl` | Override the JSONL run log file path (default creates a timestamped folder under `runs/`) |
-| `WEBHAND_RUNS_KEEP_DAYS` | `30` | New `do` sessions remove run folders older than this many days (at most once a day; `0` keeps all) |
-| `WEBHAND_ENGINE` | `auto` | Default for `--engine` (`auto`, `chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:chrome`, `cloudflare:kitesurf`, `docker:cloakbrowser`, `docker:kitesurf`, `docker`) |
-| `WEBHAND_VIEWPORT` | `1280x720` | Viewport override `WIDTHxHEIGHT` (`200..8192`; overridden by Playbook `viewport`) |
-| `WEBHAND_MEMORY` | `1` | Set `0` to disable site-memory recording and offering (legacy: `WEBHAND_KNOWLEDGE`) |
-| `WEBHAND_MEMORY_USE` | `1` | Set `0` to keep recording but stop offering site memory to Jev (legacy: `WEBHAND_KNOWLEDGE_USE`) |
-| `WEBHAND_MEMORY_SITE` | unset | A site id that keys the site memory of local addresses (loopback, private IP, `file://`), whatever the port. Without it, an approved site profile's id is used, else the project plus host:port |
-| `WEBHAND_PLAN_KNOWLEDGE` | `1` | Set `0` to leave `site_knowledge` (site facts, operations that worked, lessons) out of the `needs_plan` reply to the host; Jev is offered them either way |
-| `WEBHAND_SCREENSHOTS` | *(off)* | Set `1` (or pass `screenshots: true` / `--screenshots`) to save PNG screenshots alongside the run log (`<log>-screenshots/`, not sent to Jev) |
-| `WEBHAND_HAR` | *(off)* | Set `1` (or pass `har: true` in MCP / `--har PATH` in CLI) to record a CDP HAR 1.2 file beside the run log (`<log>.har`, local Chrome engines only; never share/commit) |
-| `WEBHAND_HEADLESS_SHELL` | *(auto-detect)* | Explicit path to the `chrome-headless-shell` binary |
-| `WEBHAND_OBSCURA` | *(PATH)* | Explicit path to the `obscura` binary |
-| `WEBHAND_OBSCURA_ALLOW_PRIVATE` | *(off)* | Set `1` to allow Obscura to open loopback/private addresses (local test pages only) |
+| `WIZ_BROWSER_HOME` | `~/.wiz-browser` | User data root (`playbooks/`, `playbooks-state/`, `memory/`, `runs/`, `state/`) |
+| `WIZ_BROWSER_LOG` | `~/.wiz-browser/runs/<stamp>/<name>.jsonl` | Override the JSONL run log file path (default creates a timestamped folder under `runs/`) |
+| `WIZ_BROWSER_RUNS_KEEP_DAYS` | `30` | New `do` sessions remove run folders older than this many days (at most once a day; `0` keeps all) |
+| `WIZ_BROWSER_ENGINE` | `auto` | Default for `--engine` (`auto`, `chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:chrome`, `cloudflare:kitesurf`, `docker:cloakbrowser`, `docker:kitesurf`, `docker`) |
+| `WIZ_BROWSER_VIEWPORT` | `1280x720` | Viewport override `WIDTHxHEIGHT` (`200..8192`; overridden by Playbook `viewport`) |
+| `WIZ_BROWSER_MEMORY` | `1` | Set `0` to disable site-memory recording and offering (legacy: `WIZ_BROWSER_KNOWLEDGE`) |
+| `WIZ_BROWSER_MEMORY_USE` | `1` | Set `0` to keep recording but stop offering site memory to Jev (legacy: `WIZ_BROWSER_KNOWLEDGE_USE`) |
+| `WIZ_BROWSER_MEMORY_SITE` | unset | A site id that keys the site memory of local addresses (loopback, private IP, `file://`), whatever the port. Without it, an approved site profile's id is used, else the project plus host:port |
+| `WIZ_BROWSER_PLAN_KNOWLEDGE` | `1` | Set `0` to leave `site_knowledge` (site facts, operations that worked, lessons) out of the `needs_plan` reply to the host; Jev is offered them either way |
+| `WIZ_BROWSER_SCREENSHOTS` | *(off)* | Set `1` (or pass `screenshots: true` / `--screenshots`) to save PNG screenshots alongside the run log (`<log>-screenshots/`, not sent to Jev) |
+| `WIZ_BROWSER_HAR` | *(off)* | Set `1` (or pass `har: true` in MCP / `--har PATH` in CLI) to record a CDP HAR 1.2 file beside the run log (`<log>.har`, local Chrome engines only; never share/commit) |
+| `WIZ_BROWSER_HEADLESS_SHELL` | *(auto-detect)* | Explicit path to the `chrome-headless-shell` binary |
+| `WIZ_BROWSER_OBSCURA` | *(PATH)* | Explicit path to the `obscura` binary |
+| `WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE` | *(off)* | Set `1` to allow Obscura to open loopback/private addresses (local test pages only) |
 | `CLOUDFLARE_ACCOUNT_ID` | — | Required for `cloudflare:chrome` / `cloudflare:kitesurf` |
 | `CLOUDFLARE_API_TOKEN` | — | Required for `cloudflare:chrome` / `cloudflare:kitesurf` ("Browser Rendering - Edit") |
 
-For Docker CDP environment variables (`WEBHAND_CLOAKBROWSER_*`, `CLOAKBROWSER_LICENSE_KEY`, `WEBHAND_KITESURF_DOCKER_*`, `WEBHAND_DOCKER_*`, `WEBHAND_CDP_URL`), see [Browser engines — Environment variables](engines.md#environment-variables).
+For Docker CDP environment variables (`WIZ_BROWSER_CLOAKBROWSER_*`, `CLOAKBROWSER_LICENSE_KEY`, `WIZ_BROWSER_KITESURF_DOCKER_*`, `WIZ_BROWSER_DOCKER_*`, `WIZ_BROWSER_CDP_URL`), see [Browser engines — Environment variables](engines.md#environment-variables).
 
 ## Experience memory: Site Memory & Playbooks
 
 ### Site Memory
 
-webhand stores automatic experience in `~/.webhand/memory/<host>.json` (mode `0600`; migrates `~/.webhand/knowledge/` on first use). Per URL shape (numeric segments become `:n`, hex/UUIDs become `:id`, query values are stripped), it stores:
+wiz-browser stores automatic experience in `~/.wiz-browser/memory/<host>.json` (mode `0600`; migrates `~/.wiz-browser/knowledge/` on first use). Per URL shape (numeric segments become `:n`, hex/UUIDs become `:id`, query values are stripped), it stores:
 
 - **Transitions**: `click`, `select`, and `hover` controls (excluding controls inside list items/cards/rows and anything resembling email/URLs/long numbers), with `tried`, `changed`, `ok` (confirmed when `session close --status done` / `do --close` finishes), and target page shapes (`to`). Up to `200` pages/host and `30` transitions/page.
 - **Lessons**: Short non-PII operational lessons (`<= 140` chars, up to `15`/page) recorded from `do --lesson` (not `--note`, which only guides the current run) and injected into Jev and, in `site_knowledge`, the host. An operation that left the page unchanged 3 times in a row, or that last worked over 180 days ago, is no longer offered; 5 misses in a row forget it.
@@ -240,7 +240,7 @@ webhand stores automatic experience in `~/.webhand/memory/<host>.json` (mode `06
 
 ### Playbooks & Site Profiles (`_site.toml`)
 
-Playbooks (`<id>.toml`) and optional site profiles (`<site>/_site.toml`) live in the nearest `<project>/.webhand/playbooks/` or `~/.webhand/playbooks/`. Starter examples live under [`examples/playbooks/`](../examples/playbooks/).
+Playbooks (`<id>.toml`) and optional site profiles (`<site>/_site.toml`) live in the nearest `<project>/.wiz-browser/playbooks/` or `~/.wiz-browser/playbooks/`. Starter examples live under [`examples/playbooks/`](../examples/playbooks/).
 
 ```toml
 # <site>/_site.toml (optional site-wide profile)
@@ -287,11 +287,11 @@ checkin = "Check-in date (YYYY/MM/DD)"
 nights = "Number of nights"
 ```
 
-- **Auto-matching**: When `do` starts without `--playbook`, approved site profiles and playbooks matching the start URL host (or resolved local `file://` path) supply `domainFacts`, optional `allowed_domains`, and `viewport`. A matching playbook is auto-selected only when all required `{param}` placeholders are provided (or none are required) and either a single candidate fits or its title/steps match the `goal`. `draft` entries are never auto-matched or run without `--allow-draft`. Relative local `start_url` values resolve against the directory holding `.webhand/` (or `$WEBHAND_HOME`).
+- **Auto-matching**: When `do` starts without `--playbook`, approved site profiles and playbooks matching the start URL host (or resolved local `file://` path) supply `domainFacts`, optional `allowed_domains`, and `viewport`. A matching playbook is auto-selected only when all required `{param}` placeholders are provided (or none are required) and either a single candidate fits or its title/steps match the `goal`. `draft` entries are never auto-matched or run without `--allow-draft`. Relative local `start_url` values resolve against the directory holding `.wiz-browser/` (or `$WIZ_BROWSER_HOME`).
 - **Save, log distillation & recording**: `playbook save <id> --from-session` distills the current session; `--from-log PATH` distills a recording or finished run JSONL log into a secret-redacted `draft` (marking `<redacted>` / `unsupported` as `[person]`, stripping query secrets). `playbook record` (CLI, optional `--save`) and `record_start` / `record_stop` (MCP persistent mode, non-blocking) record a human demonstration in `--headed` Chrome.
 - **Approve & migrate**: `playbook approve <id>` transitions a playbook or site profile (`--kind site`) from `draft` to `approved` after user confirmation. `playbook migrate` converts legacy 0.x `services/` folders into `playbooks/`.
-- **Batch run**: `webhand playbook run <id> --input rows.csv` (or `.json`) loads RFC-4180 CSV rows or a JSON object array and runs each row sequentially through `do` with `close: true`.
-- **Regression checks**: `verify --playbook <id>` evaluates all `checks` (DOM and `visual:`), compares against `~/.webhand/playbooks-state/<id>.json` using the TOML `digest`, and classifies each check as `PASS`, `NEW FAIL`, `STILL FAILING`, `RECOVERED`, `INCONCLUSIVE`, or `CHANGED`.
+- **Batch run**: `wiz-browser playbook run <id> --input rows.csv` (or `.json`) loads RFC-4180 CSV rows or a JSON object array and runs each row sequentially through `do` with `close: true`.
+- **Regression checks**: `verify --playbook <id>` evaluates all `checks` (DOM and `visual:`), compares against `~/.wiz-browser/playbooks-state/<id>.json` using the TOML `digest`, and classifies each check as `PASS`, `NEW FAIL`, `STILL FAILING`, `RECOVERED`, `INCONCLUSIVE`, or `CHANGED`.
 
 ## Page regions
 
@@ -326,7 +326,7 @@ Pass `--read KIND` on `do` or `read` to attach a whole-page read layer (up to `1
 
 ## Logs
 
-Logs are written as append-only JSONL under `~/.webhand/runs/<stamp>-<hex>/` (mode `0600`):
+Logs are written as append-only JSONL under `~/.wiz-browser/runs/<stamp>-<hex>/` (mode `0600`):
 
 | Event `type` | Contents |
 | --- | --- |
@@ -342,7 +342,7 @@ Logs are written as append-only JSONL under `~/.webhand/runs/<stamp>-<hex>/` (mo
 | `window_ignored` | Blocked popup URLs on single-tab engines |
 | `compare_round` / `compare_end` / `collect_round` / `collect_end` / `more` | List scan progress and pagination presses |
 | `drilldown_link` / `drilldown_fields` / `drilldown_end` | List-to-detail scan decisions and summary |
-| `screenshot` / `screenshot_failed` | Only with `WEBHAND_SCREENSHOTS=1`, `--screenshots`, or MCP `screenshots: true`: PNG file in `<log>-screenshots/` and masked URL |
+| `screenshot` / `screenshot_failed` | Only with `WIZ_BROWSER_SCREENSHOTS=1`, `--screenshots`, or MCP `screenshots: true`: PNG file in `<log>-screenshots/` and masked URL |
 | `page_check` / `page_check_failed` | Document HTTP status, clipped title, bot-check markers (`cloudflare`, `recaptcha`, `hcaptcha`, etc.), visible text length |
 | `jev_failed` / `error` | Jev diagnostic or runtime error |
 | `run_end` | Final `status`, `reason`, `attempts`, `actions`, `decisions`, `verified` (`null` outside research wrappers) |

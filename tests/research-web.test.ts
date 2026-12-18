@@ -7,13 +7,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { acquireResearchWeb, downResearchWeb, startResearchServer, upResearchWeb } from "../research/web.ts";
-import { researchStartUrl, run, taskGoalLine } from "../research/webhand.ts";
+import { researchStartUrl, run, taskGoalLine } from "../research/wiz-browser.ts";
 import { inDirectory, processAlive, processGone, tmpPath } from "./helpers.ts";
 
 const roots: string[] = [];
 
 function fixtureRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "webhand-research-web-"));
+  const root = mkdtempSync(join(tmpdir(), "wiz-browser-research-web-"));
   roots.push(root);
   mkdirSync(join(root, "tasks", "fixtures"), { recursive: true });
   mkdirSync(join(root, "research", "sites"), { recursive: true });
@@ -89,7 +89,7 @@ describe("research web server", () => {
 
   const IDLE_MS = 1_000;
   test("an idle automatic server stops by itself, even with a lease nobody released", async () => {
-    vi.stubEnv("WEBHAND_RESEARCH_WEB_IDLE_MS", String(IDLE_MS));
+    vi.stubEnv("WIZ_BROWSER_RESEARCH_WEB_IDLE_MS", String(IDLE_MS));
     const root = fixtureRoot();
     const lease = await acquireResearchWeb(root);
     // Requests keep it up past the limit.
@@ -105,7 +105,7 @@ describe("research web server", () => {
 
   test("a step of the wall clock is not idle time", async () => {
     const idleMs = 4_000;
-    vi.stubEnv("WEBHAND_RESEARCH_WEB_IDLE_MS", String(idleMs));
+    vi.stubEnv("WIZ_BROWSER_RESEARCH_WEB_IDLE_MS", String(idleMs));
     // In the server process only, the wall clock jumps a minute ahead every 100 ms.
     const jumps = "let n=0;const now=Date.now;Date.now=()=>now()+n*60000;setInterval(()=>n++,100).unref()";
     vi.stubEnv("NODE_OPTIONS", `--import=data:text/javascript,${encodeURIComponent(jumps)}`);
@@ -116,7 +116,7 @@ describe("research web server", () => {
   });
 
   test("an idle manual server stays up, also when `up` came after the automatic start", async () => {
-    vi.stubEnv("WEBHAND_RESEARCH_WEB_IDLE_MS", String(IDLE_MS));
+    vi.stubEnv("WIZ_BROWSER_RESEARCH_WEB_IDLE_MS", String(IDLE_MS));
     const manual = await upResearchWeb(fixtureRoot());
     const root = fixtureRoot();
     const lease = await acquireResearchWeb(root);
@@ -127,7 +127,7 @@ describe("research web server", () => {
   });
 
   test("a server the state no longer names stops when idle, even a manual one", async () => {
-    vi.stubEnv("WEBHAND_RESEARCH_WEB_IDLE_MS", String(IDLE_MS));
+    vi.stubEnv("WIZ_BROWSER_RESEARCH_WEB_IDLE_MS", String(IDLE_MS));
     const root = fixtureRoot();
     const orphan = await upResearchWeb(root);
     rmSync(join(root, "runs", "research-web", "server.json"));
@@ -164,9 +164,9 @@ export function startUrl(root) { return "file://" + root + "/tasks/fixtures/hote
 export async function verify() { return { success: true, evidence: "unused" }; }
 `,
     );
-    vi.stubEnv("WEBHAND_RESEARCH_WEB", "1");
+    vi.stubEnv("WIZ_BROWSER_RESEARCH_WEB", "1");
     vi.stubEnv("TYPESAFE_API_KEY", "");
-    vi.stubEnv("WEBHAND_HOME", tmpPath());
+    vi.stubEnv("WIZ_BROWSER_HOME", tmpPath());
     await inDirectory(root, async () => {
       await expect(run(["start", "--task", "demo"])).rejects.toThrow("TYPESAFE_API_KEY");
     });
@@ -186,9 +186,9 @@ export async function verify() { return { success: true, evidence: "unused" }; }
     const home = tmpPath();
     mkdirSync(join(home, "state"), { recursive: true });
     writeFileSync(join(home, "state", "session.json"), JSON.stringify({ task: "demo" }));
-    vi.stubEnv("WEBHAND_RESEARCH_WEB", "1");
+    vi.stubEnv("WIZ_BROWSER_RESEARCH_WEB", "1");
     vi.stubEnv("TYPESAFE_API_KEY", "test");
-    vi.stubEnv("WEBHAND_HOME", home);
+    vi.stubEnv("WIZ_BROWSER_HOME", home);
     await inDirectory(root, async () => {
       await expect(run(["start", "--task", "demo"])).rejects.toThrow("A session is active");
     });

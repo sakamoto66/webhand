@@ -101,12 +101,12 @@ function suggestedItems(goal: string, evidence: PageEvidence, fieldLabels: strin
 const SITE_KNOWLEDGE_HINTS = 5;
 
 /**
- * What webhand already knows about this page, so the host writes the checklist and its values with it: the approved
+ * What wiz-browser already knows about this page, so the host writes the checklist and its values with it: the approved
  * facts of the matched site, the operations that worked here before, and the lessons recorded for this kind of page.
- * `WEBHAND_PLAN_KNOWLEDGE=0` leaves it out (it is what Jev is offered on every step either way).
+ * `WIZ_BROWSER_PLAN_KNOWLEDGE=0` leaves it out (it is what Jev is offered on every step either way).
  */
 function siteKnowledge(state: session.State): NonNullable<DoResult["plan_request"]>["site_knowledge"] {
-  if (process.env.WEBHAND_PLAN_KNOWLEDGE === "0") return undefined;
+  if (process.env.WIZ_BROWSER_PLAN_KNOWLEDGE === "0") return undefined;
   const facts = state.plan.service?.facts ?? [];
   const memory = memoryEnabled() && memoryUseEnabled() ? new SiteMemory() : null;
   const worked = (memory?.hints(state.page?.url) ?? []).slice(0, SITE_KNOWLEDGE_HINTS);

@@ -383,7 +383,7 @@ export function prepareWebArenaSession(
 
   const hooks: Hooks = {
     task: `webarena_${taskId}`,
-    log: process.env.WEBHAND_LOG || join(taskDir, "webhand.jsonl"),
+    log: process.env.WIZ_BROWSER_LOG || join(taskDir, "wiz-browser.jsonl"),
     meta: { webarena: meta },
     ...(beforeStartHooks.length
       ? {

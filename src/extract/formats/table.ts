@@ -1,4 +1,4 @@
-/** Plain-text table formatter for `webhand extract --format table`. */
+/** Plain-text table formatter for `wiz-browser extract --format table`. */
 
 import { quote } from "../../core/format.ts";
 import type { Extraction } from "../types.ts";

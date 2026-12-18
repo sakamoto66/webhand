@@ -1,4 +1,4 @@
-/** Shared viewport configuration: default (1280x720), WEBHAND_VIEWPORT env var, and per-service overrides. */
+/** Shared viewport configuration: default (1280x720), WIZ_BROWSER_VIEWPORT env var, and per-service overrides. */
 
 import { SessionError } from "../core/errors.ts";
 
@@ -51,14 +51,14 @@ export function parseViewport(
   throw wrapError(`${source} must be "WIDTHxHEIGHT" or { width, height }`);
 }
 
-/** Viewport from WEBHAND_VIEWPORT ("WIDTHxHEIGHT"), or null when unset. */
+/** Viewport from WIZ_BROWSER_VIEWPORT ("WIDTHxHEIGHT"), or null when unset. */
 export function envViewport(): Viewport | null {
-  const raw = process.env.WEBHAND_VIEWPORT?.trim();
+  const raw = process.env.WIZ_BROWSER_VIEWPORT?.trim();
   if (!raw) return null;
-  return parseViewport(raw, "WEBHAND_VIEWPORT");
+  return parseViewport(raw, "WIZ_BROWSER_VIEWPORT");
 }
 
-/** Resolves the effective viewport: service override > WEBHAND_VIEWPORT > DEFAULT_VIEWPORT. */
+/** Resolves the effective viewport: service override > WIZ_BROWSER_VIEWPORT > DEFAULT_VIEWPORT. */
 export function resolveViewport(serviceViewport?: Viewport | null): Viewport {
   const fromEnv = envViewport();
   if (serviceViewport) return { width: serviceViewport.width, height: serviceViewport.height };

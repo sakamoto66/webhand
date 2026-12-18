@@ -404,7 +404,7 @@ class ShootingBrowser extends FakeBrowser {
   }
 }
 
-test("screenshots are taken only when WEBHAND_SCREENSHOTS=1", async () => {
+test("screenshots are taken only when WIZ_BROWSER_SCREENSHOTS=1", async () => {
   const browser = new ShootingBrowser();
   await run(browser, [new Decision("CLICK", CLICK), new Decision("DONE")]);
   expect(browser.shots).toBe(0);
@@ -412,7 +412,7 @@ test("screenshots are taken only when WEBHAND_SCREENSHOTS=1", async () => {
 });
 
 test("each action is followed by a screenshot beside the log", async () => {
-  vi.stubEnv("WEBHAND_SCREENSHOTS", "1");
+  vi.stubEnv("WIZ_BROWSER_SCREENSHOTS", "1");
   const browser = new ShootingBrowser();
   await run(browser, [new Decision("CLICK", CLICK), new Decision("CLICK", CLICK), new Decision("DONE")]);
   const shots = readEvents(recorder.path).filter((e) => e.type === "screenshot");
@@ -423,7 +423,7 @@ test("each action is followed by a screenshot beside the log", async () => {
   expect(readFileSync(join(dirname(recorder.path), shots[1].file), "utf8")).toBe("png2");
 });
 
-test("RunOptions.screenshots overrides WEBHAND_SCREENSHOTS env in both directions", async () => {
+test("RunOptions.screenshots overrides WIZ_BROWSER_SCREENSHOTS env in both directions", async () => {
   const browserOn = new ShootingBrowser();
   await runAgent(
     browserOn,
@@ -436,7 +436,7 @@ test("RunOptions.screenshots overrides WEBHAND_SCREENSHOTS env in both direction
   expect(browserOn.shots).toBe(1);
   expect(readEvents(recorder.path).filter((e) => e.type === "screenshot")).toHaveLength(1);
 
-  vi.stubEnv("WEBHAND_SCREENSHOTS", "1");
+  vi.stubEnv("WIZ_BROWSER_SCREENSHOTS", "1");
   const browserOff = new ShootingBrowser();
   await runAgent(
     browserOff,
@@ -450,7 +450,7 @@ test("RunOptions.screenshots overrides WEBHAND_SCREENSHOTS env in both direction
 });
 
 test("a failed screenshot is logged and the run goes on", async () => {
-  vi.stubEnv("WEBHAND_SCREENSHOTS", "1");
+  vi.stubEnv("WIZ_BROWSER_SCREENSHOTS", "1");
   const browser = new ShootingBrowser();
   browser.fail = true;
   const result = await run(browser, [new Decision("CLICK", CLICK), new Decision("DONE")]);
@@ -735,7 +735,7 @@ test("two missing targets stop early on a page with a canvas, but not on a page 
     page: withCanvas,
   });
   expect(stopped.outcome).toBe("STUCK");
-  expect(stopped.detail).toContain("parts webhand cannot see");
+  expect(stopped.detail).toContain("parts wiz-browser cannot see");
   const plain = await runAgent(
     new FakeBrowser(),
     new FakePolicy([new Decision("DONE")]),

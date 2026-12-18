@@ -51,7 +51,7 @@ function listLegacyServiceDirs(servicesDir: string): string[] {
   return names.sort();
 }
 
-/** Detects legacy 0.x `services/` directories in project (`.webhand/services`) and user (`~/.webhand/services`). */
+/** Detects legacy 0.x `services/` directories in project (`.wiz-browser/services`) and user (`~/.wiz-browser/services`). */
 export function detectLegacyServices(cwd = process.cwd()): LegacyServicesLocation[] {
   const found: LegacyServicesLocation[] = [];
   const projRoot = workspace.projectRoot(cwd);

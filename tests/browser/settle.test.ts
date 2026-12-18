@@ -64,7 +64,7 @@ async function startServer(pages: Record<string, string>): Promise<string> {
 }
 
 beforeEach(() => {
-  vi.stubEnv("WEBHAND_SETTLE_QUIET_MS", "150");
+  vi.stubEnv("WIZ_BROWSER_SETTLE_QUIET_MS", "150");
 });
 
 afterEach(async () => {

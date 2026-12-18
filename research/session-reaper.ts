@@ -21,7 +21,7 @@ import type { Hooks } from "../src/commands/context.ts";
 import { fileFor, id as sessionId, use as useSession } from "../src/storage/session-paths.ts";
 import type { State } from "../src/storage/state.ts";
 
-// The same limit as the research web server's. WEBHAND_RESEARCH_SESSION_IDLE_MS shortens it for tests.
+// The same limit as the research web server's. WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS shortens it for tests.
 const IDLE_MS = 30 * 60_000;
 const POLL_MS = 5_000;
 
@@ -180,5 +180,5 @@ export async function startWatched(argv: string[], io: IO | undefined, hooks: Ho
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const [command, id, file, launched] = process.argv.slice(2);
   if (command !== "watch" || !launched) throw new Error("usage: node research/session-reaper.ts watch ID FILE STATE");
-  await watch(id, file, JSON.parse(launched), Number(process.env.WEBHAND_RESEARCH_SESSION_IDLE_MS) || IDLE_MS);
+  await watch(id, file, JSON.parse(launched), Number(process.env.WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS) || IDLE_MS);
 }

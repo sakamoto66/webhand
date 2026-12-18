@@ -55,7 +55,7 @@ export const claude: AgentAdapter = {
   isolation: (guarded, full) => ({
     applied: {
       ...ALWAYS,
-      webhand_mcp: "webhand MCP server is pinned to the run's research wrapper via acpx --mcp-config",
+      wiz_browser_mcp: "wiz-browser MCP server is pinned to the run's research wrapper via acpx --mcp-config",
       user_settings: "settingSources is project and local only: ~/.claude/settings.json is not read",
       user_instructions: "claudeMdExcludes names ~/.claude/**",
       skills_scope: "no skills are placed in the run's .claude/skills (MCP-only)",

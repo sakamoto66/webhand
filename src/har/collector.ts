@@ -214,7 +214,7 @@ export class HarCollector {
     return {
       log: {
         version: "1.2",
-        creator: { name: "webhand", version: this.creatorVersion },
+        creator: { name: "wiz-browser", version: this.creatorVersion },
         ...(this.browser ? { browser: this.browser } : {}),
         entries: this.entries,
       },

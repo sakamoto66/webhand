@@ -1,5 +1,5 @@
 /**
- * `webhand check`: a read-only comparison of Claude's expectations with one observation of the page. Nothing here
+ * `wiz-browser check`: a read-only comparison of Claude's expectations with one observation of the page. Nothing here
  * touches the browser or a model. A negative result (not found, a different count) needs the whole page to have
  * been seen; otherwise it is INCONCLUSIVE, never FAIL, so a missed look is not read as a product defect.
  */

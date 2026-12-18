@@ -369,7 +369,7 @@ test("distillFromLog parses both recording logs and run logs safely", () => {
 
 test("detectLegacyServices and migrateLegacyServices convert 0.x services/ non-destructively", () => {
   const project = tmpPath();
-  const svcDir = join(project, ".webhand", "services", "billing");
+  const svcDir = join(project, ".wiz-browser", "services", "billing");
   mkdirSync(join(svcDir, "runbooks"), { recursive: true });
   mkdirSync(join(svcDir, "checks"), { recursive: true });
   writeFileSync(
@@ -396,7 +396,7 @@ test("detectLegacyServices and migrateLegacyServices convert 0.x services/ non-d
   const dry = migrateLegacyServices({ cwd: project, dryRun: true });
   expect(dry.dry_run).toBe(true);
   expect(dry.created).toHaveLength(3);
-  expect(existsSync(join(project, ".webhand", "playbooks", "billing", "_site.toml"))).toBe(false);
+  expect(existsSync(join(project, ".wiz-browser", "playbooks", "billing", "_site.toml"))).toBe(false);
 
   const migrated = migrateLegacyServices({ cwd: project, keepApproved: true });
   expect(migrated.created).toHaveLength(3);

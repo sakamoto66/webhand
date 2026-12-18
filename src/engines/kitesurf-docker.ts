@@ -11,8 +11,8 @@ export const kitesurfDocker = dockerEngine({
   dedupeTargets: true,
   endpoint: (port) => `ws://127.0.0.1:${port}/devtools/browser`,
   env: {
-    urls: ["WEBHAND_KITESURF_DOCKER_URL"],
-    image: "WEBHAND_KITESURF_DOCKER_IMAGE",
-    args: "WEBHAND_KITESURF_DOCKER_ARGS",
+    urls: ["WIZ_BROWSER_KITESURF_DOCKER_URL"],
+    image: "WIZ_BROWSER_KITESURF_DOCKER_IMAGE",
+    args: "WIZ_BROWSER_KITESURF_DOCKER_ARGS",
   },
 });

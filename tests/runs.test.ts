@@ -32,15 +32,15 @@ test("only folders named by an old date, with nothing newer in them, are old", (
 
 test("old runs are removed at most once a day, and 0 days keeps them", () => {
   const first = run("20260901T000000");
-  vi.stubEnv("WEBHAND_RUNS_KEEP_DAYS", "0");
+  vi.stubEnv("WIZ_BROWSER_RUNS_KEEP_DAYS", "0");
   expect(autoPrune([], NOW)).toBeNull();
   expect(existsSync(first)).toBe(true);
 
-  vi.stubEnv("WEBHAND_RUNS_KEEP_DAYS", "a month");
+  vi.stubEnv("WIZ_BROWSER_RUNS_KEEP_DAYS", "a month");
   expect(autoPrune([], NOW)).toContain("not a whole number");
   expect(existsSync(first)).toBe(true);
 
-  vi.stubEnv("WEBHAND_RUNS_KEEP_DAYS", "");
+  vi.stubEnv("WIZ_BROWSER_RUNS_KEEP_DAYS", "");
   expect(keepDays()).toBe(30);
   expect(autoPrune([], NOW)).toContain("removed 1 run folder older than 30 days");
   expect(existsSync(first)).toBe(false);

@@ -27,7 +27,7 @@
 
 実機で確かめたこと（設計の前提）:
 
-1. Playwright の `browser.newContext()` で作ったコンテキストは、接続を切ると消える。再接続すると、既定の 1 コンテキストと `about:blank` だけになる。webhand はコマンドごとに接続し直すので、そのままでは使えない。
+1. Playwright の `browser.newContext()` で作ったコンテキストは、接続を切ると消える。再接続すると、既定の 1 コンテキストと `about:blank` だけになる。wiz-browser はコマンドごとに接続し直すので、そのままでは使えない。
 2. 生の CDP で `Target.createBrowserContext {disposeOnDetach: false}` を使うと、接続を切ってもコンテキストとページが残る。`Target.getBrowserContexts` でも見える。
 3. Playwright の `connectOverCDP` は、そのコンテキストのページも、すべて `contexts()[0]` の中に並べて見せる。コンテキストごとの区別がつかない。ページ自身の CDP セッションで `Target.getTargetInfo` を呼ぶと、`browserContextId` が分かる。
 4. 新しいコンテキストのページのビューポートは、既定のコンテキストと同じ 1120x780（窓の指定が効く）。
@@ -36,10 +36,10 @@
 
 ### 登録簿
 
-ユーザーのレベルに1つ、`~/.webhand/state/shared.json` を置く（権限 0600）。セッションごとの `session-ID.json` とは別。
+ユーザーのレベルに1つ、`~/.wiz-browser/state/shared.json` を置く（権限 0600）。セッションごとの `session-ID.json` とは別。
 
 ```
-{ "pid": 1234, "port": 40111, "profile": "/tmp/webhand-xxxx", "started": 1789000000,
+{ "pid": 1234, "port": 40111, "profile": "/tmp/wiz-browser-xxxx", "started": 1789000000,
   "sessions": { "default": "<contextId>", "b": "<contextId>" } }
 ```
 
@@ -66,7 +66,7 @@
 
 ### CLI
 
-- `start --share`（新しい opt-in）。既定は off。`WEBHAND_SHARE=1` でも指定できる。
+- `start --share`（新しい opt-in）。既定は off。`WIZ_BROWSER_SHARE=1` でも指定できる。
 - `--share` が効く条件: エンジンが headless-shell または `chrome` の headless、`--session new`、`--headed` なし。条件に合わないときは、黙って無視せず、理由を示して止める。
 - 出力は、`SESSION:` の行に `(shared)` を付ける以外、変えない。
 - 既定にするかどうかは、検証（下）の結果で決める。変数を1つずつ変える原則に従い、今回の既定変更（headless-shell）とは別にする。
@@ -97,7 +97,7 @@
 | Lightpanda | 独立（プロセスが別） | タブを持てない（1ページ） | 作れない | 何も起きない（`window_ignored` を記録） |
 
 - Obscura と Lightpanda は、セッションごとにプロセスが別（常駐プロセスが1つずつ）なので、共有ブラウザの設計は要らず、ログイン状態は、元から独立している。メモリも小さい（23〜33 MB）。
-- 「同じログイン状態をタブで使う」は、headless-shell、Chrome、Obscura で成り立つ。Lightpanda では成り立たない（タブを持てない）。ただし Obscura のタブ切り替えは、`tab_form` が通らず、webhand での動作は未確認。
+- 「同じログイン状態をタブで使う」は、headless-shell、Chrome、Obscura で成り立つ。Lightpanda では成り立たない（タブを持てない）。ただし Obscura のタブ切り替えは、`tab_form` が通らず、wiz-browser での動作は未確認。
 
 したがって、ログイン済みの状態を複数の作業で使いたいときは、1つのセッションの中でタブを増やし、`TAB_n` で切り替える（今のタブ切り替えの機能のまま）。並列にしたい作業（別々のアカウントなど）は、セッションを分ける。1つのログインを複数のセッションに分け与える機能は、設計に入れない。
 

@@ -16,7 +16,7 @@ function guardFiles(guard: TaskGuard): RunFile[] {
     {
       path: ".agents/hooks.json",
       text: JSON.stringify({
-        "webhand-guard": { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command }] }] },
+        "wiz-browser-guard": { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command }] }] },
       }),
     },
   ];
@@ -49,6 +49,6 @@ export const agy: AgentAdapter = {
   isolation: plainIsolation(
     "agy",
     "a PreToolUse hook in the run's .agents/hooks.json denies the answer files and other runs' records",
-    "webhand MCP server is pinned to the run's research wrapper via acpx --mcp-config",
+    "wiz-browser MCP server is pinned to the run's research wrapper via acpx --mcp-config",
   ),
 };

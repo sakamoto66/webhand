@@ -12,7 +12,7 @@ export const CLOAKBROWSER_PORT = 9222;
 export const CLOAKBROWSER_DEFAULT_DOCKER_ARGS = [
   "--shm-size=1g",
   "-v",
-  "webhand-cloakbrowser-cache:/root/.cloakbrowser",
+  "wiz-browser-cloakbrowser-cache:/root/.cloakbrowser",
 ];
 export const GRACEFUL_STOP_SECONDS = 12;
 const DEFAULT_SEAT_WAIT_MS = 300_000;
@@ -72,7 +72,7 @@ export const cloakbrowserProbes = {
   },
   async withStartLock<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     if (process.env.VITEST) return fn();
-    const lockDir = join(homedir(), ".webhand", "state");
+    const lockDir = join(homedir(), ".wiz-browser", "state");
     mkdirSync(lockDir, { recursive: true, mode: 0o700 });
     const lockPath = join(lockDir, "cloakbrowser-start.lock");
     const deadline = cloakbrowserProbes.now() + seatWaitMs() + 120_000;
@@ -109,7 +109,7 @@ export const cloakbrowserProbes = {
 };
 
 function seatWaitMs(): number {
-  const raw = process.env.WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS?.trim();
+  const raw = process.env.WIZ_BROWSER_CLOAKBROWSER_SEAT_WAIT_MS?.trim();
   if (!raw) return DEFAULT_SEAT_WAIT_MS;
   const parsed = Number(raw);
   return Number.isFinite(parsed) ? Math.max(0, parsed) : DEFAULT_SEAT_WAIT_MS;
@@ -171,8 +171,8 @@ export const cloakbrowser = dockerEngine({
   passEnv: ["CLOAKBROWSER_LICENSE_KEY"],
   endpoint: (port) => `http://127.0.0.1:${port}`,
   env: {
-    urls: ["WEBHAND_CLOAKBROWSER_URL"],
-    image: "WEBHAND_CLOAKBROWSER_IMAGE",
-    args: "WEBHAND_CLOAKBROWSER_ARGS",
+    urls: ["WIZ_BROWSER_CLOAKBROWSER_URL"],
+    image: "WIZ_BROWSER_CLOAKBROWSER_IMAGE",
+    args: "WIZ_BROWSER_CLOAKBROWSER_ARGS",
   },
 });

@@ -25,14 +25,14 @@ describe("the guard's rules", () => {
       patterns: ["eval_result\\.json"],
     });
     expect(blocked(rules, { command: "node research/webarena.ts start --out-dir /out" }, "/w")).toBe(false);
-    expect(blocked(rules, { path: "/out/0/webhand.jsonl" }, "/w")).toBe(true);
+    expect(blocked(rules, { path: "/out/0/wiz-browser.jsonl" }, "/w")).toBe(true);
   });
 
   it("also stop a command that names a guarded home path with ~ or $HOME", () => {
-    const home = denyRules({ ...guard, files: [], commandFolders: [join(homedir(), ".webhand", "runs")] });
-    expect(blocked(home, { command: "ls ~/.webhand/runs" }, "/w")).toBe(true);
-    expect(blocked(home, { command: "ls $HOME/.webhand/runs/x" }, "/w")).toBe(true);
-    expect(blocked(home, { command: "ls ~/.webhand/memory" }, "/w")).toBe(false);
+    const home = denyRules({ ...guard, files: [], commandFolders: [join(homedir(), ".wiz-browser", "runs")] });
+    expect(blocked(home, { command: "ls ~/.wiz-browser/runs" }, "/w")).toBe(true);
+    expect(blocked(home, { command: "ls $HOME/.wiz-browser/runs/x" }, "/w")).toBe(true);
+    expect(blocked(home, { command: "ls ~/.wiz-browser/memory" }, "/w")).toBe(false);
   });
 
   it("stop a path that is a guarded file or under a guarded folder, however it is written", () => {
@@ -43,7 +43,7 @@ describe("the guard's rules", () => {
       expect(blocked(rules, { path }, "/w"), path).toBe(false);
     }
     expect(
-      blocked({ ...rules, paths: [join(homedir(), ".webhand", "runs")] }, { path: "~/.webhand/runs/x" }, "/w"),
+      blocked({ ...rules, paths: [join(homedir(), ".wiz-browser", "runs")] }, { path: "~/.wiz-browser/runs/x" }, "/w"),
     ).toBe(true);
   });
 
@@ -144,9 +144,9 @@ describe("the codex hook", () => {
 describe("the pi extension", () => {
   type Handler = (event: { toolName: string; input: unknown }) => { block: true; reason: string } | undefined;
   function load(env: string | undefined): Handler {
-    const before = process.env.WEBHAND_GUARD;
-    if (env === undefined) delete process.env.WEBHAND_GUARD;
-    else process.env.WEBHAND_GUARD = env;
+    const before = process.env.WIZ_BROWSER_GUARD;
+    if (env === undefined) delete process.env.WIZ_BROWSER_GUARD;
+    else process.env.WIZ_BROWSER_GUARD = env;
     let handler: Handler | undefined;
     try {
       piGuard({
@@ -155,8 +155,8 @@ describe("the pi extension", () => {
         },
       });
     } finally {
-      if (before === undefined) delete process.env.WEBHAND_GUARD;
-      else process.env.WEBHAND_GUARD = before;
+      if (before === undefined) delete process.env.WIZ_BROWSER_GUARD;
+      else process.env.WIZ_BROWSER_GUARD = before;
     }
     return handler as Handler;
   }

@@ -1,5 +1,5 @@
 /**
- * What research/progress.ts reads: open sessions (WEBHAND_HOME/state/session[-ID].json and its lock), run logs, and
+ * What research/progress.ts reads: open sessions (WIZ_BROWSER_HOME/state/session[-ID].json and its lock), run logs, and
  * how one log event reads in a terminal. Read-only. See research/progress.ts for what is and is not shown.
  */
 
@@ -21,7 +21,7 @@ export interface Session {
   maxAttempts: number | null;
   /** Epoch ms. */
   started: number | null;
-  /** The pid in session[-ID].lock when that process is alive: a webhand command is running. */
+  /** The pid in session[-ID].lock when that process is alive: a wiz-browser command is running. */
   busy: number | null;
   webarenaDir: string | null;
   /** The browser's pid from the state, when it has one (a local Chrome or engine daemon). */
@@ -35,7 +35,9 @@ const MAX_DEPTH = 5;
 
 /** Where to look when no --dir is given. */
 export function defaultRoots(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): string[] {
-  const roots = [env.WEBHAND_HOME, join(homedir(), ".webhand"), gitRoot(cwd) ?? cwd].filter(Boolean) as string[];
+  const roots = [env.WIZ_BROWSER_HOME, join(homedir(), ".wiz-browser"), gitRoot(cwd) ?? cwd].filter(
+    Boolean,
+  ) as string[];
   const seen = new Set<string>();
   return roots.filter((root) => {
     let real: string;
@@ -70,7 +72,7 @@ function entries(dir: string) {
   }
 }
 
-/** Every folder named state under the roots (a WEBHAND_HOME's), without going into it. */
+/** Every folder named state under the roots (a WIZ_BROWSER_HOME's), without going into it. */
 function stateDirs(roots: string[]): string[] {
   const found: string[] = [];
   const walk = (dir: string, depth: number) => {
@@ -358,10 +360,10 @@ export function phase(last: Event | null, busy: boolean): string {
   if (last.type === "run_end" || last.type === "start_failed") return "finished";
   if (busy) {
     if (last.type === "step" || last.type === "step_result" || last.type === "not_visible" || last.type === "stale")
-      return "Jev is acting (a webhand command is running)";
-    return "a webhand command is running";
+      return "Jev is acting (a wiz-browser command is running)";
+    return "a wiz-browser command is running";
   }
   if (last.type === "escalation")
     return `attempt stopped with ${clip(last.reason, 20)}; host decides (answer, replan, or finish)`;
-  return "waiting for host (no webhand command running)";
+  return "waiting for host (no wiz-browser command running)";
 }

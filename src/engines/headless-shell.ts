@@ -8,10 +8,10 @@ import { attachLocal, launchChrome } from "./chrome.ts";
 import { isFile, stopLocal, which } from "./process.ts";
 import { type Engine, rejectWindowAndProfile } from "./types.ts";
 
-/** WEBHAND_HEADLESS_SHELL, PATH, or the newest one in Playwright's browser cache. Tests replace this. */
+/** WIZ_BROWSER_HEADLESS_SHELL, PATH, or the newest one in Playwright's browser cache. Tests replace this. */
 export const shellProbe = {
   binary(): string | null {
-    const given = process.env.WEBHAND_HEADLESS_SHELL;
+    const given = process.env.WIZ_BROWSER_HEADLESS_SHELL;
     if (given && isFile(given)) return given;
     const onPath = which("chrome-headless-shell");
     if (onPath) return onPath;
@@ -42,7 +42,7 @@ export const headlessShell: Engine = {
     // No window to sign in in, and a profile made by Chrome may be newer than this build.
     rejectWindowAndProfile("The headless shell", options);
     const executable = shellProbe.binary();
-    if (!executable) throw new SessionError("chrome-headless-shell was not found (set WEBHAND_HEADLESS_SHELL)");
+    if (!executable) throw new SessionError("chrome-headless-shell was not found (set WIZ_BROWSER_HEADLESS_SHELL)");
     return launchChrome(executable, { ...options, chrome: "linux", shell: true });
   },
   stop: stopLocal,

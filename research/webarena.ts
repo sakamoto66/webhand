@@ -1,5 +1,5 @@
 /**
- * Research CLI wrapper for running ServiceNow/webarena-verified tasks with webhand.
+ * Research CLI wrapper for running ServiceNow/webarena-verified tasks with wiz-browser.
  * Not shipped in npm: run from the repository root as `node research/webarena.ts COMMAND ...`.
  */
 

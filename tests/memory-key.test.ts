@@ -13,7 +13,7 @@ afterEach(() => {
 
 function project(name: string): string {
   const cwd = join(tmpPath(), name);
-  mkdirSync(join(cwd, ".webhand"), { recursive: true });
+  mkdirSync(join(cwd, ".wiz-browser"), { recursive: true });
   vi.spyOn(process, "cwd").mockReturnValue(cwd);
   return cwd;
 }
@@ -68,9 +68,9 @@ test("file pages are split by directory within a project", () => {
   expect(x).toBe(z);
 });
 
-test("WEBHAND_MEMORY_SITE keys local addresses by site, whatever the port", () => {
+test("WIZ_BROWSER_MEMORY_SITE keys local addresses by site, whatever the port", () => {
   project("alpha");
-  vi.stubEnv("WEBHAND_MEMORY_SITE", "Research Fixtures");
+  vi.stubEnv("WIZ_BROWSER_MEMORY_SITE", "Research Fixtures");
   expect(pageKey("http://127.0.0.1:44703/t.html")?.host).toBe("sites/research_fixtures");
   expect(pageKey("http://127.0.0.1:50000/t.html")?.host).toBe("sites/research_fixtures");
   expect(pageKey("https://shop.example.com/")?.host).toBe("shop.example.com");

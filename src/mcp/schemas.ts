@@ -1,4 +1,4 @@
-/** JSON Schema definitions for webhand's 7 MCP tools. */
+/** JSON Schema definitions for wiz-browser's 7 MCP tools. */
 
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 
@@ -285,7 +285,7 @@ export const MCP_TOOLS: Tool[] = [
   {
     name: "browser_session",
     description:
-      "Close an active webhand session (confirms site memory and closes Chrome; does not click page dialogs), list open sessions, or manage saved profiles and logins (`auth`).",
+      "Close an active wiz-browser session (confirms site memory and closes Chrome; does not click page dialogs), list open sessions, or manage saved profiles and logins (`auth`).",
     inputSchema: {
       type: "object",
       required: ["action"],

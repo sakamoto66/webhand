@@ -14,9 +14,9 @@ import { DatabaseSync } from "node:sqlite";
 export const MAX_RUNNING = 3;
 const BUSY_MS = 60_000;
 
-/** Not under WEBHAND_HOME, which a batch replaces for each run. The variable is for tests. */
+/** Not under WIZ_BROWSER_HOME, which a batch replaces for each run. The variable is for tests. */
 export const registryFile = (): string =>
-  process.env.WEBHAND_RESEARCH_BATCHES || join(homedir(), ".webhand", "research", "batches.db");
+  process.env.WIZ_BROWSER_RESEARCH_BATCHES || join(homedir(), ".wiz-browser", "research", "batches.db");
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS batches (

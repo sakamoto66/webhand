@@ -4,13 +4,13 @@
  * the counts, --since, --dir, --events, --log) it is the machine's dashboard of all batches (progress/dashboard.ts),
  * which research/batch.ts prints per run.
  *
- * It only reads what webhand already writes:
- *   WEBHAND_HOME/state/session[-ID].json  an open session: its task, attempt, start time, log path, browser pid
- *   WEBHAND_HOME/state/session[-ID].lock  held while a webhand command (start, run, answer, ...) runs
+ * It only reads what wiz-browser already writes:
+ *   WIZ_BROWSER_HOME/state/session[-ID].json  an open session: its task, attempt, start time, log path, browser pid
+ *   WIZ_BROWSER_HOME/state/session[-ID].lock  held while a wiz-browser command (start, run, answer, ...) runs
  *   the run log (.jsonl)                    one line per event, written as it happens; run_end carries verified
  *   OUT_DIR/ID/eval_result.json             for WebArena, its top-level score and status only
- * The run log is under WEBHAND_HOME/runs/, or OUT_DIR/ID/webhand.jsonl for research/webarena.ts. With no --dir, it
- * looks in $WEBHAND_HOME, ~/.webhand, and this checkout (where WEBHAND_HOME may point, and where webarena writes).
+ * The run log is under WIZ_BROWSER_HOME/runs/, or OUT_DIR/ID/wiz-browser.jsonl for research/webarena.ts. With no --dir, it
+ * looks in $WIZ_BROWSER_HOME, ~/.wiz-browser, and this checkout (where WIZ_BROWSER_HOME may point, and where webarena writes).
  *
  * Not in the records, so not shown: when each event happened (only the start is logged; quiet times come from the
  * log's modification time), what the host is doing between commands, Jev's decision before it is acted on, and how many
@@ -33,7 +33,7 @@ const USAGE = `usage: node research/progress.ts [--once] [--stall MIN]      the 
        node research/progress.ts [--tasks LIST | --research N --webarena N | --total N] [--name NAME] [--since WHEN]
                                  [--stall MIN] [--dir DIR]... [--once] [--events | --log FILE]
 
-Shows the progress of /webhand-research and /webhand-webarena-research runs, from another terminal.
+Shows the progress of /wiz-browser-research and /wiz-browser-webarena-research runs, from another terminal.
 
 The dashboard (no option but --once and --stall) shows every batch of this machine that runs or waits, the runs made
 without a batch in the last hour, and the latest batches that ended.
@@ -42,15 +42,15 @@ The board (with --tasks, a count, --since or --dir) counts runs per skill agains
 
   --tasks LIST    the planned runs: task names and webarena/ID, comma-separated (a name twice is two runs),
                   e.g. --tasks hotel_filter,qty_stepper,webarena/94,webarena/157
-  --research N    planned /webhand-research runs (any task); with --webarena N for WebArena runs
+  --research N    planned /wiz-browser-research runs (any task); with --webarena N for WebArena runs
   --total N       planned runs of either skill
                   With no plan, the board shows no totals, not started, or ETA.
   --name NAME     optional label for the plan, shown as a "Plan:" line (left out when not given)
   --since WHEN    count runs started since WHEN: 30m, 2h, 14:05, or an ISO time. Default: when this started
                   (runs whose session is already open are counted too)
   --stall MIN     an open run with no new event for MIN minutes is shown as stalled (default 5)
-  --dir DIR       board and events: where to look: a WEBHAND_HOME or a webarena --out-dir (repeatable).
-                  Default: $WEBHAND_HOME, ~/.webhand, and this checkout
+  --dir DIR       board and events: where to look: a WIZ_BROWSER_HOME or a webarena --out-dir (repeatable).
+                  Default: $WIZ_BROWSER_HOME, ~/.wiz-browser, and this checkout
   --once          print once and exit
   --events        one line per event instead of the board
   --log FILE      the events of this run log, until it ends

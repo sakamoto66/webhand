@@ -1,4 +1,4 @@
-/** Unit tests for the webhand MCP server (7 tools, schemas, compact formatting, JSON-RPC round-trip). */
+/** Unit tests for the wiz-browser MCP server (7 tools, schemas, compact formatting, JSON-RPC round-trip). */
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -178,14 +178,14 @@ test("compactJson strips null, empty strings, empty arrays, and internal exit_co
   expect(out).toEqual({ status: "done", nested: { keep: 1 } });
 });
 
-test("webhand mcp stays alive over stdio and handles initialize, listTools, and callTool", async () => {
+test("wiz-browser mcp stays alive over stdio and handles initialize, listTools, and callTool", async () => {
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: ["src/bin.ts", "mcp"],
     env: {
       PATH: process.env.PATH ?? "",
       HOME: process.env.HOME ?? "",
-      WEBHAND_HOME: process.env.WEBHAND_HOME ?? "",
+      WIZ_BROWSER_HOME: process.env.WIZ_BROWSER_HOME ?? "",
       TYPESAFE_API_KEY: "",
       CLOUDFLARE_API_TOKEN: "",
       VITEST: "1",

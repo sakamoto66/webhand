@@ -5,9 +5,9 @@
  * changed; the browser does what it does. Installed once per document, and read with TAKE_WINDOWS.
  */
 export const TRACK_WINDOWS = `(() => {
-  if (window.__webhandWindows) return;
+  if (window.__wizBrowserWindows) return;
   const asked = [];
-  window.__webhandWindows = asked;
+  window.__wizBrowserWindows = asked;
   const open = window.open;
   window.open = function (url, ...rest) {
     let where = String(url ?? '');
@@ -21,15 +21,15 @@ export const TRACK_WINDOWS = `(() => {
   }, true);
 })()`;
 
-export const TAKE_WINDOWS = "(() => (window.__webhandWindows ?? []).splice(0))()";
+export const TAKE_WINDOWS = "(() => (window.__wizBrowserWindows ?? []).splice(0))()";
 
 /**
  * What Obscura lacks that snapshot reads or a page's own script uses. Added to the page, so snapshot stays the
  * same for every engine. Installed once per document.
  */
 export const COMPAT = `(() => {
-  if (window.__webhandCompat) return;
-  window.__webhandCompat = true;
+  if (window.__wizBrowserCompat) return;
+  window.__wizBrowserCompat = true;
   const define = (proto, name, descriptor) => {
     try { if (!(name in proto)) Object.defineProperty(proto, name, { configurable: true, ...descriptor }); } catch (e) {}
   };
@@ -90,9 +90,9 @@ export const COMPAT = `(() => {
     });
   }
   try {
-    if (document.head && !document.getElementById('__webhandCompatStyle')) {
+    if (document.head && !document.getElementById('__wizBrowserCompatStyle')) {
       const style = document.createElement('style');
-      style.id = '__webhandCompatStyle';
+      style.id = '__wizBrowserCompatStyle';
       style.textContent = ':where(a[href]:not([hidden])) { display: inline-block; }';
       document.head.appendChild(style);
     }

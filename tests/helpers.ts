@@ -3,14 +3,14 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { vi } from "vitest";
-import { run } from "../research/webhand.ts";
+import { run } from "../research/wiz-browser.ts";
 import { type IO, main } from "../src/cli.ts";
 import { CliExit } from "../src/commands/context.ts";
 
 export const ROOT = process.cwd();
 
 export function tmpPath(): string {
-  return mkdtempSync(join(tmpdir(), "webhand-test-"));
+  return mkdtempSync(join(tmpdir(), "wiz-browser-test-"));
 }
 
 type Runner = (argv: string[], io: IO) => Promise<number>;
@@ -42,7 +42,7 @@ export const cli = (...argv: string[]) => capture(main, argv);
 /** Runs the shipped CLI and returns the message it stopped with. */
 export const cliExit = (...argv: string[]) => stopMessage(main, argv);
 
-/** Runs the research wrapper (research/webhand.ts), which adds --task to do and verify() to session close. */
+/** Runs the research wrapper (research/wiz-browser.ts), which adds --task to do and verify() to session close. */
 export const research = (...argv: string[]) => capture(run, argv);
 
 // biome-ignore lint/suspicious/noExplicitAny: log events are untyped JSON.
@@ -91,7 +91,7 @@ export async function idleProcess(...args: string[]): Promise<number> {
   return child.pid as number;
 }
 
-/** Runs fn with the current directory changed, as a person running webhand from a project would. */
+/** Runs fn with the current directory changed, as a person running wiz-browser from a project would. */
 export async function inDirectory<T>(dir: string, fn: () => Promise<T> | T): Promise<T> {
   const before = process.cwd();
   process.chdir(dir);

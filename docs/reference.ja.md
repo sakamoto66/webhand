@@ -1,4 +1,4 @@
-# webhand リファレンス
+# wiz-browser リファレンス
 
 [English](reference.md) | 日本語
 
@@ -6,20 +6,20 @@
 
 ## 保存場所
 
-webhand はユーザー単位（`~/.webhand/`）とプロジェクト単位（`.webhand/`）の 2 か所を使います。
+wiz-browser はユーザー単位（`~/.wiz-browser/`）とプロジェクト単位（`.wiz-browser/`）の 2 か所を使います。
 
 | スコープ | パス | 内容 |
 | --- | --- | --- |
-| ユーザー | `~/.webhand/`（`WEBHAND_HOME` で変更可能） | `playbooks/<id>.toml`・`playbooks/<site>/_site.toml`（個人用 Playbook とサイトプロファイル）、`playbooks-state/<id>.json`（`0600`、回帰チェック履歴）、`memory/<host>.json`（サイト記憶。旧 `knowledge/` を自動移行）、`runs/`（JSONL 実行／録画ログと任意スクリーンショット）、`state/`（実行中セッション状態、保存 Chrome プロファイル、`auth/` 保存ログイン） |
-| プロジェクト | 作業ディレクトリから上に辿った最寄りの `.webhand/playbooks/` | `<id>.toml`・`<site>/_site.toml`（Git でチーム共有。同一 `id` ではプロジェクト側が優先） |
+| ユーザー | `~/.wiz-browser/`（`WIZ_BROWSER_HOME` で変更可能） | `playbooks/<id>.toml`・`playbooks/<site>/_site.toml`（個人用 Playbook とサイトプロファイル）、`playbooks-state/<id>.json`（`0600`、回帰チェック履歴）、`memory/<host>.json`（サイト記憶。旧 `knowledge/` を自動移行）、`runs/`（JSONL 実行／録画ログと任意スクリーンショット）、`state/`（実行中セッション状態、保存 Chrome プロファイル、`auth/` 保存ログイン） |
+| プロジェクト | 作業ディレクトリから上に辿った最寄りの `.wiz-browser/playbooks/` | `<id>.toml`・`<site>/_site.toml`（Git でチーム共有。同一 `id` ではプロジェクト側が優先） |
 
-- ログイン状態・保存プロファイル・サイト記憶・回帰履歴・実行ログはユーザー側（`~/.webhand/`）にだけ置き、プロジェクトには入りません。
+- ログイン状態・保存プロファイル・サイト記憶・回帰履歴・実行ログはユーザー側（`~/.wiz-browser/`）にだけ置き、プロジェクトには入りません。
 - Jev の API キーはファイルに保存せず、環境変数 `TYPESAFE_API_KEY` からのみ読み込みます。
-- 30 日より古い実行フォルダ（`WEBHAND_RUNS_KEEP_DAYS`）は、新しい `do` セッション開始時に 1 日 1 回まで自動削除されます。削除対象は `runs/` 直下または 1 階層下の日時名フォルダのみで、新しいフォルダ（`0700`）とログ（`0600`）は本人だけが読めます。
+- 30 日より古い実行フォルダ（`WIZ_BROWSER_RUNS_KEEP_DAYS`）は、新しい `do` セッション開始時に 1 日 1 回まで自動削除されます。削除対象は `runs/` 直下または 1 階層下の日時名フォルダのみで、新しいフォルダ（`0700`）とログ（`0600`）は本人だけが読めます。
 
 ```mermaid
 flowchart LR
-  AG["コーディングエージェント<br>(MCP / CLI)"] -->|"browser_do / webhand do"| RT["webhand ランタイム"]
+  AG["コーディングエージェント<br>(MCP / CLI)"] -->|"browser_do / wiz-browser do"| RT["wiz-browser ランタイム"]
   PB["Playbooks (.toml)<br>& Site Memory"] -->|"自動マッチ"| RT
   RT -->|"CDP"| BR["ブラウザ<br>(Chrome / headless-shell / Docker / Cloud)"]
   RT -->|"DOM 状態 + Vision JPEG"| JEV["Jev (TypeSafe API)<br>要素番号・値番号・box/noul を選択"]
@@ -31,9 +31,9 @@ flowchart LR
 | --- | --- |
 | ホストエージェント | ゴールと手順ヒントの計画、`values` / `files` の提供、実サービス変更の事前確認、`read` / `verify` での結果検証、`act` / `--note` 介入、セッション終了 |
 | Jev（TypeSafe API） | ゴールに向けた観測済み要素番号とホスト提供の値番号の選択、および viewport JPEG に対する Vision `box` / `noul` / `choice` 判定 |
-| ランタイム（`webhand`） | 選択肢を観測済み要素と許可値に限定、操作直前の鮮度確認、`read_only` / `allow_domains` / `explore` 境界の強制、変更リトライ禁止、研究ラッパー時の `verify()` 実行 |
+| ランタイム（`wiz-browser`） | 選択肢を観測済み要素と許可値に限定、操作直前の鮮度確認、`read_only` / `allow_domains` / `explore` 境界の強制、変更リトライ禁止、研究ラッパー時の `verify()` 実行 |
 
-### `browser_do` / `webhand do` のステータス
+### `browser_do` / `wiz-browser do` のステータス
 
 | `status` | 意味 | ホストエージェントの次の動き |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ flowchart LR
 - 通常ステップは軽量 DOM 観測だけで進みます（画像送信なし）。
 - DOM で対象が見つからない（`NOT_VISIBLE`）か `STUCK` で止まりそうなとき、`VisionFallback`（`src/agent/vision-fallback.ts`）が viewport JPEG（品質 `70`）を 1 枚取得して Jev Vision `box` + `noul`（`visible`）で位置を特定します（同一 URL あたり最大 `2` 回、同一状態の再試行はスキップ）。
 - クリック前に対象座標の DOM 要素（`inspectPoint`）を検査し、`mode: "read_only"` 下の無許可クリックも遮断します。成功して画面が変わった視覚操作は Site Memory の `landmarks` に記憶されます。
-- **ホスト LLM への画像トークンは 0**: スクリーンショットは webhand と Jev の間だけでやり取りされます。
+- **ホスト LLM への画像トークンは 0**: スクリーンショットは wiz-browser と Jev の間だけでやり取りされます。
 
 ### 副作用クリック重複ガード
 
@@ -66,30 +66,30 @@ flowchart LR
 | 指定 | 説明 |
 | --- | --- |
 | 既定（`--profile`・`--auth` なし） | 一時プロファイル。未ログインで始まり `session close` / `do --close` で削除 |
-| `--profile NAME`（`profile`） | webhand 専用の永続 Chrome プロファイル（`chrome` / `chrome:windows` のみ） |
-| `--auth NAME`（`auth`） | `~/.webhand/state/auth/NAME.json` の Cookie と localStorage を使って新セッションを開始（全エンジン対応） |
+| `--profile NAME`（`profile`） | wiz-browser 専用の永続 Chrome プロファイル（`chrome` / `chrome:windows` のみ） |
+| `--auth NAME`（`auth`） | `~/.wiz-browser/state/auth/NAME.json` の Cookie と localStorage を使って新セッションを開始（全エンジン対応） |
 
 ```bash
-webhand session profile_login work --url https://example.com/login   # 人がログインして Chrome を閉じる
-webhand session profile_list
-webhand session profile_delete work
+wiz-browser session profile_login work --url https://example.com/login   # 人がログインして Chrome を閉じる
+wiz-browser session profile_list
+wiz-browser session profile_delete work
 
 # または実行中セッションの Cookie + localStorage を保存してヘッドレス／他エンジンで再利用:
-webhand do --headed --goal "手動ログイン待ち" --url https://example.com/login --step "[person] ログインする"
-webhand session auth_save work
-webhand do --auth work --goal "..." --url https://example.com/ --close
-webhand session auth_list
-webhand session auth_delete work
+wiz-browser do --headed --goal "手動ログイン待ち" --url https://example.com/login --step "[person] ログインする"
+wiz-browser session auth_save work
+wiz-browser do --auth work --goal "..." --url https://example.com/ --close
+wiz-browser session auth_list
+wiz-browser session auth_delete work
 ```
 
-- webhand は普段使いの Chrome プロファイルには接続しません（Chrome 136 以降は既定プロファイルへのデバッグ接続自体も拒否されます）。保存プロファイルは Linux では `~/.webhand/state/profiles/`、Windows では `%LOCALAPPDATA%\webhand\profiles\` に置かれます。
+- wiz-browser は普段使いの Chrome プロファイルには接続しません（Chrome 136 以降は既定プロファイルへのデバッグ接続自体も拒否されます）。保存プロファイルは Linux では `~/.wiz-browser/state/profiles/`、Windows では `%LOCALAPPDATA%\wiz-browser\profiles\` に置かれます。
 - `--auth` と `--profile` は同じセッションで併用できません。`auth` ファイル（権限 `0600`）は認証情報そのものなので、表示・貼り付け・コミットを禁止します。
 - **複数セッションの同時実行**: `--id NAME`（MCP は `session`、英数字・`-`・`_` の 1〜40 文字、既定 `"default"`）を指定します。各セッションは個別のプロセス・ロック（`state/session[-ID].lock`）・状態（`state/session[-ID].json`）・記憶タブ（`state/tab[-ID]`）を持ち、同一 ID への同時実行は排他されます。
 - **ログイン状態で開いたページ（および Vision 時の viewport JPEG）は Jev（TypeSafe API）に送られます。** `--profile` または `--auth` を使う前にユーザーへ知らせてください。
 
 ## WSL で Windows 側の Chrome を使う
 
-WSL から Windows 側の `chrome.exe` を起動するには `--engine chrome:windows`（または `--chrome windows`、`WEBHAND_ENGINE=chrome:windows`）を使います。既定（`auto`）は `headless-shell` または Linux `chrome` を使います。
+WSL から Windows 側の `chrome.exe` を起動するには `--engine chrome:windows`（または `--chrome windows`、`WIZ_BROWSER_ENGINE=chrome:windows`）を使います。既定（`auto`）は `headless-shell` または Linux `chrome` を使います。
 
 Windows Chrome は Windows 側の `127.0.0.1` でデバッグ待機するため、WSL のネットワークをミラー化する必要があります：
 
@@ -105,8 +105,8 @@ networkingMode=mirrored
 
 `--engine headless-shell`（または `--headed` と `--profile` が未指定で導入済みの場合の `--engine auto`）は、UI なしの Chromium ビルド `chrome-headless-shell` を使います。Chrome と同じエンジン（実レイアウト・複数タブ・コマンド間の状態維持）のため常駐デーモン不要で、メモリ消費は `chrome --headless=new` の約半分（約 240〜260 MB 対 約 350〜470 MB）です。
 
-- **探索順**: `WEBHAND_HEADLESS_SHELL`、`PATH`、Playwright キャッシュ（`~/.cache/ms-playwright` / `PLAYWRIGHT_BROWSERS_PATH`）。
-- **ビューポート**: 全エンジン共通の既定ビューポートは **`1280x720`**（`WEBHAND_VIEWPORT=WIDTHxHEIGHT` または Playbook の `viewport` で変更可能、範囲 `200..8192`）です。Chrome はブラウザ UI 分 `87px` を足した `--window-size=1280,807` で起動し、UI のない `headless-shell` は `1280,720` で起動して表示領域を一致させます。
+- **探索順**: `WIZ_BROWSER_HEADLESS_SHELL`、`PATH`、Playwright キャッシュ（`~/.cache/ms-playwright` / `PLAYWRIGHT_BROWSERS_PATH`）。
+- **ビューポート**: 全エンジン共通の既定ビューポートは **`1280x720`**（`WIZ_BROWSER_VIEWPORT=WIDTHxHEIGHT` または Playbook の `viewport` で変更可能、範囲 `200..8192`）です。Chrome はブラウザ UI 分 `87px` を足した `--window-size=1280,807` で起動し、UI のない `headless-shell` は `1280,720` で起動して表示領域を一致させます。
 - **制約**: ウィンドウ表示と保存プロファイルは使えません（`--headed`、`[person]`、`playbook record`、`--profile` は拒否）。ログインが必要なら `--auth` を使います。
 
 ## Lightpanda
@@ -121,9 +121,9 @@ networkingMode=mirrored
 
 ## Obscura
 
-`--engine obscura` は [Obscura](https://github.com/h4ckf0r0day/obscura)（Rust・V8）を `src/ipc/daemon.ts` 経由で動かします（`WEBHAND_OBSCURA` または `PATH`）。Lightpanda と異なり実際のレイアウトとスクリーンショットを持ちます。
+`--engine obscura` は [Obscura](https://github.com/h4ckf0r0day/obscura)（Rust・V8）を `src/ipc/daemon.ts` 経由で動かします（`WIZ_BROWSER_OBSCURA` または `PATH`）。Lightpanda と異なり実際のレイアウトとスクリーンショットを持ちます。
 
-- ローカル／プライベートアドレスのテストページを開く場合のみ `WEBHAND_OBSCURA_ALLOW_PRIVATE=1` を設定します（既定の SSRF ガードがループバック等を拒否するため）。
+- ローカル／プライベートアドレスのテストページを開く場合のみ `WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE=1` を設定します（既定の SSRF ガードがループバック等を拒否するため）。
 - ウィンドウ／プロファイル／ファイル系の制約は Lightpanda と同様で、さらに `allow_domains` / Playbook `allowed_domains` もリダイレクト事前遮断不可のため拒否されます。
 - 互換シム（`src/browser/scripts/compat.ts`）で `select.selectedOptions`・`isContentEditable`・名前付きフォーム要素等を補います。`window.open` は `window_ignored`、`target="_blank"` は同一タブ遷移になります。
 
@@ -158,25 +158,25 @@ Playbook / サイトプロファイルの `allowed_domains`（任意・明示指
 
 ## コマンド
 
-webhand は **7 つの MCP ツール**（`webhand mcp`）と 1 対 1 対応の **9 つの CLI コマンド** を提供します。グローバル未導入時は `webhand` を `npx -y webhand@latest` に読み替えてください。各コマンドの詳細は `webhand COMMAND --help` で確認できます。
+wiz-browser は **7 つの MCP ツール**（`wiz-browser mcp`）と 1 対 1 対応の **9 つの CLI コマンド** を提供します。グローバル未導入時は `wiz-browser` を `npx -y wiz-browser@latest` に読み替えてください。各コマンドの詳細は `wiz-browser COMMAND --help` で確認できます。
 
 | MCP ツール | CLI コマンド | 用途 |
 | --- | --- | --- |
-| *(サーバー)* | `webhand mcp` | 7 つの `browser_*` ツールを公開する MCP stdio サーバーを起動 |
-| `browser_do` | `webhand do` | Jev によるゴール単位の自律実行（セッション自動起動・Playbook/Site Memory 自動適用・DOM+Vision フォールバック・任意 `--close`） |
-| `browser_read` | `webhand read [MODE]` | `summary`、キーワード絞込 `elements`（`--query` / `--all`）、決定的 DOM 抽出 `extract`、`drilldown`、Jev `visual` Q&A |
-| `browser_act` | `webhand act ACTION [TARGET]` | 単発の DOM または `--visual` 操作（`navigate` / `click` / `fill` / `select` / `scroll` / `press` / `wait` / `upload` / `tab`、任意 `--resume`） |
-| `browser_verify` | `webhand verify` | 決定的 DOM 検証（`text:` / `no-text:` / `field:` / `checked:` / `count:` / `url:` / `title:`）、Jev Vision `visual:` 検証、Playbook 回帰差分 |
-| `browser_inspect` | `webhand inspect WHAT` | `tabs`（`--tab-action list\|switch\|new\|close`）、`console`、`network`、`findings`、`downloads` |
-| `browser_playbook` | `webhand playbook ACTION [TARGET]` | `list` / `get` / `save`（`--from-session`・`--from-log`・`--kind site`）/ `approve` / `record`・`record_start`・`record_stop` / `migrate` / `memory`（`--clear`）、および CLI 専用 `run <id> [--input FILE]` |
-| `browser_session` | `webhand session ACTION [NAME]` | `close`（`--status done\|blocked\|budget\|error\|abandoned`）/ `list` / `profile_login\|profile_list\|profile_delete` / `auth_save\|auth_list\|auth_delete` |
-| *(診断)* | `webhand doctor` | 読み取り専用の環境診断（`--engine`・`--vision`・`--json`） |
+| *(サーバー)* | `wiz-browser mcp` | 7 つの `browser_*` ツールを公開する MCP stdio サーバーを起動 |
+| `browser_do` | `wiz-browser do` | Jev によるゴール単位の自律実行（セッション自動起動・Playbook/Site Memory 自動適用・DOM+Vision フォールバック・任意 `--close`） |
+| `browser_read` | `wiz-browser read [MODE]` | `summary`、キーワード絞込 `elements`（`--query` / `--all`）、決定的 DOM 抽出 `extract`、`drilldown`、Jev `visual` Q&A |
+| `browser_act` | `wiz-browser act ACTION [TARGET]` | 単発の DOM または `--visual` 操作（`navigate` / `click` / `fill` / `select` / `scroll` / `press` / `wait` / `upload` / `tab`、任意 `--resume`） |
+| `browser_verify` | `wiz-browser verify` | 決定的 DOM 検証（`text:` / `no-text:` / `field:` / `checked:` / `count:` / `url:` / `title:`）、Jev Vision `visual:` 検証、Playbook 回帰差分 |
+| `browser_inspect` | `wiz-browser inspect WHAT` | `tabs`（`--tab-action list\|switch\|new\|close`）、`console`、`network`、`findings`、`downloads` |
+| `browser_playbook` | `wiz-browser playbook ACTION [TARGET]` | `list` / `get` / `save`（`--from-session`・`--from-log`・`--kind site`）/ `approve` / `record`・`record_start`・`record_stop` / `migrate` / `memory`（`--clear`）、および CLI 専用 `run <id> [--input FILE]` |
+| `browser_session` | `wiz-browser session ACTION [NAME]` | `close`（`--status done\|blocked\|budget\|error\|abandoned`）/ `list` / `profile_login\|profile_list\|profile_delete` / `auth_save\|auth_list\|auth_delete` |
+| *(診断)* | `wiz-browser doctor` | 読み取り専用の環境診断（`--engine`・`--vision`・`--json`） |
 
 - `steps` / `--step` の先頭に `[person] ` を付けると人の操作ステップになります（`--headed` 必須）。
 - `items`（MCP）/ `--items JSON`（CLI）は順序つき `steps` を順序なしのチェックリストに置き換えます。`done_when` が `check` の書式（`field:`・`url:`・`text:` など）ならコードが判定し、それ以外の文は Jev が判定します。着手可の項目が複数あるときは Jev が次に進める項目を選びます。`requires` は ID の AND で、配列の要素は OR です。`actor: "human"` と `actor: "host"` の項目は、人またはホストエージェントのために停止します。`type: "event"` は試行をまたいで済みのまま、`type: "state"` は毎ページ判定し直します。
 - 新規セッションで `items` がない場合は必ず `needs_plan` を返し、観測した画面・入力欄・項目の書式を返します。チェックリストのない既存セッションも同様に計画待ちになります。順序つき `steps`、独立した `expect`、`list_mode` は廃止しました。`kind: "compare"` / `"collect"` と `done_when` をチェックリスト項目に指定してください。
 - `actor: "human"` は人の操作後に `human_done: true` で再開します。`actor: "host"` と `kind: "read"` は `escalate` でホストに返り、作業後は `completed_items` に完了 ID を渡します。
-- `do --har PATH`（または `WEBHAND_HAR=1` / MCP `har: true`、Chrome または `headless-shell` のみ）はセッション全体を監視する独立 CDP HAR 1.2 レコーダーを起動し、`session close` / `do --close` 時に権限 `0600` で原子的保存します（`WEBHAND_HAR=1`・`har: true` 時はログ横の `<log>.har` に保存）。HAR には Cookie・クエリ・本文が含まれるため共有・コミット厳禁です。
+- `do --har PATH`（または `WIZ_BROWSER_HAR=1` / MCP `har: true`、Chrome または `headless-shell` のみ）はセッション全体を監視する独立 CDP HAR 1.2 レコーダーを起動し、`session close` / `do --close` 時に権限 `0600` で原子的保存します（`WIZ_BROWSER_HAR=1`・`har: true` 時はログ横の `<log>.har` に保存）。HAR には Cookie・クエリ・本文が含まれるため共有・コミット厳禁です。
 
 ### コマンド別の主なオプション
 
@@ -209,30 +209,30 @@ webhand は **7 つの MCP ツール**（`webhand mcp`）と 1 対 1 対応の *
 | --- | --- | --- |
 | `TYPESAFE_API_KEY` | *(do / read visual / act --visual / verify visual: / doctor --vision で必須)* | Jev（TypeSafe API）のキー。環境変数のみから読み、`.env` からは読まない |
 | `TYPESAFE_MODEL` | `jev-1.16.0` | TypeSafe API に送るモデル名 |
-| `WEBHAND_HOME` | `~/.webhand` | ユーザーデータ保存先（`playbooks/`, `playbooks-state/`, `memory/`, `runs/`, `state/`） |
-| `WEBHAND_LOG` | `~/.webhand/runs/<stamp>/<name>.jsonl` | 実行ログ（JSONL）の出力先ファイルパスを上書き（既定は `runs/` 配下に実行ごとのフォルダを作成） |
-| `WEBHAND_RUNS_KEEP_DAYS` | `30` | 新規 `do` 時にこの日数より古いログフォルダを 1 日 1 回自動削除（`0` で無期限保持） |
-| `WEBHAND_ENGINE` | `auto` | `--engine` の既定値（`auto`, `chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:chrome`, `cloudflare:kitesurf`, `docker:cloakbrowser`, `docker:kitesurf`, `docker`） |
-| `WEBHAND_VIEWPORT` | `1280x720` | ビューポート指定 `WIDTHxHEIGHT`（`200..8192`。Playbook の `viewport` が優先） |
-| `WEBHAND_MEMORY` | `1` | `0` でサイト記憶の記録・提示を無効化（旧名互換: `WEBHAND_KNOWLEDGE`） |
-| `WEBHAND_MEMORY_USE` | `1` | `0` で記録のみ続け Jev への提示を停止（旧名互換: `WEBHAND_KNOWLEDGE_USE`） |
-| `WEBHAND_MEMORY_SITE` | 未設定 | ローカルのアドレス（loopback、プライベート IP、`file://`）のサイト記憶を、ポートによらずこの site id のキーにする。未設定なら、承認済みの Site Profile の id、なければプロジェクト + host:port |
-| `WEBHAND_PLAN_KNOWLEDGE` | `1` | `0` で `needs_plan` の返答（ホストへ）から `site_knowledge`（サイトの facts、うまくいった操作、lesson）を外す。Jev へはどちらでも提示される |
-| `WEBHAND_SCREENSHOTS` | *(無効)* | `1`（または `screenshots: true` / `--screenshots`）で実行ログ横に PNG スクリーンショットを保存（`<log>-screenshots/`、Jev には送らない） |
-| `WEBHAND_HAR` | *(無効)* | `1`（または MCP の `har: true` / CLI の `--har PATH`）で実行ログ横に CDP HAR 1.2 を記録（`<log>.har`、ローカル Chrome 系のみ。共有・コミット厳禁） |
-| `WEBHAND_HEADLESS_SHELL` | *(自動検出)* | `chrome-headless-shell` バイナリの明示パス |
-| `WEBHAND_OBSCURA` | *(PATH)* | `obscura` バイナリの明示パス |
-| `WEBHAND_OBSCURA_ALLOW_PRIVATE` | *(無効)* | `1` で Obscura にループバック／プライベートアドレスを許可（ローカルテスト専用） |
+| `WIZ_BROWSER_HOME` | `~/.wiz-browser` | ユーザーデータ保存先（`playbooks/`, `playbooks-state/`, `memory/`, `runs/`, `state/`） |
+| `WIZ_BROWSER_LOG` | `~/.wiz-browser/runs/<stamp>/<name>.jsonl` | 実行ログ（JSONL）の出力先ファイルパスを上書き（既定は `runs/` 配下に実行ごとのフォルダを作成） |
+| `WIZ_BROWSER_RUNS_KEEP_DAYS` | `30` | 新規 `do` 時にこの日数より古いログフォルダを 1 日 1 回自動削除（`0` で無期限保持） |
+| `WIZ_BROWSER_ENGINE` | `auto` | `--engine` の既定値（`auto`, `chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:chrome`, `cloudflare:kitesurf`, `docker:cloakbrowser`, `docker:kitesurf`, `docker`） |
+| `WIZ_BROWSER_VIEWPORT` | `1280x720` | ビューポート指定 `WIDTHxHEIGHT`（`200..8192`。Playbook の `viewport` が優先） |
+| `WIZ_BROWSER_MEMORY` | `1` | `0` でサイト記憶の記録・提示を無効化（旧名互換: `WIZ_BROWSER_KNOWLEDGE`） |
+| `WIZ_BROWSER_MEMORY_USE` | `1` | `0` で記録のみ続け Jev への提示を停止（旧名互換: `WIZ_BROWSER_KNOWLEDGE_USE`） |
+| `WIZ_BROWSER_MEMORY_SITE` | 未設定 | ローカルのアドレス（loopback、プライベート IP、`file://`）のサイト記憶を、ポートによらずこの site id のキーにする。未設定なら、承認済みの Site Profile の id、なければプロジェクト + host:port |
+| `WIZ_BROWSER_PLAN_KNOWLEDGE` | `1` | `0` で `needs_plan` の返答（ホストへ）から `site_knowledge`（サイトの facts、うまくいった操作、lesson）を外す。Jev へはどちらでも提示される |
+| `WIZ_BROWSER_SCREENSHOTS` | *(無効)* | `1`（または `screenshots: true` / `--screenshots`）で実行ログ横に PNG スクリーンショットを保存（`<log>-screenshots/`、Jev には送らない） |
+| `WIZ_BROWSER_HAR` | *(無効)* | `1`（または MCP の `har: true` / CLI の `--har PATH`）で実行ログ横に CDP HAR 1.2 を記録（`<log>.har`、ローカル Chrome 系のみ。共有・コミット厳禁） |
+| `WIZ_BROWSER_HEADLESS_SHELL` | *(自動検出)* | `chrome-headless-shell` バイナリの明示パス |
+| `WIZ_BROWSER_OBSCURA` | *(PATH)* | `obscura` バイナリの明示パス |
+| `WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE` | *(無効)* | `1` で Obscura にループバック／プライベートアドレスを許可（ローカルテスト専用） |
 | `CLOUDFLARE_ACCOUNT_ID` | — | `cloudflare:chrome` / `cloudflare:kitesurf` 用 |
 | `CLOUDFLARE_API_TOKEN` | — | `cloudflare:chrome` / `cloudflare:kitesurf` 用（"Browser Rendering - Edit"） |
 
-Docker CDP 系の環境変数（`WEBHAND_CLOAKBROWSER_*`, `CLOAKBROWSER_LICENSE_KEY`, `WEBHAND_KITESURF_DOCKER_*`, `WEBHAND_DOCKER_*`, `WEBHAND_CDP_URL`）は[ブラウザエンジン — 環境変数](engines.ja.md#環境変数)を参照してください。
+Docker CDP 系の環境変数（`WIZ_BROWSER_CLOAKBROWSER_*`, `CLOAKBROWSER_LICENSE_KEY`, `WIZ_BROWSER_KITESURF_DOCKER_*`, `WIZ_BROWSER_DOCKER_*`, `WIZ_BROWSER_CDP_URL`）は[ブラウザエンジン — 環境変数](engines.ja.md#環境変数)を参照してください。
 
 ## 経験メモリ: Site Memory と Playbook
 
 ### Site Memory
 
-webhand は自動学習した操作経験を `~/.webhand/memory/<host>.json`（`0600`。初回利用時に旧 `~/.webhand/knowledge/` から自動移行）に保存します。パス上の数値は `:n`、UUID/16 進 ID は `:id`、クエリ値は除去してページ形状ごとに管理します：
+wiz-browser は自動学習した操作経験を `~/.wiz-browser/memory/<host>.json`（`0600`。初回利用時に旧 `~/.wiz-browser/knowledge/` から自動移行）に保存します。パス上の数値は `:n`、UUID/16 進 ID は `:id`、クエリ値は除去してページ形状ごとに管理します：
 
 - **遷移（`transitions`）**: `click`・`select`・`hover` の操作対象（一覧行・カード内の項目やメール／URL／長大数値を含むラベルは除外）と `tried`・`changed`・`ok`（`session close --status done` / `do --close` で確定）・遷移先形状（`to`）。1 ホストあたり `200` ページ・1 ページあたり `30` 遷移まで。
 - **レッスン（`lessons`）**: `do --lesson` から記録される非 PII の短い教訓（140 文字以内、1 ページ `15` 件まで。今回の実行だけの `--note` は記録しません）。Jev と、`site_knowledge` としてホストに渡されます。操作が3回続けてページを変えなかった、または最後に成功してから180日を超えたときは提示せず、5回続けたときは忘れます。
@@ -240,7 +240,7 @@ webhand は自動学習した操作経験を `~/.webhand/memory/<host>.json`（`
 
 ### Playbook とサイトプロファイル（`_site.toml`）
 
-Playbook（`<id>.toml`）と任意のサイトプロファイル（`<site>/_site.toml`）は、最寄りの `<project>/.webhand/playbooks/` または `~/.webhand/playbooks/` に置きます。スターター例は [`examples/playbooks/`](../examples/playbooks/) にあります。
+Playbook（`<id>.toml`）と任意のサイトプロファイル（`<site>/_site.toml`）は、最寄りの `<project>/.wiz-browser/playbooks/` または `~/.wiz-browser/playbooks/` に置きます。スターター例は [`examples/playbooks/`](../examples/playbooks/) にあります。
 
 ```toml
 # <site>/_site.toml（任意のサイト共通プロファイル）
@@ -287,11 +287,11 @@ checkin = "Check-in date (YYYY/MM/DD)"
 nights = "Number of nights"
 ```
 
-- **自動マッチ**: `--playbook` 未指定で `do` を始めると、開始 URL のホスト名または解決済みローカル `file://` パスに一致する `approved` サイトプロファイル／Playbook から `domainFacts`・任意の `allowed_domains`・`viewport` が適用されます。手順 Playbook の自動選択は、必須の `{param}` プレースホルダーが揃っている（または不要な）候補のうち、1 件のみかタイトル／手順が `goal` と一致する場合にだけ行われます。`draft` は `--allow-draft` なしでは自動適用・実行されません。相対パスの `start_url` は `.webhand/` の親ディレクトリ（または `$WEBHAND_HOME`）基準で解決されます。
+- **自動マッチ**: `--playbook` 未指定で `do` を始めると、開始 URL のホスト名または解決済みローカル `file://` パスに一致する `approved` サイトプロファイル／Playbook から `domainFacts`・任意の `allowed_domains`・`viewport` が適用されます。手順 Playbook の自動選択は、必須の `{param}` プレースホルダーが揃っている（または不要な）候補のうち、1 件のみかタイトル／手順が `goal` と一致する場合にだけ行われます。`draft` は `--allow-draft` なしでは自動適用・実行されません。相対パスの `start_url` は `.wiz-browser/` の親ディレクトリ（または `$WIZ_BROWSER_HOME`）基準で解決されます。
 - **保存・ログ蒸留・録画**: `playbook save <id> --from-session` は実行中セッションから、`--from-log PATH` は録画ログまたは終了済み実行 JSONL ログから値マスク済み `draft` を生成します（`<redacted>`・`unsupported` は `[person]` 化、クエリ値除去）。`playbook record`（CLI、任意 `--save`）と `record_start` / `record_stop`（MCP 常駐モード、非ブロッキング）は `--headed` Chrome で人の実演を録画します。
 - **承認と移行**: `playbook approve <id>` はユーザー確認後に Playbook またはサイトプロファイル（`--kind site`）を `draft` から `approved` へ変更します。`playbook migrate` は旧 0.x `services/` を `playbooks/` へ変換します。
-- **バッチ実行**: `webhand playbook run <id> --input rows.csv`（または `.json`）は RFC-4180 CSV 行または JSON オブジェクト配列を先頭から順に対象セッション独立・`close: true` で実行します。
-- **回帰検証**: `verify --playbook <id>` は全 `checks`（DOM および `visual:`）を検証し、TOML の `digest` と `~/.webhand/playbooks-state/<id>.json` を突き合わせて `PASS`・`NEW FAIL`・`STILL FAILING`・`RECOVERED`・`INCONCLUSIVE`・`CHANGED` を返します。
+- **バッチ実行**: `wiz-browser playbook run <id> --input rows.csv`（または `.json`）は RFC-4180 CSV 行または JSON オブジェクト配列を先頭から順に対象セッション独立・`close: true` で実行します。
+- **回帰検証**: `verify --playbook <id>` は全 `checks`（DOM および `visual:`）を検証し、TOML の `digest` と `~/.wiz-browser/playbooks-state/<id>.json` を突き合わせて `PASS`・`NEW FAIL`・`STILL FAILING`・`RECOVERED`・`INCONCLUSIVE`・`CHANGED` を返します。
 
 ## ページの領域
 
@@ -322,7 +322,7 @@ nav#2
 
 ## ログ
 
-ログは `~/.webhand/runs/<stamp>-<hex>/` 配下に追記型 JSONL（権限 `0600`）として保存されます。
+ログは `~/.wiz-browser/runs/<stamp>-<hex>/` 配下に追記型 JSONL（権限 `0600`）として保存されます。
 
 | `type` | 内容 |
 | --- | --- |
@@ -338,7 +338,7 @@ nav#2
 | `window_ignored` | 単一タブエンジンで無視されたポップアップ URL |
 | `compare_round` / `compare_end` / `collect_round` / `collect_end` / `more` | 一覧走査の経過とページ送り操作 |
 | `drilldown_link` / `drilldown_fields` / `drilldown_end` | 一覧→詳細巡回の判定とサマリ |
-| `screenshot` / `screenshot_failed` | `WEBHAND_SCREENSHOTS=1`・`--screenshots`・MCP `screenshots: true` 時のみ `<log>-screenshots/` への PNG 保存とマスク済み URL |
+| `screenshot` / `screenshot_failed` | `WIZ_BROWSER_SCREENSHOTS=1`・`--screenshots`・MCP `screenshots: true` 時のみ `<log>-screenshots/` への PNG 保存とマスク済み URL |
 | `page_check` / `page_check_failed` | HTTP ステータス、タイトル（先頭 120 文字）、ボット検知マーカー（`cloudflare` 等）、可視テキスト長 |
 | `jev_failed` / `error` | Jev 診断または実行時エラー |
 | `run_end` | 最終 `status`、`reason`、`attempts`、`actions`、`decisions`、`verified`（研究ラッパー以外は `null`） |

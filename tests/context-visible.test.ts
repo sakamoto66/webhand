@@ -203,7 +203,7 @@ test("runAgent flushes policy.events (context_visible) into the recorder log", a
 
 test("do --note on the same URL records state.page.url in plan.whole_urls, while --restart and --url do not", async () => {
   const home = tmpPath();
-  vi.stubEnv("WEBHAND_HOME", home);
+  vi.stubEnv("WIZ_BROWSER_HOME", home);
   vi.stubEnv("TYPESAFE_API_KEY", "test");
   const { deps } = await import("../src/commands/context.ts");
   deps.policy = () =>

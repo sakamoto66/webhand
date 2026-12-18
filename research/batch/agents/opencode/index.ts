@@ -82,6 +82,6 @@ export const opencode: AgentAdapter = {
   isolation: plainIsolation(
     "opencode",
     "permission.read and permission.bash deny rules in the run's opencode.json",
-    "webhand MCP server is pinned to the run's research wrapper in the run's opencode.json",
+    "wiz-browser MCP server is pinned to the run's research wrapper in the run's opencode.json",
   ),
 };

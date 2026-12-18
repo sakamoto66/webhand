@@ -1,6 +1,6 @@
 /**
- * What webhand remembers about a site from its own runs, kept in the user's folder:
- * $WEBHAND_HOME/memory/<host>.json (a local address: projects/<project>/<host>.json or sites/<site>.json). For each kind of page (the address with ids and query values taken out),
+ * What wiz-browser remembers about a site from its own runs, kept in the user's folder:
+ * $WIZ_BROWSER_HOME/memory/<host>.json (a local address: projects/<project>/<host>.json or sites/<site>.json). For each kind of page (the address with ids and query values taken out),
  * the operations tried on it (kind and label) and what each did: how often the page changed, and where it went.
  * Only labels of controls that read as plain names are kept, and none from inside a list item; typed text,
  * values, query values, and anything that looks like personal data never are.

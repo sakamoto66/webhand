@@ -4,10 +4,10 @@ import { servedEngine } from "./served.ts";
 export const obscura = servedEngine({
   id: "obscura",
   label: "Obscura",
-  binaryVariable: "WEBHAND_OBSCURA",
+  binaryVariable: "WIZ_BROWSER_OBSCURA",
   serve: {
     arguments(port) {
-      const open = process.env.WEBHAND_OBSCURA_ALLOW_PRIVATE === "1" ? ["--allow-private-network"] : [];
+      const open = process.env.WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE === "1" ? ["--allow-private-network"] : [];
       return ["serve", "--port", String(port), ...open];
     },
     compat: true,

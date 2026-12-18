@@ -1,4 +1,4 @@
-/** `webhand inspect`: inspect/manage tabs, console logs, network requests, explore findings, and downloads. */
+/** `wiz-browser inspect`: inspect/manage tabs, console logs, network requests, explore findings, and downloads. */
 
 import { compactJson } from "../mcp/format.ts";
 import { executeInspect } from "../service/inspect.ts";

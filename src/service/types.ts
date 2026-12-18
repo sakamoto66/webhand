@@ -1,5 +1,5 @@
 /**
- * Shared typed contracts for webhand's 7 core verbs.
+ * Shared typed contracts for wiz-browser's 7 core verbs.
  * Both the MCP server (`src/mcp/`) and the 9-command CLI (`src/commands/`) call directly into `src/service/`.
  */
 

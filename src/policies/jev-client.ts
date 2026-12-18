@@ -62,7 +62,7 @@ export async function postMultipart(
   signal?: AbortSignal,
 ): Promise<Json> {
   const request = toJson(body);
-  const boundary = `----webhand${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  const boundary = `----wiz-browser${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
   const chunks: Buffer[] = [
     Buffer.from(
       `--${boundary}\r\nContent-Disposition: form-data; name="request"\r\nContent-Type: application/json\r\n\r\n${request}\r\n`,

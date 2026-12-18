@@ -1,4 +1,4 @@
-/** A CloakBrowser container that research/batch holds itself, outside any webhand session. */
+/** A CloakBrowser container that research/batch holds itself, outside any wiz-browser session. */
 
 import { randomBytes } from "node:crypto";
 import { SessionError } from "../../src/core/errors.ts";
@@ -36,25 +36,25 @@ export async function startCloakBrowserContainer(options?: {
   startupMs?: number;
   fixtureDirs?: FixtureDir[];
 }): Promise<CloakBrowserHandle> {
-  const startupMs = options?.startupMs ?? Math.max(Number(process.env.WEBHAND_STARTUP_MS) || 0, MIN_STARTUP_MS);
+  const startupMs = options?.startupMs ?? Math.max(Number(process.env.WIZ_BROWSER_STARTUP_MS) || 0, MIN_STARTUP_MS);
   const fixtureDirs = options?.fixtureDirs ?? [];
   const dockerBin = dockerProbes.binary();
   if (!dockerBin) throw new SessionError("docker was not found on PATH");
 
-  const image = process.env.WEBHAND_CLOAKBROWSER_IMAGE?.trim() || CLOAKBROWSER_IMAGE;
-  const extraArgs = parseDockerArgs(process.env.WEBHAND_CLOAKBROWSER_ARGS);
+  const image = process.env.WIZ_BROWSER_CLOAKBROWSER_IMAGE?.trim() || CLOAKBROWSER_IMAGE;
+  const extraArgs = parseDockerArgs(process.env.WIZ_BROWSER_CLOAKBROWSER_ARGS);
   const passEnvArgs = process.env.CLOAKBROWSER_LICENSE_KEY?.trim() ? ["-e", "CLOAKBROWSER_LICENSE_KEY"] : [];
   const useUserHostNetwork = usesHostNetwork(extraArgs);
   const fixtureMountArgs = fixtureDirs.flatMap(({ hostPath, mountPath }) => [
     "-v",
-    `${hostPath}:/srv/webhand/${mountPath}:ro`,
+    `${hostPath}:/srv/wiz-browser/${mountPath}:ro`,
   ]);
   const containerCommand =
     fixtureDirs.length > 0
       ? [
           "sh",
           "-c",
-          `python -m http.server --bind 127.0.0.1 ${CLOAKBROWSER_FIXTURE_PORT} --directory /srv/webhand >/dev/null 2>&1 & exec cloakserve`,
+          `python -m http.server --bind 127.0.0.1 ${CLOAKBROWSER_FIXTURE_PORT} --directory /srv/wiz-browser >/dev/null 2>&1 & exec cloakserve`,
         ]
       : ["cloakserve"];
   const fixtureBaseUrl = fixtureDirs.length > 0 ? `http://127.0.0.1:${CLOAKBROWSER_FIXTURE_PORT}` : undefined;
@@ -63,7 +63,7 @@ export async function startCloakBrowserContainer(options?: {
     await waitForAvailableSeat();
     for (;;) {
       const hostPort = await freePort();
-      const container = `webhand-cloakbrowser-${randomBytes(4).toString("hex")}`;
+      const container = `wiz-browser-cloakbrowser-${randomBytes(4).toString("hex")}`;
       const networkArgs = useUserHostNetwork ? [] : ["-p", `127.0.0.1:${hostPort}:${CLOAKBROWSER_PORT}`];
       const endpointPort = useUserHostNetwork ? CLOAKBROWSER_PORT : hostPort;
       const runArgs = [

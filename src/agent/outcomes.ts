@@ -51,7 +51,7 @@ export interface Actor {
   screenshotJpeg?(quality?: number): Promise<string>;
   inspectPoint?(x: number, y: number): Promise<PointInfo | null>;
   check?(): Promise<PageCheck>;
-  /** Parts of the page webhand cannot see into, counted for the run log. */
+  /** Parts of the page wiz-browser cannot see into, counted for the run log. */
   unseen?(): Promise<Record<string, number>>;
   /** New windows the page asked for since the last call. A browser that cannot open one lists them, so the log shows it. */
   ignoredWindows?(): Promise<string[]>;

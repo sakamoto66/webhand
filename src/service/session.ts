@@ -1,5 +1,5 @@
 /**
- * `browser_session` / `webhand session`: session lifecycle, saved profiles, and saved logins (`auth`).
+ * `browser_session` / `wiz-browser session`: session lifecycle, saved profiles, and saved logins (`auth`).
  */
 
 import { existsSync } from "node:fs";
@@ -394,7 +394,7 @@ async function handleAuthSave(input: SessionInput): Promise<SessionResult> {
     const saved = authStore.load(input.name);
     return {
       action: "auth_save",
-      note: `Saved login "${input.name}" (${authStore.summary(saved)}). Never print or commit ~/.webhand/state/auth files.`,
+      note: `Saved login "${input.name}" (${authStore.summary(saved)}). Never print or commit ~/.wiz-browser/state/auth files.`,
     };
   } finally {
     await release();

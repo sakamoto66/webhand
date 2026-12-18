@@ -213,7 +213,7 @@ describe("HarCollector", () => {
 
     const har = collector.toHar();
     expect(har.log.version).toBe("1.2");
-    expect(har.log.creator).toEqual({ name: "webhand", version: "0.5.0" });
+    expect(har.log.creator).toEqual({ name: "wiz-browser", version: "0.5.0" });
     expect(har.log.browser).toEqual({ name: "Chrome", version: "141.0" });
     expect(har.log.entries).toHaveLength(2);
 
@@ -401,7 +401,7 @@ describe("HarCollector", () => {
     collector.setResponseBody(entry, "x".repeat(MAX_BODY_BYTES + 10), false);
     expect(entry.response.content.encoding).toBe("base64");
 
-    const dir = mkdtempSync(join(tmpdir(), "webhand-har-test-"));
+    const dir = mkdtempSync(join(tmpdir(), "wiz-browser-har-test-"));
     temps.push(dir);
     const outPath = join(dir, "nested", "network.har");
     writeHarAtomic(outPath, collector.toHar());

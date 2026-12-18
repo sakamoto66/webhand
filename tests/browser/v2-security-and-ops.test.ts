@@ -1,4 +1,4 @@
-/** Real headless Chrome E2E tests for read_only guard, explore findings, and HAR recording in webhand v2. */
+/** Real headless Chrome E2E tests for read_only guard, explore findings, and HAR recording in wiz-browser v2. */
 
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";

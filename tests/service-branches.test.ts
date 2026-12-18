@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { createResearchMcpHooks } from "../research/webhand.ts";
+import { createResearchMcpHooks } from "../research/wiz-browser.ts";
 import { Browser } from "../src/browser/index.ts";
 import { TabManager } from "../src/browser/tabs.ts";
 import { CHECK_INCONCLUSIVE, CliExit, deps, OK, STALE, UNCERTAIN } from "../src/commands/context.ts";
@@ -819,7 +819,7 @@ test("executePlaybook handles site CRUD, from_log, migrate, and recording lifecy
 
   // Migrate (none -> present)
   expect((await executePlaybook({ action: "migrate" })).note).toContain("No legacy");
-  const legacyDir = join(cwd, ".webhand", "services", "oldsvc");
+  const legacyDir = join(cwd, ".wiz-browser", "services", "oldsvc");
   mkdirSync(legacyDir, { recursive: true });
   writeFileSync(join(legacyDir, "service.toml"), 'service = "oldsvc"\nbase_url = "https://old.test/"\n');
   const listedWithLegacy = await executePlaybook({ action: "list" });

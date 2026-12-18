@@ -92,7 +92,7 @@ export interface TaskSource {
 }
 
 /**
- * How a batch treats the site memory (what webhand records about a site), so that two batches differ in one thing:
+ * How a batch treats the site memory (what wiz-browser records about a site), so that two batches differ in one thing:
  * cold records but never offers it; warmup lets every run share one folder (OUT/memory), one run at a time; from gives
  * each run its own copy of a finished warmup batch's folder. Absent: each run has a home of its own and starts empty.
  */
@@ -194,7 +194,7 @@ export interface Deps {
 export interface Workspace {
   /** The skills of skills/ that the host lists, and no others. */
   skills: string[];
-  /** The script that the `webhand` command on the run's PATH runs, by its path in the directory. */
+  /** The script that the `wiz-browser` command on the run's PATH runs, by its path in the directory. */
   command: string;
   /** True when the run reads its pages from the research web server. */
   web?: boolean;
@@ -223,7 +223,7 @@ export interface AgentAdapter {
   defaultModel: string | null;
   /** True when a batch has run a task through this host on the research machine; the rest are written but unconfirmed. */
   confirmed: boolean;
-  /** How the webhand MCP server is pinned: `acpx` passes `--mcp-config`, `host` pins it in host config/env. */
+  /** How the wiz-browser MCP server is pinned: `acpx` passes `--mcp-config`, `host` pins it in host config/env. */
   mcp: "acpx" | "host";
   profile(full: boolean): "lean" | "full";
   /** What goes before `exec` to name the host: its acpx name, or `--agent COMMAND`; and the adapter that serves it. */

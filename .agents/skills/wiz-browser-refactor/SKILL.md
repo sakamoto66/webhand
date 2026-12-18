@@ -1,14 +1,14 @@
 ---
-name: webhand-refactor
-description: webhand を9観点（エンジン型のファイル分割、if、ネスト、循環参照、長いファイル、YAGNI、KISS、DRY、SOLID）で調査し、動作と golden を変えずにリファクタリングする手順とルール。リファクタリング、循環参照の解消、大きいファイルの分割、観点別の見直しを頼まれたときに使う。このリポジトリ専用で、配布物には含めない。
+name: wiz-browser-refactor
+description: wiz-browser を9観点（エンジン型のファイル分割、if、ネスト、循環参照、長いファイル、YAGNI、KISS、DRY、SOLID）で調査し、動作と golden を変えずにリファクタリングする手順とルール。リファクタリング、循環参照の解消、大きいファイルの分割、観点別の見直しを頼まれたときに使う。このリポジトリ専用で、配布物には含めない。
 argument-hint: "[観点番号やディレクトリで範囲を絞る場合に指定]"
 ---
 
-# webhand リファクタリング
+# wiz-browser リファクタリング
 
 引数がなければ `src/` 全体を9観点すべてで見る。`AGENTS.md` のルールが常に優先。
 
-ユーザー側の `webhand-team` スキルでチームを組むときは、その役割と連絡経路に従う（依頼は main → pm、実装は worker）。ユーザーがチームや worker を指示していなければ、1つのセッションで進める。
+ユーザー側の `wiz-browser-team` スキルでチームを組むときは、その役割と連絡経路に従う（依頼は main → pm、実装は worker）。ユーザーがチームや worker を指示していなければ、1つのセッションで進める。
 
 ## 観点
 
@@ -72,9 +72,9 @@ argument-hint: "[観点番号やディレクトリで範囲を絞る場合に指
 
 ### 3. 実装
 
-- 作業は `~/webhand-wt/refactor-<track>` の worktree（branch `refactor/<track>`）で行い、`npm ci` する。main のチェックアウトでは行わない。
+- 作業は `~/wiz-browser-wt/refactor-<track>` の worktree（branch `refactor/<track>`）で行い、`npm ci` する。main のチェックアウトでは行わない。
 - commit はまとまりごとに分ける。`--no-verify` は使わない。
-- `npm test` は同時に1つ: `flock ~/webhand-wt/.npm-test.lock npm test`
+- `npm test` は同時に1つ: `flock ~/wiz-browser-wt/.npm-test.lock npm test`
 - 分割の前後で出力が同じことを、可能な箇所は入力を並べて比較する。
 
 ### 4. 統合と検証

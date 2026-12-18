@@ -1,5 +1,5 @@
 /**
- * Read-only environment diagnostic command (`webhand doctor`).
+ * Read-only environment diagnostic command (`wiz-browser doctor`).
  * Checks Node, Chrome, TYPESAFE_API_KEY, playbooks, and site memory without calling paid APIs unless `--vision` is passed.
  */
 
@@ -239,7 +239,7 @@ async function runDoctor(engine = "chrome", vision = false): Promise<DoctorRepor
       name: "legacy_services",
       status: "WARN",
       detail: `0.x services/ found at ${summary} — ignored in 1.0`,
-      fix: "Run `webhand playbook migrate` to convert 0.x services/ into playbooks/.",
+      fix: "Run `wiz-browser playbook migrate` to convert 0.x services/ into playbooks/.",
     });
   }
   if (vision) checks.push(await checkVision());
@@ -266,7 +266,7 @@ export const doctorCommand: CommandDef = {
     if (args.json) {
       print(JSON.stringify(report, null, 2));
     } else {
-      print(`webhand ${report.version} doctor`);
+      print(`wiz-browser ${report.version} doctor`);
       for (const c of report.checks) {
         print(`  [${c.status.padEnd(4)}] ${c.name}: ${c.detail}`);
         if (c.fix) print(`         fix: ${c.fix}`);

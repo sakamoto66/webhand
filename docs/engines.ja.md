@@ -2,9 +2,9 @@
 
 英語版は [docs/engines.md](engines.md) を参照してください。
 
-`--engine` でセッションを動かすブラウザエンジンを選べます（既定: `WEBHAND_ENGINE`、未設定時は `auto`）。
+`--engine` でセッションを動かすブラウザエンジンを選べます（既定: `WIZ_BROWSER_ENGINE`、未設定時は `auto`）。
 `--engine auto` のとき、ウィンドウ（`--headed`）と保存プロファイル（`--profile NAME`）のいずれも不要で、`chrome-headless-shell` が入っていれば `headless-shell`、そうでなければ Linux の `chrome` が選ばれます。
-それ以外のエンジン（`chrome:windows` を含む）は `--engine` または `WEBHAND_ENGINE` で明示指定して使います。
+それ以外のエンジン（`chrome:windows` を含む）は `--engine` または `WIZ_BROWSER_ENGINE` で明示指定して使います。
 
 ---
 
@@ -29,7 +29,7 @@
 
 - **`chrome`**: ローカル Linux の Google Chrome（`google-chrome`）。ウィンドウ表示（`--headed`）、`[person]` ステップ、`playbook record`、保存プロファイル（`--profile NAME`）、`--download-dir`、`--mode explore` に対応します。
 - **`chrome:windows`**: WSL ミラーネットワーキング上の Windows `chrome.exe`。ウィンドウ表示（`--headed`）、`[person]` ステップ、`playbook record`、保存プロファイル（`--profile NAME`）に対応します（`--download-dir` / `--mode explore` は非対応）。詳細は [リファレンス — Chrome](reference.ja.md#wsl-で-windows-側の-chrome-を使う) を参照してください。
-- **`headless-shell`**: UI のない Chromium ビルド（`chrome-headless-shell`）。`chrome --headless=new` の約半分のメモリ（約 240〜260 MB 対 約 350〜470 MB）で動作します。Playwright キャッシュ（`~/.cache/ms-playwright` / `PLAYWRIGHT_BROWSERS_PATH`）、`WEBHAND_HEADLESS_SHELL`、または `PATH` から探索します。詳細は [リファレンス — ヘッドレスシェル](reference.ja.md#ヘッドレスシェル) を参照してください。
+- **`headless-shell`**: UI のない Chromium ビルド（`chrome-headless-shell`）。`chrome --headless=new` の約半分のメモリ（約 240〜260 MB 対 約 350〜470 MB）で動作します。Playwright キャッシュ（`~/.cache/ms-playwright` / `PLAYWRIGHT_BROWSERS_PATH`）、`WIZ_BROWSER_HEADLESS_SHELL`、または `PATH` から探索します。詳細は [リファレンス — ヘッドレスシェル](reference.ja.md#ヘッドレスシェル) を参照してください。
 
 ---
 
@@ -38,7 +38,7 @@
 CDP 接続終了時にページが消えるため、`src/ipc/daemon.ts` が所有者専用 unix ソケット越しにセッション中ずっと CDP 接続とページを保持します。
 
 - **`lightpanda`**: [Lightpanda](https://lightpanda.io)（`PATH` 上の `lightpanda`）。`allow_domains` / Playbook `allowed_domains` を強制可能。疑似レイアウト、`file:` URL 不可、単一タブ専用（`target="_blank"` / `window.open` は `window_ignored` を記録）。詳細は [リファレンス — Lightpanda](reference.ja.md#lightpanda) を参照してください。
-- **`obscura`**: [Obscura](https://github.com/h4ckf0r0day/obscura)（`WEBHAND_OBSCURA` または `PATH`）。実際のレイアウト・スクリーンショットに対応。ローカルのテストページを開く場合のみ `WEBHAND_OBSCURA_ALLOW_PRIVATE=1` を指定します。`allow_domains` / Playbook `allowed_domains` は非対応。`compat`（`src/browser/scripts/compat.ts`）を使用。詳細は [リファレンス — Obscura](reference.ja.md#obscura) を参照してください。
+- **`obscura`**: [Obscura](https://github.com/h4ckf0r0day/obscura)（`WIZ_BROWSER_OBSCURA` または `PATH`）。実際のレイアウト・スクリーンショットに対応。ローカルのテストページを開く場合のみ `WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE=1` を指定します。`allow_domains` / Playbook `allowed_domains` は非対応。`compat`（`src/browser/scripts/compat.ts`）を使用。詳細は [リファレンス — Obscura](reference.ja.md#obscura) を参照してください。
 
 ---
 
@@ -57,39 +57,39 @@ CDP 接続終了時にページが消えるため、`src/ipc/daemon.ts` が所�
 
 ### 2 つの接続モード
 
-1. **管理モード（既定）**: `webhand do` がセッション単位でコンテナ（`docker run -d --rm --name webhand-<engine>-<hex>`）を起動して空きポートの `127.0.0.1` のみにバインドし、`session close`（または `--close`）時や起動失敗時に `docker rm -f` で停止・削除します。
-   - Linux 上の `docker:kitesurf` は、コンテナ内からホスト上のローカルサーバー（`127.0.0.1`）にも到達できるよう、`--network host -e KITESURF_HOST=127.0.0.1 -e KITESURF_PORT=<port>` で `127.0.0.1` のみにバインドして起動します（`WEBHAND_KITESURF_DOCKER_ARGS` で `--network` / `--net` を明示指定した場合を除く）。
-2. **外部コンテナ接続モード**: 環境変数 `WEBHAND_*_URL`（汎用 `docker` は `WEBHAND_CDP_URL` も可）に `http://`・`https://`・`ws://`・`wss://` の CDP URL を指定すると、`docker run` / `docker rm -f` を行わず起動済みコンテナへ直接接続します。
+1. **管理モード（既定）**: `wiz-browser do` がセッション単位でコンテナ（`docker run -d --rm --name wiz-browser-<engine>-<hex>`）を起動して空きポートの `127.0.0.1` のみにバインドし、`session close`（または `--close`）時や起動失敗時に `docker rm -f` で停止・削除します。
+   - Linux 上の `docker:kitesurf` は、コンテナ内からホスト上のローカルサーバー（`127.0.0.1`）にも到達できるよう、`--network host -e KITESURF_HOST=127.0.0.1 -e KITESURF_PORT=<port>` で `127.0.0.1` のみにバインドして起動します（`WIZ_BROWSER_KITESURF_DOCKER_ARGS` で `--network` / `--net` を明示指定した場合を除く）。
+2. **外部コンテナ接続モード**: 環境変数 `WIZ_BROWSER_*_URL`（汎用 `docker` は `WIZ_BROWSER_CDP_URL` も可）に `http://`・`https://`・`ws://`・`wss://` の CDP URL を指定すると、`docker run` / `docker rm -f` を行わず起動済みコンテナへ直接接続します。
 
 ### 各プリセット
 
 - **`docker:cloakbrowser`**: [CloakBrowser](https://github.com/CloakHQ/cloakbrowser)（`cloakhq/cloakbrowser cloakserve`、コンテナポート `9222`、`--shm-size=1g`）。ホスト環境に `CLOAKBROWSER_LICENSE_KEY` が設定されている場合、コマンド引数やセッション状態に値を残さず `-e CLOAKBROWSER_LICENSE_KEY` で引き継ぎます。
 - **`docker:kitesurf`**: [Kitesurf](https://github.com/cloudflare/kitesurf)（`ghcr.io/cloudflare/kitesurf`、ポート `8787`、`ws://127.0.0.1:<port>/devtools/browser`）。`Target.attachToTarget` 時に返る重複 `Target.attachedToTarget` イベントを除去するため、ローカル WebSocket リレー（`src/ipc/cdp-relay.ts`）を経由して接続します。なお、現時点の Kitesurf は iframe 内の要素を公開しないため、`frame_checkout` のような iframe 内フォームは操作できません。
-- **`docker`**: 任意の CDP 対応 Docker イメージを指定して起動できる汎用エンジン（管理モード時は `WEBHAND_DOCKER_IMAGE` が必須、外部接続時は `WEBHAND_DOCKER_URL` / `WEBHAND_CDP_URL` を指定）。
+- **`docker`**: 任意の CDP 対応 Docker イメージを指定して起動できる汎用エンジン（管理モード時は `WIZ_BROWSER_DOCKER_IMAGE` が必須、外部接続時は `WIZ_BROWSER_DOCKER_URL` / `WIZ_BROWSER_CDP_URL` を指定）。
 
 ### 環境変数
 
 | エンジン | 起動済み接続 URL | イメージ上書き | 追加 `docker run` 引数 | その他 |
 | --- | --- | --- | --- | --- |
-| `docker:cloakbrowser` | `WEBHAND_CLOAKBROWSER_URL` | `WEBHAND_CLOAKBROWSER_IMAGE` | `WEBHAND_CLOAKBROWSER_ARGS` | `CLOAKBROWSER_LICENSE_KEY`（設定時自動引き継ぎ）、`WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS`（既定 `300000`） |
-| `docker:kitesurf` | `WEBHAND_KITESURF_DOCKER_URL` | `WEBHAND_KITESURF_DOCKER_IMAGE` | `WEBHAND_KITESURF_DOCKER_ARGS` | — |
-| `docker` | `WEBHAND_DOCKER_URL` / `WEBHAND_CDP_URL` | `WEBHAND_DOCKER_IMAGE`（管理モード時必須） | `WEBHAND_DOCKER_ARGS` | `WEBHAND_DOCKER_PORT`（既定 `9222`）, `WEBHAND_DOCKER_CMD`, `WEBHAND_DOCKER_CDP_PATH` |
+| `docker:cloakbrowser` | `WIZ_BROWSER_CLOAKBROWSER_URL` | `WIZ_BROWSER_CLOAKBROWSER_IMAGE` | `WIZ_BROWSER_CLOAKBROWSER_ARGS` | `CLOAKBROWSER_LICENSE_KEY`（設定時自動引き継ぎ）、`WIZ_BROWSER_CLOAKBROWSER_SEAT_WAIT_MS`（既定 `300000`） |
+| `docker:kitesurf` | `WIZ_BROWSER_KITESURF_DOCKER_URL` | `WIZ_BROWSER_KITESURF_DOCKER_IMAGE` | `WIZ_BROWSER_KITESURF_DOCKER_ARGS` | — |
+| `docker` | `WIZ_BROWSER_DOCKER_URL` / `WIZ_BROWSER_CDP_URL` | `WIZ_BROWSER_DOCKER_IMAGE`（管理モード時必須） | `WIZ_BROWSER_DOCKER_ARGS` | `WIZ_BROWSER_DOCKER_PORT`（既定 `9222`）, `WIZ_BROWSER_DOCKER_CMD`, `WIZ_BROWSER_DOCKER_CDP_PATH` |
 
 ### 実行例
 
 ```bash
-# 管理モード（webhand がコンテナの起動・停止を自動管理）
-webhand do --engine docker:kitesurf --goal "Example Domain を確認する" --url https://example.com --close
-webhand do --engine docker:cloakbrowser --goal "Example Domain を確認する" --url https://example.com --close
+# 管理モード（wiz-browser がコンテナの起動・停止を自動管理）
+wiz-browser do --engine docker:kitesurf --goal "Example Domain を確認する" --url https://example.com --close
+wiz-browser do --engine docker:cloakbrowser --goal "Example Domain を確認する" --url https://example.com --close
 
 # 汎用 Docker イメージを指定して起動
-WEBHAND_DOCKER_IMAGE=myorg/cdp-browser:latest WEBHAND_DOCKER_PORT=9222 \
-  webhand do --engine docker --goal "Example Domain を確認する" --url https://example.com --close
+WIZ_BROWSER_DOCKER_IMAGE=myorg/cdp-browser:latest WIZ_BROWSER_DOCKER_PORT=9222 \
+  wiz-browser do --engine docker --goal "Example Domain を確認する" --url https://example.com --close
 
 # 起動済みコンテナへ接続（session close / --close してもコンテナは停止しません）
 docker run --rm -d -p 127.0.0.1:8787:8787 ghcr.io/cloudflare/kitesurf
-WEBHAND_KITESURF_DOCKER_URL=ws://127.0.0.1:8787/devtools/browser \
-  webhand do --engine docker:kitesurf --goal "Example Domain を確認する" --url https://example.com --close
+WIZ_BROWSER_KITESURF_DOCKER_URL=ws://127.0.0.1:8787/devtools/browser \
+  wiz-browser do --engine docker:kitesurf --goal "Example Domain を確認する" --url https://example.com --close
 ```
 
 ### 制約

@@ -1,4 +1,4 @@
-/** `webhand extract` and the read-only refusals, on a real headless Chrome and local pages. No model calls. */
+/** `wiz-browser extract` and the read-only refusals, on a real headless Chrome and local pages. No model calls. */
 
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";

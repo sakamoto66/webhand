@@ -2,7 +2,7 @@ name: release
 
 # Publishes to npm when a GitHub Release is published. No npm token: npm trusted publishing (OIDC)
 # authenticates this workflow and adds provenance. Register it on npmjs.com under the package's
-# settings: repository sakamoto66/webhand, workflow release.yml, environment npm.
+# settings: repository sakamoto66/wiz-browser, workflow release.yml, environment npm.
 on:
   release:
     types: [published]

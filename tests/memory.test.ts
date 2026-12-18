@@ -177,7 +177,7 @@ test("SiteMemory v2 stores non-PII lessons and visual landmarks per page shape",
   expect(memory.describe("a.test").join("\n")).toContain('VISUAL "Green seat B4": hits 2');
 });
 
-test("legacy $WEBHAND_HOME/knowledge is migrated to memory on first use", () => {
+test("legacy $WIZ_BROWSER_HOME/knowledge is migrated to memory on first use", () => {
   const legacyDir = join(home(), "knowledge");
   const memoryDir = join(home(), "memory");
   mkdirSync(legacyDir, { recursive: true });
@@ -199,19 +199,19 @@ test("legacy $WEBHAND_HOME/knowledge is migrated to memory on first use", () => 
   expect(memory.hosts()).toEqual([{ host: "old.test", pages: 1, operations: 1, worked: 1 }]);
 });
 
-test("WEBHAND_MEMORY and legacy WEBHAND_KNOWLEDGE env vars both switch memory off", () => {
+test("WIZ_BROWSER_MEMORY and legacy WIZ_BROWSER_KNOWLEDGE env vars both switch memory off", () => {
   expect(memoryEnabled()).toBe(true);
   expect(memoryUseEnabled()).toBe(true);
-  vi.stubEnv("WEBHAND_MEMORY", "0");
+  vi.stubEnv("WIZ_BROWSER_MEMORY", "0");
   expect(memoryEnabled()).toBe(false);
   vi.unstubAllEnvs();
-  vi.stubEnv("WEBHAND_KNOWLEDGE", "0");
+  vi.stubEnv("WIZ_BROWSER_KNOWLEDGE", "0");
   expect(memoryEnabled()).toBe(false);
   vi.unstubAllEnvs();
-  vi.stubEnv("WEBHAND_MEMORY_USE", "0");
+  vi.stubEnv("WIZ_BROWSER_MEMORY_USE", "0");
   expect(memoryUseEnabled()).toBe(false);
   vi.unstubAllEnvs();
-  vi.stubEnv("WEBHAND_KNOWLEDGE_USE", "0");
+  vi.stubEnv("WIZ_BROWSER_KNOWLEDGE_USE", "0");
   expect(memoryUseEnabled()).toBe(false);
 });
 

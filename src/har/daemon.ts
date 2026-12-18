@@ -1,5 +1,5 @@
 /**
- * Detached CDP sidecar that records HTTP traffic across a webhand session into a HAR 1.2 file.
+ * Detached CDP sidecar that records HTTP traffic across a wiz-browser session into a HAR 1.2 file.
  * Started by startHarRecorder() as `node har/daemon.ts SOCKET PORT HAR_PATH`.
  */
 

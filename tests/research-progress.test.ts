@@ -21,7 +21,7 @@ const START = {
 };
 const T0 = Date.parse(START.started_at);
 
-/** A WEBHAND_HOME with an open session whose log holds lines; the state also holds a secret value. */
+/** A WIZ_BROWSER_HOME with an open session whose log holds lines; the state also holds a secret value. */
 function home(lines: Record<string, unknown>[], options: { id?: string; lockPid?: number; meta?: unknown } = {}) {
   const root = tmpPath();
   const log = join(root, "runs", "20261127T100000", "hotel_filter.jsonl");
@@ -187,7 +187,7 @@ describe("progress", () => {
     const taskDir = dirname(log);
     appendFileSync(log, line({ type: "run_end", status: "done", attempts: 1 }));
     const { io, text } = capture();
-    const live = join(taskDir, "webhand.jsonl");
+    const live = join(taskDir, "wiz-browser.jsonl");
     writeFileSync(live, line(START));
     const deps = clock((tick) => {
       if (tick === 1) appendFileSync(live, line({ type: "run_end", status: "done", attempts: 1 }));
@@ -196,7 +196,7 @@ describe("progress", () => {
     });
     expect(await progress(["--dir", root, "--log", live], io, deps)).toBe(0);
     expect(text()).toContain("── hotel_filter  log:");
-    expect(text()).not.toContain("── webhand ");
+    expect(text()).not.toContain("── wiz-browser ");
     expect(text()).toContain(`wrote ${join(taskDir, "agent_response.json")}`);
     expect(text()).toContain(`wrote ${join(taskDir, "eval_result.json")}`);
     expect(text()).not.toContain("expected");
@@ -263,14 +263,14 @@ describe("progress board", () => {
     score?: Record<string, unknown>;
   }
 
-  /** Runs under one WEBHAND_HOME-like folder; WebArena runs in OUT_DIR/ID/webhand.jsonl as research/webarena.ts writes. */
+  /** Runs under one WIZ_BROWSER_HOME-like folder; WebArena runs in OUT_DIR/ID/wiz-browser.jsonl as research/webarena.ts writes. */
   function runs(fakes: Fake[]) {
     const root = tmpPath();
     mkdirSync(join(root, "state"), { recursive: true });
     fakes.forEach((fake, i) => {
       const id = fake.task.startsWith("webarena_") ? fake.task.slice("webarena_".length) : null;
       const log = id
-        ? join(root, "runs", "webarena", `out${i}`, id, "webhand.jsonl")
+        ? join(root, "runs", "webarena", `out${i}`, id, "wiz-browser.jsonl")
         : join(root, "runs", `stamp${i}`, `${fake.task}.jsonl`);
       mkdirSync(dirname(log), { recursive: true });
       const start = {
@@ -353,8 +353,8 @@ describe("progress board", () => {
     // 4 done in the 50 minutes since the first counted run: 6 left at 12m30s each.
     expect(out).toContain("(+1h15m; avg 12m30s/run)");
     expect(out).toContain("eval: OK 2, NG 2, unscored 0 (eval later)");
-    expect(out).toMatch(/cookie_wall --id a .* moving: a webhand command runs/);
-    expect(out).toMatch(/webarena_118 --id b .* STALLED\? no event for 9m00s and no webhand command running/);
+    expect(out).toMatch(/cookie_wall --id a .* moving: a wiz-browser command runs/);
+    expect(out).toMatch(/webarena_118 --id b .* STALLED\? no event for 9m00s and no wiz-browser command running/);
     expect(out).toContain('last: step 1 (attempt 1): CLICK "Search" [jev]');
     expect(out).not.toContain("old_task"); // Started before --since.
     for (const secret of ["Secret Expected", "EXPECTED", "hunter2", "secret goal"]) expect(out).not.toContain(secret);
@@ -418,7 +418,7 @@ describe("progress board", () => {
       { task: "guest_add", started: ago(10), events: [step], quiet: 1, session: { id: "b", browserPid: dead } },
     ]);
     const out = await board(root, "--stall", "5");
-    expect(out).toContain(`STALLED? a webhand command runs (pid ${process.pid}) but no event for 7m00s`);
+    expect(out).toContain(`STALLED? a wiz-browser command runs (pid ${process.pid}) but no event for 7m00s`);
     expect(out).toContain("STALLED? the browser is gone");
   });
 
@@ -448,7 +448,7 @@ describe("progress board", () => {
       },
     };
     await expect(progress(["--dir", root, "--since", "2h"], io, deps)).rejects.toThrow("stop");
-    expect(text().match(/webhand research progress/g)).toHaveLength(2);
+    expect(text().match(/wiz-browser research progress/g)).toHaveLength(2);
   });
 
   it("rejects a task list together with counts, and a bad --since", async () => {
@@ -459,7 +459,7 @@ describe("progress board", () => {
 
   it("displays git branch@commit in header Target and only distinguishing arm tags in run rows", async () => {
     const root = tmpPath();
-    const waLog = join(root, "runs", "webarena", "ab-j5-20261201", "j5", "0", "webhand.jsonl");
+    const waLog = join(root, "runs", "webarena", "ab-j5-20261201", "j5", "0", "wiz-browser.jsonl");
     mkdirSync(dirname(waLog), { recursive: true });
     writeFileSync(
       waLog,

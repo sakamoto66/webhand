@@ -1,4 +1,4 @@
-# Service facts for tasks/wizard_more. Copied into the run's WEBHAND_HOME/playbooks.
+# Service facts for tasks/wizard_more. Copied into the run's WIZ_BROWSER_HOME/playbooks.
 site = "fieldnote-alerts"
 title = "Fieldnote alerts"
 description = "Fieldnote alerts, a local fixture: a two-step form that creates an alert"

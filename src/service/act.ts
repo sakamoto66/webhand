@@ -1,5 +1,5 @@
 /**
- * `browser_act` / `webhand act`: single-shot DOM or Jev Vision (`visual_target`) action override.
+ * `browser_act` / `wiz-browser act`: single-shot DOM or Jev Vision (`visual_target`) action override.
  * Preserves freshness checking, read-only refusal, MutationUncertain safety, and optional `resume` back to Jev.
  */
 
@@ -234,7 +234,7 @@ export async function executeAct(input: ActInput): Promise<ActResult> {
           values: loggable(state.plan),
           memory,
           screenshots:
-            typeof state.screenshots === "boolean" ? state.screenshots : process.env.WEBHAND_SCREENSHOTS === "1",
+            typeof state.screenshots === "boolean" ? state.screenshots : process.env.WIZ_BROWSER_SCREENSHOTS === "1",
         });
         throwIfOpAborted(signal);
         state.ran = true;

@@ -1,4 +1,4 @@
-/** Tests never read or write the person's ~/.webhand and never call Jev or start acpx. */
+/** Tests never read or write the person's ~/.wiz-browser and never call Jev or start acpx. */
 
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,11 +24,11 @@ defaults.warm = blockAcpx;
 const original = { ...deps };
 
 beforeEach(() => {
-  vi.stubEnv("WEBHAND_HOME", join(mkdtempSync(join(tmpdir(), "webhand-test-")), "workspace"));
-  vi.stubEnv("WEBHAND_ENGINE", "chrome"); // Output must not depend on which browsers this machine has.
-  vi.stubEnv("WEBHAND_SCREENSHOTS", ""); // A test turns capture on itself; the person's shell may have it on.
-  vi.stubEnv("WEBHAND_HAR", ""); // Same for HAR capture: opt-in per test.
-  vi.stubEnv("WEBHAND_RESEARCH_BATCHES", join(mkdtempSync(join(tmpdir(), "webhand-test-")), "batches.db"));
+  vi.stubEnv("WIZ_BROWSER_HOME", join(mkdtempSync(join(tmpdir(), "wiz-browser-test-")), "workspace"));
+  vi.stubEnv("WIZ_BROWSER_ENGINE", "chrome"); // Output must not depend on which browsers this machine has.
+  vi.stubEnv("WIZ_BROWSER_SCREENSHOTS", ""); // A test turns capture on itself; the person's shell may have it on.
+  vi.stubEnv("WIZ_BROWSER_HAR", ""); // Same for HAR capture: opt-in per test.
+  vi.stubEnv("WIZ_BROWSER_RESEARCH_BATCHES", join(mkdtempSync(join(tmpdir(), "wiz-browser-test-")), "batches.db"));
   deps.policy = blockJev;
 });
 

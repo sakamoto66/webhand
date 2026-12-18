@@ -1,4 +1,4 @@
-# Arm B of the learning A/B (tasks/qty_stepper, search_exact, terms_scroll). Copied into the run's WEBHAND_HOME/playbooks.
+# Arm B of the learning A/B (tasks/qty_stepper, search_exact, terms_scroll). Copied into the run's WIZ_BROWSER_HOME/playbooks.
 site = "fieldnote-shop"
 title = "Fieldnote Shop"
 description = "Fieldnote Shop, a local shop fixture: product page, catalogue, and checkout"

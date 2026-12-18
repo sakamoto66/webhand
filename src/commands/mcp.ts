@@ -1,4 +1,4 @@
-/** `webhand mcp`: starts the MCP stdio server exposing webhand's 7 compact browser tools. */
+/** `wiz-browser mcp`: starts the MCP stdio server exposing wiz-browser's 7 compact browser tools. */
 
 import { runMcpStdioServer } from "../mcp/server.ts";
 import { OK } from "./context.ts";

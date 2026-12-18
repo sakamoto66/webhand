@@ -1,4 +1,4 @@
-/** `webhand do`: unified goal-driven Jev execution (auto-session, auto-playbook, DOM + Vision fallback). */
+/** `wiz-browser do`: unified goal-driven Jev execution (auto-session, auto-playbook, DOM + Vision fallback). */
 
 import type { Item } from "../core/types.ts";
 import { compactJson } from "../mcp/format.ts";
@@ -61,7 +61,7 @@ export const doCommand: CommandDef = {
       { name: "lesson", type: "string", help: "A short fact about this kind of page, kept for later runs" },
       { name: "restart", type: "boolean", default: false, help: "Restart attempt from start_url" },
       { name: "human-done", type: "boolean", default: false, help: "Resume after a human step" },
-      { name: "profile", type: "string", help: "Saved webhand Chrome profile name" },
+      { name: "profile", type: "string", help: "Saved wiz-browser Chrome profile name" },
       { name: "auth", type: "string", help: "Saved login name for a new session" },
       { name: "headed", type: "boolean", default: false, help: "Show Chrome window" },
       { name: "engine", type: "string", help: "Browser engine override" },

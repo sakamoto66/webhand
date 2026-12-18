@@ -19,11 +19,11 @@ import {
 import { jsonLines, list } from "./shared.ts";
 import type { AcpxExit, AgentAdapter, Deps, Job, Json, McpServerSpec, Options, RunFile, TaskSource } from "./types.ts";
 
-const ACPX_MCP_FILE = ".webhand-mcp.json";
+const ACPX_MCP_FILE = ".wiz-browser-mcp.json";
 
 const mcpSpecFor = (dir: string): McpServerSpec => ({
-  name: "webhand",
-  command: join(dir, "bin", "webhand"),
+  name: "wiz-browser",
+  command: join(dir, "bin", "wiz-browser"),
   args: ["mcp"],
 });
 
@@ -54,19 +54,19 @@ function runEnds(job: Job, task: TaskSource, home: string, out: string): Json[] 
 
 /** Whether the engine needs a CloakBrowser container and none is given. */
 const needsManagedBrowser = (deps: Deps) =>
-  process.env.WEBHAND_ENGINE === "docker:cloakbrowser" &&
-  !process.env.WEBHAND_CLOAKBROWSER_URL &&
+  process.env.WIZ_BROWSER_ENGINE === "docker:cloakbrowser" &&
+  !process.env.WIZ_BROWSER_CLOAKBROWSER_URL &&
   Boolean(deps.startCloakBrowser);
 
 /** Starts a CloakBrowser container for this run and sets its URLs in env. */
 async function startManagedBrowser(job: Job, task: TaskSource, env: Record<string, string>, deps: Deps) {
-  const fixtureDirs = (process.env.WEBHAND_RESEARCH_BASE_URL ? [] : (task.fixtures?.(job) ?? []))
+  const fixtureDirs = (process.env.WIZ_BROWSER_RESEARCH_BASE_URL ? [] : (task.fixtures?.(job) ?? []))
     .filter((dir) => existsSync(resolve(dir)))
     .map((dir) => ({ hostPath: resolve(dir), mountPath: dir }));
   // biome-ignore lint/style/noNonNullAssertion: needsManagedBrowser checked it.
   const browser = await deps.startCloakBrowser!(fixtureDirs.length > 0 ? { fixtureDirs } : undefined);
-  env.WEBHAND_CLOAKBROWSER_URL = browser.url;
-  if (browser.fixtureBaseUrl) env.WEBHAND_RESEARCH_BASE_URL = browser.fixtureBaseUrl;
+  env.WIZ_BROWSER_CLOAKBROWSER_URL = browser.url;
+  if (browser.fixtureBaseUrl) env.WIZ_BROWSER_RESEARCH_BASE_URL = browser.fixtureBaseUrl;
   return browser;
 }
 
@@ -133,7 +133,7 @@ function whyStopped(
 /** The web server of a run whose prompt names a start URL; null when the run needs none of its own. */
 export async function leaseWeb(job: Job, task: TaskSource, deps: Deps) {
   if (!task.workspace?.(job)?.web || needsManagedBrowser(deps)) return null;
-  if (process.env.WEBHAND_RESEARCH_BASE_URL || process.env.WEBHAND_RESEARCH_WEB === "0") return null;
+  if (process.env.WIZ_BROWSER_RESEARCH_BASE_URL || process.env.WIZ_BROWSER_RESEARCH_WEB === "0") return null;
   return deps.researchWeb();
 }
 
@@ -175,9 +175,9 @@ export async function runTask(
     // Awaited only when needed: the browser is only started for the run that uses it.
     if (needsManagedBrowser(deps)) managedBrowser = await startManagedBrowser(job, task, run, deps);
     const workspace = task.workspace?.(job);
-    // The run's own `webhand` reads the pages where the prompt says they are.
-    const base = web?.base ?? process.env.WEBHAND_RESEARCH_BASE_URL;
-    if (workspace && base && !run.WEBHAND_RESEARCH_BASE_URL) run.WEBHAND_RESEARCH_BASE_URL = base;
+    // The run's own `wiz-browser` reads the pages where the prompt says they are.
+    const base = web?.base ?? process.env.WIZ_BROWSER_RESEARCH_BASE_URL;
+    if (workspace && base && !run.WIZ_BROWSER_RESEARCH_BASE_URL) run.WIZ_BROWSER_RESEARCH_BASE_URL = base;
     const launch = adapter.launch(deps);
     const guard = task.guard?.(job, run, options.out) ?? null;
     const settings = adapter.settings?.(run, guard, options.full) ?? null;

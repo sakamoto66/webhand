@@ -31,10 +31,10 @@ function liveness(run: Run, stallMs: number): string {
   if (browser !== null && !alive(browser)) return "STALLED? the browser is gone";
   if (run.quietMs >= stallMs) {
     return busy
-      ? `STALLED? a webhand command runs (pid ${busy}) but no event for ${duration(run.quietMs)}`
-      : `STALLED? no event for ${duration(run.quietMs)} and no webhand command running`;
+      ? `STALLED? a wiz-browser command runs (pid ${busy}) but no event for ${duration(run.quietMs)}`
+      : `STALLED? no event for ${duration(run.quietMs)} and no wiz-browser command running`;
   }
-  if (busy) return "moving: a webhand command runs";
+  if (busy) return "moving: a wiz-browser command runs";
   if (run.last?.type === "escalation")
     return `host's turn after ${clip(run.last.reason, 20)} (${duration(run.quietMs)})`;
   return `host's turn (${duration(run.quietMs)} since the last event)`;
@@ -84,7 +84,7 @@ function headerLines(board: Board, options: Options, counted: Run[], now: number
 
   const eta = etaText(Boolean(options.plan), done, planned, first, now);
   const times = stable ? "" : `  ${clock(first)} — ${clock(stop)} (${duration(stop - first)})${eta}`;
-  lines.push(`webhand research progress${times}`);
+  lines.push(`wiz-browser research progress${times}`);
   if (options.plan) lines.push(`Plan: ${options.name ? `${options.name} ` : ""}(${options.plan.source})`);
   return lines;
 }

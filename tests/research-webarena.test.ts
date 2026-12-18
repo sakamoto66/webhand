@@ -25,7 +25,7 @@ import { materializeHar, newestHarFile, uniqueHarPath } from "../research/webare
 import { writeHtmlReport } from "../research/webarena/html.ts";
 import { summarizeRunDir } from "../research/webarena/report.ts";
 import { WebArenaError } from "../research/webarena/sites.ts";
-import { run as runWebArenaWebhand } from "../research/webarena-webhand.ts";
+import { run as runWebArenaWizBrowser } from "../research/webarena-wiz-browser.ts";
 import { UsageError } from "../src/args.ts";
 import * as session from "../src/storage/session.ts";
 import { tmpPath } from "./helpers.ts";
@@ -405,7 +405,7 @@ describe("writeHtmlReport", () => {
       { ...step, step: 1, decided_by: "claude" },
       { ...step, step: 2, decided_by: "host" },
     ];
-    writeFileSync(join(dir, "1", "webhand.jsonl"), lines.map((x) => `${JSON.stringify(x)}\n`).join(""));
+    writeFileSync(join(dir, "1", "wiz-browser.jsonl"), lines.map((x) => `${JSON.stringify(x)}\n`).join(""));
     writeHtmlReport(dir, {
       environments: {},
       agent_response_file_name: "agent_response.json",
@@ -510,7 +510,7 @@ describe("per-run HAR files", () => {
     const perRunHar = join(taskDir, "network-20261215T110000-123-abcdef.har");
     writeFileSync(perRunHar, "{}");
     writeFileSync(
-      join(taskDir, "webhand.jsonl"),
+      join(taskDir, "wiz-browser.jsonl"),
       [
         JSON.stringify({ type: "run_start", goal: "Close test" }),
         JSON.stringify({ type: "page_closed", url: "https://shop.test/done", remaining_tabs: 0 }),
@@ -552,7 +552,7 @@ describe("per-run HAR files", () => {
           max_attempts: 2,
           max_actions: 30,
           max_decisions: 60,
-          log: join(taskDir, "webhand.jsonl"),
+          log: join(taskDir, "wiz-browser.jsonl"),
           meta: {
             webarena: {
               task_id: 15,
@@ -585,7 +585,7 @@ describe("per-run HAR files", () => {
   });
 
   test("research CLI wrappers format SessionError cleanly without stack trace", () => {
-    for (const entry of ["research/webhand.ts", "research/webarena-webhand.ts"]) {
+    for (const entry of ["research/wiz-browser.ts", "research/webarena-wiz-browser.ts"]) {
       const res = spawnSync(process.execPath, [entry, "finish", "--id", "bad/id"], {
         encoding: "utf8",
       });
@@ -595,7 +595,7 @@ describe("per-run HAR files", () => {
     }
   });
 
-  test("Round 3 hardening: 0600 overwrite enforcement, startStampKey suffix boundary, and webarena-webhand finish & stale-HAR protection", async () => {
+  test("Round 3 hardening: 0600 overwrite enforcement, startStampKey suffix boundary, and webarena-wiz-browser finish & stale-HAR protection", async () => {
     const outDir = tmpPath();
     const taskDir = join(outDir, "15");
     mkdirSync(taskDir, { recursive: true });
@@ -657,7 +657,7 @@ describe("per-run HAR files", () => {
         max_attempts: 2,
         max_actions: 30,
         max_decisions: 60,
-        log: join(taskDir, "webhand.jsonl"),
+        log: join(taskDir, "wiz-browser.jsonl"),
         meta: {
           webarena: {
             task_id: 15,
@@ -682,7 +682,7 @@ describe("per-run HAR files", () => {
     expect(statSync(responsePath).mode & 0o777).toBe(0o600);
     expect(statSync(metaPath).mode & 0o777).toBe(0o600);
 
-    // 4. research/webarena-webhand.ts `finish` translates cleanly to `session close` and materializes HAR.
+    // 4. research/webarena-wiz-browser.ts `finish` translates cleanly to `session close` and materializes HAR.
     writeFileSync(legacyHar, "stale");
     const newerHar = join(taskDir, "network-20261215T020000-000-111111.har");
     writeFileSync(newerHar, "from-finish-cli");
@@ -699,7 +699,7 @@ describe("per-run HAR files", () => {
         max_attempts: 2,
         max_actions: 30,
         max_decisions: 60,
-        log: join(taskDir, "webhand.jsonl"),
+        log: join(taskDir, "wiz-browser.jsonl"),
         meta: {
           webarena: {
             task_id: 15,
@@ -717,7 +717,7 @@ describe("per-run HAR files", () => {
       },
       "wa-finish-cli",
     );
-    expect(await runWebArenaWebhand(["finish", "--id", "wa-finish-cli", "--status", "abandoned"], io)).toBe(0);
+    expect(await runWebArenaWizBrowser(["finish", "--id", "wa-finish-cli", "--status", "abandoned"], io)).toBe(0);
     expect(readFileSync(legacyHar, "utf8")).toBe("from-finish-cli");
 
     // 5. Failed new-session do --close (missing TYPESAFE_API_KEY) does NOT overwrite canonical network.har with stale HAR.
@@ -725,9 +725,9 @@ describe("per-run HAR files", () => {
     const staleInTask = join(taskDir, "network-20261215T030000-000-222222.har");
     writeFileSync(staleInTask, "stale-earlier-run");
     vi.stubEnv("TYPESAFE_API_KEY", "");
-    vi.stubEnv("WEBHAND_WEBARENA_TASK", "15");
-    vi.stubEnv("WEBHAND_WEBARENA_OUT", outDir);
-    await expect(runWebArenaWebhand(["do", "--id", "wa-fail-start", "--close"], io)).rejects.toThrow(
+    vi.stubEnv("WIZ_BROWSER_WEBARENA_TASK", "15");
+    vi.stubEnv("WIZ_BROWSER_WEBARENA_OUT", outDir);
+    await expect(runWebArenaWizBrowser(["do", "--id", "wa-fail-start", "--close"], io)).rejects.toThrow(
       /TYPESAFE_API_KEY/,
     );
     expect(readFileSync(legacyHar, "utf8")).toBe("keep-untouched");

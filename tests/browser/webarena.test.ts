@@ -325,7 +325,7 @@ describe("research/webarena-config", () => {
 
     // Task 10: done + evaluated success
     writeFileSync(
-      join(outDir, "10", "webhand.jsonl"),
+      join(outDir, "10", "wiz-browser.jsonl"),
       `${JSON.stringify({ type: "run_end", status: "done", attempts: 1 })}\n`,
     );
     writeFileSync(join(outDir, "10", "network.har"), "{}");
@@ -346,7 +346,7 @@ describe("research/webarena-config", () => {
 
     // Task 20: blocked + evaluated failure
     writeFileSync(
-      join(outDir, "20", "webhand.jsonl"),
+      join(outDir, "20", "wiz-browser.jsonl"),
       `${JSON.stringify({ type: "run_end", status: "blocked", attempts: 2 })}\n`,
     );
     writeFileSync(
@@ -393,8 +393,8 @@ describe("research/webarena html report", () => {
 
   test("links each task's files and screenshots, escapes the logs, and shows only the eval score", async () => {
     const task = join(workDir, "7");
-    mkdirSync(join(task, "webhand-screenshots"), { recursive: true });
-    writeFileSync(join(task, "webhand-screenshots", "step-0001-attempt-1.png"), "png");
+    mkdirSync(join(task, "wiz-browser-screenshots"), { recursive: true });
+    writeFileSync(join(task, "wiz-browser-screenshots", "step-0001-attempt-1.png"), "png");
     const events = [
       { type: "run_start", goal: "Find <b>it</b>" },
       { type: "plan", attempt: 1, steps: ["1. Open the list"] },
@@ -403,7 +403,7 @@ describe("research/webarena html report", () => {
       { type: "step", step: 2, attempt: 1, operation: "CLICK", action: "Save" },
       { type: "run_end", status: "done", attempts: 1, reason: "shown" },
     ];
-    writeFileSync(join(task, "webhand.jsonl"), events.map((x) => JSON.stringify(x)).join("\n"));
+    writeFileSync(join(task, "wiz-browser.jsonl"), events.map((x) => JSON.stringify(x)).join("\n"));
     writeFileSync(join(task, "eval_result.json"), JSON.stringify({ score: 0, status: "failure", expected: "SECRET" }));
     const config = join(workDir, "config.json");
     writeFileSync(config, "{}");
@@ -419,7 +419,7 @@ describe("research/webarena html report", () => {
     // The page's own slider script is the only one: nothing from the log became markup.
     expect(plain).not.toContain("<script>x");
     expect(plain.match(/<script>/g)).toHaveLength(1);
-    expect(plain).toContain('src="webhand-screenshots/step-0001-attempt-1.png"');
+    expect(plain).toContain('src="wiz-browser-screenshots/step-0001-attempt-1.png"');
     expect(plain).not.toContain("elsewhere");
     expect(`${plain}${read("index.html")}`).not.toContain("SECRET");
     expect(plain).toContain('href="eval_result.json"');
@@ -484,7 +484,7 @@ describe("research/webarena html report", () => {
       },
     ];
     mkdirSync(join(workDir, "7"), { recursive: true });
-    writeFileSync(join(workDir, "7", "webhand.jsonl"), events.map((x) => JSON.stringify(x)).join("\n"));
+    writeFileSync(join(workDir, "7", "wiz-browser.jsonl"), events.map((x) => JSON.stringify(x)).join("\n"));
     const config = join(workDir, "config.json");
     writeFileSync(config, "{}");
 
@@ -521,7 +521,7 @@ describe("research/webarena html report", () => {
     };
     for (const [id, events] of Object.entries(logs)) {
       mkdirSync(join(workDir, id), { recursive: true });
-      writeFileSync(join(workDir, id, "webhand.jsonl"), events.map((x) => JSON.stringify(x)).join("\n"));
+      writeFileSync(join(workDir, id, "wiz-browser.jsonl"), events.map((x) => JSON.stringify(x)).join("\n"));
     }
     writeFileSync(config, "{}");
 
@@ -536,7 +536,7 @@ describe("research/webarena html report", () => {
 
   test("numbers each attempt from zero and links plan checks to local step numbers", async () => {
     const task = join(workDir, "7");
-    const screenshots = join(task, "webhand-screenshots");
+    const screenshots = join(task, "wiz-browser-screenshots");
     mkdirSync(screenshots, { recursive: true });
     for (const file of ["step-0000-attempt-1.png", "step-0001-attempt-1.png", "step-0002-attempt-2.png"]) {
       writeFileSync(join(screenshots, file), "png");
@@ -544,16 +544,34 @@ describe("research/webarena html report", () => {
     const events = [
       { type: "run_start", goal: "Inspect both attempts" },
       { type: "plan", attempt: 1, steps: ["1. Open the first page"] },
-      { type: "screenshot", step: 0, attempt: 1, after: "start", file: "webhand-screenshots/step-0000-attempt-1.png" },
+      {
+        type: "screenshot",
+        step: 0,
+        attempt: 1,
+        after: "start",
+        file: "wiz-browser-screenshots/step-0000-attempt-1.png",
+      },
       { type: "step", step: 1, attempt: 1, operation: "CLICK", action: "Open first" },
-      { type: "screenshot", step: 1, attempt: 1, after: "action", file: "webhand-screenshots/step-0001-attempt-1.png" },
+      {
+        type: "screenshot",
+        step: 1,
+        attempt: 1,
+        after: "action",
+        file: "wiz-browser-screenshots/step-0001-attempt-1.png",
+      },
       { type: "attempt_end", attempt: 1, outcome: "STUCK", reason: "try another route" },
       { type: "plan", attempt: 2, steps: ["1. Open the second page"] },
       { type: "step", step: 2, attempt: 2, operation: "CLICK", action: "Open second" },
-      { type: "screenshot", step: 2, attempt: 2, after: "action", file: "webhand-screenshots/step-0002-attempt-2.png" },
+      {
+        type: "screenshot",
+        step: 2,
+        attempt: 2,
+        after: "action",
+        file: "wiz-browser-screenshots/step-0002-attempt-2.png",
+      },
       { type: "run_end", status: "done", attempts: 2, reason: "shown" },
     ];
-    writeFileSync(join(task, "webhand.jsonl"), events.map((x) => JSON.stringify(x)).join("\n"));
+    writeFileSync(join(task, "wiz-browser.jsonl"), events.map((x) => JSON.stringify(x)).join("\n"));
     writeFileSync(join(task, "eval_result.json"), JSON.stringify({ score: 1, status: "success" }));
     writeFileSync(
       join(workDir, "notes.json"),
@@ -812,7 +830,7 @@ describe("research/webarena CLI integration", () => {
     );
 
     // Without the test's override the log goes to the task's folder, where the report looks for it.
-    vi.stubEnv("WEBHAND_LOG", "");
+    vi.stubEnv("WIZ_BROWSER_LOG", "");
     ScriptedJev.moves = [["DONE", null, null]];
     const started = await wa("do", "--task-id", "44", "--config", configPath, "--out-dir", outDir);
     expect(started.code).toBe(0);
@@ -943,7 +961,7 @@ describe("research/webarena CLI integration", () => {
     const outDir = join(workDir, "out-cli");
     mkdirSync(join(outDir, "101"), { recursive: true });
     writeFileSync(
-      join(outDir, "101", "webhand.jsonl"),
+      join(outDir, "101", "wiz-browser.jsonl"),
       `${JSON.stringify({ type: "run_end", status: "done", attempts: 1 })}\n`,
     );
     writeFileSync(join(outDir, "101", "network.har"), "{}");

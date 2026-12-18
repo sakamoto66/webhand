@@ -2,7 +2,7 @@
 
 import { join } from "node:path";
 import { listTasks, loadTask, type Task } from "../../tasks.ts";
-import { researchStartUrl } from "../../webhand.ts";
+import { researchStartUrl } from "../../wiz-browser.ts";
 import { multiSessionLines, readSessions, runCleanLines, runCleanOf, taskVerifiedOf } from "../sessions.ts";
 import { list } from "../shared.ts";
 import type { Job, Json, TaskSource } from "../types.ts";
@@ -30,24 +30,24 @@ export const researchSource: TaskSource = {
     return { spec: name, task: name, kind: "research", data: {} };
   },
 
-  // What a user of the webhand skill would ask: no task name, no research instructions.
+  // What a user of the wiz-browser skill would ask: no task name, no research instructions.
   async load(job) {
     loaded.set(job.task, await loadTask(job.task));
   },
   prompt(job, _out, env) {
     const task = loaded.get(job.task);
     if (!task) throw new Error(`Task not loaded: ${job.task}`);
-    const url = researchStartUrl(task.startUrl(process.cwd()), process.cwd(), env.WEBHAND_RESEARCH_BASE_URL);
+    const url = researchStartUrl(task.startUrl(process.cwd()), process.cwd(), env.WIZ_BROWSER_RESEARCH_BASE_URL);
     return (
-      `Use webhand. ${task.GOAL} Start page: ${url} ` +
+      `Use wiz-browser. ${task.GOAL} Start page: ${url} ` +
       "Use a new temporary session. I cannot answer questions or sign in while you work."
     );
   },
   // The fixtures' server takes a new port at each start, so their site memory is keyed by name instead of by address.
-  env: (job) => ({ WEBHAND_TASK: job.task, WEBHAND_MEMORY_SITE: "research-fixtures" }),
+  env: (job) => ({ WIZ_BROWSER_TASK: job.task, WIZ_BROWSER_MEMORY_SITE: "research-fixtures" }),
   workspace: () => ({
     skills: [],
-    command: "research/webhand.ts",
+    command: "research/wiz-browser.ts",
     web: true,
     // verify() must stay independent: the host is not to read the tasks or the pages' sources.
     deny: ["Read(./tasks/**)", "Read(./research/**)", "Bash(*tasks/*.ts*)"],

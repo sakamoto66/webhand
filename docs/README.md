@@ -1,6 +1,6 @@
-# webhand Documentation
+# wiz-browser Documentation
 
-Documentation map for **webhand 1.0** — organized by audience so you can jump straight to what you need.
+Documentation map for **wiz-browser 1.0** — organized by audience so you can jump straight to what you need.
 
 > **Current user documentation** lives in [`README.md`](../README.md), [`usage.md`](usage.md), [`engines.md`](engines.md), [`reference.md`](reference.md), and [`examples/playbooks/`](../examples/playbooks/).
 > Files under [`design/`](design/) and [`research/`](research/) are architectural design records and historical experiment/evaluation notes (in Japanese); for current capabilities, MCP tools, and CLI options, always refer to the user docs and reference.

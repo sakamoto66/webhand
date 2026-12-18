@@ -154,7 +154,7 @@ describe("the dashboard", () => {
   });
 
   it("is what research/progress.ts shows without options that name runs", async () => {
-    vi.stubEnv("HOME", tmpPath()); // The person's ~/.webhand is not looked in.
+    vi.stubEnv("HOME", tmpPath()); // The person's ~/.wiz-browser is not looked in.
     let out = "";
     const code = await progress(["--once"], { out: (text) => (out += text) }, { now: Date.now, sleep: async () => {} });
     expect(code).toBe(0);
@@ -163,7 +163,7 @@ describe("the dashboard", () => {
 
   it("keeps the last screen and one line of the error while the record cannot be read", async () => {
     const registry = join(tmpPath(), "b.db");
-    vi.stubEnv("WEBHAND_RESEARCH_BATCHES", registry);
+    vi.stubEnv("WIZ_BROWSER_RESEARCH_BATCHES", registry);
     vi.stubEnv("HOME", tmpPath());
     const shown: string[] = [];
     let ticks = 0;

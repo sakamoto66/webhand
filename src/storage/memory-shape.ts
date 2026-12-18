@@ -43,17 +43,17 @@ export interface HostMemory {
   pages: Record<string, PageMemory>;
 }
 
-/** Whether site memory is recorded and offered. Honors legacy WEBHAND_KNOWLEDGE=0 as well. */
+/** Whether site memory is recorded and offered. Honors legacy WIZ_BROWSER_KNOWLEDGE=0 as well. */
 export function memoryEnabled(): boolean {
-  return process.env.WEBHAND_MEMORY !== "0" && process.env.WEBHAND_KNOWLEDGE !== "0";
+  return process.env.WIZ_BROWSER_MEMORY !== "0" && process.env.WIZ_BROWSER_KNOWLEDGE !== "0";
 }
 
-/** Whether recorded site memory is offered to Jev. Honors legacy WEBHAND_KNOWLEDGE_USE=0 as well. */
+/** Whether recorded site memory is offered to Jev. Honors legacy WIZ_BROWSER_KNOWLEDGE_USE=0 as well. */
 export function memoryUseEnabled(): boolean {
-  return process.env.WEBHAND_MEMORY_USE !== "0" && process.env.WEBHAND_KNOWLEDGE_USE !== "0";
+  return process.env.WIZ_BROWSER_MEMORY_USE !== "0" && process.env.WIZ_BROWSER_KNOWLEDGE_USE !== "0";
 }
 
-/** Default folder: $WEBHAND_HOME/memory, migrating legacy $WEBHAND_HOME/knowledge on first use. */
+/** Default folder: $WIZ_BROWSER_HOME/memory, migrating legacy $WIZ_BROWSER_HOME/knowledge on first use. */
 export function defaultMemoryDir(): string {
   const current = join(home(), "memory");
   const legacy = join(home(), "knowledge");

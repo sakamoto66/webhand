@@ -76,10 +76,10 @@ function acpxLog(text: string, stopReason = "end_turn"): string[] {
 
 /** What a finished run leaves behind: the run log with run_end, in the place the task's source reads. */
 function leaveRun(env: Record<string, string>, home: string, verified: Record<string, boolean>): void {
-  const { WEBHAND_WEBARENA_TASK: id, WEBHAND_WEBARENA_OUT: out } = env;
-  const task = env.WEBHAND_TASK as string;
+  const { WIZ_BROWSER_WEBARENA_TASK: id, WIZ_BROWSER_WEBARENA_OUT: out } = env;
+  const task = env.WIZ_BROWSER_TASK as string;
   if (id && out) {
-    const log = join(out, id, "webhand.jsonl");
+    const log = join(out, id, "wiz-browser.jsonl");
     const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n") : [];
     write(log, ...lines, { type: "run_end", status: "done", attempts: 1 });
   } else if (task in verified) {
@@ -131,7 +131,7 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
         settings: existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, "utf8")) : null,
         files: dirFiles.get(run.cwd) ?? {},
         prompt,
-        home: run.env.WEBHAND_HOME,
+        home: run.env.WIZ_BROWSER_HOME,
       };
       calls.push(call);
       const how = behave(call);
@@ -143,7 +143,7 @@ function fake(verified: Record<string, boolean>, behave: (call: Call) => Behavio
       return { code: how.code === undefined ? 0 : how.code, killed: how.killed ?? false };
     },
     runDir(settings, files: RunFile[] | ((dir: string) => RunFile[]) = []) {
-      const dir = mkdtempSync(join(tmpdir(), "webhand-run-"));
+      const dir = mkdtempSync(join(tmpdir(), "wiz-browser-run-"));
       dirs.push(dir);
       const resolved = typeof files === "function" ? files(dir) : files;
       dirFiles.set(dir, Object.fromEntries(resolved.map((file) => [file.path, file.text])));
@@ -194,26 +194,26 @@ const args = (out: string, ...more: string[]) => ["--tasks", "hotel_filter", "--
 describe("research/batch.ts", () => {
   beforeEach(() => vi.unstubAllEnvs());
 
-  it("runs a research task as a plain webhand request: the task is in the environment, not the prompt", async () => {
+  it("runs a research task as a plain wiz-browser request: the task is in the environment, not the prompt", async () => {
     const host = fake({ hotel_filter: true });
     await batch(args(tmpPath()), host.deps);
     const [call] = host.calls;
-    expect(call.prompt).not.toMatch(/webhand-research|--task|session: new/);
-    expect(call.env.WEBHAND_TASK).toBe("hotel_filter");
+    expect(call.prompt).not.toMatch(/wiz-browser-research|--task|session: new/);
+    expect(call.env.WIZ_BROWSER_TASK).toBe("hotel_filter");
   });
 
   it("keys the fixtures' site memory by name, since their server's port changes", async () => {
     const host = fake({ hotel_filter: true });
     await batch(args(tmpPath()), host.deps);
-    expect(host.calls[0].env.WEBHAND_MEMORY_SITE).toBe("research-fixtures");
-    expect(host.calls[0].env.WEBHAND_MEMORY_USE).toBeUndefined();
+    expect(host.calls[0].env.WIZ_BROWSER_MEMORY_SITE).toBe("research-fixtures");
+    expect(host.calls[0].env.WIZ_BROWSER_MEMORY_USE).toBeUndefined();
   });
 
   it("--memory cold records but does not offer site memory, and marks its lines", async () => {
     const host = fake({ hotel_filter: true });
     const out = tmpPath();
     await batch(args(out, "--memory", "cold"), host.deps);
-    expect(host.calls[0].env.WEBHAND_MEMORY_USE).toBe("0");
+    expect(host.calls[0].env.WIZ_BROWSER_MEMORY_USE).toBe("0");
     const [row] = readFileSync(join(out, "results.jsonl"), "utf8")
       .trim()
       .split("\n")
@@ -252,28 +252,28 @@ describe("research/batch.ts", () => {
   });
 
   it("names a start URL on the research web server, which it releases when the run is over", async () => {
-    vi.stubEnv("WEBHAND_RESEARCH_WEB", "1");
+    vi.stubEnv("WIZ_BROWSER_RESEARCH_WEB", "1");
     const host = fake({ hotel_filter: true });
     const release = vi.fn(async () => {});
     await batch(args(tmpPath()), { ...host.deps, researchWeb: async () => ({ base: "http://127.0.0.1:9", release }) });
     const [call] = host.calls;
     expect(call.prompt).toContain("Start page: http://127.0.0.1:9/tasks/fixtures/");
-    expect(call.env.WEBHAND_RESEARCH_BASE_URL).toBe("http://127.0.0.1:9");
+    expect(call.env.WIZ_BROWSER_RESEARCH_BASE_URL).toBe("http://127.0.0.1:9");
     expect(release).toHaveBeenCalledOnce();
     expect(call.env.PATH.startsWith(`${call.cwd}/bin:`)).toBe(true);
     expect(call.env.CLAUDE_ENV_FILE).toBe(`${call.cwd}/bin/env.sh`);
   });
 
-  it("leaves no skills in the run's directory when MCP-only, and writes a webhand command and deny rules", () => {
-    const workspace = { skills: [], command: "research/webhand.ts", deny: ["Read(./tasks/**)"] };
+  it("leaves no skills in the run's directory when MCP-only, and writes a wiz-browser command and deny rules", () => {
+    const workspace = { skills: [], command: "research/wiz-browser.ts", deny: ["Read(./tasks/**)"] };
     const run = makeRunDir(process.cwd(), { permissions: { deny: ["Read(//x)"] } }, [], workspace);
     try {
       expect(existsSync(join(run.dir, ".claude", "skills"))).toBe(false);
       expect(existsSync(join(run.dir, ".agents", "skills"))).toBe(false);
-      expect(existsSync(join(process.cwd(), ".agents", "skills", "webhand-research", "SKILL.md"))).toBe(true);
+      expect(existsSync(join(process.cwd(), ".agents", "skills", "wiz-browser-research", "SKILL.md"))).toBe(true);
       const settings = JSON.parse(readFileSync(join(run.dir, ".claude", "settings.json"), "utf8"));
       expect(settings.permissions.deny).toEqual(["Read(//x)", "Read(./tasks/**)"]);
-      const tasks = execFileSync(join(run.dir, "bin", "webhand"), ["tasks"], { cwd: run.dir, encoding: "utf8" });
+      const tasks = execFileSync(join(run.dir, "bin", "wiz-browser"), ["tasks"], { cwd: run.dir, encoding: "utf8" });
       expect(tasks).toContain("hotel_filter");
     } finally {
       run.remove();
@@ -350,7 +350,7 @@ describe("research/batch.ts", () => {
       "--timeout",
       "1200",
       "--mcp-config",
-      join(call.cwd, ".webhand-mcp.json"),
+      join(call.cwd, ".wiz-browser-mcp.json"),
       "--cwd",
       call.cwd,
       "--model",
@@ -358,7 +358,7 @@ describe("research/batch.ts", () => {
       "--agent",
       `npx -y ${CLAUDE_ADAPTER}`,
       "exec",
-      expect.stringMatching(/^Use webhand\. .+ Start page: \S+ Use a new temporary session\./),
+      expect.stringMatching(/^Use wiz-browser\. .+ Start page: \S+ Use a new temporary session\./),
     ]);
     // The batch waits for acpx's own limit and then a while, so that exit 3 comes from acpx.
     expect(call.limitMs).toBeGreaterThan(1200 * 1000);
@@ -392,7 +392,7 @@ describe("research/batch.ts", () => {
       CLAUDE_CONFIG_DIR: "/cfg",
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
     });
-    expect(env.WEBHAND_HOME).toContain(join("homes", "hotel_filter-1-"));
+    expect(env.WIZ_BROWSER_HOME).toContain(join("homes", "hotel_filter-1-"));
     expect(JSON.stringify(env)).not.toContain("cb_test_key");
     expect(env.PATH.endsWith(`:${process.env.PATH}`)).toBe(true);
   });
@@ -495,7 +495,7 @@ describe("research/batch.ts", () => {
       ...base.deps,
       async acpx(argv, run) {
         const res = await base.deps.acpx(argv, run);
-        write(join(run.env.WEBHAND_HOME, "runs", "now", "hotel_filter.jsonl"), {
+        write(join(run.env.WIZ_BROWSER_HOME, "runs", "now", "hotel_filter.jsonl"), {
           type: "run_end",
           attempts: 1,
           ...endFields,
@@ -575,7 +575,7 @@ describe("research/batch.ts", () => {
     const deps: Deps = {
       ...host.deps,
       async acpx(call, run) {
-        const state = join(run.env.WEBHAND_HOME, "state");
+        const state = join(run.env.WIZ_BROWSER_HOME, "state");
         for (const name of ["session.json", "session-2.json"]) {
           const lease = left.shift() as (typeof leases)[number];
           write(join(state, name), { task: name, meta: { research_web: { pid: lease.pid, base: lease.base } } });
@@ -614,7 +614,7 @@ describe("research/batch.ts", () => {
     const deps: Deps = {
       ...host.deps,
       async acpx(call, run) {
-        const state = join(run.env.WEBHAND_HOME, "state");
+        const state = join(run.env.WIZ_BROWSER_HOME, "state");
         for (const [name, pid] of [
           ["session.json", mine],
           ["session-2.json", reused],
@@ -776,8 +776,8 @@ describe("research/batch.ts", () => {
       },
       async acpx(argv, run) {
         const res = await waHost.deps.acpx(argv, run);
-        const taskId = run.env.WEBHAND_WEBARENA_TASK;
-        const logPath = join(waFallbackOut, String(taskId), "webhand.jsonl");
+        const taskId = run.env.WIZ_BROWSER_WEBARENA_TASK;
+        const logPath = join(waFallbackOut, String(taskId), "wiz-browser.jsonl");
         mkdirSync(dirname(logPath), { recursive: true });
         const status = waIndex++ === 0 ? "shutdown" : "closed_by_page";
         write(logPath, { type: "run_end", status, verified: null, attempts: 1 });
@@ -794,12 +794,12 @@ describe("research/batch.ts", () => {
     await batch(["--webarena", "0", "--model", "m", "--out", out], host.deps);
     const [call] = host.calls;
     expect(call.prompt).toMatch(
-      /^Use webhand\. Intent of task 0 Start page: http:\/\/127\.0\.0\.1:7780\/admin Use a new/,
+      /^Use wiz-browser\. Intent of task 0 Start page: http:\/\/127\.0\.0\.1:7780\/admin Use a new/,
     );
     expect(call.prompt).not.toMatch(/webarena|--task|--out-dir|session: new/);
     expect(call.env).toMatchObject({
-      WEBHAND_WEBARENA_TASK: "0",
-      WEBHAND_WEBARENA_OUT: out,
+      WIZ_BROWSER_WEBARENA_TASK: "0",
+      WIZ_BROWSER_WEBARENA_OUT: out,
       WEBARENA_DATASET: "/data/webarena-verified.json",
       WEBARENA_CONFIG: "/data/config.json",
     });
@@ -816,7 +816,7 @@ describe("research/batch.ts", () => {
     const said = 'Done.\n{"task_type": "RETRIEVE", "status": "SUCCESS", "retrieved_data": ["a"]}';
     await batch(
       ["--webarena", "0,11", "--model", "m", "--out", out],
-      fake({}, (call) => ({ text: call.env.WEBHAND_WEBARENA_TASK === "0" ? said : "No answer" })).deps,
+      fake({}, (call) => ({ text: call.env.WIZ_BROWSER_WEBARENA_TASK === "0" ? said : "No answer" })).deps,
     );
     expect(JSON.parse(readFileSync(response(0, out), "utf8"))).toEqual({
       task_type: "RETRIEVE",
@@ -847,33 +847,33 @@ describe("research/batch.ts", () => {
   });
 
   it("passes the engine, screenshot, HAR and Obscura settings to each run only when the caller set them", async () => {
-    vi.stubEnv("WEBHAND_SCREENSHOTS", "");
-    vi.stubEnv("WEBHAND_HAR", "");
+    vi.stubEnv("WIZ_BROWSER_SCREENSHOTS", "");
+    vi.stubEnv("WIZ_BROWSER_HAR", "");
     const off = fake({ hotel_filter: true });
     await batch(args(tmpPath()), off.deps);
-    expect(off.calls[0].env).not.toHaveProperty("WEBHAND_SCREENSHOTS");
-    expect(off.calls[0].env).not.toHaveProperty("WEBHAND_HAR");
-    vi.stubEnv("WEBHAND_SCREENSHOTS", "1");
-    vi.stubEnv("WEBHAND_HAR", "1");
-    vi.stubEnv("WEBHAND_ENGINE", "obscura");
-    vi.stubEnv("WEBHAND_OBSCURA", "/opt/obscura");
-    vi.stubEnv("WEBHAND_OBSCURA_ALLOW_PRIVATE", "1");
+    expect(off.calls[0].env).not.toHaveProperty("WIZ_BROWSER_SCREENSHOTS");
+    expect(off.calls[0].env).not.toHaveProperty("WIZ_BROWSER_HAR");
+    vi.stubEnv("WIZ_BROWSER_SCREENSHOTS", "1");
+    vi.stubEnv("WIZ_BROWSER_HAR", "1");
+    vi.stubEnv("WIZ_BROWSER_ENGINE", "obscura");
+    vi.stubEnv("WIZ_BROWSER_OBSCURA", "/opt/obscura");
+    vi.stubEnv("WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE", "1");
     const on = fake({ hotel_filter: true });
     await batch(args(tmpPath()), on.deps);
     expect(on.calls[0].env).toMatchObject({
-      WEBHAND_SCREENSHOTS: "1",
-      WEBHAND_HAR: "1",
-      WEBHAND_ENGINE: "obscura",
-      WEBHAND_OBSCURA: "/opt/obscura",
-      WEBHAND_OBSCURA_ALLOW_PRIVATE: "1",
+      WIZ_BROWSER_SCREENSHOTS: "1",
+      WIZ_BROWSER_HAR: "1",
+      WIZ_BROWSER_ENGINE: "obscura",
+      WIZ_BROWSER_OBSCURA: "/opt/obscura",
+      WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE: "1",
     });
   });
 
-  it("manages CloakBrowser in the parent process when WEBHAND_CLOAKBROWSER_URL is unset and never leaks license keys", async () => {
-    vi.stubEnv("WEBHAND_ENGINE", "docker:cloakbrowser");
-    vi.stubEnv("WEBHAND_CLOAKBROWSER_ARGS", "--memory=2g");
+  it("manages CloakBrowser in the parent process when WIZ_BROWSER_CLOAKBROWSER_URL is unset and never leaks license keys", async () => {
+    vi.stubEnv("WIZ_BROWSER_ENGINE", "docker:cloakbrowser");
+    vi.stubEnv("WIZ_BROWSER_CLOAKBROWSER_ARGS", "--memory=2g");
     vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_test_key");
-    vi.stubEnv("WEBHAND_STARTUP_MS", "30000");
+    vi.stubEnv("WIZ_BROWSER_STARTUP_MS", "30000");
     let started = 0;
     let stopped = 0;
     const host = fake({ hotel_filter: true });
@@ -892,16 +892,16 @@ describe("research/batch.ts", () => {
     expect(stopped).toBe(1);
     const { env } = host.calls[0];
     expect(env).toMatchObject({
-      WEBHAND_ENGINE: "docker:cloakbrowser",
-      WEBHAND_CLOAKBROWSER_URL: "http://127.0.0.1:19222",
-      WEBHAND_RESEARCH_BASE_URL: "http://127.0.0.1:18080",
-      WEBHAND_CLOAKBROWSER_ARGS: "--memory=2g",
-      WEBHAND_STARTUP_MS: "30000",
+      WIZ_BROWSER_ENGINE: "docker:cloakbrowser",
+      WIZ_BROWSER_CLOAKBROWSER_URL: "http://127.0.0.1:19222",
+      WIZ_BROWSER_RESEARCH_BASE_URL: "http://127.0.0.1:18080",
+      WIZ_BROWSER_CLOAKBROWSER_ARGS: "--memory=2g",
+      WIZ_BROWSER_STARTUP_MS: "30000",
     });
     expect(JSON.stringify(host.calls[0])).not.toContain("cb_test_key");
     expect(JSON.stringify(host.calls[0])).not.toContain("CLOAKBROWSER_LICENSE_KEY");
 
-    vi.stubEnv("WEBHAND_CLOAKBROWSER_URL", "http://127.0.0.1:9222");
+    vi.stubEnv("WIZ_BROWSER_CLOAKBROWSER_URL", "http://127.0.0.1:9222");
     let startedWithPresetUrl = 0;
     const external = fake({ hotel_filter: true });
     external.deps.startCloakBrowser = async () => {
@@ -910,7 +910,7 @@ describe("research/batch.ts", () => {
     };
     await batch(args(tmpPath()), external.deps);
     expect(startedWithPresetUrl).toBe(0);
-    expect(external.calls[0].env.WEBHAND_CLOAKBROWSER_URL).toBe("http://127.0.0.1:9222");
+    expect(external.calls[0].env.WIZ_BROWSER_CLOAKBROWSER_URL).toBe("http://127.0.0.1:9222");
     expect(JSON.stringify(external.calls[0])).not.toContain("cb_test_key");
   });
 
@@ -943,11 +943,11 @@ describe("research/batch.ts", () => {
       expect(before).toEqual(["--model", "haiku", "--agent", `npx -y ${CLAUDE_ADAPTER}`]);
       expect(CLAUDE_ADAPTER).toMatch(/@\d+\.\d+\.\d+$/);
       expect(call.args).toContain("--mcp-config");
-      expect(JSON.parse(call.files[".webhand-mcp.json"])).toEqual({
-        mcpServers: [{ name: "webhand", command: join(call.cwd, "bin", "webhand"), args: ["mcp"], env: [] }],
+      expect(JSON.parse(call.files[".wiz-browser-mcp.json"])).toEqual({
+        mcpServers: [{ name: "wiz-browser", command: join(call.cwd, "bin", "wiz-browser"), args: ["mcp"], env: [] }],
       });
       expect(row).toMatchObject({ via: "mcp", model: "haiku", adapter_pinned: true, agent_confirmed: true });
-      expect(row.isolation.applied.webhand_mcp).toContain("--mcp-config");
+      expect(row.isolation.applied.wiz_browser_mcp).toContain("--mcp-config");
       expect(row.isolation.applied.skills_scope).toContain("MCP-only");
     });
 
@@ -956,8 +956,8 @@ describe("research/batch.ts", () => {
       expect(before).toEqual(["--model", "gemini-4-hydrogen", "--agent", "agy acp"]);
       expect(call.settings).toBeNull();
       expect(call.args).toContain("--mcp-config");
-      expect(JSON.parse(call.files[".webhand-mcp.json"])).toEqual({
-        mcpServers: [{ name: "webhand", command: join(call.cwd, "bin", "webhand"), args: ["mcp"], env: [] }],
+      expect(JSON.parse(call.files[".wiz-browser-mcp.json"])).toEqual({
+        mcpServers: [{ name: "wiz-browser", command: join(call.cwd, "bin", "wiz-browser"), args: ["mcp"], env: [] }],
       });
       expect(row).toMatchObject({
         via: "mcp",
@@ -966,7 +966,7 @@ describe("research/batch.ts", () => {
         agent_version: "agy 1.2.3",
         agent_confirmed: false,
       });
-      expect(row.isolation.applied.webhand_mcp).toContain("--mcp-config");
+      expect(row.isolation.applied.wiz_browser_mcp).toContain("--mcp-config");
       expect(row.isolation.not_applied.guard).toBe("the task has no guard");
     });
 
@@ -991,12 +991,12 @@ describe("research/batch.ts", () => {
       it("gives agy a PreToolUse hook that reads the rules from a file beside the run's hooks", async () => {
         const { call, row } = await guarded("agy");
         const hooks = JSON.parse(call.files[".agents/hooks.json"]);
-        const [{ command }] = hooks["webhand-guard"].PreToolUse[0].hooks;
-        expect(hooks["webhand-guard"].PreToolUse[0].matcher).toBe("*");
+        const [{ command }] = hooks["wiz-browser-guard"].PreToolUse[0].hooks;
+        expect(hooks["wiz-browser-guard"].PreToolUse[0].matcher).toBe("*");
         expect(command).toContain("agents/agy/guard.ts");
         // The hook runs from the folder of hooks.json, `.agents`.
-        expect(command).toContain("'../.webhand-guard/rules.json'");
-        expect(JSON.parse(call.files[".webhand-guard/rules.json"]).patterns).toContain("eval_result\\.json");
+        expect(command).toContain("'../.wiz-browser-guard/rules.json'");
+        expect(JSON.parse(call.files[".wiz-browser-guard/rules.json"]).patterns).toContain("eval_result\\.json");
         expect(row.isolation.applied.guard).toContain("PreToolUse hook");
         expect(row.isolation.not_applied).not.toHaveProperty("guard");
       });
@@ -1015,11 +1015,11 @@ describe("research/batch.ts", () => {
         }
         expect(mcp).toEqual({
           servers: {
-            webhand: { type: "local", command: [join(call.cwd, "bin", "webhand"), "mcp"] },
+            "wiz-browser": { type: "local", command: [join(call.cwd, "bin", "wiz-browser"), "mcp"] },
           },
         });
         expect(row.isolation.applied.guard).toContain("opencode.json");
-        expect(row.isolation.applied.webhand_mcp).toContain("opencode.json");
+        expect(row.isolation.applied.wiz_browser_mcp).toContain("opencode.json");
       });
 
       it("gives codex a trusted PreToolUse hook and MCP server in CODEX_CONFIG without --mcp-config", async () => {
@@ -1030,18 +1030,18 @@ describe("research/batch.ts", () => {
         expect(hooks.PreToolUse[0].matcher).toBe(".*");
         const [{ command }] = hooks.PreToolUse[0].hooks;
         expect(command).toContain("agents/codex/guard.ts");
-        expect(command).toMatch(/\/webhand-run-[^/]+\/\.webhand-guard\/rules\.json'$/);
+        expect(command).toMatch(/\/wiz-browser-run-[^/]+\/\.wiz-browser-guard\/rules\.json'$/);
         expect(hooks.state["/<session-flags>/config.toml:pre_tool_use:0:0"]).toEqual({
           trusted_hash: "sha256:test",
         });
-        expect(mcp_servers.webhand).toEqual({
-          command: join(call.cwd, "bin", "webhand"),
+        expect(mcp_servers["wiz-browser"]).toEqual({
+          command: join(call.cwd, "bin", "wiz-browser"),
           args: ["mcp"],
           env_vars: CODEX_MCP_ENV_VARS,
         });
-        expect(JSON.parse(call.files[".webhand-guard/rules.json"]).patterns).toContain("eval_result\\.json");
+        expect(JSON.parse(call.files[".wiz-browser-guard/rules.json"]).patterns).toContain("eval_result\\.json");
         expect(row.isolation.applied.guard).toContain("PreToolUse hook");
-        expect(row.isolation.applied.webhand_mcp).toContain("CODEX_CONFIG");
+        expect(row.isolation.applied.wiz_browser_mcp).toContain("CODEX_CONFIG");
         expect(row.isolation.not_applied).not.toHaveProperty("guard");
       });
 
@@ -1060,30 +1060,30 @@ describe("research/batch.ts", () => {
 
       it("makes pi start through a script of the run that loads the guard extension", async () => {
         const { call, row } = await guarded("pi");
-        expect(call.env.PI_ACP_PI_COMMAND).toMatch(/\/webhand-run-[^/]+\/\.webhand-guard\/pi$/);
-        expect(call.files[".webhand-guard/pi"]).toMatch(/exec pi -e '.*agents\/pi\/guard\.ts' "\$@"/);
-        expect(call.files[".webhand-guard/pi"]).toContain('WEBHAND_GUARD="$here/rules.json"');
+        expect(call.env.PI_ACP_PI_COMMAND).toMatch(/\/wiz-browser-run-[^/]+\/\.wiz-browser-guard\/pi$/);
+        expect(call.files[".wiz-browser-guard/pi"]).toMatch(/exec pi -e '.*agents\/pi\/guard\.ts' "\$@"/);
+        expect(call.files[".wiz-browser-guard/pi"]).toContain('WIZ_BROWSER_GUARD="$here/rules.json"');
         expect(row.isolation.applied.guard).toContain("PI_ACP_PI_COMMAND");
       });
 
       it("writes no guard files for an unguarded task while keeping MCP pinning, and leaves claude's guard to its settings", async () => {
         for (const agent of ["agy", "pi"]) {
           const { call, row } = await started(agent);
-          expect(Object.keys(call.files)).toEqual([".webhand-mcp.json"]);
+          expect(Object.keys(call.files)).toEqual([".wiz-browser-mcp.json"]);
           expect(call.env).not.toHaveProperty("PI_ACP_PI_COMMAND");
           expect(row.isolation.not_applied.guard).toBe("the task has no guard");
         }
         const oc = await started("opencode");
         const ocConfig = JSON.parse(oc.call.files["opencode.json"]);
         expect(ocConfig.permission).toBeUndefined();
-        expect(ocConfig.mcp.servers.webhand).toEqual({
+        expect(ocConfig.mcp.servers["wiz-browser"]).toEqual({
           type: "local",
-          command: [join(oc.call.cwd, "bin", "webhand"), "mcp"],
+          command: [join(oc.call.cwd, "bin", "wiz-browser"), "mcp"],
         });
         expect(oc.row.isolation.not_applied.guard).toBe("the task has no guard");
 
         const { call } = await guarded("claude");
-        expect(Object.keys(call.files)).toEqual([".webhand-mcp.json"]);
+        expect(Object.keys(call.files)).toEqual([".wiz-browser-mcp.json"]);
         expect(call.settings?.permissions.deny.length).toBeGreaterThan(0);
       });
     });
@@ -1152,12 +1152,12 @@ describe("research/batch.ts", () => {
       const { call, row } = await started("pi");
       expect(call.args.slice(call.args.indexOf("--cwd") + 2, call.args.indexOf("exec"))).toEqual(["pi"]);
       expect(call.args).toContain("--mcp-config");
-      expect(JSON.parse(call.files[".webhand-mcp.json"])).toEqual({
-        mcpServers: [{ name: "webhand", command: join(call.cwd, "bin", "webhand"), args: ["mcp"], env: [] }],
+      expect(JSON.parse(call.files[".wiz-browser-mcp.json"])).toEqual({
+        mcpServers: [{ name: "wiz-browser", command: join(call.cwd, "bin", "wiz-browser"), args: ["mcp"], env: [] }],
       });
       expect(row).toMatchObject({ agent: "pi", adapter_pinned: false, agent_confirmed: false, model: null });
       expect(row.adapter).toContain("unpinned");
-      expect(call.prompt).toMatch(/^Use webhand\. /);
+      expect(call.prompt).toMatch(/^Use wiz-browser\. /);
     });
 
     it("starts codex through its adapter at an exact version, in full access, with MCP pinning and no hook for an unguarded task", async () => {
@@ -1173,13 +1173,13 @@ describe("research/batch.ts", () => {
       expect(call.env.CODEX_CONFIG).not.toContain("secret-jev-key");
       const cfg = JSON.parse(call.env.CODEX_CONFIG);
       expect(cfg.hooks).toBeUndefined();
-      expect(cfg.mcp_servers.webhand).toEqual({
-        command: join(call.cwd, "bin", "webhand"),
+      expect(cfg.mcp_servers["wiz-browser"]).toEqual({
+        command: join(call.cwd, "bin", "wiz-browser"),
         args: ["mcp"],
         env_vars: CODEX_MCP_ENV_VARS,
       });
       expect(call.files).toEqual({});
-      expect(row.isolation.applied.webhand_mcp).toContain("CODEX_CONFIG");
+      expect(row.isolation.applied.wiz_browser_mcp).toContain("CODEX_CONFIG");
       expect(row.isolation.not_applied.sandbox).toContain("agent-full-access");
     });
 
@@ -1407,7 +1407,7 @@ describe("research/batch.ts", () => {
 
   it("does not take an earlier run's end for a WebArena task run again", async () => {
     const out = tmpPath();
-    write(join(out, "0", "webhand.jsonl"), { type: "run_end", status: "error", attempts: 3 });
+    write(join(out, "0", "wiz-browser.jsonl"), { type: "run_end", status: "error", attempts: 3 });
     await batch(["--webarena", "0", "--model", "m", "--out", out], fake({}).deps);
     expect(readEvents(join(out, "results.jsonl"))[0]).toMatchObject({ status: "done", attempts: 1 });
   });
@@ -1630,7 +1630,7 @@ describe("research/batch.ts", () => {
       ["", ["eval", "report"]],
       ["1", ["eval", "report", "html"]],
     ] as const) {
-      vi.stubEnv("WEBHAND_SCREENSHOTS", value);
+      vi.stubEnv("WIZ_BROWSER_SCREENSHOTS", value);
       const host = fake({});
       await batch(["--webarena", "0", "--model", "m", "--out", tmpPath()], host.deps);
       expect(host.scored.map((args) => args[0])).toEqual(commands);
@@ -1680,7 +1680,7 @@ describe("research/batch.ts sessions of a run", () => {
     const deps: Deps = {
       ...host.deps,
       async acpx(call, run) {
-        home = run.env.WEBHAND_HOME;
+        home = run.env.WIZ_BROWSER_HOME;
         session(home, "1", step, end(false, 1));
         if (at === "run") more(home);
         return host.deps.acpx(call, run);
@@ -1733,7 +1733,7 @@ describe("research/batch.ts sessions of a run", () => {
     const deps: Deps = {
       ...host.deps,
       async acpx(call, run) {
-        const home = run.env.WEBHAND_HOME;
+        const home = run.env.WIZ_BROWSER_HOME;
         session(home, "1", { type: "run_end", status: "abandoned", verified: false, actions: 0 });
         session(home, "2", step, end(true, 1));
         return host.deps.acpx(call, run);
@@ -1753,7 +1753,7 @@ describe("research/batch.ts sessions of a run", () => {
     expect(output.join("\n")).toContain("no run_end actions=1");
   });
 
-  it("does not count webhand query's adhoc.jsonl as a session", async () => {
+  it("does not count wiz-browser query's adhoc.jsonl as a session", async () => {
     const { row, output } = await run(tmpPath(), "run", (home) =>
       write(join(home, "runs", "2", "adhoc.jsonl"), { type: "run_start" }),
     );
@@ -1768,7 +1768,7 @@ describe("research/batch.ts sessions of a run", () => {
     const deps: Deps = {
       ...host.deps,
       async acpx(call, run) {
-        if (++runs === 2) session(run.env.WEBHAND_HOME, "z", end(true, 1));
+        if (++runs === 2) session(run.env.WIZ_BROWSER_HOME, "z", end(true, 1));
         return host.deps.acpx(call, run);
       },
     };
@@ -1921,7 +1921,7 @@ describe("research/batch/acpx.ts", () => {
       OPENCODE_SESSION_ID: "s",
       PI_CODING_AGENT: "true",
     };
-    expect(childEnv(base, { WEBHAND_HOME: "/h" })).toEqual({
+    expect(childEnv(base, { WIZ_BROWSER_HOME: "/h" })).toEqual({
       PATH: "/bin",
       HOME: "/home/x",
       LC_ALL: "C",
@@ -1932,7 +1932,7 @@ describe("research/batch/acpx.ts", () => {
       OPENAI_API_KEY: "o",
       GEMINI_API_KEY: "g",
       CODEX_API_KEY: "c",
-      WEBHAND_HOME: "/h",
+      WIZ_BROWSER_HOME: "/h",
     });
   });
 
@@ -1954,7 +1954,7 @@ describe("research/batch/acpx.ts", () => {
 
   it("makes a working directory from a copy of the checkout, with its skills, without its instruction files", () => {
     const repo = tmpPath();
-    write(join(repo, "research", "webhand.ts"), "x");
+    write(join(repo, "research", "wiz-browser.ts"), "x");
     write(join(repo, ".claude", "skills", "one", "SKILL.md"), "s");
     write(join(repo, ".claude", "settings.local.json"), "{}");
     write(join(repo, ".agents", "skills", "one", "SKILL.md"), "s");
@@ -1966,7 +1966,7 @@ describe("research/batch/acpx.ts", () => {
     const run = makeRunDir(repo, { claudeMdExcludes: [] });
     try {
       const has = (name: string) => existsSync(join(run.dir, name));
-      expect(has("research/webhand.ts")).toBe(true);
+      expect(has("research/wiz-browser.ts")).toBe(true);
       expect(has(".claude/skills/one/SKILL.md")).toBe(true);
       expect(has(".agents/skills/one/SKILL.md")).toBe(true);
       expect(has("node_modules/pkg/index.js")).toBe(true);
@@ -2146,7 +2146,7 @@ describe("research/batch/acpx.ts run directories", () => {
 
 const readdirSyncTmp = () =>
   readdirSync(tmpdir())
-    .filter((name) => name.startsWith("webhand-run-"))
+    .filter((name) => name.startsWith("wiz-browser-run-"))
     .sort();
 
 describe("research/batch/acpx-run.ts", () => {
@@ -2291,15 +2291,15 @@ describe("research/batch/acpx-run.ts", () => {
         return mcpChecks < 3;
       },
     };
-    vi.stubEnv("WEBHAND_RESEARCH_WEB", "1");
+    vi.stubEnv("WIZ_BROWSER_RESEARCH_WEB", "1");
     await batch(args(out), depsWithLiveMcp);
     // MCP was still running on checks 1 and 2 (after acpx ended and session.json was never present/already cleared),
     // so dir.remove and web.release only ran after check 3 saw MCP exit.
     expect(order).toEqual(["mcpCheck:1", "mcpCheck:2", "mcpCheck:3", "dir.remove", "web.release"]);
 
-    // Direct test with real idleProcess matching `<runDir>/bin/webhand mcp`, verifying maxMs cap and ps detection.
+    // Direct test with real idleProcess matching `<runDir>/bin/wiz-browser mcp`, verifying maxMs cap and ps detection.
     const runDir = tmpPath();
-    const fakeMcp = await idleProcess(`${runDir}/bin/webhand`, "mcp");
+    const fakeMcp = await idleProcess(`${runDir}/bin/wiz-browser`, "mcp");
     try {
       let time = 0;
       await waitForOpenMcpShutdown(runDir, {
