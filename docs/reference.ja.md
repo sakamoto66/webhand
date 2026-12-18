@@ -13,6 +13,7 @@ wiz-browser はユーザー単位（`~/.wiz-browser/`）とプロジェクト単
 | ユーザー | `~/.wiz-browser/`（`WIZ_BROWSER_HOME` で変更可能） | `playbooks/<id>.toml`・`playbooks/<site>/_site.toml`（個人用 Playbook とサイトプロファイル）、`playbooks-state/<id>.json`（`0600`、回帰チェック履歴）、`memory/<host>.json`（サイト記憶。旧 `knowledge/` を自動移行）、`runs/`（JSONL 実行／録画ログと任意スクリーンショット）、`state/`（実行中セッション状態、保存 Chrome プロファイル、`auth/` 保存ログイン） |
 | プロジェクト | 作業ディレクトリから上に辿った最寄りの `.wiz-browser/playbooks/` | `<id>.toml`・`<site>/_site.toml`（Git でチーム共有。同一 `id` ではプロジェクト側が優先） |
 
+- `file://` の URL やローカルパス（`start_url`、`base_url`、`pages[].url`）を持つ Playbook とサイトプロファイルは、ユーザー側に保存できません（`--scope user` はエラー。承認と `migrate` も同じ）。プロジェクト側に保存します。
 - ログイン状態・保存プロファイル・サイト記憶・回帰履歴・実行ログはユーザー側（`~/.wiz-browser/`）にだけ置き、プロジェクトには入りません。
 - Jev の API キーはファイルに保存せず、環境変数 `TYPESAFE_API_KEY` からのみ読み込みます。
 - 30 日より古い実行フォルダ（`WIZ_BROWSER_RUNS_KEEP_DAYS`）は、新しい `do` セッション開始時に 1 日 1 回まで自動削除されます。削除対象は `runs/` 直下または 1 階層下の日時名フォルダのみで、新しいフォルダ（`0700`）とログ（`0600`）は本人だけが読めます。

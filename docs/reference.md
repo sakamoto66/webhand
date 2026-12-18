@@ -13,6 +13,7 @@ wiz-browser uses two locations: one per user (`~/.wiz-browser/`) and one per pro
 | User | `~/.wiz-browser/` (override with `WIZ_BROWSER_HOME`) | `playbooks/<id>.toml` and `playbooks/<site>/_site.toml` (personal playbooks & site profiles), `playbooks-state/<id>.json` (mode `0600`; regression check history), `memory/<host>.json` (site memory; migrates legacy `knowledge/` automatically), `runs/` (JSONL run & recording logs and optional screenshots), `state/` (open session files, saved Chrome profiles, and `auth/` saved logins) |
 | Project | Nearest `.wiz-browser/playbooks/` walking up from cwd | `<id>.toml` and `<site>/_site.toml` (project-shared in Git; overrides user entries on duplicate id) |
 
+- A playbook or site profile with a `file://` URL or a local path (`start_url`, `base_url`, `pages[].url`) cannot be saved user-wide (`--scope user` is an error, and so are approving and `migrate` there). Save it in the project.
 - Login state, saved profiles, site memory, regression state, and run logs live only in the user folder (`~/.wiz-browser/`), never in the project.
 - The Jev API key is never stored in a file; it is read only from the `TYPESAFE_API_KEY` environment variable.
 - Run folders older than 30 days (`WIZ_BROWSER_RUNS_KEEP_DAYS`) are pruned automatically at most once a day when a new `do` session starts. Only folders named by timestamp under `runs/` (or one level below) are removed. New run folders (`0700`) and logs (`0600`) are readable by you only.

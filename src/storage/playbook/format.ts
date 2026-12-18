@@ -141,6 +141,25 @@ export function resolvePlaybookUrl(rawUrl: string, baseDir: string, options: { m
   return `${pathToFileURL(file).href}${query}${hash}`;
 }
 
+/**
+ * A local page belongs to the project that holds it, so a user-wide entry must not point at one.
+ * A URL with no scheme is a local path (see resolvePlaybookUrl); one that starts with a `{param}` is not known yet.
+ */
+export function assertScopeAllowsUrls(scope: PlaybookScope, urls: string[]): void {
+  if (scope !== "user") return;
+  const local = urls
+    .map((url) => url.trim())
+    .find(
+      (url) =>
+        url && !url.startsWith("{") && (/^file:|^[A-Za-z]:/i.test(url) || !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(url)),
+    );
+  if (local) {
+    throw new PlaybookError(
+      `A file:// URL or local path cannot be saved with scope "user" (got "${local}"). Save it with scope "project".`,
+    );
+  }
+}
+
 /** Returns unique `{param}` keys referenced in a playbook's title, start_url, or steps. */
 export function requiredParams(pb: Pick<Playbook, "title" | "start_url" | "steps">): string[] {
   const keys = new Set<string>();
