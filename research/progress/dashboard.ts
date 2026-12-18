@@ -60,7 +60,7 @@ export const hostOf = (batch: BatchRecord) => clip(`${batch.agent}/${batch.model
 
 /** The run log of a running run, once it is there. */
 function logOf(batch: BatchRecord, run: RunRecord): string | null {
-  if (run.kind === "webarena") return join(webarenaDir(batch.out, run.task), "webhand.jsonl");
+  if (run.kind === "webarena") return join(webarenaDir(batch.out, run.task), "wiz-browser.jsonl");
   if (!run.home) return null;
   const stamps = list(join(run.home, "runs")).sort().reverse();
   const logs = stamps.map((stamp) => join(run.home as string, "runs", stamp, `${run.task}.jsonl`));

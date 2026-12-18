@@ -1,5 +1,5 @@
 /**
- * `browser_read` / `webhand read`: compact page reading, element search (`find`), deterministic extraction,
+ * `browser_read` / `wiz-browser read`: compact page reading, element search (`find`), deterministic extraction,
  * list-to-detail drilldown, and Jev Vision Q&A (zero image tokens to host LLM).
  */
 

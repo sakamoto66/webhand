@@ -126,10 +126,10 @@ function tagCommit(deps: Deps, tag: string): string | undefined {
 }
 
 function onNpm(deps: Deps, version: string): boolean {
-  const result = deps.run(["npm", "view", `webhand@${version}`, "version"]);
+  const result = deps.run(["npm", "view", `wiz-browser@${version}`, "version"]);
   if (result.status === 0) return result.stdout.trim() !== "";
   if (result.stderr.includes("E404")) return false;
-  throw new Stop(`could not look up webhand@${version} on npm: ${result.stderr.trim()}`);
+  throw new Stop(`could not look up wiz-browser@${version} on npm: ${result.stderr.trim()}`);
 }
 
 /** Pull requests from this repository's release branch into main. A fork's branch of the same name is not one. */
@@ -166,7 +166,7 @@ function findStage(deps: Deps, version: string): Stage {
 
   const tagged = tagCommit(deps, tag);
   if (onNpm(deps, version)) {
-    throw new Stop(`webhand@${version} is already on npm but there is no Release ${tag}. Use a new version.`);
+    throw new Stop(`wiz-browser@${version} is already on npm but there is no Release ${tag}. Use a new version.`);
   }
   const prs = pullRequests(deps, branch);
   const merged = prs.find((pr) => pr.state === "MERGED");
@@ -451,7 +451,7 @@ async function advance(deps: Deps, version: string, stage: Stage): Promise<Stage
 function finish(deps: Deps, version: string, url: string): void {
   deps.log(`\nReleased: ${url}`);
   if (onNpm(deps, version)) {
-    deps.log(`webhand@${version} is on npm.`);
+    deps.log(`wiz-browser@${version} is on npm.`);
     return;
   }
   const workflow = url.replace(/\/releases\/tag\/.*$/, "/actions/workflows/release.yml");

@@ -12,7 +12,7 @@ import { chooseEngine, hostName } from "../src/engines/index.ts";
 import * as session from "../src/storage/session.ts";
 
 function fakeSidecar() {
-  const dir = mkdtempSync(join(tmpdir(), "webhand-docker-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "wiz-browser-docker-test-"));
   return { pid: 999_999_999, socket: join(dir, "rpc.sock"), dir };
 }
 
@@ -32,10 +32,10 @@ test.each(["docker:cloakbrowser", "docker:kitesurf", "docker"])(
   },
 );
 
-test("generic docker requires WEBHAND_DOCKER_IMAGE in managed mode", async () => {
+test("generic docker requires WIZ_BROWSER_DOCKER_IMAGE in managed mode", async () => {
   vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
-  vi.stubEnv("WEBHAND_DOCKER_IMAGE", "");
-  await expect(session.startChrome({ engine: "docker" })).rejects.toThrow(/WEBHAND_DOCKER_IMAGE/);
+  vi.stubEnv("WIZ_BROWSER_DOCKER_IMAGE", "");
+  await expect(session.startChrome({ engine: "docker" })).rejects.toThrow(/WIZ_BROWSER_DOCKER_IMAGE/);
 });
 
 test("docker:cloakbrowser launches cloakhq/cloakbrowser cloakserve on loopback 9222 and hides license secret", async () => {
@@ -43,7 +43,7 @@ test("docker:cloakbrowser launches cloakhq/cloakbrowser cloakserve on loopback 9
   const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-1");
   const startSidecar = vi.spyOn(dockerProbes, "startSidecar").mockResolvedValue(fakeSidecar());
   vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_secret_key_value");
-  vi.stubEnv("WEBHAND_CLOAKBROWSER_ARGS", "--memory=2g");
+  vi.stubEnv("WIZ_BROWSER_CLOAKBROWSER_ARGS", "--memory=2g");
 
   const state = await session.startChrome({ engine: "docker:cloakbrowser" });
 
@@ -54,7 +54,7 @@ test("docker:cloakbrowser launches cloakhq/cloakbrowser cloakserve on loopback 9
   expect(runArgs).toContain("-d");
   expect(runArgs).toContain("--rm");
   expect(runArgs).toContain("--shm-size=1g");
-  expect(runArgs).toContain("webhand-cloakbrowser-cache:/root/.cloakbrowser");
+  expect(runArgs).toContain("wiz-browser-cloakbrowser-cache:/root/.cloakbrowser");
   expect(runArgs).toContain("--memory=2g");
   expect(runArgs).toContain("-e");
   expect(runArgs).toContain("CLOAKBROWSER_LICENSE_KEY");
@@ -72,7 +72,7 @@ test("docker:cloakbrowser launches cloakhq/cloakbrowser cloakserve on loopback 9
   const daemonArgs = sidecarOpts.args("/tmp/test.sock");
   expect(daemonArgs.slice(1, 4)).toEqual(["docker:cloakbrowser", "--endpoint", `http://127.0.0.1:${hostPort}`]);
   expect(state).toMatchObject({ engine: "docker:cloakbrowser", saved_profile: null, headed: false });
-  expect(state.container).toMatch(/^webhand-docker-cloakbrowser-[0-9a-f]{8}$/);
+  expect(state.container).toMatch(/^wiz-browser-docker-cloakbrowser-[0-9a-f]{8}$/);
   expect(state.container).not.toContain(":");
 });
 
@@ -106,17 +106,17 @@ test("docker:kitesurf launches ghcr.io/cloudflare/kitesurf on loopback 8787 with
     "--endpoint",
     `ws://127.0.0.1:${hostPort}/devtools/browser`,
   ]);
-  expect(state.container).toMatch(/^webhand-docker-kitesurf-[0-9a-f]{8}$/);
+  expect(state.container).toMatch(/^wiz-browser-docker-kitesurf-[0-9a-f]{8}$/);
   expect(state.container).not.toContain(":");
 });
 
-test("generic docker omits -p and connects to containerPort when WEBHAND_DOCKER_ARGS uses --network=host", async () => {
+test("generic docker omits -p and connects to containerPort when WIZ_BROWSER_DOCKER_ARGS uses --network=host", async () => {
   vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
   const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-host");
   const startSidecar = vi.spyOn(dockerProbes, "startSidecar").mockResolvedValue(fakeSidecar());
-  vi.stubEnv("WEBHAND_DOCKER_IMAGE", "myorg/browser:latest");
-  vi.stubEnv("WEBHAND_DOCKER_PORT", "9444");
-  vi.stubEnv("WEBHAND_DOCKER_ARGS", "--network=host");
+  vi.stubEnv("WIZ_BROWSER_DOCKER_IMAGE", "myorg/browser:latest");
+  vi.stubEnv("WIZ_BROWSER_DOCKER_PORT", "9444");
+  vi.stubEnv("WIZ_BROWSER_DOCKER_ARGS", "--network=host");
 
   await session.startChrome({ engine: "docker" });
 
@@ -131,11 +131,11 @@ test("generic docker respects image, port, args, command, and CDP path env vars"
   vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
   const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-3");
   const startSidecar = vi.spyOn(dockerProbes, "startSidecar").mockResolvedValue(fakeSidecar());
-  vi.stubEnv("WEBHAND_DOCKER_IMAGE", "myorg/browser:latest");
-  vi.stubEnv("WEBHAND_DOCKER_PORT", "9333");
-  vi.stubEnv("WEBHAND_DOCKER_ARGS", '--label "env=dev" --cpus=2');
-  vi.stubEnv("WEBHAND_DOCKER_CMD", "serve --headless");
-  vi.stubEnv("WEBHAND_DOCKER_CDP_PATH", "/devtools/browser");
+  vi.stubEnv("WIZ_BROWSER_DOCKER_IMAGE", "myorg/browser:latest");
+  vi.stubEnv("WIZ_BROWSER_DOCKER_PORT", "9333");
+  vi.stubEnv("WIZ_BROWSER_DOCKER_ARGS", '--label "env=dev" --cpus=2');
+  vi.stubEnv("WIZ_BROWSER_DOCKER_CMD", "serve --headless");
+  vi.stubEnv("WIZ_BROWSER_DOCKER_CDP_PATH", "/devtools/browser");
 
   await session.startChrome({ engine: "docker" });
 
@@ -152,13 +152,13 @@ test("generic docker respects image, port, args, command, and CDP path env vars"
   expect(daemonArgs[3]).toBe(`ws://127.0.0.1:${hostPort}/devtools/browser`);
 });
 
-test("generic docker rejects invalid WEBHAND_DOCKER_PORT", async () => {
+test("generic docker rejects invalid WIZ_BROWSER_DOCKER_PORT", async () => {
   vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
-  vi.stubEnv("WEBHAND_DOCKER_IMAGE", "myorg/browser:latest");
-  vi.stubEnv("WEBHAND_DOCKER_PORT", "99999");
+  vi.stubEnv("WIZ_BROWSER_DOCKER_IMAGE", "myorg/browser:latest");
+  vi.stubEnv("WIZ_BROWSER_DOCKER_PORT", "99999");
   await expect(session.startChrome({ engine: "docker" })).rejects.toThrow(/between 1 and 65535/);
 
-  vi.stubEnv("WEBHAND_DOCKER_PORT", "abc");
+  vi.stubEnv("WIZ_BROWSER_DOCKER_PORT", "abc");
   await expect(session.startChrome({ engine: "docker" })).rejects.toThrow(/TCP port/);
 });
 
@@ -186,7 +186,7 @@ test("stop removes managed container and leaves external container alone", async
   expect(removeContainer).toHaveBeenCalledWith("/usr/bin/docker", managed.container);
 
   removeContainer.mockClear();
-  vi.stubEnv("WEBHAND_KITESURF_DOCKER_URL", "ws://127.0.0.1:8787/devtools/browser");
+  vi.stubEnv("WIZ_BROWSER_KITESURF_DOCKER_URL", "ws://127.0.0.1:8787/devtools/browser");
   const external = await session.startChrome({ engine: "docker:kitesurf" });
   expect(external.container).toBeUndefined();
   await session.stopChrome(external);
@@ -198,19 +198,19 @@ test("external URL mode attaches without docker binary and validates URL scheme"
   const runContainer = vi.spyOn(dockerProbes, "runContainer");
   const startSidecar = vi.spyOn(dockerProbes, "startSidecar").mockImplementation(async () => fakeSidecar());
 
-  vi.stubEnv("WEBHAND_CLOAKBROWSER_URL", "http://127.0.0.1:9222");
+  vi.stubEnv("WIZ_BROWSER_CLOAKBROWSER_URL", "http://127.0.0.1:9222");
   await session.startChrome({ engine: "docker:cloakbrowser" });
   expect(runContainer).not.toHaveBeenCalled();
   expect(startSidecar.mock.calls[0][0].args("/tmp/s.sock")[3]).toBe("http://127.0.0.1:9222/");
 
-  vi.stubEnv("WEBHAND_CDP_URL", "ws://127.0.0.1:8787/devtools/browser");
+  vi.stubEnv("WIZ_BROWSER_CDP_URL", "ws://127.0.0.1:8787/devtools/browser");
   await session.startChrome({ engine: "docker" });
   expect(startSidecar.mock.calls[1][0].args("/tmp/s.sock")[3]).toBe("ws://127.0.0.1:8787/devtools/browser");
 
-  vi.stubEnv("WEBHAND_DOCKER_URL", "file:///etc/passwd");
+  vi.stubEnv("WIZ_BROWSER_DOCKER_URL", "file:///etc/passwd");
   await expect(session.startChrome({ engine: "docker" })).rejects.toThrow(/http\/https\/ws\/wss/);
 
-  vi.stubEnv("WEBHAND_DOCKER_URL", "not a url");
+  vi.stubEnv("WIZ_BROWSER_DOCKER_URL", "not a url");
   await expect(session.startChrome({ engine: "docker" })).rejects.toThrow(/valid CDP URL/);
 });
 
@@ -237,7 +237,7 @@ test("cloakbrowser waits for an available license seat before launching", async 
   const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-wait");
   vi.spyOn(dockerProbes, "startSidecar").mockResolvedValue(fakeSidecar());
   vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_wait_key");
-  vi.stubEnv("WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS", "20000");
+  vi.stubEnv("WIZ_BROWSER_CLOAKBROWSER_SEAT_WAIT_MS", "20000");
 
   let clock = 0;
   vi.spyOn(cloakbrowserProbes, "now").mockImplementation(() => clock);
@@ -263,7 +263,7 @@ test("docker:cloakbrowser throws a SessionError when no license seat frees withi
   vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
   const runContainer = vi.spyOn(dockerProbes, "runContainer").mockResolvedValue("container-id-timeout");
   vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_full_key");
-  vi.stubEnv("WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS", "10000");
+  vi.stubEnv("WIZ_BROWSER_CLOAKBROWSER_SEAT_WAIT_MS", "10000");
 
   let clock = 0;
   vi.spyOn(cloakbrowserProbes, "now").mockImplementation(() => clock);
@@ -288,7 +288,7 @@ test("docker:cloakbrowser retries launch when a concurrent start takes the last 
     .mockRejectedValueOnce(new SessionError("CloakBrowser (Docker) did not start"))
     .mockResolvedValueOnce(fakeSidecar());
   vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_race_key");
-  vi.stubEnv("WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS", "20000");
+  vi.stubEnv("WIZ_BROWSER_CLOAKBROWSER_SEAT_WAIT_MS", "20000");
 
   let clock = 0;
   vi.spyOn(cloakbrowserProbes, "now").mockImplementation(() => clock);
@@ -352,7 +352,7 @@ test("startCloakBrowserContainer runs a disposable container, hides the license 
 
   const handle = await startCloakBrowserContainer();
   const [, runArgs] = runContainer.mock.calls[0];
-  expect(runArgs).toContain("webhand-cloakbrowser-cache:/root/.cloakbrowser");
+  expect(runArgs).toContain("wiz-browser-cloakbrowser-cache:/root/.cloakbrowser");
   expect(runArgs).toContain("CLOAKBROWSER_LICENSE_KEY");
   expect(runArgs.join(" ")).not.toContain("cb_parent_secret");
   expect(handle.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
@@ -367,7 +367,7 @@ test("startCloakBrowserContainer runs a disposable container, hides the license 
     fixtureDirs: [{ hostPath: "/tmp/fixtures", mountPath: "tasks/fixtures" }],
   });
   const [, fixtureArgs] = runContainer.mock.calls[1];
-  expect(fixtureArgs).toContain("/tmp/fixtures:/srv/webhand/tasks/fixtures:ro");
+  expect(fixtureArgs).toContain("/tmp/fixtures:/srv/wiz-browser/tasks/fixtures:ro");
   expect(fixtureArgs.slice(-2)[0]).toBe("-c");
   expect(fixtureArgs.at(-1)).toContain("http.server --bind 127.0.0.1 18080");
   expect(fixtureArgs.at(-1)).toContain("exec cloakserve");
@@ -377,7 +377,7 @@ test("startCloakBrowserContainer runs a disposable container, hides the license 
 test("startChrome forwards AbortSignal to docker:cloakbrowser seat wait and sidecar startup", async () => {
   vi.spyOn(dockerProbes, "binary").mockReturnValue("/usr/bin/docker");
   vi.stubEnv("CLOAKBROWSER_LICENSE_KEY", "cb_abort_key");
-  vi.stubEnv("WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS", "20000");
+  vi.stubEnv("WIZ_BROWSER_CLOAKBROWSER_SEAT_WAIT_MS", "20000");
 
   const controller = new AbortController();
   vi.spyOn(cloakbrowserProbes, "querySeats").mockResolvedValue({ active: 1, limit: 1 });

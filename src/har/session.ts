@@ -20,7 +20,7 @@ export interface HarStopResult {
   error?: string;
 }
 
-const DEFAULT_STARTUP_MS = Number(process.env.WEBHAND_STARTUP_MS) || 15_000;
+const DEFAULT_STARTUP_MS = Number(process.env.WIZ_BROWSER_STARTUP_MS) || 15_000;
 const STOP_TIMEOUT_MS = 10_000;
 
 /** Spawns the detached CDP HAR recorder sidecar and waits until it is attached and listening. */
@@ -32,7 +32,7 @@ export async function startHarRecorder(
   const sidecar = await startSidecar({
     script: resolveSidecarScript(import.meta.url, "./daemon"),
     args: (socket) => [socket, String(port), harPath],
-    tmpPrefix: "webhand-har-",
+    tmpPrefix: "wiz-browser-har-",
     socketName: "har.sock",
     startupMs,
     failureMessage: "HAR recorder did not attach to Chrome",

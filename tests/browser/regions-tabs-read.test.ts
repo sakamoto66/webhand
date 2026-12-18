@@ -300,7 +300,7 @@ test("the into-view scroll to a removed element changes nothing", async () => {
 });
 
 test("in a list that loads as it is scrolled, scrolling to its last element loads more", async () => {
-  vi.stubEnv("WEBHAND_SETTLE_QUIET_MS", "150");
+  vi.stubEnv("WIZ_BROWSER_SETTLE_QUIET_MS", "150");
   const plans = await loadTask("plan_more");
   await browser.close();
   await open(plans.startUrl(ROOT), { read: ["table"] });

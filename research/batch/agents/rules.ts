@@ -26,7 +26,7 @@ function shellForms(path: string): string[] {
 }
 
 /**
- * Bash gets no `out`, because a run starts webhand with `--out-dir` and that command would otherwise be blocked; the
+ * Bash gets no `out`, because a run starts wiz-browser with `--out-dir` and that command would otherwise be blocked; the
  * path tools still cannot read it.
  */
 export function denyRules(guard: TaskGuard): DenyRules {

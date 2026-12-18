@@ -20,7 +20,7 @@ describe("research/smoke task discovery", () => {
 
     const help = await research("tasks", "--help");
     expect(help.code).toBe(0);
-    expect(help.out).toContain("usage: node research/webhand.ts tasks");
+    expect(help.out).toContain("usage: node research/wiz-browser.ts tasks");
 
     await expect(research("tasks", "extra")).rejects.toThrow(UsageError);
 

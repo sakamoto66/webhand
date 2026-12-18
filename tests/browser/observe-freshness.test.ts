@@ -178,7 +178,7 @@ test("a wrapped inline link is clicked on one of its lines", async () => {
 });
 
 test("observe waits for content rendered after load", async () => {
-  vi.stubEnv("WEBHAND_SETTLE_QUIET_MS", "150");
+  vi.stubEnv("WIZ_BROWSER_SETTLE_QUIET_MS", "150");
   const url = fixture(
     "late.html",
     "<!doctype html><meta charset='utf-8'><body><h1>Shell</h1><script>" +

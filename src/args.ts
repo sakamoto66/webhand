@@ -44,7 +44,7 @@ export interface CommandSpec {
 }
 
 function usage(name: string, spec: CommandSpec): string {
-  const parts = [`usage: webhand ${name}`];
+  const parts = [`usage: wiz-browser ${name}`];
   for (const option of spec.options) {
     if (option.hidden) continue;
     const value =
@@ -83,7 +83,7 @@ function version(): string {
 function mainHelp(specs: Record<string, CommandSpec>): string {
   const visible = Object.entries(specs).filter(([, spec]) => !spec.hidden);
   const lines = [
-    `usage: webhand {${visible.map(([name]) => name).join(",")}} ...`,
+    `usage: wiz-browser {${visible.map(([name]) => name).join(",")}} ...`,
     "",
     "CLI for the host agent + Jev. Each call is one short process.",
     "",
@@ -186,7 +186,7 @@ export function parse(argv: string[], specs: Record<string, CommandSpec>): Parse
   const positionals: string[] = [];
   const byName = new Map(spec.options.map((option) => [option.name, option]));
   for (const option of spec.options) args[option.name.replaceAll("-", "_")] = optionDefault(option);
-  const fail: Fail = (message) => new UsageError(`${usage(name, spec)}\nwebhand ${name}: error: ${message}`);
+  const fail: Fail = (message) => new UsageError(`${usage(name, spec)}\nwiz-browser ${name}: error: ${message}`);
   const seen = new Set<string>();
   for (let i = 0; i < rest.length; i++) {
     const token = rest[i];

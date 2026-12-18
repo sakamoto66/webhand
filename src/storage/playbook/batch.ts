@@ -1,4 +1,4 @@
-/** Loads batch input parameter rows from CSV (RFC-4180) or JSON files for `webhand playbook run`. */
+/** Loads batch input parameter rows from CSV (RFC-4180) or JSON files for `wiz-browser playbook run`. */
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -41,7 +41,7 @@ function parseCsvRows(raw: string): string[][] {
   return rows;
 }
 
-/** Loads rows from a CSV or JSON file for `webhand playbook run <id> --input FILE`. */
+/** Loads rows from a CSV or JSON file for `wiz-browser playbook run <id> --input FILE`. */
 export function loadBatchInputRows(filePath: string): Record<string, string>[] {
   const abs = resolve(filePath);
   const raw = readFileSync(abs, "utf8").trim();

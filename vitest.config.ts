@@ -13,10 +13,10 @@ export default defineConfig({
     // Fixtures settle fast; the tests of settling itself set the real 150 ms back. A browser may start slowly when
     // the machine runs several suites (the default is 15 s).
     env: {
-      WEBHAND_SETTLE_QUIET_MS: "40",
-      WEBHAND_STARTUP_MS: "45000",
+      WIZ_BROWSER_SETTLE_QUIET_MS: "40",
+      WIZ_BROWSER_STARTUP_MS: "45000",
       // Existing browser suites keep using file: fixtures; the research-web suite opts in explicitly.
-      WEBHAND_RESEARCH_WEB: "0",
+      WIZ_BROWSER_RESEARCH_WEB: "0",
       // Prevent parent shell API tokens from leaking into tests; tests that need a fake key stub it explicitly.
       TYPESAFE_API_KEY: "",
       CLOUDFLARE_API_TOKEN: "",

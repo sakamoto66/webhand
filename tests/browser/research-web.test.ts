@@ -13,7 +13,7 @@ let cleanup: () => Promise<void>;
 
 beforeEach(() => {
   ({ cleanup } = isolate());
-  vi.stubEnv("WEBHAND_RESEARCH_WEB", "1");
+  vi.stubEnv("WIZ_BROWSER_RESEARCH_WEB", "1");
 });
 
 afterEach(async () => {

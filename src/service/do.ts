@@ -1,5 +1,5 @@
 /**
- * `browser_do` / `webhand do`: unified goal-driven Jev execution.
+ * `browser_do` / `wiz-browser do`: unified goal-driven Jev execution.
  *
  * - Auto-opens an isolated session if none is active
  * - Auto-matches approved Playbooks & injects Site Memory directly into Jev (0 Host LLM tokens)
@@ -199,7 +199,7 @@ async function driveSession(
   const { driver, release } = await attachDriver(state, targetUrl, state.view, sid);
   const memory = memoryEnabled() ? new SiteMemory(undefined, memoryUseEnabled()) : undefined;
   const captureShots =
-    typeof state.screenshots === "boolean" ? state.screenshots : process.env.WEBHAND_SCREENSHOTS === "1";
+    typeof state.screenshots === "boolean" ? state.screenshots : process.env.WIZ_BROWSER_SCREENSHOTS === "1";
   try {
     throwIfOpAborted(signal);
     return await withPolicyRecorder(

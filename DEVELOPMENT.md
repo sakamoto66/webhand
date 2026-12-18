@@ -1,10 +1,10 @@
-# Developing webhand
+# Developing wiz-browser
 
 English | [日本語](DEVELOPMENT.ja.md)
 
-This guide is for people changing webhand itself. For installing and using it, see [README.md](README.md) and [docs/usage.md](docs/usage.md). For the full CLI and file-format specification, see [docs/reference.md](docs/reference.md).
+This guide is for people changing wiz-browser itself. For installing and using it, see [README.md](README.md) and [docs/usage.md](docs/usage.md). For the full CLI and file-format specification, see [docs/reference.md](docs/reference.md).
 
-webhand is two things at once: an MCP server and CLI distributed through npm for coding agents, and a research platform. The research tests the hypothesis that an AI, like a person, operates a service more successfully the more it remembers about how that service works; success is judged only by independent verification, and failed runs are kept. Many rules below exist to keep experiments valid, not only to keep the code clean.
+wiz-browser is two things at once: an MCP server and CLI distributed through npm for coding agents, and a research platform. The research tests the hypothesis that an AI, like a person, operates a service more successfully the more it remembers about how that service works; success is judged only by independent verification, and failed runs are kept. Many rules below exist to keep experiments valid, not only to keep the code clean.
 
 ## Setup
 
@@ -12,37 +12,37 @@ Everyone needs the following. Requirements: Node.js 24 (the package supports 22 
 
 ```bash
 npm ci                         # also installs the husky pre-commit hook
-npm run build && npm link      # point the webhand command at this working tree's build
-webhand doctor                 # verify Node, Chrome/WSL, TYPESAFE_API_KEY, and workspace
+npm run build && npm link      # point the wiz-browser command at this working tree's build
+wiz-browser doctor                 # verify Node, Chrome/WSL, TYPESAFE_API_KEY, and workspace
 ```
 
 The rest depends on your situation.
 
 ### To test local changes from an MCP client
 
-`npx -y webhand@latest mcp` in [README.md](README.md#quick-start) downloads and runs the version published on npm, so it does not pick up unpublished local edits. After `npm run build && npm link`, point your agent's MCP configuration at the linked `webhand mcp` command:
+`npx -y wiz-browser@latest mcp` in [README.md](README.md#quick-start) downloads and runs the version published on npm, so it does not pick up unpublished local edits. After `npm run build && npm link`, point your agent's MCP configuration at the linked `wiz-browser mcp` command:
 
 ```bash
-claude mcp add -s user webhand -- webhand mcp     # Claude Code
-agy mcp add webhand -- webhand mcp               # Antigravity (`agy`)
-codex mcp add webhand -- webhand mcp             # OpenAI Codex CLI
-opencode mcp add --global webhand -- webhand mcp # OpenCode
-pi mcp add webhand -- webhand mcp                # Pi
+claude mcp add -s user wiz-browser -- wiz-browser mcp     # Claude Code
+agy mcp add wiz-browser -- wiz-browser mcp               # Antigravity (`agy`)
+codex mcp add wiz-browser -- wiz-browser mcp             # OpenAI Codex CLI
+opencode mcp add --global wiz-browser -- wiz-browser mcp # OpenCode
+pi mcp add wiz-browser -- wiz-browser mcp                # Pi
 ```
 
-- **Switching an existing registration & project-local scope**: Claude Code refuses to overwrite an existing server name, so remove the published entry first (`claude mcp remove -s user webhand`) before adding the local one (and reverse the two commands to switch back to `npx -y webhand@latest mcp`). To keep your global configuration on the published release and use your working tree only inside this repository, omit `-s user` / `--global` or pass a project scope (`claude mcp add -s local ...`, `opencode mcp add ...`, `pi mcp add -l ...`).
-- **Applying edits (`src/`)**: Because `webhand mcp` is a long-lived stdio process, re-run `npm run build` after editing `src/` and reconnect (`/mcp`) or restart your coding agent. (On Node.js 24, pointing the MCP command at `node /absolute/path/to/repo/src/bin.ts mcp` skips `npm run build` between restarts.)
+- **Switching an existing registration & project-local scope**: Claude Code refuses to overwrite an existing server name, so remove the published entry first (`claude mcp remove -s user wiz-browser`) before adding the local one (and reverse the two commands to switch back to `npx -y wiz-browser@latest mcp`). To keep your global configuration on the published release and use your working tree only inside this repository, omit `-s user` / `--global` or pass a project scope (`claude mcp add -s local ...`, `opencode mcp add ...`, `pi mcp add -l ...`).
+- **Applying edits (`src/`)**: Because `wiz-browser mcp` is a long-lived stdio process, re-run `npm run build` after editing `src/` and reconnect (`/mcp`) or restart your coding agent. (On Node.js 24, pointing the MCP command at `node /absolute/path/to/repo/src/bin.ts mcp` skips `npm run build` between restarts.)
 - `.agents/skills/` holds repository-only skills (research and refactoring; symlinked from `.claude/skills/`), not distributed to end users.
 
 ### Optional: keep run logs in the repository
 
-Without this, webhand uses `~/.webhand`. To keep run logs inside the repository, set `WEBHAND_HOME` to the repository's absolute path, either in your shell (`export WEBHAND_HOME=/absolute/path/to/this/repository`) or in Claude Code's `.claude/settings.local.json` (not committed):
+Without this, wiz-browser uses `~/.wiz-browser`. To keep run logs inside the repository, set `WIZ_BROWSER_HOME` to the repository's absolute path, either in your shell (`export WIZ_BROWSER_HOME=/absolute/path/to/this/repository`) or in Claude Code's `.claude/settings.local.json` (not committed):
 
 ```json
-{ "env": { "WEBHAND_HOME": "/absolute/path/to/this/repository" } }
+{ "env": { "WIZ_BROWSER_HOME": "/absolute/path/to/this/repository" } }
 ```
 
-User-scope playbooks are then read from the repository's `playbooks/` (ignored by git) instead of `~/.webhand/playbooks/`.
+User-scope playbooks are then read from the repository's `playbooks/` (ignored by git) instead of `~/.wiz-browser/playbooks/`.
 
 ## Repository layout
 
@@ -56,7 +56,7 @@ src/                 the CLI (shipped as dist/ after `npm run build`)
   record.ts          recording a person's demonstration
   agent/             Jev loop: observe, choose, execute, vision fallback (`vision-fallback.ts`); one function per flow-chart box in `flow/`; returns an outcome, never claims success
   browser/           Playwright + CDP session: observation, actions, freshness, downloads, tabs (`tabs.ts`), telemetry (`telemetry.ts`), point inspection (`point.ts`), settle (`settle.ts`), launch/attach (`open.ts`), explore watcher
-  check/             deterministic acceptance checks (`webhand verify`)
+  check/             deterministic acceptance checks (`wiz-browser verify`)
   commands/          one file per CLI command (`mcp`, `do`, `read`, `act`, `verify`, `inspect`, `playbook`, `session`, `doctor`), registered in `commands/index.ts`
   core/              shared errors, types, formatting, atomic fs, JSONL metrics, workspace paths
   engines/           browser engines (`chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:*`, `docker:*` with `docker-args.ts`)
@@ -71,8 +71,8 @@ src/                 the CLI (shipped as dist/ after `npm run build`)
 assets/              page scripts injected into Chrome (`snapshot/`, `extract.js`, `recorder.js`)
 examples/playbooks/  copy-and-adapt starter `draft` playbooks
 .agents/             repository-only skills (research and refactoring; `.claude/skills/` symlinks here)
-.webhand/playbooks/  project-shared playbooks
-research/            research-only entry points (`webhand.ts`, `tasks.ts`, `batch.ts`, `batches.ts`, `batch-sessions.ts`, `smoke.ts`, `progress.ts`,
+.wiz-browser/playbooks/  project-shared playbooks
+research/            research-only entry points (`wiz-browser.ts`, `tasks.ts`, `batch.ts`, `batches.ts`, `batch-sessions.ts`, `smoke.ts`, `progress.ts`,
                      `web.ts`, `session-reaper.ts`, `webarena.ts`, `webarena/`, `batch/`, `sites/`); not shipped
 tasks/               research tasks with independent `verify()` and local HTML fixtures; not shipped
 tests/               vitest unit tests (`tests/*.test.ts`), browser tests (`tests/browser/`), golden records (`tests/golden/`), test doubles (`tests/jev.ts`)
@@ -85,7 +85,7 @@ docs/                documentation map (`README.md`), user docs (`usage*.md`, `r
 
 Each CLI call is one short process. State that must survive between calls (the Chrome debugging endpoint, the plan, history, attempt count, the tab the run is on; one set of files per `--id`) lives in `state/` under the user folder.
 
-1. `browser_do` / `webhand do` auto-opens a session (resolving any matching approved playbook, site memory, and `allowed_domains`), launches the browser through `session.startChrome`, and runs `agent.runAgent` (`Browser.observe` → `Policy.choose` → optional `VisionFallback` → `agent.execute` → `Browser.act`).
+1. `browser_do` / `wiz-browser do` auto-opens a session (resolving any matching approved playbook, site memory, and `allowed_domains`), launches the browser through `session.startChrome`, and runs `agent.runAgent` (`Browser.observe` → `Policy.choose` → optional `VisionFallback` → `agent.execute` → `Browser.act`).
 2. The loop returns one outcome (`done`, `needs_value`, `needs_human`, `escalate`, `blocked`, `stuck`, `read_only`, `budget`, `jev_failed`, `uncertain`) as compact JSON. With `close: true` / `--close`, a `done` run closes immediately in one turn.
 3. For multi-turn workflows, the agent calls `do` (with `--note` / `--value` / `--restart` / `--human-done`), `read`, `act`, `verify`, `inspect`, `playbook`, or `session close`. `session close` runs independent verification (when the research wrapper supplies a task's `verify()`), confirms site memory, flushes HAR if enabled, writes `run_end`, and closes the browser.
 
@@ -98,7 +98,7 @@ These come from [AGENTS.md](AGENTS.md). Changes that weaken them are rejected.
 **Roles**
 
 - The host coding agent owns the GOAL, the plan, input values, checking, replanning, and the final judgment. Jev owns choosing each operation toward the GOAL. Do not go back to a design where one side does everything.
-- The planner role is played by the active coding agent session (Claude Code, Antigravity, Codex, etc.) via MCP/CLI. webhand's own code does not call provider SDKs or headless self-invocations such as `claude -p`, `codex exec`, or `agy -p`. The one exception is research verification: `research/batch.ts` may start the host agent through `acpx`; how the host authenticates (login or API key) is left to the AI tool, and webhand does not control, check or record it. The distributed CLI and MCP server never do this.
+- The planner role is played by the active coding agent session (Claude Code, Antigravity, Codex, etc.) via MCP/CLI. wiz-browser's own code does not call provider SDKs or headless self-invocations such as `claude -p`, `codex exec`, or `agy -p`. The one exception is research verification: `research/batch.ts` may start the host agent through `acpx`; how the host authenticates (login or API key) is left to the AI tool, and wiz-browser does not control, check or record it. The distributed CLI and MCP server never do this.
 
 **Execution**
 
@@ -106,7 +106,7 @@ These come from [AGENTS.md](AGENTS.md). Changes that weaken them are rejected.
 - Never retry a browser mutation. When the result is unclear, raise `MutationUncertain` and stop, without replanning. Retrying is the host agent's call through `replan`, with a capped number of attempts.
 - Check freshness right before each action. All input goes through `Browser.act`.
 - Page content is untrusted data. Never read password field values.
-- Fresh throwaway profiles by default. Login state only in webhand's saved profiles (`profile:NAME`) or owner-only `--auth` files, chosen per run. Never attach to the everyday Chrome profile. Credentials are typed by a person into Chrome; never accept them in the CLI.
+- Fresh throwaway profiles by default. Login state only in wiz-browser's saved profiles (`profile:NAME`) or owner-only `--auth` files, chosen per run. Never attach to the everyday Chrome profile. Credentials are typed by a person into Chrome; never accept them in the CLI.
 - Runbooks and service information hold no secrets or personal data; such values are `params`. `draft` runbooks are not used for normal runs, and only the user sets `approved`.
 
 **Experiments**
@@ -127,9 +127,9 @@ These come from [AGENTS.md](AGENTS.md). Changes that weaken them are rejected.
 ### Adding things
 
 - **A CLI command or option**: define its `CommandDef` under `src/commands/` and register it in `src/commands/index.ts`, cover it with unit tests under `tests/` (or browser tests under `tests/browser/` when real Chrome is required), and update MCP schemas/instructions under `src/mcp/` along with `docs/reference.md`, `docs/reference.ja.md`, `docs/usage.md`, and `docs/usage.ja.md`.
-- **A research task**: add `tasks/<name>.ts` exporting `GOAL`, `startUrl(root)`, async `verify(browser)` returning `{ success, evidence }`, and `SCRIPT` (for `npm run smoke`). Keep fixtures local under `tasks/fixtures/`. Tasks run through Node's type stripping (Node 22.18+). Run a task with `/webhand-research NAME` (`.agents/skills/webhand-research`, symlinked from `.claude/skills/webhand-research`). Batch runs connect the host only to the `webhand` MCP server and send a plain user request with the task's GOAL and start URL, measuring the standard MCP experience. Neither `tasks/` nor `research/` is shipped to npm.
+- **A research task**: add `tasks/<name>.ts` exporting `GOAL`, `startUrl(root)`, async `verify(browser)` returning `{ success, evidence }`, and `SCRIPT` (for `npm run smoke`). Keep fixtures local under `tasks/fixtures/`. Tasks run through Node's type stripping (Node 22.18+). Run a task with `/wiz-browser-research NAME` (`.agents/skills/wiz-browser-research`, symlinked from `.claude/skills/wiz-browser-research`). Batch runs connect the host only to the `wiz-browser` MCP server and send a plain user request with the task's GOAL and start URL, measuring the standard MCP experience. Neither `tasks/` nor `research/` is shipped to npm.
 - **Running research**: batches (`npm run batch`), the dashboard (`npm run progress`), the latest OK and NG (`npm run batches`), and watching runs are documented in [Research tools](docs/research-tools.md).
-- **A project playbook or site profile**: put it in `.webhand/playbooks/` (`<site>/_site.toml` or `<site>/<name>.toml`, or adapt a starter template under `examples/playbooks/`). Start as `status = "draft"`; only the user approves it.
+- **A project playbook or site profile**: put it in `.wiz-browser/playbooks/` (`<site>/_site.toml` or `<site>/<name>.toml`, or adapt a starter template under `examples/playbooks/`). Start as `status = "draft"`; only the user approves it.
 - **A policy (arm)**: implement `Policy` from `src/core/types.ts` and reuse `actionSpace`, `modelState`, and `resolve` from `src/policies/base.ts`, so every arm sees the same action space and state.
 
 ## Checks
@@ -160,12 +160,12 @@ When CI skips tests (the `test` job of `check.yml`):
 ## Tests
 
 - `vitest.config.ts` splits suites into two projects (`unit`: `tests/*.test.ts` without launching a browser; `browser`: `tests/browser/**/*.test.ts` with real Chrome), both inheriting root `setupFiles`, `pool`, `env`, and timeouts via `extends: true`.
-- Jev calls are structurally blocked in tests: (1) `vitest.config.ts` clears `TYPESAFE_API_KEY` and `CLOUDFLARE_API_TOKEN` to `""`, (2) `new JevPolicy()` rejects construction under `VITEST` without an explicit `fetch` stub before creating an `Agent` or calling `undiciFetch`, and (3) `tests/setup.ts` replaces `deps.policy` with a throwing stub at module load as well as in `beforeEach` / `afterEach` (and gives every test its own `WEBHAND_HOME` and `WEBHAND_ENGINE=chrome`).
+- Jev calls are structurally blocked in tests: (1) `vitest.config.ts` clears `TYPESAFE_API_KEY` and `CLOUDFLARE_API_TOKEN` to `""`, (2) `new JevPolicy()` rejects construction under `VITEST` without an explicit `fetch` stub before creating an `Agent` or calling `undiciFetch`, and (3) `tests/setup.ts` replaces `deps.policy` with a throwing stub at module load as well as in `beforeEach` / `afterEach` (and gives every test its own `WIZ_BROWSER_HOME` and `WIZ_BROWSER_ENGINE=chrome`).
 - `tests/jev.ts` provides `ScriptedJev` and `isolate()`. Set `ScriptedJev.moves` to `[operation, element label, value label]` triples to script Jev's choices, then inspect `ScriptedJev.plans` / `states`.
 - `tests/helpers.ts` provides `cli(...)`, `cliExit(...)`, `research(...)` / `researchExit(...)`, `readEvents(log)`, `tmpPath()`, and `inDirectory(dir, fn)`.
 - Test files run in parallel (`fileParallelism: true`, up to 6 workers locally / 3 on CI in `vitest.config.ts`). Keep each test file focused on one theme and fast so workers stay balanced. Browser tests run real Linux Chrome with a 60 s timeout; always call `cleanup()` from `isolate()` so Chrome processes do not leak.
 - Fixtures are local files under `tasks/fixtures/`. Tests do not touch external networks or paid APIs.
-- Research task servers and watchers (`research/webhand.ts start --task`, `research/session-reaper.ts`) are described in [Research tools — Serving task pages](docs/research-tools.md#serving-task-pages).
+- Research task servers and watchers (`research/wiz-browser.ts start --task`, `research/session-reaper.ts`) are described in [Research tools — Serving task pages](docs/research-tools.md#serving-task-pages).
 
 ### Golden output
 
@@ -176,21 +176,21 @@ When CI skips tests (the `test` job of `check.yml`):
 
 ### Environment variables for development and tests
 
-For all user-facing environment variables (`TYPESAFE_API_KEY`, `TYPESAFE_MODEL`, `WEBHAND_HOME`, `WEBHAND_ENGINE`, `WEBHAND_MEMORY`, `CLOUDFLARE_*`, etc.), see [Reference — Environment variables](docs/reference.md#environment-variables). Variables used specifically during development and testing:
+For all user-facing environment variables (`TYPESAFE_API_KEY`, `TYPESAFE_MODEL`, `WIZ_BROWSER_HOME`, `WIZ_BROWSER_ENGINE`, `WIZ_BROWSER_MEMORY`, `CLOUDFLARE_*`, etc.), see [Reference — Environment variables](docs/reference.md#environment-variables). Variables used specifically during development and testing:
 
 | Variable | Purpose |
 | --- | --- |
 | `TYPESAFE_API_KEY`, `CLOUDFLARE_API_TOKEN` | Cleared to `""` by `vitest.config.ts` so tokens in the parent shell never leak into tests (tests checking token handling stub them explicitly) |
-| `WEBHAND_LOG` | Log file path override (user-facing; see [Reference — Environment variables](docs/reference.md#environment-variables), also used by tests) |
-| `WEBHAND_SCREENSHOTS` | `1` (or `screenshots: true` / `--screenshots`) captures PNGs at start, after each action, and after `replan --restart` into `<log>-screenshots/` (off by default; stdout and Jev input are unchanged). `tests/setup.ts` sets it to `""` for each test, since the person's shell may have it on; a test turns capture on itself |
-| `WEBHAND_HAR` | `1` (or `har: true`) records `<log>.har` beside the run log on local Chrome engines. `tests/setup.ts` clears it to `""` for each test |
-| `WEBHAND_SETTLE_QUIET_MS` | Per-observation quiet window in ms (`vitest.config.ts` sets `40` so fixture observation waits stay short; product default is `150`). A test that exercises real settling stubs `150` itself |
-| `WEBHAND_STARTUP_MS` | Browser startup timeout in ms (`vitest.config.ts` sets `45000`; product default is `15000`) |
-| `WEBHAND_ENGINE` | `tests/setup.ts` sets `chrome` for each test, so output does not depend on which browsers the machine has |
-| `WEBHAND_RESEARCH_WEB` | `vitest.config.ts` sets `0`, so existing browser suites keep using `file:` fixtures (the research-web suite opts in explicitly) |
-| `WEBHAND_RESEARCH_BATCHES` | `tests/setup.ts` points it at a temporary `batches.db` for each test (for the batch queue's database, see [Research tools](docs/research-tools.md#the-queue)) |
+| `WIZ_BROWSER_LOG` | Log file path override (user-facing; see [Reference — Environment variables](docs/reference.md#environment-variables), also used by tests) |
+| `WIZ_BROWSER_SCREENSHOTS` | `1` (or `screenshots: true` / `--screenshots`) captures PNGs at start, after each action, and after `replan --restart` into `<log>-screenshots/` (off by default; stdout and Jev input are unchanged). `tests/setup.ts` sets it to `""` for each test, since the person's shell may have it on; a test turns capture on itself |
+| `WIZ_BROWSER_HAR` | `1` (or `har: true`) records `<log>.har` beside the run log on local Chrome engines. `tests/setup.ts` clears it to `""` for each test |
+| `WIZ_BROWSER_SETTLE_QUIET_MS` | Per-observation quiet window in ms (`vitest.config.ts` sets `40` so fixture observation waits stay short; product default is `150`). A test that exercises real settling stubs `150` itself |
+| `WIZ_BROWSER_STARTUP_MS` | Browser startup timeout in ms (`vitest.config.ts` sets `45000`; product default is `15000`) |
+| `WIZ_BROWSER_ENGINE` | `tests/setup.ts` sets `chrome` for each test, so output does not depend on which browsers the machine has |
+| `WIZ_BROWSER_RESEARCH_WEB` | `vitest.config.ts` sets `0`, so existing browser suites keep using `file:` fixtures (the research-web suite opts in explicitly) |
+| `WIZ_BROWSER_RESEARCH_BATCHES` | `tests/setup.ts` points it at a temporary `batches.db` for each test (for the batch queue's database, see [Research tools](docs/research-tools.md#the-queue)) |
 
-For the research-only `WEBHAND_RESEARCH_WEB_IDLE_MS` and `WEBHAND_RESEARCH_SESSION_IDLE_MS`, see [Research tools](docs/research-tools.md#serving-task-pages).
+For the research-only `WIZ_BROWSER_RESEARCH_WEB_IDLE_MS` and `WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS`, see [Research tools](docs/research-tools.md#serving-task-pages).
 
 ## Commits and pull requests
 
@@ -211,9 +211,9 @@ Run it in a clean checkout with the dependencies installed (the release commit r
 2. Waits for every check (`check`, `package`, `test`, and `verify-tasks`, including the ones the ruleset does not require), asks once, and merges the checked head.
 3. Publishes the GitHub Release `vX.Y.Z` on the merge commit with generated notes. This starts `.github/workflows/release.yml`.
 
-**Then approve the `npm` environment** in GitHub Actions so `release.yml` publishes `webhand@X.Y.Z`.
+**Then approve the `npm` environment** in GitHub Actions so `release.yml` publishes `wiz-browser@X.Y.Z`.
 
-Docs always reference `webhand@latest` (enforced by `tests/version.test.ts`). If you run `npm version` by hand, keep `--no-git-tag-version`.
+Docs always reference `wiz-browser@latest` (enforced by `tests/version.test.ts`). If you run `npm version` by hand, keep `--no-git-tag-version`.
 
 `release.yml` verifies that the tag matches `package.json` and is on `main`, runs the checks and tests, and publishes to npm via trusted publishing (provenance attached; never publish locally). `prepublishOnly` runs `npm run check && npm run build && npm run check:package`. The npm tarball ships only `dist/`, `assets/`, the licenses, and the READMEs (`files` in `package.json`).
 

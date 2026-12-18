@@ -101,7 +101,7 @@ test("v2: a scripted run fills and clicks inside an iframe, and the verifier rea
   expect(history.map((h) => h.page_changed)).toEqual([true, true]);
 });
 
-test("a tracking-pixel frame is not counted as a part webhand cannot see", async () => {
+test("a tracking-pixel frame is not counted as a part wiz-browser cannot see", async () => {
   const server = createServer((_request, response) => {
     response.writeHead(200, { "content-type": "text/html" });
     response.end(

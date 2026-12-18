@@ -1,7 +1,7 @@
 /**
  * A static HTML report of a run directory: DIR/index.html and one page per task in its folder (DIR/ID/ID.html), with
  * the host agent's overall plan (`host_plan`), Jev's plan, every step, its screenshot (a run made with
- * WEBHAND_SCREENSHOTS=1), and links to the task's files. The screens are slides side by side, one to a width, each
+ * WIZ_BROWSER_SCREENSHOTS=1), and links to the task's files. The screens are slides side by side, one to a width, each
  * followed by what the log holds before the next one, and each with its attempt-local number above it: 0 for the first
  * screen and 1 onward for actions. A task's page links only within its folder, apart from the way back to the index.
  *
@@ -262,7 +262,7 @@ function taskLinks(taskDir: string) {
   };
   // Only the file's name is taken from the log, so a link never leaves the task's screenshot folder.
   const image = (file: unknown) => {
-    const path = join(taskDir, "webhand-screenshots", basename(String(file)));
+    const path = join(taskDir, "wiz-browser-screenshots", basename(String(file)));
     return existsSync(path)
       ? `<a href="${href(path)}"><img loading="lazy" src="${href(path)}" alt="screenshot"></a>`
       : "";
@@ -434,10 +434,10 @@ function taskPage(
   const { verdict, rangeText } = verdictHtml(note, events, localSteps);
   const files = [
     link(config.eval_result_file_name),
-    link("webhand.jsonl"),
+    link("wiz-browser.jsonl"),
     link(config.agent_response_file_name),
     link(basename(newestHarFile(taskDir, config.trace_file_name) ?? config.trace_file_name)),
-    link("webhand-screenshots", "Screenshots"),
+    link("wiz-browser-screenshots", "Screenshots"),
   ].join(" | ");
   const hostPlans = events.filter((x) => x.type === "host_plan");
   const body = `<p><a href="${href(join(reportDir, "index.html"))}">← Index</a></p><h1>Task ${row.task_id}</h1><div class="box"><b>Task description</b><p>${e(goal)}</p></div><div class="box"><p>Score: <b>${e(scoreText(row))}</b> / reported status: ${e(row.status)} / attempts ${e(row.attempts)}</p>${verdict}</div><p>${files}</p>${existsSync(response) ? `<p class="mute">Submitted answer: <code>${e(readFileSync(response, "utf8"))}</code></p>` : ""}${NOTICE}${hostPlanHtml(hostPlans)}<h2>Run flow</h2>${intro.join("")}${flow}`;

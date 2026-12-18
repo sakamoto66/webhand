@@ -1,4 +1,4 @@
-/** CSV formatter for `webhand extract --format csv`. */
+/** CSV formatter for `wiz-browser extract --format csv`. */
 
 import type { Extraction } from "../types.ts";
 

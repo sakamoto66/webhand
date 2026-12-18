@@ -124,7 +124,7 @@ export interface Plan {
   /** Files Claude allows the run to upload: label and absolute path. Jev chooses a label, never a path. */
   files?: Value[];
   notes?: string[];
-  /** Claude's answers to Jev's questions (`webhand answer`). They continue the same attempt, so Jev sees them. */
+  /** Claude's answers to Jev's questions (`wiz-browser answer`). They continue the same attempt, so Jev sees them. */
   instructions?: string[];
   attempt?: number;
   service?: { description: string; facts: string[] } | null;

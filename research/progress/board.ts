@@ -1,5 +1,5 @@
 /**
- * The board: every run counted since a start time, per skill (webhand-research and webhand-webarena-research), against
+ * The board: every run counted since a start time, per skill (wiz-browser-research and wiz-browser-webarena-research), against
  * a plan the person gives (a task list or counts), with the open runs and whether they move. Redrawn in a terminal.
  *
  * Counting rules:
@@ -13,7 +13,7 @@
  *     eval_result.json (score and status only; the rest holds expected answers and is not read), else unscored.
  *   - A run with no run_end, no open session, and no write for a while is interrupted. It counts as done, not OK.
  *   - An open run is stalled when its log has not changed for --stall minutes (default 5), or its browser is gone.
- *     A run whose webhand command still runs is shown as stalled too, but as a command that runs without events.
+ *     A run whose wiz-browser command still runs is shown as stalled too, but as a command that runs without events.
  *   - ETA needs a plan and one done slot: remaining slots × (time since the first counted run started ÷ done slots),
  *     so the time the host spends between runs and running several at once are both in the rate.
  */
@@ -100,7 +100,7 @@ function formatGit(git: unknown): string | null {
 
 function armOf(logPath: string): string | null {
   const normalized = logPath.replace(/\\/g, "/");
-  const webarena = /\/runs\/webarena\/(.+?)\/\d+\/webhand\.jsonl$/.exec(normalized);
+  const webarena = /\/runs\/webarena\/(.+?)\/\d+\/wiz-browser\.jsonl$/.exec(normalized);
   if (webarena) return webarena[1];
   const batch = /\/runs\/batch\/(.+?)\/homes\//.exec(normalized);
   if (batch) return batch[1];

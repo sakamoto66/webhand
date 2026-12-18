@@ -1,4 +1,4 @@
-/** Tests for `webhand doctor`: environment diagnostics without network calls or secret leakage. */
+/** Tests for `wiz-browser doctor`: environment diagnostics without network calls or secret leakage. */
 
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -12,7 +12,7 @@ import { savePlaybook } from "../src/storage/playbook.ts";
 import { cli } from "./helpers.ts";
 
 beforeEach(() => {
-  const emptyCwd = join(process.env.WEBHAND_HOME as string, "cwd");
+  const emptyCwd = join(process.env.WIZ_BROWSER_HOME as string, "cwd");
   mkdirSync(emptyCwd, { recursive: true });
   vi.spyOn(process, "cwd").mockReturnValue(emptyCwd);
   vi.spyOn(doctorProbes, "nodeVersion").mockReturnValue("24.1.0");
@@ -150,8 +150,8 @@ test("doctor --vision verifies Jev Vision locateBox via stubbed policy", async (
 test("doctor warns when legacy 0.x services/ folder exists without failing ready state", async () => {
   const { writeFileSync } = await import("node:fs");
   const cwd = process.cwd();
-  mkdirSync(join(cwd, ".webhand", "services", "legacy-demo"), { recursive: true });
-  writeFileSync(join(cwd, ".webhand", "services", "legacy-demo", "service.toml"), 'service = "legacy-demo"\n');
+  mkdirSync(join(cwd, ".wiz-browser", "services", "legacy-demo"), { recursive: true });
+  writeFileSync(join(cwd, ".wiz-browser", "services", "legacy-demo", "service.toml"), 'service = "legacy-demo"\n');
 
   const { code, out } = await cli("doctor", "--json");
   expect(code).toBe(OK);
@@ -160,5 +160,5 @@ test("doctor warns when legacy 0.x services/ folder exists without failing ready
   const warn = report.checks.find((c) => c.name === "legacy_services");
   expect(warn?.status).toBe("WARN");
   expect(warn?.detail).toContain("legacy-demo");
-  expect(warn?.fix).toContain("webhand playbook migrate");
+  expect(warn?.fix).toContain("wiz-browser playbook migrate");
 });

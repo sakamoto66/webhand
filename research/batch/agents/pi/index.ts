@@ -7,7 +7,7 @@ import type { AgentAdapter, RunFile, TaskGuard } from "../../types.ts";
 import { denyRules } from "../rules.ts";
 import { guardScript, plainIsolation, quote, RULES } from "../shared.ts";
 
-const PI_COMMAND = ".webhand-guard/pi";
+const PI_COMMAND = ".wiz-browser-guard/pi";
 
 /** Pi's configured startup model (`provider/model`) from its settings, for the child sessions; null when Pi names none. */
 export function piDefaultModel(env: Record<string, string | undefined> = process.env): string | null {
@@ -31,7 +31,7 @@ function guardFiles(guard: TaskGuard): RunFile[] {
   const script = [
     "#!/bin/sh",
     'here=$(dirname "$0")',
-    `WEBHAND_GUARD="$here/rules.json" exec pi -e ${quote(guardScript("pi"))} "$@"`,
+    `WIZ_BROWSER_GUARD="$here/rules.json" exec pi -e ${quote(guardScript("pi"))} "$@"`,
     "",
   ].join("\n");
   return [
@@ -60,6 +60,6 @@ export const pi: AgentAdapter = {
   isolation: plainIsolation(
     "pi",
     "an extension (-e, through PI_ACP_PI_COMMAND) blocks the tool calls that name the answer files or other runs' records",
-    "webhand MCP server is pinned to the run's research wrapper via acpx --mcp-config",
+    "wiz-browser MCP server is pinned to the run's research wrapper via acpx --mcp-config",
   ),
 };

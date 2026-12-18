@@ -1,4 +1,4 @@
-/** Harness smoke test: the fixed script, no model. Agent runs go through research/webhand.ts. */
+/** Harness smoke test: the fixed script, no model. Agent runs go through research/wiz-browser.ts. */
 
 import { join } from "node:path";
 import { parseArgs } from "node:util";

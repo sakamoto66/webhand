@@ -8,8 +8,8 @@ const ok = (stdout = ""): Result => ({ status: 0, stdout, stderr: "" });
 const fail = (stderr = "boom", status = 1): Result => ({ status, stdout: "", stderr });
 
 const passed = CHECKS.map((name) => ({ name, workflowName: "check", status: "COMPLETED", conclusion: "SUCCESS" }));
-const URL = "https://github.com/o/webhand/releases/tag/v0.8.0";
-const PR_URL = "https://github.com/o/webhand/pull/7";
+const URL = "https://github.com/o/wiz-browser/releases/tag/v0.8.0";
+const PR_URL = "https://github.com/o/wiz-browser/pull/7";
 const BRANCH = "release/0.8.0";
 
 interface Pr {
@@ -185,7 +185,7 @@ describe("a release from the start", () => {
     expect(r.writes.at(-1)).toBe("gh release create v0.8.0 --target m1 --title v0.8.0 --generate-notes");
     expect(r.questions).toHaveLength(1);
     expect(r.current).toBe("main");
-    expect(r.output).toContain("Approve the npm environment now: https://github.com/o/webhand/actions/workflows/");
+    expect(r.output).toContain("Approve the npm environment now: https://github.com/o/wiz-browser/actions/workflows/");
   });
 
   test("does not merge without a yes, and a second run does", async () => {
@@ -367,7 +367,7 @@ describe("running again after a failure", () => {
     const r = repo({ released: true, npm: true, tag: "m1" });
     expect(await release(["0.8.0"], r.deps)).toBe(0);
     expect(r.steps()).toEqual([]);
-    expect(r.output).toContain("webhand@0.8.0 is on npm");
+    expect(r.output).toContain("wiz-browser@0.8.0 is on npm");
   });
 
   test.each<[string, Partial<Repo>, string]>([

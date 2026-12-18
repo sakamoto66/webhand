@@ -20,7 +20,7 @@ import { actionSpace } from "../policies/base.ts";
 import { loadPlaybook, type Playbook } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
 
-/** Live in-process drivers kept open across calls when running inside `webhand mcp`. */
+/** Live in-process drivers kept open across calls when running inside `wiz-browser mcp`. */
 const liveDrivers = new Map<string, Driver>();
 let persistentMode = false;
 
@@ -295,7 +295,7 @@ export function requireActiveSession(given?: string): session.State {
   const id = useSession(given);
   const state = session.load(id);
   if (!state) {
-    throw new CliExit(`No active session "${id}". Start one with browser_do / webhand do.`);
+    throw new CliExit(`No active session "${id}". Start one with browser_do / wiz-browser do.`);
   }
   getContext().log = state.log;
   return state;
@@ -307,7 +307,7 @@ export function saveActiveSession(sid: string, state: session.State): void {
 }
 
 export function defaultLog(name: string): string {
-  const customLog = process.env.WEBHAND_LOG?.trim();
+  const customLog = process.env.WIZ_BROWSER_LOG?.trim();
   if (customLog) return resolve(customLog);
   const runs = join(workspace.home(), "runs");
   if (isDir(runs)) chmodSync(runs, 0o700);
@@ -322,7 +322,7 @@ function screenshotsDirForLog(logPath: string): string {
   return join(dirname(logPath), `${basename(logPath, ".jsonl")}-screenshots`);
 }
 
-/** Returns output artifact paths (`har`, `screenshots`) enabled on `state` or via `WEBHAND_SCREENSHOTS=1`. */
+/** Returns output artifact paths (`har`, `screenshots`) enabled on `state` or via `WIZ_BROWSER_SCREENSHOTS=1`. */
 export function sessionArtifacts(state: { log?: unknown; har?: unknown; screenshots?: unknown }): {
   har?: string;
   screenshots?: string;
@@ -330,7 +330,7 @@ export function sessionArtifacts(state: { log?: unknown; har?: unknown; screensh
   const harObj = state.har && typeof state.har === "object" ? (state.har as { path?: unknown }) : null;
   const har = typeof harObj?.path === "string" ? harObj.path : undefined;
   const shotsEnabled =
-    typeof state.screenshots === "boolean" ? state.screenshots : process.env.WEBHAND_SCREENSHOTS === "1";
+    typeof state.screenshots === "boolean" ? state.screenshots : process.env.WIZ_BROWSER_SCREENSHOTS === "1";
   const screenshots =
     shotsEnabled && typeof state.log === "string" && state.log ? screenshotsDirForLog(state.log) : undefined;
   return {
@@ -356,7 +356,7 @@ export function resolveEngine(
       ? "chrome:windows"
       : options.chrome === "linux"
         ? "chrome"
-        : process.env.WEBHAND_ENGINE || "auto");
+        : process.env.WIZ_BROWSER_ENGINE || "auto");
   return chooseEngine(raw, { headed: Boolean(options.headed), profile: options.profile ?? null });
 }
 

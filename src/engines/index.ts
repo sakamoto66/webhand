@@ -87,5 +87,5 @@ export function chooseEngine(engine: string, options: { headed: boolean; profile
 
 /** Default Chrome engine for Chrome-only commands (profile, playbook record, doctor). */
 export function defaultChromeEngine(): "chrome" | "chrome:windows" {
-  return process.env.WEBHAND_ENGINE === "chrome:windows" ? "chrome:windows" : "chrome";
+  return process.env.WIZ_BROWSER_ENGINE === "chrome:windows" ? "chrome:windows" : "chrome";
 }

@@ -1,4 +1,4 @@
-/** `webhand verify`: deterministic DOM checks, Jev Vision `visual:` checks, and Playbook regression diffs. */
+/** `wiz-browser verify`: deterministic DOM checks, Jev Vision `visual:` checks, and Playbook regression diffs. */
 
 import { compactJson } from "../mcp/format.ts";
 import { executeVerify } from "../service/verify.ts";

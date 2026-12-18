@@ -29,7 +29,7 @@ export async function startDaemonSession(options: {
       String(viewport.height),
       ...(options.passStartupMs ? [String(startupMs)] : []),
     ],
-    tmpPrefix: "webhand-",
+    tmpPrefix: "wiz-browser-",
     socketName: "rpc.sock",
     startupMs,
     failureMessage: `${options.label} did not start`,

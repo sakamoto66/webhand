@@ -127,11 +127,11 @@ describe("the batch registry", () => {
     }
   });
 
-  it("is outside WEBHAND_HOME, and not the person's own in tests", () => {
-    expect(registryFile()).toBe(process.env.WEBHAND_RESEARCH_BATCHES);
+  it("is outside WIZ_BROWSER_HOME, and not the person's own in tests", () => {
+    expect(registryFile()).toBe(process.env.WIZ_BROWSER_RESEARCH_BATCHES);
     // Only the path is asked for: nothing is written there.
-    vi.stubEnv("WEBHAND_RESEARCH_BATCHES", "");
-    vi.stubEnv("WEBHAND_HOME", tmpPath());
-    expect(registryFile()).toBe(join(homedir(), ".webhand", "research", "batches.db"));
+    vi.stubEnv("WIZ_BROWSER_RESEARCH_BATCHES", "");
+    vi.stubEnv("WIZ_BROWSER_HOME", tmpPath());
+    expect(registryFile()).toBe(join(homedir(), ".wiz-browser", "research", "batches.db"));
   });
 });

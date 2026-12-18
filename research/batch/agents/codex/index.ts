@@ -24,22 +24,22 @@ const hookCommand = (dir: string) =>
 export const CODEX_MCP_ENV_VARS = [
   "TYPESAFE_API_KEY",
   "TYPESAFE_MODEL",
-  "WEBHAND_HOME",
-  "WEBHAND_TASK",
-  "WEBHAND_RESEARCH_BASE_URL",
-  "WEBHAND_RESEARCH_WEB",
-  "WEBHAND_SCREENSHOTS",
-  "WEBHAND_HAR",
-  "WEBHAND_ENGINE",
-  "WEBHAND_OBSCURA",
-  "WEBHAND_OBSCURA_ALLOW_PRIVATE",
-  "WEBHAND_CLOAKBROWSER_URL",
-  "WEBHAND_CLOAKBROWSER_IMAGE",
-  "WEBHAND_CLOAKBROWSER_ARGS",
-  "WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS",
-  "WEBHAND_STARTUP_MS",
-  "WEBHAND_WEBARENA_TASK",
-  "WEBHAND_WEBARENA_OUT",
+  "WIZ_BROWSER_HOME",
+  "WIZ_BROWSER_TASK",
+  "WIZ_BROWSER_RESEARCH_BASE_URL",
+  "WIZ_BROWSER_RESEARCH_WEB",
+  "WIZ_BROWSER_SCREENSHOTS",
+  "WIZ_BROWSER_HAR",
+  "WIZ_BROWSER_ENGINE",
+  "WIZ_BROWSER_OBSCURA",
+  "WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE",
+  "WIZ_BROWSER_CLOAKBROWSER_URL",
+  "WIZ_BROWSER_CLOAKBROWSER_IMAGE",
+  "WIZ_BROWSER_CLOAKBROWSER_ARGS",
+  "WIZ_BROWSER_CLOAKBROWSER_SEAT_WAIT_MS",
+  "WIZ_BROWSER_STARTUP_MS",
+  "WIZ_BROWSER_WEBARENA_TASK",
+  "WIZ_BROWSER_WEBARENA_OUT",
   "WEBARENA_DATASET",
   "WEBARENA_CONFIG",
   "HTTP_PROXY",
@@ -59,7 +59,7 @@ const runFiles = (_dir: string, guard: TaskGuard | null): RunFile[] =>
 
 /**
  * Codex's environment for every run. codex-acp starts each turn with a sandbox policy of its own whose network is off
- * (and CODEX_CONFIG cannot change that), and webhand needs the network, so the run is in codex's `agent-full-access`
+ * (and CODEX_CONFIG cannot change that), and wiz-browser needs the network, so the run is in codex's `agent-full-access`
  * mode. `codex-acp` strips inherited env vars from ACP `session/new.mcpServers`, so `mcp_servers` with `env_vars` is
  * passed through `CODEX_CONFIG` (names only). A guarded run's expected answers are denied by a trusted PreToolUse
  * hook in `CODEX_CONFIG`; `hash` is what codex itself reports for this hook (`hooks/list`).
@@ -125,7 +125,7 @@ export function codexHookHash(dir: string): Promise<string | null> {
       }
     });
     const send = (message: object) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-    send({ id: 1, method: "initialize", params: { clientInfo: { name: "webhand-batch", version: "0" } } });
+    send({ id: 1, method: "initialize", params: { clientInfo: { name: "wiz-browser-batch", version: "0" } } });
     setTimeout(() => send({ method: "initialized" }), 300);
     setTimeout(() => send({ id: 2, method: "hooks/list", params: { cwds: [dir] } }), 600);
   });
@@ -149,9 +149,10 @@ export const codex: AgentAdapter = {
   isolation: plainIsolation(
     "codex",
     "a PreToolUse hook in CODEX_CONFIG (trusted by its hash) blocks the tool calls that name the answer files or other runs' records",
-    "webhand MCP server is pinned to the run's research wrapper in CODEX_CONFIG (with env_vars forwarding)",
+    "wiz-browser MCP server is pinned to the run's research wrapper in CODEX_CONFIG (with env_vars forwarding)",
     {
-      sandbox: "codex runs in its agent-full-access mode: codex-acp's own sandbox has no network, which webhand needs",
+      sandbox:
+        "codex runs in its agent-full-access mode: codex-acp's own sandbox has no network, which wiz-browser needs",
     },
   ),
 };

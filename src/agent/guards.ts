@@ -85,13 +85,13 @@ function repeatedNoEffect(history: HistoryEntry[], attempt = 1): boolean {
   return actionKey(recent[0]) === actionKey(recent[1]);
 }
 
-/** How many frames, canvases, and plugin objects the page has: parts webhand cannot see into. */
+/** How many frames, canvases, and plugin objects the page has: parts wiz-browser cannot see into. */
 function unseenParts(page: Page): number {
   const unseen = (page.status?.unseen ?? {}) as Record<string, number>;
   return (unseen.frames ?? 0) + (unseen.canvases ?? 0) + (unseen.objects ?? 0);
 }
 
-/** v2: the needed element was not offered twice in a row, on a page with parts webhand cannot see into. */
+/** v2: the needed element was not offered twice in a row, on a page with parts wiz-browser cannot see into. */
 function missingInUnseen(history: HistoryEntry[], page: Page, attempt = 1): boolean {
   const recent = sinceAnswer(history, attempt).slice(-2);
   return recent.length === 2 && recent.every((h) => h.kind === MISSING) && unseenParts(page) > 0;
@@ -124,7 +124,7 @@ export function stopReason(
   if (actionLooping(history, attempt)) return [STUCK, "repeated the same actions in a loop with nothing else done"];
   if (repeatedNoEffect(history, attempt)) return [STUCK, "repeated the same action twice without a page change"];
   if (missingInUnseen(history, page, attempt)) {
-    return [STUCK, "the needed element was not offered twice, and the page has parts webhand cannot see"];
+    return [STUCK, "the needed element was not offered twice, and the page has parts wiz-browser cannot see"];
   }
   const done = actionsIn(history, attempt).length;
   if (done >= budget.maxActions || decisions >= budget.maxDecisions) {

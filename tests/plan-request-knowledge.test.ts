@@ -39,11 +39,11 @@ test("site facts, operations that worked and lessons reach the host", () => {
   expect(planRequest(state()).format.join("\n")).toContain("site_knowledge");
 });
 
-test("WEBHAND_PLAN_KNOWLEDGE=0 leaves it out; WEBHAND_MEMORY_USE=0 keeps only the facts", () => {
+test("WIZ_BROWSER_PLAN_KNOWLEDGE=0 leaves it out; WIZ_BROWSER_MEMORY_USE=0 keeps only the facts", () => {
   remember();
-  vi.stubEnv("WEBHAND_MEMORY_USE", "0");
+  vi.stubEnv("WIZ_BROWSER_MEMORY_USE", "0");
   expect(planRequest(state(["f"])).site_knowledge).toEqual({ facts: ["f"] });
-  vi.stubEnv("WEBHAND_PLAN_KNOWLEDGE", "0");
+  vi.stubEnv("WIZ_BROWSER_PLAN_KNOWLEDGE", "0");
   expect(planRequest(state(["f"])).site_knowledge).toBeUndefined();
 });
 

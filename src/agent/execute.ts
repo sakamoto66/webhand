@@ -43,7 +43,7 @@ export async function checkPage(
 }
 
 /**
- * Opt-in with `enabled` (or WEBHAND_SCREENSHOTS=1 when `enabled` is unset): the harness, not a model, captures
+ * Opt-in with `enabled` (or WIZ_BROWSER_SCREENSHOTS=1 when `enabled` is unset): the harness, not a model, captures
  * the page after each step so an outside judge can check the run. Never sent to Jev. Failures never stop the run.
  */
 export async function captureScreenshot(
@@ -56,7 +56,7 @@ export async function captureScreenshot(
   displayStep = step,
   enabled?: boolean,
 ): Promise<void> {
-  const shouldCapture = enabled ?? process.env.WEBHAND_SCREENSHOTS === "1";
+  const shouldCapture = enabled ?? process.env.WIZ_BROWSER_SCREENSHOTS === "1";
   if (!shouldCapture || !browser.screenshot) return;
   try {
     recorder.screenshot(step, attempt, after, await browser.screenshot(), url, displayStep);

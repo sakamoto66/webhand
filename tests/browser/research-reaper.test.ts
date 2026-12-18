@@ -43,7 +43,7 @@ test("finish closes the browser and the watcher exits", async () => {
 });
 
 test("the watcher stops an abandoned run's browser, keeps its record, flushes its HAR, and exits", async () => {
-  vi.stubEnv("WEBHAND_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
+  vi.stubEnv("WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
   const { state, har, watcher } = await startWithHar();
   // A stale file at this run's own HAR path is replaced by the recorder's flush on SIGTERM.
   writeFileSync(har, "stale contents");
@@ -67,7 +67,7 @@ test("reaping a session flushes its HAR, also before `start` has saved its recor
 });
 
 test("the watcher leaves a browser alone while the session or its log keeps changing", async () => {
-  vi.stubEnv("WEBHAND_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
+  vi.stubEnv("WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
   const { state, watcher } = await startWithHar();
   for (const file of [sessionFile("session", ".json"), state.log]) {
     // Longer than the limit, with only this file changing.
@@ -81,7 +81,7 @@ test("the watcher leaves a browser alone while the session or its log keeps chan
 });
 
 test("the watcher leaves a browser alone while a command holds the session", async () => {
-  vi.stubEnv("WEBHAND_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
+  vi.stubEnv("WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
   const { state, watcher } = await startWithHar();
   const lock = sessionFile("session", ".lock");
   writeFileSync(lock, String(process.pid)); // A command that is still running.
@@ -96,7 +96,7 @@ test("the watcher leaves a browser alone while a command holds the session", asy
 });
 
 test("a do command that ends without closing its browser is watched too", async () => {
-  vi.stubEnv("WEBHAND_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
+  vi.stubEnv("WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
   const url = pathToFileURL(join(ROOT, "tasks", "fixtures", "hotel.html")).href;
   ScriptedJev.moves = [];
   await expect(research("do", "--items", ITEMS_ARG, "--goal", "Find a stay", "--url", url)).rejects.toThrow(

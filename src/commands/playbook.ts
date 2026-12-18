@@ -1,5 +1,5 @@
 /**
- * `webhand playbook`: manage Playbooks, Site Profiles (`_site.toml`), Site Memory,
+ * `wiz-browser playbook`: manage Playbooks, Site Profiles (`_site.toml`), Site Memory,
  * interactive recording, 0.x migration, and CSV/JSON batch runs.
  */
 
@@ -85,7 +85,7 @@ export const playbookCommand: CommandDef = {
   }),
   async run(args) {
     if (args.action === "run") {
-      if (!args.target) throw new CliExit("Playbook id is required: webhand playbook run <id> [--input FILE]");
+      if (!args.target) throw new CliExit("Playbook id is required: wiz-browser playbook run <id> [--input FILE]");
       const rows = args.input ? loadBatchInputRows(args.input) : [parseKv(args.param, "param") ?? {}];
       if (!rows.length) {
         print(compactJson({ action: "run", playbook: args.target, total: 0, results: [] }));

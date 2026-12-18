@@ -39,7 +39,7 @@ export const deps = {
 };
 
 /**
- * What a caller outside the CLI may add. The research wrapper (research/webhand.ts) labels a run with its
+ * What a caller outside the CLI may add. The research wrapper (research/wiz-browser.ts) labels a run with its
  * task and verifies it at finish; the shipped CLI passes none.
  */
 export interface Hooks {
@@ -76,7 +76,7 @@ function named(text: string): string {
   if (id === session.DEFAULT_ID) return text;
   return text
     .replace(/\b(finish|run) (?=--(?:status|human-done|value)\b)/g, `$1 --id ${id} `)
-    .replace(/\bwebhand (start|run|replan|finish|act|observe)\b(?! --)/g, `webhand $1 --id ${id}`);
+    .replace(/\bwiz-browser (start|run|replan|finish|act|observe)\b(?! --)/g, `wiz-browser $1 --id ${id}`);
 }
 
 /** The context of the command running now. Replaced for each call of main, and for captured(). */

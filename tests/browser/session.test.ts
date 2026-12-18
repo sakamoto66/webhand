@@ -69,7 +69,7 @@ test("local files go through wsl.localhost", () => {
 });
 
 test("saved profiles live under home", () => {
-  vi.stubEnv("WEBHAND_HOME", tmpPath());
+  vi.stubEnv("WIZ_BROWSER_HOME", tmpPath());
   expect(listProfiles("linux")).toEqual([]);
   mkdirSync(profileDir("linux", "work"), { recursive: true });
   expect(listProfiles("linux")).toEqual(["work"]);
@@ -119,7 +119,7 @@ test.each(["lightpanda", "obscura"])("%s has no saved profile and no window", as
 
 test.each(["lightpanda", "obscura"])("a missing %s is an error, not a crash", async (engine) => {
   vi.stubEnv("PATH", tmpPath());
-  vi.stubEnv("WEBHAND_OBSCURA", "");
+  vi.stubEnv("WIZ_BROWSER_OBSCURA", "");
   await expect(session.startChrome({ engine })).rejects.toThrow(new RegExp(`${engine} was not found`));
   vi.unstubAllEnvs();
 });
@@ -155,7 +155,7 @@ test("the headless shell has no window and no saved profile", async () => {
 
 test("a missing headless shell is an error, not a crash", async () => {
   vi.stubEnv("PATH", tmpPath());
-  vi.stubEnv("WEBHAND_HEADLESS_SHELL", "");
+  vi.stubEnv("WIZ_BROWSER_HEADLESS_SHELL", "");
   vi.stubEnv("PLAYWRIGHT_BROWSERS_PATH", tmpPath());
   await expect(session.startChrome({ engine: "headless-shell" })).rejects.toThrow(
     /chrome-headless-shell was not found/,

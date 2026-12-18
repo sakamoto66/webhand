@@ -1,4 +1,4 @@
-// Reads data from the page as it is, for `webhand extract`. Nothing is clicked, typed or scrolled. The result is
+// Reads data from the page as it is, for `wiz-browser extract`. Nothing is clicked, typed or scrolled. The result is
 // plain JSON: the items of one kind with where each came from, and what could not be seen. Values are the page's
 // own text, only whitespace squashed. Password fields are never read. spec = {kind, within}.
 (spec => {

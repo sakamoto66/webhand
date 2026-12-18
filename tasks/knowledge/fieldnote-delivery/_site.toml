@@ -1,4 +1,4 @@
-# Arm B of the learning A/B (tasks/date_format). Copied into the run's WEBHAND_HOME/playbooks.
+# Arm B of the learning A/B (tasks/date_format). Copied into the run's WIZ_BROWSER_HOME/playbooks.
 site = "fieldnote-delivery"
 title = "Fieldnote Shop delivery scheduling"
 description = "Fieldnote Shop delivery scheduling, a local fixture: one date field and Schedule delivery"

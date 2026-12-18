@@ -1,4 +1,4 @@
-/** Real headless Chrome E2E tests for webhand v2's 7 core verbs (CLI & service layer). No paid API calls. */
+/** Real headless Chrome E2E tests for wiz-browser v2's 7 core verbs (CLI & service layer). No paid API calls. */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -449,12 +449,12 @@ test("MCP browser_do captures screenshots and HAR beside log when screenshots/ha
   }
 });
 
-test("WEBHAND_HAR=1 and WEBHAND_SCREENSHOTS=1 save beside custom WEBHAND_LOG path", async () => {
+test("WIZ_BROWSER_HAR=1 and WIZ_BROWSER_SCREENSHOTS=1 save beside custom WIZ_BROWSER_LOG path", async () => {
   const customDir = join(tmpPath(), "custom-artifacts");
   const customLog = join(customDir, "custom-run.jsonl");
-  vi.stubEnv("WEBHAND_LOG", customLog);
-  vi.stubEnv("WEBHAND_HAR", "1");
-  vi.stubEnv("WEBHAND_SCREENSHOTS", "1");
+  vi.stubEnv("WIZ_BROWSER_LOG", customLog);
+  vi.stubEnv("WIZ_BROWSER_HAR", "1");
+  vi.stubEnv("WIZ_BROWSER_SCREENSHOTS", "1");
   try {
     ScriptedJev.moves = [["DONE", null, null]];
     const { code, out } = await cli(
@@ -478,8 +478,8 @@ test("WEBHAND_HAR=1 and WEBHAND_SCREENSHOTS=1 save beside custom WEBHAND_LOG pat
     const har = JSON.parse(readFileSync(res.har as string, "utf8")) as { log: { version: string } };
     expect(har.log.version).toBe("1.2");
   } finally {
-    vi.stubEnv("WEBHAND_LOG", "");
-    vi.stubEnv("WEBHAND_HAR", "");
-    vi.stubEnv("WEBHAND_SCREENSHOTS", "");
+    vi.stubEnv("WIZ_BROWSER_LOG", "");
+    vi.stubEnv("WIZ_BROWSER_HAR", "");
+    vi.stubEnv("WIZ_BROWSER_SCREENSHOTS", "");
   }
 });

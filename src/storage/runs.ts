@@ -72,9 +72,9 @@ export function removeRuns(paths: string[]): number {
   return removed;
 }
 
-/** WEBHAND_RUNS_KEEP_DAYS: 30 when unset, 0 to keep everything. null when it is not a whole number of days. */
+/** WIZ_BROWSER_RUNS_KEEP_DAYS: 30 when unset, 0 to keep everything. null when it is not a whole number of days. */
 export function keepDays(): number | null {
-  const text = process.env.WEBHAND_RUNS_KEEP_DAYS?.trim();
+  const text = process.env.WIZ_BROWSER_RUNS_KEEP_DAYS?.trim();
   if (!text) return DEFAULT_KEEP_DAYS;
   return /^\d+$/.test(text) ? Number(text) : null;
 }
@@ -82,7 +82,7 @@ export function keepDays(): number | null {
 /** Removes old run folders, at most once a day. The line to print, or null. It never stops the command. */
 export function autoPrune(keep: string[] = [], now = Date.now()): string | null {
   const days = keepDays();
-  if (days === null) return "NOTE: WEBHAND_RUNS_KEEP_DAYS is not a whole number of days, so no old run was removed";
+  if (days === null) return "NOTE: WIZ_BROWSER_RUNS_KEEP_DAYS is not a whole number of days, so no old run was removed";
   if (days === 0) return null;
   try {
     const mark = join(stateHome(), "runs-pruned");
@@ -95,7 +95,7 @@ export function autoPrune(keep: string[] = [], now = Date.now()): string | null 
     utimesSync(mark, new Date(now), new Date(now));
     const removed = removeRuns(oldRuns(days, keep, now));
     if (!removed) return null;
-    return `NOTE: removed ${removed} run ${removed === 1 ? "folder" : "folders"} older than ${days} days (WEBHAND_RUNS_KEEP_DAYS; 0 keeps all)`;
+    return `NOTE: removed ${removed} run ${removed === 1 ? "folder" : "folders"} older than ${days} days (WIZ_BROWSER_RUNS_KEEP_DAYS; 0 keeps all)`;
   } catch {
     return null;
   }

@@ -1,4 +1,4 @@
-/** Shared types for `webhand check` expectation kinds. */
+/** Shared types for `wiz-browser check` expectation kinds. */
 
 import type { Page } from "../core/types.ts";
 import type { Element } from "../policies/base.ts";

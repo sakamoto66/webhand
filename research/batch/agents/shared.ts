@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { AgentName, Isolation } from "../types.ts";
 
 /** Where a run's guard rules are written, by path in its working directory. */
-export const RULES = ".webhand-guard/rules.json";
+export const RULES = ".wiz-browser-guard/rules.json";
 
 /** A path in a shell command or a command line as one word. */
 export const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
@@ -46,7 +46,7 @@ export function plainIsolation(
     const denies = guarded && guard !== undefined;
     const { guard: notDenied, ...others } = notEnforced(name);
     return {
-      applied: { ...ALWAYS, webhand_mcp: mcp, ...(denies ? { guard } : {}) },
+      applied: { ...ALWAYS, wiz_browser_mcp: mcp, ...(denies ? { guard } : {}) },
       not_applied: {
         ...NEVER,
         ...extra,

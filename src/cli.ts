@@ -11,7 +11,7 @@
 import { type Args, type Parsed, parse as parseArgs } from "./args.ts";
 import { CliExit, getContext, type Hooks, OK, setContext } from "./commands/context.ts";
 import { commandSpecs, needsSession } from "./commands/index.ts";
-import { WebhandError } from "./core/errors.ts";
+import { WizBrowserError } from "./core/errors.ts";
 import { logOnce } from "./core/metrics.ts";
 import * as session from "./storage/session.ts";
 
@@ -39,7 +39,7 @@ function takeSession(command: string, args: Args): () => void {
     session.use(args.id);
     return session.lock();
   } catch (error) {
-    if (error instanceof WebhandError) throw new CliExit(error.message);
+    if (error instanceof WizBrowserError) throw new CliExit(error.message);
     throw error;
   }
 }
@@ -66,7 +66,7 @@ export async function main(argv: string[], io: IO = processIO, hooks: Hooks = {}
   try {
     return await parsed.run(parsed.args);
   } catch (error) {
-    if (error instanceof WebhandError) throw new CliExit(error.message);
+    if (error instanceof WizBrowserError) throw new CliExit(error.message);
     throw error;
   } finally {
     release();

@@ -1,14 +1,14 @@
 /**
- * The `webhand` command of a WebArena batch run. Not shipped. The host is an ordinary user of `webhand` and knows of
- * no task: WEBHAND_WEBARENA_TASK and WEBHAND_WEBARENA_OUT name it. `start` takes the task's GOAL, start URL, sign-in
- * and HAR path, as `webarena.ts start --task-id` does, without saying so. Every other command is webhand's own.
+ * The `wiz-browser` command of a WebArena batch run. Not shipped. The host is an ordinary user of `wiz-browser` and knows of
+ * no task: WIZ_BROWSER_WEBARENA_TASK and WIZ_BROWSER_WEBARENA_OUT name it. `start` takes the task's GOAL, start URL, sign-in
+ * and HAR path, as `webarena.ts start --task-id` does, without saying so. Every other command is wiz-browser's own.
  */
 
 import { existsSync } from "node:fs";
 import { UsageError } from "../src/args.ts";
 import type { IO } from "../src/cli.ts";
 import { CliExit, OK } from "../src/commands/context.ts";
-import { WebhandError } from "../src/core/errors.ts";
+import { WizBrowserError } from "../src/core/errors.ts";
 import { runMcpStdioServer } from "../src/mcp/server.ts";
 import type { McpToolHooks } from "../src/mcp/tools.ts";
 import * as session from "../src/storage/session.ts";
@@ -43,7 +43,7 @@ function materializeFromMeta(meta: unknown): void {
 
 /**
  * MCP tool hooks for WebArena batch runs: keeps the host's `goal` and `url` while attaching
- * HAR recording, `webhand.jsonl` logging, pre-authentication, idle-browser watching, and canonical HAR materialization.
+ * HAR recording, `wiz-browser.jsonl` logging, pre-authentication, idle-browser watching, and canonical HAR materialization.
  */
 export function createWebArenaMcpHooks(taskIdRaw?: string, outDirRaw?: string): McpToolHooks {
   return {
@@ -107,8 +107,8 @@ export function createWebArenaMcpHooks(taskIdRaw?: string, outDirRaw?: string): 
 }
 
 export async function run(argv: string[], io?: IO): Promise<number> {
-  const id = process.env.WEBHAND_WEBARENA_TASK;
-  const out = process.env.WEBHAND_WEBARENA_OUT;
+  const id = process.env.WIZ_BROWSER_WEBARENA_TASK;
+  const out = process.env.WIZ_BROWSER_WEBARENA_OUT;
   if (argv[0] === "mcp") {
     await runMcpStdioServer({ toolHooks: createWebArenaMcpHooks(id, out) });
     return OK;
@@ -150,7 +150,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const known =
       error instanceof CliExit ||
       error instanceof UsageError ||
-      error instanceof WebhandError ||
+      error instanceof WizBrowserError ||
       error instanceof WebArenaError;
     process.stderr.write(
       `${known ? error.message : error instanceof Error ? (error.stack ?? error.message) : error}\n`,

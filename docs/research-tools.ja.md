@@ -1,4 +1,4 @@
-# webhand の研究ツール
+# wiz-browser の研究ツール
 
 [English](research-tools.md) | 日本語
 
@@ -6,7 +6,7 @@
 
 ## 概要
 
-`tasks/`（独立検証 `verify()` つきの研究タスクとローカル HTML フィクスチャ）と `research/`（研究専用エントリポイント）は研究用リポジトリにだけ置き、npm の配布物に含めません。配布する CLI/MCP に `--task` を戻しません（[AGENTS.md](../AGENTS.md)）。研究の実行は `/webhand-research NAME` で行います。
+`tasks/`（独立検証 `verify()` つきの研究タスクとローカル HTML フィクスチャ）と `research/`（研究専用エントリポイント）は研究用リポジトリにだけ置き、npm の配布物に含めません。配布する CLI/MCP に `--task` を戻しません（[AGENTS.md](../AGENTS.md)）。研究の実行は `/wiz-browser-research NAME` で行います。
 
 関連するコマンド:
 
@@ -24,11 +24,11 @@
 
 ### 研究用サーバ
 
-`node research/webhand.ts do --task NAME`（`start` / `finish` も互換エイリアスとして、`session close` / `do --close` と同様に使えます）はリポジトリ内のタスクページを loopback HTTP で自動配信するため、`file:` URL を開けないエンジンでも同じタスクを実行できます。
+`node research/wiz-browser.ts do --task NAME`（`start` / `finish` も互換エイリアスとして、`session close` / `do --close` と同様に使えます）はリポジトリ内のタスクページを loopback HTTP で自動配信するため、`file:` URL を開けないエンジンでも同じタスクを実行できます。
 
 - ポートは OS が空きものを選び、`/` には `tasks/fixtures/` と `research/sites/` の HTML ページへのリンクを表示します。
 - 最後のアクティブなタスクが終わるとサーバも停止します。`research/batch.ts` は、`session close` / `finish` されないまま残ったセッションの分も、その実行の acpx プロセスが終わった後に解放します。
-- 自動起動のサーバは30分間リクエストがなければ、未終了のセッションがあっても自分で停止します（`WEBHAND_RESEARCH_WEB_IDLE_MS` はテストで上限を短くするためのもので、batch の実行には渡りません）。
+- 自動起動のサーバは30分間リクエストがなければ、未終了のセッションがあっても自分で停止します（`WIZ_BROWSER_RESEARCH_WEB_IDLE_MS` はテストで上限を短くするためのもので、batch の実行には渡りません）。
 - 手動では `npm run research-web up` / `npm run research-web down` を使い、起動済みの手動サーバは再利用して終了時にも残します。
 
 ### 終了に到達しない実行の見張り
@@ -36,7 +36,7 @@
 `session close`（または `finish` / `do --close`）に到達しない研究の実行は、ブラウザを残しません。
 
 - `research/batch.ts` は、実行の acpx プロセスが終わった後、残ったセッションのブラウザ（と HAR レコーダー）を停止します。
-- 研究のコマンドが開くブラウザ（`do`、`start`）にはすべて見張り（`research/session-reaper.ts`）が付き、セッションと実行ログが30分間更新されず、実行中のコマンドもなければブラウザを停止します（`WEBHAND_RESEARCH_SESSION_IDLE_MS` はテストで上限を短くするためのもので、batch の実行には渡りません）。セッションの記録と実行ログは残ります。
+- 研究のコマンドが開くブラウザ（`do`、`start`）にはすべて見張り（`research/session-reaper.ts`）が付き、セッションと実行ログが30分間更新されず、実行中のコマンドもなければブラウザを停止します（`WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS` はテストで上限を短くするためのもので、batch の実行には渡りません）。セッションの記録と実行ログは残ります。
 - HAR レコーダーには停止前に flush（SIGTERM）を依頼します。HAR の出力先は run ごとに一意なため、遅延した保存が別の実行のファイルを上書きすることはありません。正準名の `network.har` は評価／終了時に最新の一意ファイルから複製します。
 - 30分を超えて放置され、見張りがブラウザを止めた後の `session close` / `finish` は、`verify()` がページに届かないので `verified=false` になります。
 
@@ -71,12 +71,12 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 
 - バージョンは `research/batch/acpx.ts` の定数 `ACPX_VERSION` で、`npx -y acpx@0.24.0` として実行します。何かを書く前に `npx -y acpx@0.24.0 --version` を実行して `ACPX 0.24.0` を出し、不一致や起動失敗なら停止します。
 - 起動コマンドは `acpx --approve-all --format json --timeout <秒> [--mcp-config <file>] --cwd <dir> <agent> exec "<起動文>"` です（`exec` は保存セッションを作らない1ターンの実行）。
-- 実行は **MCP のみ**（README 標準導入に合わせ、実行用ディレクトリの `.claude/skills` や `.agents/skills` にスキルを置かない）で行います。`tasks/` の実行の起動文は `Use webhand. <GOAL> Start page: <url> Use a new temporary session. I cannot answer questions or sign in while you work.` です。`webhand` MCP サーバはホストごとに `research/webhand.ts mcp`（`WEBHAND_TASK` でタスク指定）へ固定し、ホストが渡した `goal` と `url` を保持したまま `<task>.jsonl` の記録と終了時 `verify()` を実行し、ホストへのツール応答には `verified` を返しません。`tasks/` と `research/` の読み取りは拒否します（`claude` のみ）。
-- WebArena の実行の起動文も MCP のみの依頼です（`Use webhand. <intent> Start page: <url> ...` と回答の形）。バッチはその JSON を `agent_response.json` に書きます。有効な JSON がない実行には回答ファイルがなく、失敗として採点されます（行の `answered`）。`webhand` MCP サーバは `research/webarena-webhand.ts mcp` に固定し、`WEBHAND_WEBARENA_TASK` で `browser_do` にサインイン・HAR 出力先・`webhand.jsonl` を取り付けつつ、ホストの `goal` と `url` はそのまま通します。どの実行も `WEBHAND_HOME` は DIR 下の実行専用です。
+- 実行は **MCP のみ**（README 標準導入に合わせ、実行用ディレクトリの `.claude/skills` や `.agents/skills` にスキルを置かない）で行います。`tasks/` の実行の起動文は `Use wiz-browser. <GOAL> Start page: <url> Use a new temporary session. I cannot answer questions or sign in while you work.` です。`wiz-browser` MCP サーバはホストごとに `research/wiz-browser.ts mcp`（`WIZ_BROWSER_TASK` でタスク指定）へ固定し、ホストが渡した `goal` と `url` を保持したまま `<task>.jsonl` の記録と終了時 `verify()` を実行し、ホストへのツール応答には `verified` を返しません。`tasks/` と `research/` の読み取りは拒否します（`claude` のみ）。
+- WebArena の実行の起動文も MCP のみの依頼です（`Use wiz-browser. <intent> Start page: <url> ...` と回答の形）。バッチはその JSON を `agent_response.json` に書きます。有効な JSON がない実行には回答ファイルがなく、失敗として採点されます（行の `answered`）。`wiz-browser` MCP サーバは `research/webarena-wiz-browser.ts mcp` に固定し、`WIZ_BROWSER_WEBARENA_TASK` で `browser_do` にサインイン・HAR 出力先・`wiz-browser.jsonl` を取り付けつつ、ホストの `goal` と `url` はそのまま通します。どの実行も `WIZ_BROWSER_HOME` は DIR 下の実行専用です。
 - ホスト別の MCP サーバ固定方法:
-  - `claude`・`agy`・`pi`: `acpx --mcp-config <runDir>/.webhand-mcp.json`（`env: []` として秘密鍵を `acpx` ログに出さず、子プロセス環境変数を継承）。
-  - `opencode`: `<runDir>/opencode.json` の `mcp.servers.webhand` で固定（`--mcp-config` は併用しない。併用すると二重起動になるため）。
-  - `codex`: `CODEX_CONFIG` の `mcp_servers.webhand` に `env_vars`（変数名のみ）を指定して固定（`--mcp-config` は使わない。`codex-acp` が ACP `session/new.mcpServers` から `TYPESAFE_API_KEY` や `WEBHAND_*` を落とすため）。
+  - `claude`・`agy`・`pi`: `acpx --mcp-config <runDir>/.wiz-browser-mcp.json`（`env: []` として秘密鍵を `acpx` ログに出さず、子プロセス環境変数を継承）。
+  - `opencode`: `<runDir>/opencode.json` の `mcp.servers.wiz-browser` で固定（`--mcp-config` は併用しない。併用すると二重起動になるため）。
+  - `codex`: `CODEX_CONFIG` の `mcp_servers.wiz-browser` に `env_vars`（変数名のみ）を指定して固定（`--mcp-config` は使わない。`codex-acp` が ACP `session/new.mcpServers` から `TYPESAFE_API_KEY` や `WIZ_BROWSER_*` を落とすため）。
 
 起動指定:
 
@@ -93,9 +93,9 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 子の環境:
 
 - 許可リスト方式で、ライセンスキー・トークン・呼び出し元のセッション印は渡しません。
-- ホストの認証方式（ログインか API キーか）は AI ツール側に一任し、webhand は制御・検査・記録しないので、`*_API_KEY` は渡します（`TYPESAFE_API_KEY`、`CLAUDE_CONFIG_DIR`、`ANTIGRAVITY_APP_DATA_DIR`、`PI_CODING_AGENT_DIR`、`HTTP(S)_PROXY`、`NO_PROXY`、`SSL_CERT_*`、`NODE_EXTRA_CA_CERTS`、システム変数は渡します）。
+- ホストの認証方式（ログインか API キーか）は AI ツール側に一任し、wiz-browser は制御・検査・記録しないので、`*_API_KEY` は渡します（`TYPESAFE_API_KEY`、`CLAUDE_CONFIG_DIR`、`ANTIGRAVITY_APP_DATA_DIR`、`PI_CODING_AGENT_DIR`、`HTTP(S)_PROXY`、`NO_PROXY`、`SSL_CERT_*`、`NODE_EXTRA_CA_CERTS`、システム変数は渡します）。
 - それ以外は渡さないので、`CODEX_HOME`・`OPENCODE_*`・`GEMINI_CLI_HOME`・`npm_config_*`・`CLOUDFLARE_*`（browser-run エンジン）は実行に届きません。
-- 呼び出し側の `WEBHAND_*` で引き継ぐのは `SCREENSHOTS`・`HAR`・`ENGINE`・`OBSCURA*`・`CLOAKBROWSER_*`・`STARTUP_MS` だけです。
+- 呼び出し側の `WIZ_BROWSER_*` で引き継ぐのは `SCREENSHOTS`・`HAR`・`ENGINE`・`OBSCURA*`・`CLOAKBROWSER_*`・`STARTUP_MS` だけです。
 
 ログ:
 
@@ -108,8 +108,8 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 
 作業コピー:
 
-- 各実行はチェックアウトのコピー（`AGENTS.md`・`CLAUDE.md`・`GEMINI.md`・`.mcp.json`・`mcp_config.json`・`tests`・`docs`・`state`・`runs`・`coverage`・`.git` は含めず、`node_modules` はリンク。`tasks/` と `research/` はコピーされるので、`tasks/` のタスクでは各タスクの `verify()` を含むコピーが実行の cwd に残り、guard があるのは WebArena だけです）で動きます。claude がスラッシュコマンドとして読むスキルは cwd の `.claude/skills` だけで、cwd がシンボリックリンクだと `node research/webhand.ts` が動かないためです。
-- 呼び出し側の `WEBHAND_SCREENSHOTS`（画面は実行ログの横の `<log>-screenshots/` に保存）と `WEBHAND_HAR`（HAR は実行ログの横の `<log>.har` に保存）は各セッションに渡します。
+- 各実行はチェックアウトのコピー（`AGENTS.md`・`CLAUDE.md`・`GEMINI.md`・`.mcp.json`・`mcp_config.json`・`tests`・`docs`・`state`・`runs`・`coverage`・`.git` は含めず、`node_modules` はリンク。`tasks/` と `research/` はコピーされるので、`tasks/` のタスクでは各タスクの `verify()` を含むコピーが実行の cwd に残り、guard があるのは WebArena だけです）で動きます。claude がスラッシュコマンドとして読むスキルは cwd の `.claude/skills` だけで、cwd がシンボリックリンクだと `node research/wiz-browser.ts` が動かないためです。
+- 呼び出し側の `WIZ_BROWSER_SCREENSHOTS`（画面は実行ログの横の `<log>-screenshots/` に保存）と `WIZ_BROWSER_HAR`（HAR は実行ログの横の `<log>.har` に保存）は各セッションに渡します。
 
 ### 順番待ち
 
@@ -117,7 +117,7 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 - 1つの batch が同時に動かす実行は 3 件までです（`--parallel` に 4 以上を指定すると 3 になり `NOTE:` を出します）。
 - 待つ batch は `WAIT:` を1行出し、順番が来てから準備処理をします。順番待ちの時間は、実行の 20 分の制限にも `duration_ms` にも含みません。
 - 同じ `--out` の batch が終わっていない間は、2つ目の起動をエラーにします。
-- 順番待ちと各 batch の実行の記録は SQLite の1ファイル `~/.webhand/research/batches.db` で、すべての checkout と worktree で共有し、`WEBHAND_HOME` では動きません（`WEBHAND_RESEARCH_BATCHES` はテスト用に別のファイルを指定します）。
+- 順番待ちと各 batch の実行の記録は SQLite の1ファイル `~/.wiz-browser/research/batches.db` で、すべての checkout と worktree で共有し、`WIZ_BROWSER_HOME` では動きません（`WIZ_BROWSER_RESEARCH_BATCHES` はテスト用に別のファイルを指定します）。
 - 常駐プロセスはなく、プロセスがなくなった batch の順番は、次に確認した batch が回収します。
 - 待っている間に checkout の HEAD や内容が変わると、これまでと同じく batch は停止します。
 
@@ -145,7 +145,7 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 | `interrupted` | 終了コード 130 |
 | `permission_denied` | 終了コード 5 |
 | `acpx_error` | その他の非 0 |
-| `wrapper_bypassed` | 終了コード 0 で期待する `run_end` がなく、ラッパー未経由の `.jsonl`（`do.jsonl` 等）が `WEBHAND_HOME/runs/` に書かれた（`WARNING:` と `untracked_logs` を記録） |
+| `wrapper_bypassed` | 終了コード 0 で期待する `run_end` がなく、ラッパー未経由の `.jsonl`（`do.jsonl` 等）が `WIZ_BROWSER_HOME/runs/` に書かれた（`WARNING:` と `untracked_logs` を記録） |
 | `needs_input` | 上のとおり（質問で終わった実行） |
 | `no_run_end` | 終了コード 0 で `run_end` も未追跡ログもなし |
 | `launch_failed` | 起動に失敗 |
@@ -183,13 +183,13 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 
 `claude`:
 
-- `applied` は `env`、`cwd`、`webhand_mcp`（`acpx --mcp-config` による研究ラッパー固定）、`user_settings`（acpx が設定源を project・local に固定）、`user_instructions`（`~/.claude/**` の `claudeMdExcludes`）、`skills_scope`（`.claude/skills` にスキルを置かない MCP のみ構成）、`auto_memory`、`guard`（ガード付きタスクのみ。実行 cwd の `.claude/settings.json` の `permissions.deny`。`--approve-all` 付きでも `Read` と `Bash(cat …)` を拒否することを実機で確認。フックは不要）、`bundled_skills`（lean のみ）です。
+- `applied` は `env`、`cwd`、`wiz_browser_mcp`（`acpx --mcp-config` による研究ラッパー固定）、`user_settings`（acpx が設定源を project・local に固定）、`user_instructions`（`~/.claude/**` の `claudeMdExcludes`）、`skills_scope`（`.claude/skills` にスキルを置かない MCP のみ構成）、`auto_memory`、`guard`（ガード付きタスクのみ。実行 cwd の `.claude/settings.json` の `permissions.deny`。`--approve-all` 付きでも `Read` と `Bash(cat …)` を拒否することを実機で確認。フックは不要）、`bundled_skills`（lean のみ）です。
 - このうち `user_settings`・`user_instructions`・`auto_memory` は実機で個別には確認していません（コードが渡す設定源と `claudeMdExcludes` の指定どおり、という記述です）。
 - `not_applied` は `tools`（acpx から `--tools` を渡せない）、`permission_mode`（`--approve-all` で、ホストの auto ではない）、`ask_user_question`、`mcp`（他のユーザー設定 MCP サーバを遮断する `--strict-mcp-config` 相当なし）です。
 
 `codex`・`agy`・`opencode`・`pi`:
 
-- `applied` になるのは `env`・`cwd`・`webhand_mcp`（ホストごとの研究ラッパー固定）で、`not_applied` には `user_settings`・`user_instructions`・`guard`・`skills_scope`・`tools`・`permission_mode`・`ask_user_question`・`mcp` が入ります。
+- `applied` になるのは `env`・`cwd`・`wiz_browser_mcp`（ホストごとの研究ラッパー固定）で、`not_applied` には `user_settings`・`user_instructions`・`guard`・`skills_scope`・`tools`・`permission_mode`・`ask_user_question`・`mcp` が入ります。
 - ただしガード付きタスク（WebArena）では `agy`・`opencode`・`pi`・`codex` も `guard` を `applied` にします（batch が実行 cwd に書くファイルで渡す）。
 
 guard の実装:
@@ -228,7 +228,7 @@ guard の実装:
 
 - 実行中と順番待ちの件数
 - 終わっていない各 batch（順番待ちの順。ホストとモデル、開始時刻、予定に対する完了数、OK と NG、実行中の実行の最後の step・経過時間・ログが止まっている時間（`--stall MIN`、既定 5）、待ちの件数）
-- 直近1時間の batch を使わない実行（`$WEBHAND_HOME`、`~/.webhand`、リポジトリの全 worktree を探します。順番待ちには数えません）
+- 直近1時間の batch を使わない実行（`$WIZ_BROWSER_HOME`、`~/.wiz-browser`、リポジトリの全 worktree を探します。順番待ちには数えません）
 - 直近に終了した batch 5件
 
 読むのは batch のデータベース、各 batch の `results.jsonl`、実行ログの step 番号と更新時刻、WebArena の `eval_result.json` の得点だけです。
@@ -249,7 +249,7 @@ guard の実装:
 
 ### 実行の進捗を見る
 
-別の端末で `npm run progress -- [--tasks LIST | --research N --webarena N | --total N] [--since WHEN] [--dir DIR]...` （これらのオプションを1つ以上指定）を実行すると、起動後（または `--since` 以降）に始まった `/webhand-research` と `/webhand-webarena-research` のランを一覧で表示します。上のダッシュボード（`npm run progress -- [--once] [--stall MIN]`）とは別の使い方です。
+別の端末で `npm run progress -- [--tasks LIST | --research N --webarena N | --total N] [--since WHEN] [--dir DIR]...` （これらのオプションを1つ以上指定）を実行すると、起動後（または `--since` 以降）に始まった `/wiz-browser-research` と `/wiz-browser-webarena-research` のランを一覧で表示します。上のダッシュボード（`npm run progress -- [--once] [--stall MIN]`）とは別の使い方です。
 
 表示するもの:
 
@@ -264,5 +264,5 @@ guard の実装:
 - `run_end` もセッションもないランは中断として数え、再実行は予定の枠を使いません。
 - `--events` か `--log FILE` ではイベントを1行ずつ表示します。
 - 読むのはセッション状態とそのロック、実行ログ、その得点だけです。
-- `--dir` を省くと `$WEBHAND_HOME`、`~/.webhand`、checkout を探します。
+- `--dir` を省くと `$WIZ_BROWSER_HOME`、`~/.wiz-browser`、checkout を探します。
 - ページ本文、値、verify() の evidence、正解は表示しません。

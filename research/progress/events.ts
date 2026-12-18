@@ -182,7 +182,7 @@ function startLog(watch: Follower, logArg: string, once: boolean, io: IO): boole
   const entry = watch.follow(logArg, runName(logArg) ?? basename(logArg, ".jsonl"), null, null);
   watch.findSessions();
   entry.webarenaDir =
-    watch.sessionFor(entry)?.webarenaDir ?? (basename(logArg) === "webhand.jsonl" ? dirname(logArg) : null);
+    watch.sessionFor(entry)?.webarenaDir ?? (basename(logArg) === "wiz-browser.jsonl" ? dirname(logArg) : null);
   watch.drain(entry, false);
   if (entry.done) {
     watch.webarenaFiles(entry, false); // Already written when the run ended before this started.

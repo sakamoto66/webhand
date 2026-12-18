@@ -1,6 +1,6 @@
 # WebArena-Verified でのベンチマーク測定ガイド
 
-[ServiceNow/webarena-verified](https://github.com/ServiceNow/webarena-verified) を使って `webhand` の決定論的・オフライン評価を行う手順です。研究用リポジトリ限定（`research/` と研究用スキル）で、npm 配布物には含まれません。
+[ServiceNow/webarena-verified](https://github.com/ServiceNow/webarena-verified) を使って `wiz-browser` の決定論的・オフライン評価を行う手順です。研究用リポジトリ限定（`research/` と研究用スキル）で、npm 配布物には含まれません。
 
 > [!IMPORTANT]
 > `AGENTS.md` の規則に従い、WebArena-Verified の採点結果は `webarena_verified_score` として扱い、`tasks/` の独立検証 `verify()` による成功とは区別して記録します。失敗実行もログ・出力から除外しません。
@@ -86,7 +86,7 @@ npm run webarena -- list --sites gitlab --one-per-template
 
 ## 5. タスクの実行
 
-コーディングエージェントから `/webhand-webarena-research <TASK_ID>`（またはサイト指定のまとめ実行）を実行します（直接コマンドを叩く場合は以下）。
+コーディングエージェントから `/wiz-browser-webarena-research <TASK_ID>`（またはサイト指定のまとめ実行）を実行します（直接コマンドを叩く場合は以下）。
 
 ```bash
 # タスクの公開情報だけ確認（eval / expected は出力されない）
@@ -118,12 +118,12 @@ npm run batch -- --tasks webarena/0,webarena/11,webarena/423 --serial webarena/4
 
 - `runs/webarena/round1/<task_id>/network.har`（権限 `0600`。記録時は run ごとに一意な `network-<stamp>-<乱数>.har` に書かれ、終了／評価時に正準名へ複製される）
 - `runs/webarena/round1/<task_id>/agent_response.json`（権限 `0600`）
-- `runs/webarena/round1/<task_id>/webhand.jsonl`（webhand 実行ログ）
+- `runs/webarena/round1/<task_id>/wiz-browser.jsonl`（wiz-browser 実行ログ）
 - `runs/webarena/round1/<task_id>/eval_result.json`（採点後）
 
 ## HTML レポート
 
-`WEBHAND_SCREENSHOTS=1` で実行したラウンドは、画面付きの HTML レポートにできます（一括実行では自動で作成）。`DIR/index.html` とタスクごとのページ（`DIR/<ID>/<ID>.html`）に、タスク内容、採点と状態、計画、各ステップと画面、各ファイル（`eval_result.json` を含む）へのリンクが並びます。
+`WIZ_BROWSER_SCREENSHOTS=1` で実行したラウンドは、画面付きの HTML レポートにできます（一括実行では自動で作成）。`DIR/index.html` とタスクごとのページ（`DIR/<ID>/<ID>.html`）に、タスク内容、採点と状態、計画、各ステップと画面、各ファイル（`eval_result.json` を含む）へのリンクが並びます。
 
 ```bash
 npm run webarena -- html --output-dir runs/webarena/round1

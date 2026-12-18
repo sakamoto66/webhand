@@ -36,8 +36,8 @@ describe("settleScript", () => {
     expect(script).toContain("cur.parentElement");
   });
 
-  test("honors WEBHAND_SETTLE_QUIET_MS environment override", () => {
-    vi.stubEnv("WEBHAND_SETTLE_QUIET_MS", "25");
+  test("honors WIZ_BROWSER_SETTLE_QUIET_MS environment override", () => {
+    vi.stubEnv("WIZ_BROWSER_SETTLE_QUIET_MS", "25");
     expect(settleScript()).toContain("now - last >= 25");
   });
 });

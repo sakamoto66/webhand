@@ -1,7 +1,7 @@
 /**
  * The local Chrome, which is also what the headless shell launches. Two kinds of profile:
  * - new: a temporary folder, deleted when the run ends. Nothing is signed in.
- * - profile:NAME: a saved webhand profile. A person signs in once with `profile login`, and later
+ * - profile:NAME: a saved wiz-browser profile. A person signs in once with `profile login`, and later
  *   runs reuse that sign-in. It is never the person's everyday Chrome profile.
  *
  * On WSL, Chrome can be the Windows one. It is reachable only with mirrored networking, because
@@ -28,7 +28,7 @@ export { browserUrl, checkWindowsChrome, probes, resolveChromeHost } from "./win
 export const CHROME_ENGINE_CHOICES = ["chrome", "chrome:windows"] as const;
 export const PROFILE_NAME = /^[\p{L}\p{N}_-]+$/u;
 function profilesRoot(chrome: string): string {
-  if (chrome === "windows") return join(windowsLocalAppData(), "webhand", "profiles");
+  if (chrome === "windows") return join(windowsLocalAppData(), "wiz-browser", "profiles");
   return join(workspace.stateHome(), "profiles");
 }
 
@@ -84,11 +84,11 @@ export async function launchChrome(
     mkdirSync(folder, { recursive: true });
     rmSync(join(folder, "DevToolsActivePort"), { force: true });
   } else if (chrome === "windows") {
-    const temporary = join(windowsLocalAppData(), "webhand", "tmp");
+    const temporary = join(windowsLocalAppData(), "wiz-browser", "tmp");
     mkdirSync(temporary, { recursive: true });
-    folder = mkdtempSync(join(temporary, "webhand-"));
+    folder = mkdtempSync(join(temporary, "wiz-browser-"));
   } else {
-    folder = mkdtempSync(join(tmpdir(), "webhand-"));
+    folder = mkdtempSync(join(tmpdir(), "wiz-browser-"));
   }
   const userDataDir = chrome === "windows" ? probes.toWindows(folder) : folder;
   const [command, ...args] = chromeArgs(executable, userDataDir, { headed, shell, viewport });

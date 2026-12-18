@@ -110,9 +110,9 @@ export class ScriptedJev {
 /** Isolates a CLI test: its own home and log, a fake key, and ScriptedJev. Returns the log path. */
 export function isolate(): { log: string; cleanup: () => Promise<void> } {
   const dir = tmpPath();
-  vi.stubEnv("WEBHAND_HOME", join(dir, "home"));
+  vi.stubEnv("WIZ_BROWSER_HOME", join(dir, "home"));
   const log = join(dir, "run.jsonl");
-  vi.stubEnv("WEBHAND_LOG", log);
+  vi.stubEnv("WIZ_BROWSER_LOG", log);
   vi.stubEnv("TYPESAFE_API_KEY", "test");
   deps.policy = () => new ScriptedJev();
   ScriptedJev.moves = [];

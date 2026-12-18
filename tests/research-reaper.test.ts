@@ -132,7 +132,7 @@ describe("research session reaper", () => {
     mkdirSync(dirname(targetFile), { recursive: true });
     writeFileSync(targetFile, JSON.stringify(launched));
     useSession("other-sid");
-    vi.stubEnv("WEBHAND_RESEARCH_SESSION_IDLE_MS", "200");
+    vi.stubEnv("WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS", "200");
     spawnWatcher(launched, "target-sid");
     await processGone(browser);
     expect(readFileSync(targetFile, "utf8")).toBeTruthy();

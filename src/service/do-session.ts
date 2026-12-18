@@ -176,7 +176,7 @@ export async function openNewSession(
     profile: input.profile ?? null,
   });
   const rawHar = typeof input.har === "string" ? input.har.trim() || undefined : (input.har ?? undefined);
-  const requestedHar = rawHar !== undefined ? rawHar : process.env.WEBHAND_HAR === "1" ? true : undefined;
+  const requestedHar = rawHar !== undefined ? rawHar : process.env.WIZ_BROWSER_HAR === "1" ? true : undefined;
   const effectiveAllowed = [...new Set([...(input.allow_domains ?? []), ...allowedDomains])];
   assertEngineCapabilities(input, engine, effectiveAllowed, Boolean(requestedHar));
 
@@ -240,7 +240,7 @@ export async function openNewSession(
 
     const log = hooks.log ?? defaultLog(hooks.task ?? matchedPb?.id.replace(/\//g, "-") ?? matchedSite?.site ?? "do");
     autoPrune();
-    const screenshots = input.screenshots ?? process.env.WEBHAND_SCREENSHOTS === "1";
+    const screenshots = input.screenshots ?? process.env.WIZ_BROWSER_SCREENSHOTS === "1";
 
     if (requestedHar) {
       if (typeof chromeState.port !== "number") {

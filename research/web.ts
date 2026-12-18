@@ -22,8 +22,8 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const HEALTH_PATH = "/__webhand/health";
-// Longer than a batch run's time limit. WEBHAND_RESEARCH_WEB_IDLE_MS shortens it for tests.
+const HEALTH_PATH = "/__wiz-browser/health";
+// Longer than a batch run's time limit. WIZ_BROWSER_RESEARCH_WEB_IDLE_MS shortens it for tests.
 const IDLE_MS = 30 * 60_000;
 const INDEX_ROOTS = ["tasks/fixtures", "research/sites"];
 const DENIED_SEGMENTS = new Set(["node_modules", "runs", "state", "dist", "coverage"]);
@@ -200,10 +200,10 @@ function indexHtml(root: string, directory: string): string {
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>webhand research pages</title>
+    <title>wiz-browser research pages</title>
   </head>
   <body>
-    <h1>webhand research pages</h1>
+    <h1>wiz-browser research pages</h1>
     <ul>
 ${links.join("\n")}
     </ul>
@@ -423,7 +423,7 @@ async function serve(root: string, manual: boolean): Promise<void> {
   process.once("SIGTERM", close);
   process.once("SIGINT", close);
 
-  const idleMs = Number(process.env.WEBHAND_RESEARCH_WEB_IDLE_MS) || IDLE_MS;
+  const idleMs = Number(process.env.WIZ_BROWSER_RESEARCH_WEB_IDLE_MS) || IDLE_MS;
   const idle = () => performance.now() - lastRequest >= idleMs;
   /** Under the lock, so no start can take a lease and no `up` can make the server manual while it decides. */
   const closeIfIdle = async () => {

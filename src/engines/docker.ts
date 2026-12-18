@@ -137,8 +137,8 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
       const imageOverride = spec.env.image ? process.env[spec.env.image]?.trim() : "";
       const image = imageOverride || spec.image;
       if (!image) {
-        const imageVar = spec.env.image ?? "WEBHAND_DOCKER_IMAGE";
-        const urlVar = spec.env.urls[0] ?? "WEBHAND_DOCKER_URL";
+        const imageVar = spec.env.image ?? "WIZ_BROWSER_DOCKER_IMAGE";
+        const urlVar = spec.env.urls[0] ?? "WIZ_BROWSER_DOCKER_URL";
         throw new SessionError(`${spec.label} requires ${imageVar} (or ${urlVar} for a running container)`);
       }
 
@@ -170,7 +170,7 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
           const hostPort = await freePort();
           if (options.signal?.aborted) throw new SessionError(`${spec.label} startup aborted`);
           const safeId = spec.id.replace(/[^a-zA-Z0-9_.-]/g, "-");
-          const container = `webhand-${safeId}-${randomBytes(4).toString("hex")}`;
+          const container = `wiz-browser-${safeId}-${randomBytes(4).toString("hex")}`;
           const commandArgs = commandOverride ? parseDockerArgs(commandOverride) : (spec.command ?? []);
           const networkArgs = hostArgsFn
             ? hostArgsFn(hostPort)
@@ -225,7 +225,7 @@ export function dockerEngine(spec: DockerEngineSpec): Engine {
   };
 }
 
-/** Generic Docker CDP engine configured via WEBHAND_DOCKER_* (or WEBHAND_CDP_URL). */
+/** Generic Docker CDP engine configured via WIZ_BROWSER_DOCKER_* (or WIZ_BROWSER_CDP_URL). */
 export const docker = dockerEngine({
   id: "docker",
   label: "Docker",
@@ -233,16 +233,16 @@ export const docker = dockerEngine({
   containerPort: 9222,
   command: [],
   endpoint(hostPort) {
-    const path = process.env.WEBHAND_DOCKER_CDP_PATH?.trim();
+    const path = process.env.WIZ_BROWSER_DOCKER_CDP_PATH?.trim();
     if (!path) return `http://127.0.0.1:${hostPort}`;
     const normalized = path.startsWith("/") ? path : `/${path}`;
     return `ws://127.0.0.1:${hostPort}${normalized}`;
   },
   env: {
-    urls: ["WEBHAND_DOCKER_URL", "WEBHAND_CDP_URL"],
-    image: "WEBHAND_DOCKER_IMAGE",
-    args: "WEBHAND_DOCKER_ARGS",
-    port: "WEBHAND_DOCKER_PORT",
-    command: "WEBHAND_DOCKER_CMD",
+    urls: ["WIZ_BROWSER_DOCKER_URL", "WIZ_BROWSER_CDP_URL"],
+    image: "WIZ_BROWSER_DOCKER_IMAGE",
+    args: "WIZ_BROWSER_DOCKER_ARGS",
+    port: "WIZ_BROWSER_DOCKER_PORT",
+    command: "WIZ_BROWSER_DOCKER_CMD",
   },
 });

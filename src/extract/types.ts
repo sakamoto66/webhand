@@ -1,4 +1,4 @@
-/** Shared data shapes and vocabularies for `webhand extract`. */
+/** Shared data shapes and vocabularies for `wiz-browser extract`. */
 
 const KINDS = ["table", "list", "link", "fields", "text"] as const;
 export type Kind = (typeof KINDS)[number];

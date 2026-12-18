@@ -1,4 +1,4 @@
-/** Real headless Chrome E2E tests for MCP-only research & WebArena runs (`research/webhand.ts`, `research/webarena-webhand.ts`). */
+/** Real headless Chrome E2E tests for MCP-only research & WebArena runs (`research/wiz-browser.ts`, `research/webarena-wiz-browser.ts`). */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -12,8 +12,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readSessions } from "../../research/batch/sessions.ts";
 import { loadTask } from "../../research/tasks.ts";
 import { acquireResearchWeb, downResearchWeb } from "../../research/web.ts";
-import { createWebArenaMcpHooks } from "../../research/webarena-webhand.ts";
-import { createResearchMcpHooks } from "../../research/webhand.ts";
+import { createWebArenaMcpHooks } from "../../research/webarena-wiz-browser.ts";
+import { createResearchMcpHooks } from "../../research/wiz-browser.ts";
 import type { Browser } from "../../src/browser/index.ts";
 import type { HarDocument } from "../../src/har/index.ts";
 import { createMcpServer, runMcpStdioServer } from "../../src/mcp/server.ts";
@@ -101,7 +101,7 @@ function findRunLogs(home: string): { stamp: string; file: string; path: string 
 
 beforeEach(() => {
   ({ cleanup } = isolate());
-  vi.stubEnv("WEBHAND_LOG", "");
+  vi.stubEnv("WIZ_BROWSER_LOG", "");
   enablePersistentMode(true);
 });
 
@@ -118,7 +118,7 @@ afterEach(async () => {
 
 test("browser_do(..., close: true) via createResearchMcpHooks preserves host goal/url, writes <task>.jsonl, and runs verify()", async () => {
   const task = await loadTask("hotel_filter");
-  const home = process.env.WEBHAND_HOME as string;
+  const home = process.env.WIZ_BROWSER_HOME as string;
   ScriptedJev.moves = [...HOTEL_FILTER_MOVES];
 
   await withMcpClient(createResearchMcpHooks("hotel_filter"), async (call) => {
@@ -149,7 +149,7 @@ test("browser_do(..., close: true) via createResearchMcpHooks preserves host goa
 
 test("browser_session(close) records run_end.verified in <task>.jsonl while hiding verified from host tool response", async () => {
   const task = await loadTask("hotel_filter");
-  const home = process.env.WEBHAND_HOME as string;
+  const home = process.env.WIZ_BROWSER_HOME as string;
 
   await withMcpClient(createResearchMcpHooks("hotel_filter"), async (call) => {
     // Unmet goal -> verified=false in log, omitted from tool response
@@ -198,7 +198,7 @@ test("browser_session(close) records run_end.verified in <task>.jsonl while hidi
 
 test("multiple sessions in one MCP server record sequential hotel_filter.jsonl files with [false, true]", async () => {
   const task = await loadTask("hotel_filter");
-  const home = process.env.WEBHAND_HOME as string;
+  const home = process.env.WIZ_BROWSER_HOME as string;
 
   await withMcpClient(createResearchMcpHooks("hotel_filter"), async (call) => {
     ScriptedJev.moves = [["DONE", null, null]];
@@ -232,15 +232,15 @@ test("multiple sessions in one MCP server record sequential hotel_filter.jsonl f
   expect(logs.every((l) => l.file === "hotel_filter.jsonl")).toBe(true);
 });
 
-test("research/webhand.ts mcp runs cleanly over stdio with WEBHAND_TASK set", async () => {
+test("research/wiz-browser.ts mcp runs cleanly over stdio with WIZ_BROWSER_TASK set", async () => {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: ["research/webhand.ts", "mcp"],
+    args: ["research/wiz-browser.ts", "mcp"],
     env: {
       PATH: process.env.PATH ?? "",
       HOME: process.env.HOME ?? "",
-      WEBHAND_HOME: process.env.WEBHAND_HOME ?? "",
-      WEBHAND_TASK: "hotel_filter",
+      WIZ_BROWSER_HOME: process.env.WIZ_BROWSER_HOME ?? "",
+      WIZ_BROWSER_TASK: "hotel_filter",
       TYPESAFE_API_KEY: "",
       CLOUDFLARE_API_TOKEN: "",
       VITEST: "1",
@@ -259,7 +259,7 @@ test("research/webhand.ts mcp runs cleanly over stdio with WEBHAND_TASK set", as
   }
 });
 
-test("createWebArenaMcpHooks attaches preAuthenticate, HAR recording, and webhand.jsonl while keeping host goal/url", async () => {
+test("createWebArenaMcpHooks attaches preAuthenticate, HAR recording, and wiz-browser.jsonl while keeping host goal/url", async () => {
   const seenHeaders: Array<{ url: string; authHeader?: string; cookie?: string }> = [];
   activeServer = createServer((req, res) => {
     const url = req.url ?? "/";
@@ -336,7 +336,7 @@ test("createWebArenaMcpHooks attaches preAuthenticate, HAR recording, and webhan
   });
 
   const taskDir = join(outDir, "108");
-  const logPath = join(taskDir, "webhand.jsonl");
+  const logPath = join(taskDir, "wiz-browser.jsonl");
   const harFiles = readdirSync(taskDir).filter((name) => /^network-[^/]+\.har$/.test(name));
   const canonicalHarPath = join(taskDir, "network.har");
   expect(existsSync(logPath)).toBe(true);
@@ -451,7 +451,7 @@ async function driveStdioMcp(
 
 test("MCP-exit fallback closes open sessions with research verify() even when SIGTERM arrives mid-shutdown", async () => {
   const task = await loadTask("hotel_filter");
-  const home = process.env.WEBHAND_HOME as string;
+  const home = process.env.WIZ_BROWSER_HOME as string;
   ScriptedJev.moves = [...HOTEL_FILTER_MOVES];
 
   let pid = 0;
@@ -584,7 +584,7 @@ test("MCP-exit fallback flushes WebArena HAR and materializes canonical network.
   session.use("mcp-exit-wa");
   expect(session.load()).toBeNull();
   const taskDir = join(outDir, "109");
-  const end = readEvents(join(taskDir, "webhand.jsonl")).find((e) => e.type === "run_end");
+  const end = readEvents(join(taskDir, "wiz-browser.jsonl")).find((e) => e.type === "run_end");
   expect(end?.status).toBe("shutdown");
   expect(end?.har_entries).toBeGreaterThan(0);
 
@@ -600,7 +600,7 @@ test("MCP-exit fallback flushes WebArena HAR and materializes canonical network.
 
 test("popup self-close during session logs page_closed (remaining_tabs: 1) without skipping research verify() on MCP exit", async () => {
   const task = await loadTask("hotel_filter");
-  const home = process.env.WEBHAND_HOME as string;
+  const home = process.env.WIZ_BROWSER_HOME as string;
   ScriptedJev.moves = [...HOTEL_FILTER_MOVES];
 
   let pid = 0;
@@ -638,9 +638,9 @@ test("popup self-close during session logs page_closed (remaining_tabs: 1) witho
   expect(end?.verified).toBe(true);
 });
 
-test("real StdioClientTransport subprocess (research/webhand.ts mcp) closes open session with status=shutdown on client.close()", async () => {
+test("real StdioClientTransport subprocess (research/wiz-browser.ts mcp) closes open session with status=shutdown on client.close()", async () => {
   const task = await loadTask("hotel_filter");
-  const home = process.env.WEBHAND_HOME as string;
+  const home = process.env.WIZ_BROWSER_HOME as string;
   enablePersistentMode(false);
   ScriptedJev.moves = [...HOTEL_FILTER_MOVES];
   const doRes = await executeDo(
@@ -658,12 +658,12 @@ test("real StdioClientTransport subprocess (research/webhand.ts mcp) closes open
 
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: ["research/webhand.ts", "mcp"],
+    args: ["research/wiz-browser.ts", "mcp"],
     env: {
       PATH: process.env.PATH ?? "",
       HOME: process.env.HOME ?? "",
-      WEBHAND_HOME: home,
-      WEBHAND_TASK: "hotel_filter",
+      WIZ_BROWSER_HOME: home,
+      WIZ_BROWSER_TASK: "hotel_filter",
       TYPESAFE_API_KEY: "",
       CLOUDFLARE_API_TOKEN: "",
       VITEST: "1",

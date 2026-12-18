@@ -1,9 +1,9 @@
 /**
- * Unified lightweight Playbook & Site Profile storage (Layer 2 of webhand experience).
+ * Unified lightweight Playbook & Site Profile storage (Layer 2 of wiz-browser experience).
  *
  * Stores site-level profiles (`<site>/_site.toml`) and reusable workflows (`<id>.toml`) in TOML:
- *   - Project-shared (Git): `<project>/.webhand/playbooks/`
- *   - Personal (user):      `~/.webhand/playbooks/`
+ *   - Project-shared (Git): `<project>/.wiz-browser/playbooks/`
+ *   - Personal (user):      `~/.wiz-browser/playbooks/`
  * Project files win over user files with the same id.
  * Safety rule preserved: `status = "draft"` playbooks/sites never run automatically until explicitly approved.
  */

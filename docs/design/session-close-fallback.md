@@ -19,7 +19,7 @@ Status: `feat/session-close-fallback` ブランチで実装（レビュー指摘
 ### 1.2 仕組み上の原因
 
 - `run_end` を書くのは `browser_session(close)` の `handleClose` のみで、研究タスクの `verify()` もそこでしか走らない（`src/service/session.ts`）
-- ホストはGOAL末尾の "Do not close that dialog."（`tasks/hotel_reserve.ts`）を、webhandセッションを閉じることと混同したとみられる（バッチ41 run中、close手段が無かったのはこのタスクのみで、"do not close" 系の文言を持つタスクもこれだけだった）
+- ホストはGOAL末尾の "Do not close that dialog."（`tasks/hotel_reserve.ts`）を、wiz-browserセッションを閉じることと混同したとみられる（バッチ41 run中、close手段が無かったのはこのタスクのみで、"do not close" 系の文言を持つタスクもこれだけだった）
 - MCPサーバ終了時の `closeAllPersistentSessions` は「切断→Chrome停止→state削除」のみで、verify・HAR停止・memory確定・`run_end` のいずれも行わない。そのためホストがcloseし損ねると、検証も記録も残らないまま後片付けだけが行われる
 
 ### 1.3 過去分の比較
@@ -68,7 +68,7 @@ Status: `feat/session-close-fallback` ブランチで実装（レビュー指摘
 
 - **`closeOpenSessionsForShutdown` と `McpToolHooks.onCloseFallback`**:
   - `src/service/session.ts` にシャットダウン用の公開関数 `closeOpenSessionsForShutdown(resolveHooks?)` を置き、`src/mcp/server.ts` のシャットダウンから呼ぶ。複数セッションが開いている場合も、4秒の `SIGKILL` 猶予ウィンドウを `stopChrome(s1)` で直列消費しないよう、`session.load(sid)` / `session.clear(sid)` / `attachDriver(..., sid)`（`src/storage/session-paths.ts` の `fileFor`/`tabPathFor` による sid スコープ化、`TabManager` への `sessionId` 受け渡し、`openNewSession(sid, ...)` と `spawnWatcher(launched, sid)` の明示引数化、およびポスト await 時の `saveActiveSession(sid, state)` によるゾンビ `session.json` とグローバル `session.use()` 破壊の防止）を前提に `Promise.allSettled` で並行処理する。
-  - 研究用フック（`verify`、`hideVerified`）や終了後処理（`research/webhand.ts` の `research_web` リース解放（`beforeTool` と `onCloseFallback` の二重解放を防ぐ冪等化を含む）、`research/webarena-webhand.ts` の HAR materialize）は、`src/service/` 内にグローバルマップを持たず、`McpToolHooks.onCloseFallback(sessionId, state)` コールバック経由で解決する。これにより `src/service/` へ研究フック依存を持ち込まず、`browser_do` を別プロセスで開始して再開したケースでもセッション状態（`state.task` / `state.meta`）から確実に検証・後片付けを実行できる（`research/webhand.ts` は `browser_do(close: true)` 時にも `research_web` リース解放の `after` フックを付与し、`activeTask` も既存セッションの `existing.task ?? null` に揃える）。
+  - 研究用フック（`verify`、`hideVerified`）や終了後処理（`research/wiz-browser.ts` の `research_web` リース解放（`beforeTool` と `onCloseFallback` の二重解放を防ぐ冪等化を含む）、`research/webarena-wiz-browser.ts` の HAR materialize）は、`src/service/` 内にグローバルマップを持たず、`McpToolHooks.onCloseFallback(sessionId, state)` コールバック経由で解決する。これにより `src/service/` へ研究フック依存を持ち込まず、`browser_do` を別プロセスで開始して再開したケースでもセッション状態（`state.task` / `state.meta`）から確実に検証・後片付けを実行できる（`research/wiz-browser.ts` は `browser_do(close: true)` 時にも `research_web` リース解放の `after` フックを付与し、`activeTask` も既存セッションの `existing.task ?? null` に揃える）。
   - `runVerifyHook(sid, state, hooks)` は `attachDriver` も `try` 内に置き、接続失敗時でも例外で `performClose` を中断せず `verified: false` で `run_end` を書き切る。`performClose` 自体も `Recorder` 書込み失敗時を含めて `finally` で driver・Chrome・session ファイルを確実に片付ける。
 - **シグナル耐性と並行ツール呼び出しとの直列化**:
   - 標準の `StdioClientTransport.close()` は `stdin.end()` の2秒後に `SIGTERM` を送るため、`SIGINT` / `SIGTERM` ハンドラは `shutdown()` 開始時に外さず `shutdownPromise` の `finally` まで保持し、`verify()` や HAR flush の途中で即死するのを防ぐ。
@@ -132,7 +132,7 @@ Status: `feat/session-close-fallback` ブランチで実装（レビュー指摘
 ### 5.2 設計
 
 - recorderの書込み先をrun毎に一意な名前にする：`network-YYYYMMDDTHHMMSS-mmm-<hex>.har`（UTC ミリ秒まで含む開始タイムスタンプ + 乱数、`taskDir` 内。タイムゾーンや DST 切り替わりで順序が逆転しないよう UTC を使用）。
-- 外部評価器との契約は維持する：評価の直前（`runEvalTasks` の前段）、CLI `finish`（`abandoned` close を含む） / `do --task-id ... --close` 時、および **MCP / wrapper 経路（`research/webarena-webhand.ts` の `browser_session(close)`・`browser_do(close: true)`・`onCloseFallback`・CLI `finish` / `session close`）** 終了後に、`materializeHar` で正準名 `network.har` へアトミック（一時ファイルを `flag: "wx", mode: 0o600` で直接作成し `renameSync`）に複製する（各経路とも `onlyFileName` を固定せず最新の per-run HAR を採用し、複数セッションの逆順 close による先祖返りを防ぐ）。
+- 外部評価器との契約は維持する：評価の直前（`runEvalTasks` の前段）、CLI `finish`（`abandoned` close を含む） / `do --task-id ... --close` 時、および **MCP / wrapper 経路（`research/webarena-wiz-browser.ts` の `browser_session(close)`・`browser_do(close: true)`・`onCloseFallback`・CLI `finish` / `session close`）** 終了後に、`materializeHar` で正準名 `network.har` へアトミック（一時ファイルを `flag: "wx", mode: 0o600` で直接作成し `renameSync`）に複製する（各経路とも `onlyFileName` を固定せず最新の per-run HAR を採用し、複数セッションの逆順 close による先祖返りを防ぐ）。
 - `newestHarFile` は **ファイル名に含まれる UTC 開始タイムスタンプキー（`startStampKey` 必須。`network-backup.har` 等タイムスタンプを持たないファイルは除外）を第一基準** として一意 HAR（`network-<stamp>-...har`）から最新を選び、`.tmp-*` ファイルを除外し、一意 HAR が1つも無い古いディレクトリでのみ正準名 `network.har` へフォールバックする（`mtime` 比較のみだと古い放置 run が30分後に reaper で遅延 flush された際に最新 run に勝ってしまう問題と、同一 ms で ASCII `'.' > '-'` により `network.har` が勝ってしまう問題を防ぐ）。
 - report/htmlは `newestHarFile` が選ぶ最新ファイルを指すようにし、html は `page_closed` イベントもフローに表示する。
 - recorderが遅延flushしても自分のファイルにしか書かないため、reaperはSIGKILLせず **SIGTERMでflushしてから終了を待つ**（HAR daemonはSIGTERMでもflushする）。タイムアウト時のみSIGKILLへフォールバックする。
@@ -142,7 +142,7 @@ Status: `feat/session-close-fallback` ブランチで実装（レビュー指摘
 
 - 「閉じないでほしい」旨はタスクのGOALに明示する（汎用ガイダンスには入れない）。
 - `hotel_reserve` の現行文「Do not close that dialog.」はセッションcloseとの混同を招くため、対象をボタンに限定する文面（`Do not press that dialog's close button.`）が望ましい。
-- ただし `AGENTS.md` の「変える変数は実験ごとに1つ」に従い、本ブランチでは**フォールバックclose（改善1〜3）の効果を独立に検証するため、`tasks/hotel_reserve.ts` および `.webhand/playbooks/hotel-site/reserve.toml` の文面変更は本変更から分離し、後続コミット／別実験で実施する**。
+- ただし `AGENTS.md` の「変える変数は実験ごとに1つ」に従い、本ブランチでは**フォールバックclose（改善1〜3）の効果を独立に検証するため、`tasks/hotel_reserve.ts` および `.wiz-browser/playbooks/hotel-site/reserve.toml` の文面変更は本変更から分離し、後続コミット／別実験で実施する**。
 
 ## 7. 影響範囲
 
@@ -163,7 +163,7 @@ Status: `feat/session-close-fallback` ブランチで実装（レビュー指摘
 | `src/service/runtime.ts` | `allPagesClosedInfo`、`liveDriverFor`、`pendingOpenings` / `activeSessionOps` / `closingSessionIds` / `closingQueuedIds`、`abortSessionForShutdown`（detach 前 flush + ガード判定）、`waitForNonClosingSessionOps`、`registerInteractiveAbort`、`canWriteRecorder`、`saveActiveSession`、`attachDriver`、`closeAllPersistentSessions` |
 | `src/service/session.ts` | `closeOpenSessionsForShutdown`（`Promise.allSettled` + `abortSessionForShutdown`）、`closeSessionInternal` での非 close 操作直列化、`performClose` の `Recorder` 失敗時 `finally` 解放、`runVerifyHook` の `attachDriver` 保護、`flushPendingPageCloses`、memory 確定条件修正、`har_error` 記録、`handleProfileLogin` 中断対応 |
 | `src/browser/index.ts` / `open.ts` / `tabs.ts` / `types.ts` | `goto` 後の `watchPageCloses()`、25ms 遅延 + CDP `Browser.getVersion` 生存確認（タイムアウト後リーク防止）+ `disconnected` 時即キャンセル、`flushPendingPageCloses()`、`Browser.goto` / `rememberedTab` / `leaveClosedTab` の閉鎖タブ・0タブ `StalePage` 対応、`TabManager` の `sessionId` スコープ、`hasOpenTabs()`、`disconnectedUnexpectedly()` |
-| `research/webhand.ts` / `research/webarena-webhand.ts` | `onCloseFallback`・`browser_do(close: true)`・CLI `finish`（`session close` 変換）/ `session close` で研究 `verify`・冪等 `research_web` 解放・WebArena HAR materialize（新規開始失敗時の旧 HAR 昇格防止）・`WebhandError` 整形を提供 |
+| `research/wiz-browser.ts` / `research/webarena-wiz-browser.ts` | `onCloseFallback`・`browser_do(close: true)`・CLI `finish`（`session close` 変換）/ `session close` で研究 `verify`・冪等 `research_web` 解放・WebArena HAR materialize（新規開始失敗時の旧 HAR 昇格防止）・`WizBrowserError` 整形を提供 |
 | `research/webarena/commands.ts` | HARパス一意化、`do --close`（HAR存在確認付き）・finish（`abandoned` 含む）時の最新 per-run HAR materialize、`runEvalTasks` 前の materialize、`writeFileAtomic(0o600)` 徹底、`taskDir` `0o700` |
 | `research/webarena/har.ts`（新規） | UTC ミリ秒付き一意HARパス生成、タイムスタンプ必須（`-mmm-` / 拡張子境界）の最新選択、`wx`/`0600` アトミック複製・レガシー正準名 `chmod(0o600)` |
 | `research/webarena/report.ts` / `research/webarena/html.ts` | `newestHarFile` 参照、`page_closed` イベント描画 |
@@ -173,7 +173,7 @@ Status: `feat/session-close-fallback` ブランチで実装（レビュー指摘
 | `docs/research-tools.md` / `docs/research-tools.ja.md` / `docs/research/webarena-verified.md` | `end_reason`（`shutdown` / `closed_by_page`）・`waitForOpenMcpShutdown`・HAR一意化・reap時flush・`0600` 複製の記述を更新 |
 | `docs/README.md` | 本設計書へのリンク追加・節見出し更新 |
 
-※ `tasks/hotel_reserve.ts` / `.webhand/playbooks/hotel-site/reserve.toml` は§6の通り本変更では据え置き（別コミット）。
+※ `tasks/hotel_reserve.ts` / `.wiz-browser/playbooks/hotel-site/reserve.toml` は§6の通り本変更では据え置き（別コミット）。
 golden（CLI出力・MCP instructions・Jevへのstate）には変更を入れない。`run_end` の新フィールドは該当ケース（shutdownフォールバック／全タブ自己close／`har_entries`／`har_error`）のみに現れる。
 
 ## 8. テスト計画
@@ -187,7 +187,7 @@ golden（CLI出力・MCP instructions・Jevへのstate）には変更を入れ�
   - `tests/research-reaper.test.ts`: reaperのSIGTERM flush（stand-inプロセスで検証）。
 - ブラウザ（実Chrome）:
   - `tests/browser/page-close.test.ts`: 初期 `page.goto` 失敗時の安全終了（`TypeError`/誤 `onPageClosed`/プロセスリークなし）、ポップアップ自己close（`remainingTabs: 1`）と `browser.closeTab()` の除外、唯一タブ自己close（`remainingTabs: 0`）での `page_closed` + `closed_by_page` 記録、唯一タブ自己 close 後に新タブを開いて close した場合は `verify()` が実行されること、Chrome 強制終了（`SIGKILL`）が `page_closed` を残さず `disconnectedUnexpectedly()` により `shutdown` 扱いになること。
-  - `tests/browser/research-mcp.test.ts`: `runMcpStdioServer` 実プロトコル + `SIGTERM` 中断耐性および実 `StdioClientTransport` サブプロセス（`research/webhand.ts mcp`）終了でのフォールバック close（研究フック付き `verified=true`／フック無し `verified=null`／`browser_do(close: true)` での `research_web` リース解放／WebArena HAR flush + 正準 `network.har` 複製／ポップアップ自己close後に `verify()` がスキップされず `verified=true` になること）。
+  - `tests/browser/research-mcp.test.ts`: `runMcpStdioServer` 実プロトコル + `SIGTERM` 中断耐性および実 `StdioClientTransport` サブプロセス（`research/wiz-browser.ts mcp`）終了でのフォールバック close（研究フック付き `verified=true`／フック無し `verified=null`／`browser_do(close: true)` での `research_web` リース解放／WebArena HAR flush + 正準 `network.har` 複製／ポップアップ自己close後に `verify()` がスキップされず `verified=true` になること）。
   - `tests/browser/research-reaper.test.ts` / `tests/browser/webarena.test.ts`: reaper flush と WebArena HAR 一意化＋materialize。
 - 既存の回帰: `npm run check`、`npm run test:unit`、対象ブラウザテスト（`page-close` / `research-mcp` / `research-reaper` / `webarena` / `v2-service`）。
 

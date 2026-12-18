@@ -1,4 +1,4 @@
-/** GitHub-Flavored Markdown formatter for `webhand extract --format markdown`. */
+/** GitHub-Flavored Markdown formatter for `wiz-browser extract --format markdown`. */
 
 import type { Extraction } from "../types.ts";
 

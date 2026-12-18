@@ -1,13 +1,13 @@
 /**
- * The webhand CLI with research tasks. Not shipped: run it from the research repository's root as
- * `node research/webhand.ts COMMAND ...` in place of `webhand COMMAND ...`.
+ * The wiz-browser CLI with research tasks. Not shipped: run it from the research repository's root as
+ * `node research/wiz-browser.ts COMMAND ...` in place of `wiz-browser COMMAND ...`.
  *
  * `start --task NAME` takes the GOAL and start URL from tasks/NAME.ts and labels the run with it.
  * `finish` then runs the task's verify() on the final page. `tasks` lists available task names
  * without reading task sources. Every other command is passed through.
  *
- * WEBHAND_TASK names the task of a `do`/`start`/`mcp` without `--task`, preserving the caller's `--goal`/`goal` and
- * `--url`/`url` and hiding `verified` from host tool responses: a batch runs its host as an ordinary user of `webhand`.
+ * WIZ_BROWSER_TASK names the task of a `do`/`start`/`mcp` without `--task`, preserving the caller's `--goal`/`goal` and
+ * `--url`/`url` and hiding `verified` from host tool responses: a batch runs its host as an ordinary user of `wiz-browser`.
  */
 
 import { resolve, sep } from "node:path";
@@ -17,7 +17,7 @@ import { UsageError } from "../src/args.ts";
 import type { Browser } from "../src/browser/index.ts";
 import { type IO, main } from "../src/cli.ts";
 import { CliExit, type Hooks, OK } from "../src/commands/context.ts";
-import { WebhandError } from "../src/core/errors.ts";
+import { WizBrowserError } from "../src/core/errors.ts";
 import type { Item } from "../src/core/types.ts";
 import { runMcpStdioServer } from "../src/mcp/server.ts";
 import type { McpToolHooks } from "../src/mcp/tools.ts";
@@ -60,7 +60,7 @@ async function load(name: string) {
 export function researchStartUrl(
   url: string,
   root = process.cwd(),
-  base = process.env.WEBHAND_RESEARCH_BASE_URL,
+  base = process.env.WIZ_BROWSER_RESEARCH_BASE_URL,
 ): string {
   if (!base) return url;
   const prefix = pathToFileURL(`${resolve(root)}${sep}`).href;
@@ -123,7 +123,9 @@ async function withContext(browser: Browser): Promise<Browser> {
 function runTasks(args: string[], io: IO | undefined): number {
   const out = io?.out ?? ((text: string) => process.stdout.write(text));
   if (args.includes("--help") || args.includes("-h")) {
-    out("usage: node research/webhand.ts tasks\n\nList available research task names (without reading task sources)\n");
+    out(
+      "usage: node research/wiz-browser.ts tasks\n\nList available research task names (without reading task sources)\n",
+    );
     return OK;
   }
   if (args.length > 0) throw new UsageError(`unrecognized arguments: ${args.join(" ")}`);
@@ -158,7 +160,7 @@ export const RESEARCH_DISABLED_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 export const RESEARCH_RESTRICTED_INSTRUCTIONS = [
-  "webhand delegates browser actions to Jev (DOM + Vision fallback); you plan checklist items and judge the results, saving tokens. Jev is the only actor that operates the page.",
+  "wiz-browser delegates browser actions to Jev (DOM + Vision fallback); you plan checklist items and judge the results, saving tokens. Jev is the only actor that operates the page.",
   "Workflow: browser_do for goals (text in `values` for every field the goal sets; `close: true` for one-shot); browser_read only for read/host items, replan evidence, or final judgment; browser_session only to close or list.",
   "Checklist: on `needs_plan` add `checklist`. Use `requires` only for true prerequisites: independent parts stay parallel, so one blocked part does not wait on another. Prefer check expectations (`text:`, `field:`, `checked:`, `count:`, `url:`, `title:`) in `done_when` when the goal names a visible state, value, or end-of-list marker. For a goal over a whole list (all/every/lowest/highest), make the enumeration a `collect` item whose `kind_args.more` tells the scan to scroll/load/page until no new entries appear, then compare/act items that require it; completeness evidence comes from the scan result (`seen`/`stopped`), never from the rows a plain read happens to show; long lists may raise `kind_args.max_pages`/`max_scrolls` (clamped to 50/300). On replan calls, send `checklist_edits` (`upsert`/`exempt` by id) instead of resending the full checklist; `values` already merge by label.",
   'Recovery & close: when browser_do stops (stuck, needs_human, blocked, budget), do not operate the page yourself: edit the checklist (add, exempt, or change items/`requires`/`done_when`, add `values`) and call browser_do again. Do impossible/blocked parts first and the part that creates the goal\'s stopping state last, then close immediately without navigating away; before closing, confirm the stopping state appears in the last browser_do result, and if a later part moved away from it, replan to return to that state first. Finish independent parts before closing `blocked`, and do not close `done` while enumeration items are open or a scan stopped short of the end of the list (closing `done` with open items requires naming each in `exempt_items`). Without `close: true`, always call `browser_session(action: "close", status: "done"|"blocked"|"abandoned")` before ending.',
@@ -304,7 +306,7 @@ export function createResearchMcpHooks(taskName: string | null, options?: { rest
 
 /** `mcp`: starts the MCP stdio server with research task verification and watcher hooks. */
 async function runMcp(): Promise<number> {
-  const taskName = process.env.WEBHAND_TASK || null;
+  const taskName = process.env.WIZ_BROWSER_TASK || null;
   if (taskName) await load(taskName);
   const restricted = taskName !== null;
   await runMcpStdioServer({
@@ -314,11 +316,11 @@ async function runMcp(): Promise<number> {
   return OK;
 }
 
-/** `do` (or `start`): with --task or WEBHAND_TASK, supplies the verify() hook; explicit --task also supplies goal and start URL. */
+/** `do` (or `start`): with --task or WIZ_BROWSER_TASK, supplies the verify() hook; explicit --task also supplies goal and start URL. */
 async function runStart(argv: string[], io: IO | undefined): Promise<number> {
   const args = argv.slice(1).filter((a) => a !== "--run");
   const [given, others] = takeTask(args);
-  const fromEnv = given === null ? process.env.WEBHAND_TASK || null : null;
+  const fromEnv = given === null ? process.env.WIZ_BROWSER_TASK || null : null;
   const name = given ?? fromEnv;
   if (name === null) return startWatched(["do", ...args], io);
   if (given !== null && others.some((arg) => /^--(goal|url)(=|$)/.test(arg))) {
@@ -327,7 +329,7 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
   session.use(session.idFrom(others));
   const existing = session.load();
   if (existing) {
-    // Explicit --task refuses duplicate starts; implicit WEBHAND_TASK on a follow-up `do` continues the active session.
+    // Explicit --task refuses duplicate starts; implicit WIZ_BROWSER_TASK on a follow-up `do` continues the active session.
     if (given !== null || argv[0] === "start") {
       throw new CliExit("A session is active. Run: session close --status abandoned, or start another with --id");
     }
@@ -353,7 +355,7 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
     });
   }
   const lease =
-    process.env.WEBHAND_RESEARCH_WEB === "0" || process.env.WEBHAND_RESEARCH_BASE_URL
+    process.env.WIZ_BROWSER_RESEARCH_WEB === "0" || process.env.WIZ_BROWSER_RESEARCH_BASE_URL
       ? null
       : await acquireResearchWeb();
   let opened = false;
@@ -399,7 +401,7 @@ async function runFinish(argv: string[], io: IO | undefined): Promise<number> {
   const researchWeb = state?.meta?.research_web as ResearchWebMeta | undefined;
   const hooks: Hooks = name
     ? {
-        hideVerified: Boolean(process.env.WEBHAND_TASK),
+        hideVerified: Boolean(process.env.WIZ_BROWSER_TASK),
         verify: async (browser) => (await loadTask(name)).verify(await withContext(browser)),
       }
     : {};
@@ -426,7 +428,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   try {
     code = await run(process.argv.slice(2));
   } catch (error) {
-    const known = error instanceof CliExit || error instanceof UsageError || error instanceof WebhandError;
+    const known = error instanceof CliExit || error instanceof UsageError || error instanceof WizBrowserError;
     process.stderr.write(
       `${known ? error.message : error instanceof Error ? (error.stack ?? error.message) : error}\n`,
     );

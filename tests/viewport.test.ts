@@ -1,4 +1,4 @@
-/** Unit tests for viewport parsing, WEBHAND_VIEWPORT env resolution, precedence, and chromeArgs. */
+/** Unit tests for viewport parsing, WIZ_BROWSER_VIEWPORT env resolution, precedence, and chromeArgs. */
 
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
@@ -36,25 +36,25 @@ describe("viewport parsing and resolution", () => {
     expect(() => parseViewport(["1280", "720"], "svc", (m) => new PlaybookError(m))).toThrow(PlaybookError);
   });
 
-  test("envViewport reads WEBHAND_VIEWPORT when set and returns null when empty", () => {
-    vi.stubEnv("WEBHAND_VIEWPORT", "");
+  test("envViewport reads WIZ_BROWSER_VIEWPORT when set and returns null when empty", () => {
+    vi.stubEnv("WIZ_BROWSER_VIEWPORT", "");
     expect(envViewport()).toBeNull();
-    vi.stubEnv("WEBHAND_VIEWPORT", "1000x600");
+    vi.stubEnv("WIZ_BROWSER_VIEWPORT", "1000x600");
     expect(envViewport()).toEqual({ width: 1000, height: 600 });
-    vi.stubEnv("WEBHAND_VIEWPORT", "bad");
-    expect(() => envViewport()).toThrow(/WEBHAND_VIEWPORT/);
+    vi.stubEnv("WIZ_BROWSER_VIEWPORT", "bad");
+    expect(() => envViewport()).toThrow(/WIZ_BROWSER_VIEWPORT/);
   });
 
-  test("resolveViewport follows service > WEBHAND_VIEWPORT > DEFAULT_VIEWPORT and validates env", () => {
-    vi.stubEnv("WEBHAND_VIEWPORT", "");
+  test("resolveViewport follows service > WIZ_BROWSER_VIEWPORT > DEFAULT_VIEWPORT and validates env", () => {
+    vi.stubEnv("WIZ_BROWSER_VIEWPORT", "");
     expect(resolveViewport()).toEqual({ width: 1280, height: 720 });
 
-    vi.stubEnv("WEBHAND_VIEWPORT", "1000x600");
+    vi.stubEnv("WIZ_BROWSER_VIEWPORT", "1000x600");
     expect(resolveViewport()).toEqual({ width: 1000, height: 600 });
     expect(resolveViewport({ width: 1440, height: 900 })).toEqual({ width: 1440, height: 900 });
 
-    vi.stubEnv("WEBHAND_VIEWPORT", "invalid");
-    expect(() => resolveViewport({ width: 1440, height: 900 })).toThrow(/WEBHAND_VIEWPORT/);
+    vi.stubEnv("WIZ_BROWSER_VIEWPORT", "invalid");
+    expect(() => resolveViewport({ width: 1440, height: 900 })).toThrow(/WIZ_BROWSER_VIEWPORT/);
   });
 
   test("chromeArgs applies the given viewport with +87px UI offset only for full Chrome", () => {

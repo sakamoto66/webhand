@@ -29,7 +29,7 @@ function taskOf(job: Job) {
 
 /**
  * How the answer is to be given. WebArena-Verified scores a structured response, which every agent it measures is told
- * the shape of; it is part of the request, not an instruction on how to use webhand.
+ * the shape of; it is part of the request, not an instruction on how to use wiz-browser.
  */
 const ANSWER_FORMAT =
   "End your last message with the answer as one JSON object on a single line: " +
@@ -61,7 +61,11 @@ function runsOf(jobs: Job[], rows: Json[]): Json[] {
 
 function guardOf(env: Record<string, string>, out: string): TaskGuard {
   const secrets = [env.WEBARENA_DATASET, env.WEBARENA_CONFIG].filter(Boolean) as string[];
-  const otherRuns = [resolve("state"), join(homedir(), ".webhand", "state"), join(homedir(), ".webhand", "runs")];
+  const otherRuns = [
+    resolve("state"),
+    join(homedir(), ".wiz-browser", "state"),
+    join(homedir(), ".wiz-browser", "runs"),
+  ];
   return {
     files: secrets,
     folders: [...otherRuns, out],
@@ -91,28 +95,28 @@ export const webarenaSource: TaskSource = {
   async load(job, deps) {
     loaded.set(idOf(job), deps.webarenaTask(idOf(job)));
   },
-  // What an MCP-only user of webhand would ask: no task ID, no research instructions.
+  // What an MCP-only user of wiz-browser would ask: no task ID, no research instructions.
   prompt(job) {
     const { intent, startUrls } = taskOf(job);
     const [first, ...others] = startUrls;
     const more = others.length ? `Other pages for this task: ${others.join(" ")} ` : "";
     return (
-      `Use webhand. ${intent} Start page: ${first} ${more}` +
+      `Use wiz-browser. ${intent} Start page: ${first} ${more}` +
       `Use a new temporary session. I cannot answer questions or sign in while you work. ${ANSWER_FORMAT}`
     );
   },
   env(job, { out }) {
     const { dataset, config } = taskOf(job);
     return {
-      WEBHAND_WEBARENA_TASK: String(idOf(job)),
-      WEBHAND_WEBARENA_OUT: out,
+      WIZ_BROWSER_WEBARENA_TASK: String(idOf(job)),
+      WIZ_BROWSER_WEBARENA_OUT: out,
       WEBARENA_DATASET: dataset,
       ...(config ? { WEBARENA_CONFIG: config } : {}),
     };
   },
   workspace: () => ({
     skills: [],
-    command: "research/webarena-webhand.ts",
+    command: "research/webarena-wiz-browser.ts",
     deny: ["Read(./tasks/**)", "Read(./research/**)"],
   }),
   afterRun(job, out, said) {
@@ -127,7 +131,7 @@ export const webarenaSource: TaskSource = {
     }
     return { answered: Boolean(answer) };
   },
-  logs: (job, _home, out) => [join(out, String(idOf(job)), "webhand.jsonl")],
+  logs: (job, _home, out) => [join(out, String(idOf(job)), "wiz-browser.jsonl")],
   guard: (_job, env, out) => guardOf(env, out),
 
   mustRunExclusively: (job, deps) => Boolean(deps.webarenaTaskSites?.(idOf(job)).includes("shopping_admin")),
@@ -154,7 +158,7 @@ export const webarenaSource: TaskSource = {
       deps.webarena(["eval", "--output-dir", out, "--task-ids", jobs.map(idOf).join(",")]),
       deps.webarena(["report", "--output-dir", out]),
     ];
-    if (process.env.WEBHAND_SCREENSHOTS === "1") lines.push(deps.webarena(["html", "--output-dir", out]));
+    if (process.env.WIZ_BROWSER_SCREENSHOTS === "1") lines.push(deps.webarena(["html", "--output-dir", out]));
     const runs = runsOf(jobs, rows);
     const ended = runs.filter((row) => row.end_reason === "run_end").length;
     return [...lines, `RUNS ${ended}/${runs.length} reached run_end`];

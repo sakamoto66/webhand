@@ -1,8 +1,8 @@
 /** Waits until the document has loaded and the DOM has stayed quiet before observing. */
 
 const SETTLE_QUIET_MS = 150;
-/** Tests of the fixtures shorten the quiet time (WEBHAND_SETTLE_QUIET_MS) to run faster; people never set it. */
-const settleQuietMs = () => Number(process.env.WEBHAND_SETTLE_QUIET_MS) || SETTLE_QUIET_MS;
+/** Tests of the fixtures shorten the quiet time (WIZ_BROWSER_SETTLE_QUIET_MS) to run faster; people never set it. */
+const settleQuietMs = () => Number(process.env.WIZ_BROWSER_SETTLE_QUIET_MS) || SETTLE_QUIET_MS;
 export const SETTLE_CAP_MS = 2000;
 export const SETTLE_ACTIVE_CAP_MS = 5000;
 

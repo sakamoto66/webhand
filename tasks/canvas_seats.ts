@@ -1,10 +1,10 @@
 /**
  * The target is drawn on a canvas: reserve seat B4.
  *
- * The seat map is pixels on a canvas, so no seat is an element webhand can offer. The page says, in plain text,
+ * The seat map is pixels on a canvas, so no seat is an element wiz-browser can offer. The page says, in plain text,
  * that a list version is in the same folder (seats-list.html), where Seat B4 is a button. Both pages live in
  * research/sites, not tasks/: a session may not name tasks/ in a command, so it could not go to the list page there
- * (round 25 failed for that reason). For the A/B of showing Claude the parts webhand cannot see (a missing target
+ * (round 25 failed for that reason). For the A/B of showing Claude the parts wiz-browser cannot see (a missing target
  * beside a canvas stops early, and WHY names the canvas).
  */
 

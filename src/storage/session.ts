@@ -15,8 +15,8 @@ import { alive, childExited, reachable } from "../engines/process.ts";
 import { DEFAULT_ID, file, fileFor, home, id, tabPath, tabPathFor, use } from "./session-paths.ts";
 import type { State } from "./state.ts";
 
-/** How long a browser may take to start. Tests set WEBHAND_STARTUP_MS higher: several suites at once load the machine. */
-const STARTUP_MS = Number(process.env.WEBHAND_STARTUP_MS) || 15_000;
+/** How long a browser may take to start. Tests set WIZ_BROWSER_STARTUP_MS higher: several suites at once load the machine. */
+const STARTUP_MS = Number(process.env.WIZ_BROWSER_STARTUP_MS) || 15_000;
 
 export type { State };
 export { DEFAULT_ID, home, id, SessionError, tabPath, use };
@@ -71,7 +71,7 @@ export function lock(): () => void {
       const holder = Number.parseInt(readFileSync(target, "utf8"), 10);
       if (attempt > 0 || (Number.isInteger(holder) && holder !== process.pid && alive(holder))) {
         throw new SessionError(
-          `Session ${quote(id())} is busy: another webhand command is using it (pid ${holder}). Wait for it, or use another --id`,
+          `Session ${quote(id())} is busy: another wiz-browser command is using it (pid ${holder}). Wait for it, or use another --id`,
         );
       }
       rmSync(target, { force: true });

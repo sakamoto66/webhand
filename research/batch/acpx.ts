@@ -22,7 +22,7 @@ export const EXIT = { ok: 0, timeout: 3, denied: 5, interrupted: 130 } as const;
 
 /**
  * What a run's child gets of the batch's environment: the system's own, the config folders of the hosts (each host's `keepEnv`), the proxy and
- * certificate settings, the Jev key that webhand itself reads, and every `*_API_KEY`. How a host signs in (a login or a
+ * certificate settings, the Jev key that wiz-browser itself reads, and every `*_API_KEY`. How a host signs in (a login or a
  * key) is its tool's business: the batch neither controls nor checks it, so a key reaches the host when the tool is set
  * up to use one. Nothing else: no license key, no token, and none of the caller's session markers.
  */
@@ -39,26 +39,26 @@ export function childEnv(base: NodeJS.ProcessEnv, run: Record<string, string>): 
 
 /** The environment a task's run adds: what every host gets, then what its task source adds. */
 export function runEnv(job: Job, home: string, options: Options, task: TaskSource): Record<string, string> {
-  const env: Record<string, string> = { WEBHAND_HOME: home, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
+  const env: Record<string, string> = { WIZ_BROWSER_HOME: home, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
   // A run's child does not get the caller's environment, so what the caller set is named here.
   for (const name of [
-    "WEBHAND_SCREENSHOTS",
-    "WEBHAND_HAR",
-    "WEBHAND_ENGINE",
-    "WEBHAND_OBSCURA",
-    "WEBHAND_OBSCURA_ALLOW_PRIVATE",
-    "WEBHAND_CLOAKBROWSER_URL",
-    "WEBHAND_CLOAKBROWSER_IMAGE",
-    "WEBHAND_CLOAKBROWSER_ARGS",
-    "WEBHAND_CLOAKBROWSER_SEAT_WAIT_MS",
-    "WEBHAND_STARTUP_MS",
-    "WEBHAND_PLAN_KNOWLEDGE",
-    "WEBHAND_MEMORY_SITE",
+    "WIZ_BROWSER_SCREENSHOTS",
+    "WIZ_BROWSER_HAR",
+    "WIZ_BROWSER_ENGINE",
+    "WIZ_BROWSER_OBSCURA",
+    "WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE",
+    "WIZ_BROWSER_CLOAKBROWSER_URL",
+    "WIZ_BROWSER_CLOAKBROWSER_IMAGE",
+    "WIZ_BROWSER_CLOAKBROWSER_ARGS",
+    "WIZ_BROWSER_CLOAKBROWSER_SEAT_WAIT_MS",
+    "WIZ_BROWSER_STARTUP_MS",
+    "WIZ_BROWSER_PLAN_KNOWLEDGE",
+    "WIZ_BROWSER_MEMORY_SITE",
   ]) {
     const value = process.env[name];
     if (value) env[name] = value;
   }
-  if (options.memory?.arm === "cold") env.WEBHAND_MEMORY_USE = "0";
+  if (options.memory?.arm === "cold") env.WIZ_BROWSER_MEMORY_USE = "0";
   return { ...env, ...task.env(job, options) };
 }
 
@@ -173,7 +173,8 @@ export function removeLiveRunDirs(): void {
 function removeRunDir(dir: string): void {
   liveDirs.delete(dir);
   // Only what makeRunDir made. `rm -r` does not follow the node_modules link.
-  if (resolve(dir).startsWith(`${resolve(tmpdir())}${sep}webhand-run-`)) rmSync(dir, { recursive: true, force: true });
+  if (resolve(dir).startsWith(`${resolve(tmpdir())}${sep}wiz-browser-run-`))
+    rmSync(dir, { recursive: true, force: true });
 }
 
 export interface RunDir {
@@ -185,7 +186,7 @@ export interface RunDir {
  * A working directory for one run. The skills are read from the working directory's `.claude/skills` and
  * `.agents/skills` alone, and the settings and their deny rules from its `.claude/settings.json`, so each run gets a
  * directory of its own: a copy of the checkout (it is the commit, since a batch refuses a changed tree), with
- * `node_modules` linked in. `node research/webhand.ts` runs from it as from the checkout's root; a link to the
+ * `node_modules` linked in. `node research/wiz-browser.ts` runs from it as from the checkout's root; a link to the
  * folder would not do, because those scripts compare the path node resolved with the one it was started with.
  */
 export function makeRunDir(
@@ -194,7 +195,7 @@ export function makeRunDir(
   files: RunFile[] | ((dir: string) => RunFile[]) = [],
   workspace?: Workspace,
 ): RunDir {
-  const dir = mkdtempSync(join(tmpdir(), "webhand-run-"));
+  const dir = mkdtempSync(join(tmpdir(), "wiz-browser-run-"));
   liveDirs.add(dir);
   try {
     const resolvedFiles = typeof files === "function" ? files(dir) : files;
@@ -237,7 +238,7 @@ function withDeny(settings: Record<string, unknown> | null, deny: string[]): Rec
   return { ...settings, permissions: { ...permissions, deny: [...(permissions.deny ?? []), ...deny] } };
 }
 
-/** The variables that put a workspace's `webhand` command first on the host's PATH. */
+/** The variables that put a workspace's `wiz-browser` command first on the host's PATH. */
 export function workspaceEnv(dir: string, path = process.env.PATH ?? ""): Record<string, string> {
   return {
     PATH: `${join(dir, "bin")}:${path}`,
@@ -246,7 +247,7 @@ export function workspaceEnv(dir: string, path = process.env.PATH ?? ""): Record
   };
 }
 
-/** Lists only the workspace's skills in the run's directory, and writes its `webhand` command. */
+/** Lists only the workspace's skills in the run's directory, and writes its `wiz-browser` command. */
 function offer(repo: string, dir: string, workspace: Workspace): void {
   for (const host of [".claude", ".agents"]) {
     const skills = join(dir, host, "skills");
@@ -257,7 +258,7 @@ function offer(repo: string, dir: string, workspace: Workspace): void {
   const bin = join(dir, "bin");
   mkdirSync(bin, { recursive: true });
   const script = `#!/bin/sh\nexec node "$(dirname "$0")/../${workspace.command}" "$@"\n`;
-  writeFileSync(join(bin, "webhand"), script, { mode: 0o755 });
+  writeFileSync(join(bin, "wiz-browser"), script, { mode: 0o755 });
   writeFileSync(join(bin, "env.sh"), `export PATH=${quote(bin)}:"$PATH"\n`);
 }
 

@@ -41,7 +41,7 @@ interface RunDirReport {
   tasks: TaskReportRow[];
 }
 
-function readWebhandRunEnd(logPath: string): { status: string | null; attempts: number | null } {
+function readWizBrowserRunEnd(logPath: string): { status: string | null; attempts: number | null } {
   if (!existsSync(logPath)) return { status: null, attempts: null };
   let status: string | null = null;
   let attempts: number | null = null;
@@ -90,12 +90,12 @@ function readResponseKind(path: string): { taskType: string | null; waStatus: st
 
 /** One task's row, from the files in its folder. */
 function taskReportRow(taskDir: string, taskId: number, config: WebArenaConfig): TaskReportRow {
-  const logCandidate = join(taskDir, "webhand.jsonl");
+  const logCandidate = join(taskDir, "wiz-browser.jsonl");
   const harCandidate = newestHarFile(taskDir, config.trace_file_name);
   const responseCandidate = join(taskDir, config.agent_response_file_name);
   const evalCandidate = join(taskDir, config.eval_result_file_name);
 
-  const runEnd = readWebhandRunEnd(logCandidate);
+  const runEnd = readWizBrowserRunEnd(logCandidate);
   const { taskType, waStatus } = readResponseKind(responseCandidate);
   const { score, eval_status } = readEvalScoreOnly(evalCandidate);
   return {

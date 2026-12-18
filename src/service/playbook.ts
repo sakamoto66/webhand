@@ -1,5 +1,5 @@
 /**
- * `browser_playbook` / `webhand playbook`: unified experience management
+ * `browser_playbook` / `wiz-browser playbook`: unified experience management
  * (Playbooks, Site Profiles, Site Memory, interactive recording, and 0.x `services/` migration).
  */
 
@@ -419,7 +419,7 @@ async function handleRecord(input: PlaybookInput): Promise<PlaybookResult> {
   const warn = counts.unsupported ? "WARNING: recording contains unsupported operations (marked [person]). " : "";
   const note = saved
     ? `${warn}Saved draft playbook "${saved.id}" to ${saved.path} from recording (${log}).`
-    : `${warn}Recording finished (${log}). Convert it into a draft playbook with: webhand playbook save ${id} --from-log ${log}`;
+    : `${warn}Recording finished (${log}). Convert it into a draft playbook with: wiz-browser playbook save ${id} --from-log ${log}`;
 
   return {
     action: "record",
@@ -433,7 +433,7 @@ async function handleRecord(input: PlaybookInput): Promise<PlaybookResult> {
 
 async function handleRecordStart(input: PlaybookInput): Promise<PlaybookResult> {
   if (!isPersistentMode()) {
-    throw new CliExit("`record_start` requires persistent MCP mode. Use `webhand playbook record` on the CLI.");
+    throw new CliExit("`record_start` requires persistent MCP mode. Use `wiz-browser playbook record` on the CLI.");
   }
   const { id, chromeHost, engine, resolvedUrl, targetUrl, log } = prepareRecordingTarget(input);
   if (activeRecordings.has(id) || pendingRecordings.has(id)) {
