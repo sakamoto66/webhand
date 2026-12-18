@@ -127,7 +127,7 @@ flowchart LR
   ```bash
   wiz-browser playbook run hotel-planisphere/reserve --input examples/playbooks/hotel-planisphere/guests.sample.csv
   ```
-- **自動 Site Memory**: 成功遷移・非 PII レッスン（`do --note`）・Vision ランドマークをページ形状ごとに `~/.wiz-browser/memory/<host>.json` へ自動蓄積し、Jev にだけ注入します。`wiz-browser playbook memory [HOST] [--clear]` で確認・消去できます。
+- **自動 Site Memory**: 成功遷移と Vision ランドマークをページ形状ごとに自動記録し、ホストが `do --lesson` で渡した非 PII の教訓も保存します（`--note` は記録しません）。保存先は `~/.wiz-browser/memory/<host>.json` で、プロジェクト内で開いたローカルのページはそのプロジェクトの `.wiz-browser/memory/` です。Jev に提示し、遷移と教訓は `needs_plan` の返答でホストにも渡します。`wiz-browser playbook memory [HOST] [--clear]` で確認・消去できます。
 
 ---
 
