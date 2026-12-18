@@ -271,6 +271,22 @@ test("distillFromHistory strips URL query secrets, keeps latest attempt, and ski
   expect(draft.steps).toContain('Upload file for "Avatar"');
 });
 
+test("distillFromHistory keeps a repeated press the page showed nothing for", () => {
+  const press = (action: string, page_changed: boolean) => ({ kind: "click", action, page_changed });
+  const draft = distillFromHistory({
+    id: "events/rsvp",
+    startUrl: "https://events.test/",
+    history: [
+      press("Dead Button", false),
+      press("Add guest", true),
+      press("Add guest", false),
+      press("Add guest", true),
+      press("Confirm", true),
+    ],
+  });
+  expect(draft.steps).toEqual(['Click "Add guest"', 'Click "Add guest"', 'Click "Add guest"', 'Click "Confirm"']);
+});
+
 test("distillFromLog parses both recording logs and run logs safely", () => {
   const dir = tmpPath();
   mkdirSync(dir, { recursive: true });
