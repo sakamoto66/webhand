@@ -38,6 +38,8 @@ const ANSWER_FORMAT =
   '"retrieved_data": array or null}. ' +
   "task_type is NAVIGATE when showing a page is the goal, RETRIEVE when the answer is values, MUTATE when data is " +
   "changed. retrieved_data holds only the values asked for, for a RETRIEVE that succeeded, and is null otherwise. " +
+  "When the task asks for an object with keys or a list of objects, each entry of retrieved_data is such an object " +
+  "(one object is an array holding it). " +
   "When the items asked for do not exist the status is NOT_FOUND_ERROR; a count of zero is SUCCESS with [0].";
 
 function resetBookmarks(deps: Deps): void {
