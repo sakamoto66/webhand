@@ -292,7 +292,7 @@ nights = "Number of nights"
 - **Save, log distillation & recording**: `playbook save <id> --from-session` distills the current session; `--from-log PATH` distills a recording or finished run JSONL log into a secret-redacted `draft` (marking `<redacted>` / `unsupported` as `[person]`, stripping query secrets). `playbook record` (CLI, optional `--save`) and `record_start` / `record_stop` (MCP persistent mode, non-blocking) record a human demonstration in `--headed` Chrome.
 - **Approve & migrate**: `playbook approve <id>` transitions a playbook or site profile (`--kind site`) from `draft` to `approved` after user confirmation. `playbook migrate` converts legacy 0.x `services/` folders into `playbooks/`.
 - **Batch run**: `wiz-browser playbook run <id> --input rows.csv` (or `.json`) loads RFC-4180 CSV rows or a JSON object array and runs each row sequentially through `do` with `close: true`.
-- **Regression checks**: `verify --playbook <id>` evaluates all `checks` (DOM and `visual:`), compares against `~/.wiz-browser/playbooks-state/<id>.json` using the TOML `digest`, and classifies each check as `PASS`, `NEW FAIL`, `STILL FAILING`, `RECOVERED`, `INCONCLUSIVE`, or `CHANGED`.
+- **Regression checks**: `verify --playbook <id>` evaluates all `checks` (DOM and `visual:`), compares against the previous results (`~/.wiz-browser/playbooks-state/<id>.json` for a user playbook, `.wiz-browser/playbooks-state/<id>.json`, kept out of git, for a project playbook) using the TOML `digest`, and classifies each check as `PASS`, `NEW FAIL`, `STILL FAILING`, `RECOVERED`, `INCONCLUSIVE`, or `CHANGED`.
 
 ## Page regions
 

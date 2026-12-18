@@ -292,7 +292,7 @@ nights = "Number of nights"
 - **保存・ログ蒸留・録画**: `playbook save <id> --from-session` は実行中セッションから、`--from-log PATH` は録画ログまたは終了済み実行 JSONL ログから値マスク済み `draft` を生成します（`<redacted>`・`unsupported` は `[person]` 化、クエリ値除去）。`playbook record`（CLI、任意 `--save`）と `record_start` / `record_stop`（MCP 常駐モード、非ブロッキング）は `--headed` Chrome で人の実演を録画します。
 - **承認と移行**: `playbook approve <id>` はユーザー確認後に Playbook またはサイトプロファイル（`--kind site`）を `draft` から `approved` へ変更します。`playbook migrate` は旧 0.x `services/` を `playbooks/` へ変換します。
 - **バッチ実行**: `wiz-browser playbook run <id> --input rows.csv`（または `.json`）は RFC-4180 CSV 行または JSON オブジェクト配列を先頭から順に対象セッション独立・`close: true` で実行します。
-- **回帰検証**: `verify --playbook <id>` は全 `checks`（DOM および `visual:`）を検証し、TOML の `digest` と `~/.wiz-browser/playbooks-state/<id>.json` を突き合わせて `PASS`・`NEW FAIL`・`STILL FAILING`・`RECOVERED`・`INCONCLUSIVE`・`CHANGED` を返します。
+- **回帰検証**: `verify --playbook <id>` は全 `checks`（DOM および `visual:`）を検証し、TOML の `digest` と前回の結果（ユーザー側の Playbook は `~/.wiz-browser/playbooks-state/<id>.json`、プロジェクトの Playbook は `.wiz-browser/playbooks-state/<id>.json`。後者は Git の対象外）を突き合わせて `PASS`・`NEW FAIL`・`STILL FAILING`・`RECOVERED`・`INCONCLUSIVE`・`CHANGED` を返します。
 
 ## ページの領域
 

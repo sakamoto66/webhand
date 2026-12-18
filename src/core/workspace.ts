@@ -9,6 +9,7 @@
  *   state/           open sessions, saved profiles, and saved sign-ins (auth/)
  * project  the nearest .wiz-browser/ from the current directory up
  *   playbooks/       the same for this project; a project file wins over the user's
+ *   playbooks-state/ check verdicts of this project's playbooks (kept out of git)
  *   memory/          site memory of local pages (kept out of git)
  *
  * The old name was webhand: a ~/.webhand is moved to ~/.wiz-browser once (src/core/legacy.ts), and a project's .webhand/ is still read.

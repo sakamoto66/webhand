@@ -91,7 +91,7 @@ async function runVisualChecks(
 }
 
 function applyRegression(pb: Playbook, items: CheckItemResult[]): VerifyResult["overall"] {
-  const prev = loadCheckRecord(pb.id);
+  const prev = loadCheckRecord(pb);
   const sameDigest = Boolean(prev && prev.digest === pb.digest);
   const nextResults: Record<string, "PASS" | "FAIL" | "INCONCLUSIVE"> = {};
   for (const item of items) {
@@ -100,7 +100,7 @@ function applyRegression(pb: Playbook, items: CheckItemResult[]): VerifyResult["
     item.regression = classifyRegression(item.verdict, prevVerdict, sameDigest);
     nextResults[item.check] = item.verdict;
   }
-  saveCheckRecord({ id: pb.id, digest: pb.digest, timestamp: new Date().toISOString(), results: nextResults });
+  saveCheckRecord({ id: pb.id, digest: pb.digest, timestamp: new Date().toISOString(), results: nextResults }, pb);
   if (items.some((i) => i.regression === "NEW FAIL")) return "REGRESSION";
   if (items.some((i) => i.verdict === "INCONCLUSIVE")) return "NOT CONFIRMED";
   if (prev && !sameDigest) return "NOT CONFIRMED";

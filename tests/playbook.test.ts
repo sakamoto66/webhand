@@ -437,13 +437,12 @@ test("fillParams, validatePlaybookId, check records, and CSV/JSON batch loading"
   expect(() => fillParams("Book {missing}", {})).toThrow("Missing required playbook parameter");
   expect(() => validatePlaybookId("../escape")).toThrow("Invalid playbook id");
 
-  saveCheckRecord({
-    id: "shop/search",
-    digest: "abc123",
-    timestamp: "2026-12-14T00:00:00Z",
-    results: { "text:OK": "PASS" },
-  });
-  expect(loadCheckRecord("shop/search")?.results["text:OK"]).toBe("PASS");
+  const checked = { id: "shop/search", scope: "user" as const, digest: "abc123" };
+  saveCheckRecord(
+    { id: "shop/search", digest: "abc123", timestamp: "2026-12-14T00:00:00Z", results: { "text:OK": "PASS" } },
+    checked,
+  );
+  expect(loadCheckRecord(checked)?.results["text:OK"]).toBe("PASS");
 
   const dir = tmpPath();
   mkdirSync(dir, { recursive: true });
@@ -505,4 +504,21 @@ test("scope user refuses local pages (file, path, local address), scope project 
   for (const url of ["", "{url}", "https://shop.test/", "http://shop.test:8080/"]) {
     expect(savePlaybook(playbook(url), "user", cwd).scope).toBe("user");
   }
+});
+
+test("a project playbook keeps its check history in the project, taking over an earlier user record once", async () => {
+  const [alpha, beta] = [tmpPath(), tmpPath()];
+  for (const dir of [alpha, beta]) mkdirSync(join(dir, ".wiz-browser"), { recursive: true });
+  const record = (digest: string) => ({ id: "smoke", digest, timestamp: "t", results: { "text:OK": "PASS" as const } });
+  const pb = { id: "smoke", scope: "project" as const, digest: "same" };
+  saveCheckRecord(record("same"), { ...pb, scope: "user" });
+
+  await inDirectory(alpha, () => {
+    expect(loadCheckRecord(pb)?.digest).toBe("same");
+    expect(loadCheckRecord({ ...pb, digest: "other" })).toBeNull();
+    saveCheckRecord(record("alpha"), pb);
+    expect(loadCheckRecord(pb)?.digest).toBe("alpha");
+    expect(readFileSync(join(alpha, ".wiz-browser", "playbooks-state", ".gitignore"), "utf8")).toBe("*\n");
+  });
+  await inDirectory(beta, () => expect(loadCheckRecord(pb)?.digest).toBe("same"));
 });
