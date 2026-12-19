@@ -1,9 +1,9 @@
 /** The checklist's compare/collect items: the scan `browser_do` runs for them, its budgets, and its cross-check. */
 
 import * as readonly from "../agent/readonly.ts";
+import type { Driver } from "../browser/driver.ts";
 import type { Recorder } from "../core/metrics.ts";
 import type { Item, Page, Plan, Policy } from "../core/types.ts";
-import type { Driver } from "../ipc/remote.ts";
 import { type Collector, collectScan } from "../scans/collect.ts";
 import { type Comparer, compareScan } from "../scans/compare.ts";
 import { loadMore } from "../scans/more.ts";

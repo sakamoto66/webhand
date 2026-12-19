@@ -5,10 +5,10 @@
  * which blocks of a page are about a field it lacks; the decision and every copied value are code's.
  */
 
+import type { Driver } from "../browser/driver.ts";
 import type { Recorder } from "../core/metrics.ts";
 import type { Page, Plan } from "../core/types.ts";
 import { hostAllowed } from "../explore.ts";
-import type { Driver } from "../ipc/remote.ts";
 import type { Collector } from "./collect.ts";
 import { detailExtractExpression } from "./drilldown/detail-extract.ts";
 import { fieldPicker } from "./drilldown/field-picker.ts";

@@ -65,7 +65,7 @@ metadata:
 
 - 項目ごとに「確認せず進める」か「除外」かを分ける。除外だけでは止まらず、残りを実装する。
 - 実装は、ファイルの所有範囲が重ならない Track に分ける。標準の分け方:
-  - A: 循環の解消、`engines/`、daemon、IPC
+  - A: 循環の解消、`engines/`、`mcp/`（子プロセス）、`ipc/`（CDP の中継）
   - B: 大きい関数やファイルの分割（`scans/`、`agent/`、`storage/`）
   - C: `commands/`、`browser/`
   - D: `policies/`

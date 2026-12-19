@@ -7,9 +7,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import type { Driver } from "../browser/driver.ts";
 import type { HarTarget } from "../engines/types.ts";
 import { startHarRecorder, stopHarRecorder } from "../har/session.ts";
-import type { Driver } from "../ipc/remote.ts";
 
 const CONTENT = "wiz-browser file check";
 const SAVE = "wiz-browser save a file";
@@ -43,7 +43,7 @@ export async function checkUpload(driver: Driver, dir: string): Promise<string> 
   return "the page read an uploaded file";
 }
 
-/** The driver must have been told to save downloads in `dir`. */
+/** The driver must have been opened to save downloads in `dir`. */
 export async function checkDownload(driver: Driver, dir: string): Promise<string> {
   await driver.evaluate(
     `document.body.innerHTML = '<button>${SAVE}</button>';

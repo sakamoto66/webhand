@@ -5,10 +5,10 @@
 
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import type { Driver } from "../browser/driver.ts";
 import { CliExit, EXTRACT_PARTIAL, OK } from "../commands/context.ts";
 import { writeFileAtomic } from "../core/fs.ts";
 import * as extract from "../extract/index.ts";
-import type { Driver } from "../ipc/remote.ts";
 import type { Collector } from "../scans/collect.ts";
 import {
   DEFAULT_MAX_ITEMS,

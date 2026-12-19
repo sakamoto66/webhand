@@ -2,10 +2,10 @@
  * `browser_inspect`: inspect and manage tabs, console, network, findings, and downloads.
  */
 
+import type { Driver } from "../browser/driver.ts";
 import { Browser } from "../browser/index.ts";
 import { CliExit, FINDINGS, OK } from "../commands/context.ts";
 import { Recorder } from "../core/metrics.ts";
-import type { Driver } from "../ipc/remote.ts";
 import { resolve as resolveDomAction } from "../policies/base.ts";
 import * as session from "../storage/session.ts";
 import {

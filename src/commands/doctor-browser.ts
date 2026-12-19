@@ -7,11 +7,11 @@
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import type { Driver } from "../browser/driver.ts";
 import { type BrowserDef, browserEnv, expand, expandAll, type LocalDef, loadBrowsers } from "../engines/config.ts";
 import { engineFor } from "../engines/index.ts";
 import { isFile, which } from "../engines/process.ts";
 import type { HarTarget } from "../engines/types.ts";
-import type { Driver } from "../ipc/remote.ts";
 import { resolveEngine } from "../service/runtime.ts";
 import * as session from "../storage/session.ts";
 import { deps } from "./context.ts";
@@ -164,10 +164,7 @@ export async function checkLiveBrowser(asked: string): Promise<DoctorCheck[]> {
   async function checkAbilities(used: Driver, target: HarTarget, folder: string): Promise<void> {
     const upload = async () => [await within(TAB_MS * 2, checkUpload(used, folder)), true] as [string, boolean];
     await step("files", upload, "WARN");
-    const download = async () => {
-      await used.allowDownloads(folder);
-      return [await within(TAB_MS * 2, checkDownload(used, folder)), true] as [string, boolean];
-    };
+    const download = async () => [await within(TAB_MS * 2, checkDownload(used, folder)), true] as [string, boolean];
     await step("download_dir", download, "WARN");
     const har = async () => {
       const found = await within(TAB_MS * 2, checkHar(used, target, folder));
@@ -179,7 +176,11 @@ export async function checkLiveBrowser(asked: string): Promise<DoctorCheck[]> {
 
   const tried = async () => {
     driver = await step("connect", async () => {
-      const connected = await engineFor(state.engine, state.browser ?? null).attach(state, "about:blank");
+      const downloads = dir ? { download_dir: dir as string } : {};
+      const connected = await engineFor(state.engine, state.browser ?? null).attach(
+        { ...state, ...downloads },
+        "about:blank",
+      );
       await connected.evaluate(MAKE_PAGE);
       return ["connected", connected];
     });

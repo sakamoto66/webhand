@@ -10,9 +10,9 @@
  * `node research/drilldown-probe.ts --run [--repeat N]` calls the paid Jev API (TYPESAFE_API_KEY). Ask first.
  */
 
+import type { Driver } from "../src/browser/driver.ts";
 import type { Recorder } from "../src/core/metrics.ts";
 import type { ModelCall } from "../src/core/types.ts";
-import type { Driver } from "../src/ipc/remote.ts";
 import { JevPolicy } from "../src/policies/jev.ts";
 import { drilldownScan, type FieldJudge, type LinkChooser } from "../src/scans/drilldown.ts";
 

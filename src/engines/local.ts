@@ -1,23 +1,23 @@
 /**
- * A browser a command serves over CDP (a binary such as Lightpanda, or `docker run`). A daemon runs the command and
- * holds the connection for the session, because some of them drop their pages when a CDP connection ends (see
- * ipc/daemon.ts). It has a window or a saved profile only when its definition says how to ask for them.
+ * A browser a command serves over CDP (a binary such as Lightpanda, or `docker run`). The command runs on its own
+ * until the session stops; the MCP server holds the connection, because some of these drop their pages when a CDP
+ * connection ends. It has a window or a saved profile only when its definition says how to ask for them.
  */
 
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { chromium } from "playwright-core";
 import { DEFAULT_VIEWPORT } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import { quote } from "../core/format.ts";
 import { stateHome } from "../core/workspace.ts";
-import { RemoteBrowser } from "../ipc/remote.ts";
 import type { State } from "../storage/state.ts";
+import { type Address, attachServed, untilServing } from "./attach.ts";
 import { PROFILE_NAME } from "./chrome.ts";
 import { browserEnv, expand, type LocalDef } from "./config.ts";
-import { attachDaemon, startDaemonSession } from "./daemon-session.ts";
-import { freePort, isFile, stopLocal, which } from "./process.ts";
+import { childExited, children, exited, freePort, isFile, terminateProcessGroup, which } from "./process.ts";
 import { type Engine, rejectWindowAndProfile, type StartOptions } from "./types.ts";
 
 /** What one session's command is given: its port and a name of its own. */
@@ -78,11 +78,19 @@ function profileFolder(name: string, profile: string): string {
   return folder;
 }
 
-/** Lets the browser write its profile out before it is killed. A daemon that is gone already is not an error. */
-async function closeBrowser(socket: string): Promise<void> {
+/** Where the session's browser answers: the definition's `url`, or the Chrome-style debugging port. */
+function addressOf(def: LocalDef, instance: Instance): Address {
+  return { url: localCommand(def, instance).url ?? `http://127.0.0.1:${instance.port}`, headers: {} };
+}
+
+/** Lets the browser write its profile out before it is killed. A browser that is gone already is not an error. */
+async function closeBrowser(address: Address, pid: number): Promise<void> {
   try {
-    const remote = await RemoteBrowser.connect(socket);
-    await remote.closeBrowser().finally(() => remote.close());
+    const browser = await chromium.connectOverCDP(address.url, { timeout: 5000 });
+    const cdp = await browser.newBrowserCDPSession();
+    await cdp.send("Browser.close").catch(() => {});
+    await browser.close().catch(() => {});
+    await exited(pid, 5000);
   } catch {
     // The window was closed by a person, or the browser is gone.
   }
@@ -106,7 +114,7 @@ export function localEngine(name: string, def: LocalDef): Engine {
   return {
     id: name,
     label: name,
-    daemon: true,
+    unrecordable: true,
     ...(def.profile ? { profilesRoot: () => profilesRoot(name) } : {}),
     capabilities: {
       // Whether this browser can really do these is what `doctor --browser` tries.
@@ -123,35 +131,57 @@ export function localEngine(name: string, def: LocalDef): Engine {
       });
       if (options.signal?.aborted) throw new SessionError(`${name} startup aborted`);
       const instance: Instance = { port: await freePort(), id: randomBytes(4).toString("hex") };
-      const { command } = localCommand(def, instance);
-      if (!isFile(command) && !which(command)) throw new SessionError(`${command} was not found on PATH`);
-      const viewport = options.viewport ?? DEFAULT_VIEWPORT;
       const asked: Asked = {
         ...(options.profile ? { folder: profileFolder(name, options.profile) } : {}),
         ...(options.headed ? { headed: true } : {}),
       };
+      const { command, args, env } = localCommand(def, instance, asked);
+      if (!isFile(command) && !which(command)) throw new SessionError(`${command} was not found on PATH`);
+      const viewport = options.viewport ?? DEFAULT_VIEWPORT;
+      const child = spawn(command, args, { detached: true, stdio: "ignore", env });
+      child.on("error", () => {});
+      child.unref();
+      const pid = child.pid as number;
+      children.set(pid, child);
       try {
-        const state = await startDaemonSession({
-          engine: name,
-          label: name,
-          launch: { def, ...instance, ...asked },
-          viewport,
+        await untilServing(name, addressOf(def, instance), {
           startupMs: Math.max(options.startupMs, def.startup_ms ?? 0),
           signal: options.signal,
+          dead: () => childExited(pid) === true,
         });
-        return { ...state, headed: options.headed, saved_profile: options.profile, browser: def, instance };
       } catch (error) {
+        await terminateProcessGroup(pid);
         await runStop(def, instance);
         throw error;
       }
+      return {
+        pid,
+        profile: "",
+        saved_profile: options.profile,
+        chrome: "linux",
+        engine: name,
+        headed: options.headed,
+        viewport: { width: viewport.width, height: viewport.height },
+        browser: def,
+        instance,
+      };
     },
     async stop(state: State): Promise<void> {
-      if (state.saved_profile) await closeBrowser(state.socket);
-      // state.profile is the daemon's socket folder, which goes; the saved profile's folder is elsewhere and stays.
-      await stopLocal({ ...state, saved_profile: null });
+      if (state.saved_profile) await closeBrowser(addressOf(def, state.instance), state.pid);
+      await terminateProcessGroup(state.pid);
       await runStop(def, state.instance);
     },
     harTarget: (state) => ({ def, ...(state.instance as Instance) }),
-    attach: (state, url, view) => attachDaemon(state, url, view),
+    attach: (state, url, view, _onStuckTabsClosed, onPageClosed, sessionId) =>
+      attachServed(
+        {
+          address: addressOf(def, state.instance),
+          compat: def.compat ?? false,
+          dedupe: def.dedupe_targets ?? false,
+          // Uploads go as paths: some browsers cannot be given a file's contents (Obscura 0.2.8).
+          sameHost: true,
+        },
+        { state, url, view, onPageClosed, sessionId },
+      ),
   };
 }

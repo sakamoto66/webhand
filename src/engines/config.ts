@@ -31,7 +31,7 @@ export interface ChromeDef {
   env?: Record<string, string>;
 }
 
-/** A command that serves CDP, held for the session by a daemon. */
+/** A command that serves CDP, running for the session. */
 export interface LocalDef extends Command {
   type: "local";
   ref?: never;

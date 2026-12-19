@@ -1,0 +1,32 @@
+import type { RowReader } from "../scans/collect.ts";
+import type { Reader } from "../scans/compare.ts";
+import type { StorageState } from "../storage/auth.ts";
+import type { PageCheck, PointInfo, ViewChoice } from "./index.ts";
+
+/** What a command needs of a browser. Browser is the one implementation; tests stand in their own. */
+export interface Driver extends Reader, RowReader {
+  view: ViewChoice | null;
+  readonly version: string;
+  screenshot(): Promise<Buffer>;
+  screenshotJpeg?(quality?: number): Promise<string>;
+  inspectPoint?(x: number, y: number): Promise<PointInfo | null>;
+  check(): Promise<PageCheck>;
+  /** Read-only evaluation in the page. */
+  evaluate(expression: string, options?: { awaitPromise?: boolean }): Promise<unknown>;
+  unseen(): Promise<Record<string, number>>;
+  ignoredWindows(): Promise<string[]>;
+  sentRequest(): Promise<boolean>;
+  storageState(): Promise<StorageState>;
+  restore(state: StorageState, url: string): Promise<string[]>;
+  /** A further tab, which becomes the one observed and acted on. */
+  openTab(url?: string): Promise<void>;
+  listTabs(): Promise<{ index: number; active: boolean; url: string; title: string }[]>;
+  /** False when only one tab is open or there is no tab of that number. */
+  closeTab(index?: number): Promise<boolean>;
+  goto(url: string): Promise<void>;
+  /** Files the last act downloaded, once. */
+  takeDownloads?(): { name: string; bytes: number }[] | Promise<{ name: string; bytes: number }[]>;
+  /** Refuses document requests outside these hosts, for as long as it is connected. */
+  guardDocuments(allow: string[]): Promise<void>;
+  close(): Promise<void>;
+}

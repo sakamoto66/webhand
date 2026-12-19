@@ -5,12 +5,14 @@
  */
 
 import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { UsageError } from "../src/args.ts";
 import type { IO } from "../src/cli.ts";
 import { CliExit, OK } from "../src/commands/context.ts";
 import { WizBrowserError } from "../src/core/errors.ts";
 import { runMcpStdioServer } from "../src/mcp/server.ts";
 import type { McpToolHooks } from "../src/mcp/tools.ts";
+import { runWorker } from "../src/mcp/worker.ts";
 import * as session from "../src/storage/session.ts";
 import { registerResearchBrowsers } from "./lib/cloakbrowser.ts";
 import { spawnWatcher, startWatched } from "./session-reaper.ts";
@@ -111,9 +113,11 @@ export async function run(argv: string[], io?: IO): Promise<number> {
   const id = process.env.WIZ_BROWSER_WEBARENA_TASK;
   const out = process.env.WIZ_BROWSER_WEBARENA_OUT;
   if (argv[0] === "mcp") {
-    await runMcpStdioServer({ toolHooks: createWebArenaMcpHooks(id, out) });
+    // This file again, as the session process: the hooks are functions, so they are made there.
+    await runMcpStdioServer({ worker: { script: fileURLToPath(import.meta.url), args: ["mcp-worker"] } });
     return OK;
   }
+  if (argv[0] === "mcp-worker") return await runWorker(createWebArenaMcpHooks(id, out));
   const isFinish = argv[0] === "finish";
   if (isFinish || (argv[0] === "session" && argv[1] === "close")) {
     const closeArgs = isFinish ? ["session", "close", ...argv.slice(1)] : argv;

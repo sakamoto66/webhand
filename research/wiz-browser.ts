@@ -11,7 +11,7 @@
  */
 
 import { resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Checklist } from "../src/agent/checklist.ts";
 import { UsageError } from "../src/args.ts";
 import type { Browser } from "../src/browser/index.ts";
@@ -21,6 +21,7 @@ import { WizBrowserError } from "../src/core/errors.ts";
 import type { Item } from "../src/core/types.ts";
 import { runMcpStdioServer } from "../src/mcp/server.ts";
 import type { McpToolHooks } from "../src/mcp/tools.ts";
+import { runWorker } from "../src/mcp/worker.ts";
 import * as session from "../src/storage/session.ts";
 import { runCommand } from "./cli/run.ts";
 import { registerResearchBrowsers } from "./lib/cloakbrowser.ts";
@@ -87,38 +88,6 @@ function rememberLease(name: string, rest: string[], lease: ResearchWebLease, io
   session.save({ ...state, meta: { ...(state.meta ?? {}), research_web: meta } });
   output(io, `RESEARCH_WEB: ${lease.base}\n`);
   return true;
-}
-
-function toExpression(fn: string | ((...args: never[]) => unknown), arg?: unknown): string {
-  if (typeof fn === "string") return fn;
-  return arg === undefined ? `(${fn})()` : `(${fn})(${JSON.stringify(arg)})`;
-}
-
-/**
- * A task's verify() may read the tabs through browser.context.pages() or browser.frames(). An engine behind a daemon
- * (Lightpanda, Obscura) is reached through RemoteBrowser, which has no context or frames: its one page and its frames
- * are evaluated through the daemon. Chrome's Browser is passed as it is.
- */
-async function withContext(browser: Browser): Promise<Browser> {
-  if ("context" in browser && browser.context) return browser;
-  const remote = browser as unknown as {
-    evaluate(expression: string): Promise<unknown>;
-    frameUrls?(): Promise<string[]>;
-    evaluateFrame?(index: number, expression: string): Promise<unknown>;
-  };
-  const page = {
-    evaluate: (fn: string | ((...args: never[]) => unknown), arg?: unknown) => remote.evaluate(toExpression(fn, arg)),
-  };
-  const urls = typeof remote.frameUrls === "function" ? await remote.frameUrls() : [];
-  const frames = urls.map((url, index) => ({
-    url: () => url,
-    evaluate: (fn: string | ((...args: never[]) => unknown), arg?: unknown) =>
-      remote.evaluateFrame ? remote.evaluateFrame(index, toExpression(fn, arg)) : Promise.resolve(null),
-  }));
-  return Object.assign(Object.create(browser), {
-    context: { pages: () => [page] },
-    frames: () => frames,
-  });
 }
 
 /** `tasks`: the research task names. */
@@ -240,7 +209,7 @@ export function createResearchMcpHooks(taskName: string | null, options?: { rest
       hooks: activeTask
         ? {
             hideVerified: true,
-            verify: async (browser: Browser) => (await loadTask(activeTask)).verify(await withContext(browser)),
+            verify: async (browser: Browser) => (await loadTask(activeTask)).verify(browser),
           }
         : {},
       after: () => releaseLeaseOnce(sid, state, researchWeb),
@@ -276,7 +245,7 @@ export function createResearchMcpHooks(taskName: string | null, options?: { rest
             ? {
                 ...(existing ? {} : { task: activeTask }),
                 hideVerified: true,
-                verify: async (browser) => (await loadTask(activeTask)).verify(await withContext(browser)),
+                verify: async (browser) => (await loadTask(activeTask)).verify(browser),
               }
             : {}),
           beforeStart: async (launched, attachedSid) => {
@@ -311,11 +280,18 @@ async function runMcp(): Promise<number> {
   const taskName = process.env.WIZ_BROWSER_TASK || null;
   if (taskName) await load(taskName);
   const restricted = taskName !== null;
+  // This file again, as the session process: the hooks are functions, so they are made there.
   await runMcpStdioServer({
-    toolHooks: createResearchMcpHooks(taskName, { restricted }),
+    worker: { script: fileURLToPath(import.meta.url), args: ["mcp-worker"] },
     ...(restricted ? { disabledTools: RESEARCH_DISABLED_TOOLS, instructions: RESEARCH_RESTRICTED_INSTRUCTIONS } : {}),
   });
   return OK;
+}
+
+/** The session process of `mcp`: the same environment names the same task. */
+async function runMcpWorker(): Promise<never> {
+  const taskName = process.env.WIZ_BROWSER_TASK || null;
+  return await runWorker(createResearchMcpHooks(taskName, { restricted: taskName !== null }));
 }
 
 /** `do` (or `start`): with --task or WIZ_BROWSER_TASK, supplies the verify() hook; explicit --task also supplies goal and start URL. */
@@ -339,7 +315,7 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
     const hooks: Hooks = existing.task
       ? {
           hideVerified: Boolean(fromEnv),
-          verify: async (browser) => (await loadTask(existing.task)).verify(await withContext(browser)),
+          verify: async (browser) => (await loadTask(existing.task)).verify(browser),
         }
       : {};
     try {
@@ -353,7 +329,7 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
     return startWatched(["do", ...others], io, {
       task: name,
       hideVerified: true,
-      verify: async (browser) => task.verify(await withContext(browser)),
+      verify: async (browser) => task.verify(browser),
     });
   }
   const lease =
@@ -381,7 +357,7 @@ async function runStart(argv: string[], io: IO | undefined): Promise<number> {
         opened = true;
         output(io, `GOAL: ${task.GOAL}\n`);
       },
-      verify: async (browser) => task.verify(await withContext(browser)),
+      verify: async (browser) => task.verify(browser),
     });
     if (lease && opened && session.load()) remembered = rememberLease(name, others, lease, io);
     return code;
@@ -404,7 +380,7 @@ async function runFinish(argv: string[], io: IO | undefined): Promise<number> {
   const hooks: Hooks = name
     ? {
         hideVerified: Boolean(process.env.WIZ_BROWSER_TASK),
-        verify: async (browser) => (await loadTask(name)).verify(await withContext(browser)),
+        verify: async (browser) => (await loadTask(name)).verify(browser),
       }
     : {};
   try {
@@ -419,6 +395,7 @@ async function runFinish(argv: string[], io: IO | undefined): Promise<number> {
 export async function run(argv: string[], io?: IO): Promise<number> {
   const [command, ...args] = argv;
   if (command === "mcp") return runMcp();
+  if (command === "mcp-worker") return runMcpWorker();
   if (command === "tasks") return runTasks(args, io);
   if (command === "do" || command === "start") return runStart(argv, io);
   if (command === "finish" || (command === "session" && args[0] === "close")) return runFinish(argv, io);

@@ -7,10 +7,10 @@ import { chmodSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { localCommand } from "../engines/local.ts";
 import type { HarTarget } from "../engines/types.ts";
-import { lines } from "../ipc/remote.ts";
 import { type CdpSender, connectCdp, fetchVersion, parseBrowser } from "./cdp-client.ts";
 import { HarCollector, writeHarAtomic } from "./collector.ts";
 import { createHarEventHandler } from "./events.ts";
+import { lines } from "./lines.ts";
 
 const FLUSH_TIMEOUT_MS = 3000;
 

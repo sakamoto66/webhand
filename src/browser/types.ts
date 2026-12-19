@@ -38,6 +38,8 @@ export interface OpenOptions {
   trackWindows?: boolean;
   /** The browser reads this machine's files: uploads are given to it as paths instead of as contents. */
   sameHost?: boolean;
+  /** With port or endpoint: a browser that has no tab yet (a command just started) is given one. */
+  newTabIfNone?: boolean;
   /** Where Chrome saves files the page downloads. Absolute; made if missing. Local Chrome only. */
   downloadDir?: string | null;
   /** Exploring: refuse requests to hosts outside this list, and note what the pages report going wrong. Local Chrome only. */
