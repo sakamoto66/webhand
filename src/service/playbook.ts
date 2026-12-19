@@ -9,6 +9,7 @@ import { PlaybookError } from "../core/errors.ts";
 import { sleep } from "../core/format.ts";
 import { gitState, Recorder, safeUrl } from "../core/metrics.ts";
 import { browserUrl, resolveChromeHost } from "../engines/chrome.ts";
+import { engineFor } from "../engines/index.ts";
 import { memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
 import { inferHostsFromUrls } from "../storage/playbook/format.ts";
 import {
@@ -397,6 +398,11 @@ function prepareRecordingTarget(input: PlaybookInput): {
   if (!input.id || !input.url) throw new CliExit('`id` and `url` are required for action="record".');
   const id = validatePlaybookId(input.id);
   const engine = resolveEngine({ chrome: input.chrome, headed: true, profile: input.profile ?? null });
+  if (engineFor(engine).daemon) {
+    throw new CliExit(
+      `Recording needs Chrome: browser ${engine} is held by a daemon. Use chrome or an entry with ref.`,
+    );
+  }
   const chromeHost = resolveChromeHost(engine);
   const rawUrl = input.url.trim();
   const resolvedUrl = resolvePlaybookUrl(rawUrl, process.cwd(), {

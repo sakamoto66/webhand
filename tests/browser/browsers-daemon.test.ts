@@ -1,6 +1,7 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: ${VAR} is browsers.json syntax.
 /** `local` and `url` browsers through the real daemon, with a headless Chrome standing in for the command. */
 
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -11,7 +12,7 @@ import { home } from "../../src/core/workspace.ts";
 import { shellProbe } from "../../src/engines/headless-shell.ts";
 import { engineFor } from "../../src/engines/index.ts";
 import type { RemoteBrowser } from "../../src/ipc/remote.ts";
-import { executeInspect, type InspectInput } from "../../src/service/index.ts";
+import { executeInspect, executePlaybook, executeSession, type InspectInput } from "../../src/service/index.ts";
 import * as session from "../../src/storage/session.ts";
 import { cli, processGone, tmpPath } from "../helpers.ts";
 
@@ -151,3 +152,72 @@ test("doctor --browser reports a browser that does not start", async () => {
   expect(report.ready).toBe(false);
   expect(report.checks.at(-1)).toMatchObject({ name: "start", status: "FAIL" });
 });
+
+test("a local browser keeps a saved profile, and shows a window, only as its definition says", async () => {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "text/html" }).end("<title>Profile</title>");
+  });
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  const binary = shellProbe.binary() ?? "google-chrome";
+  const dir = tmpPath();
+  const args = ["--headless=new", "--remote-debugging-port={port}", `--user-data-dir=${dir}/p`];
+  const chrome = {
+    type: "local",
+    command: binary,
+    args: [...args, "{profile_args}", "about:blank"],
+    startup_ms: 30_000,
+  };
+  mkdirSync(home(), { recursive: true });
+  writeFileSync(
+    join(home(), "browsers.json"),
+    JSON.stringify({
+      browsers: {
+        // The later --user-data-dir wins, so a run without a profile stays in the throwaway folder.
+        mine: { ...chrome, profile: { args: ["--user-data-dir={profile}"] }, headed: { args: [] } },
+        bare: chrome,
+      },
+    }),
+  );
+  await expect(session.startChrome({ engine: "bare", profile: "work" })).rejects.toThrow("has no saved profile");
+  await expect(session.startChrome({ engine: "bare", headed: true })).rejects.toThrow("has no window");
+
+  const cookies = async (profile: string | null, set?: string) => {
+    const state = await session.startChrome({ engine: "mine", profile });
+    try {
+      const driver = await engineFor(state.engine, state.browser).attach(state, url);
+      if (set) await driver.evaluate(`document.cookie = "${set}; max-age=3600"`);
+      const read = await driver.evaluate("document.cookie");
+      await driver.close();
+      return read;
+    } finally {
+      await session.stopChrome(state);
+    }
+  };
+  try {
+    await cookies("work", "kept=1");
+    expect(await cookies("work")).toBe("kept=1");
+    expect(await cookies(null)).toBe("");
+    expect(await executeSession({ action: "profile_list", browser: "mine" })).toMatchObject({ profiles: ["work"] });
+    await expect(executeSession({ action: "profile_list", browser: "bare" })).rejects.toThrow("no saved profile");
+    await executeSession({ action: "profile_delete", browser: "mine", name: "work" });
+    expect(await cookies("work")).toBe("");
+
+    // Sign-in: it waits until the person closes the window, which ends the browser (only the one on this folder here).
+    const login = executeSession({ action: "profile_login", browser: "mine", name: "signin", url });
+    const folder = join(home(), "state", "browser-profiles", "mine", "signin");
+    await vi.waitFor(() => expect(existsSync(join(folder, "DevToolsActivePort"))).toBe(true), { timeout: 30_000 });
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    execFileSync("pkill", ["-f", "--", `--user-data-dir=${folder}`]);
+    expect(await login).toMatchObject({ action: "profile_login" });
+
+    vi.stubEnv("WIZ_BROWSER_ENGINE", "mine");
+    await expect(executePlaybook({ action: "record", id: "a/b", url })).rejects.toThrow("held by a daemon");
+
+    const shown = await session.startChrome({ engine: "mine", headed: true });
+    expect(shown.headed).toBe(true);
+    await session.stopChrome(shown);
+  } finally {
+    server.close();
+  }
+}, 120_000);

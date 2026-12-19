@@ -28,18 +28,21 @@ export { browserUrl, checkWindowsChrome, probes, resolveChromeHost } from "./win
 /** Chrome engines (--engine chrome / chrome:windows). */
 export const CHROME_ENGINE_CHOICES = ["chrome", "chrome:windows"] as const;
 export const PROFILE_NAME = /^[\p{L}\p{N}_-]+$/u;
-function profilesRoot(chrome: string): string {
+function chromeProfilesRoot(chrome: string): string {
   if (chrome === "windows") return join(windowsLocalAppData(), "wiz-browser", "profiles");
   return join(workspace.stateHome(), "profiles");
 }
 
 export function profileDir(chrome: string, name: string): string {
   if (!PROFILE_NAME.test(name)) throw new SessionError(`Invalid profile name: ${quote(name)}`);
-  return join(profilesRoot(chrome), name);
+  return join(chromeProfilesRoot(chrome), name);
 }
 
 export function listProfiles(chrome: string): string[] {
-  const root = profilesRoot(chrome);
+  return profileNames(chromeProfilesRoot(chrome));
+}
+
+export function profileNames(root: string): string[] {
   if (!existsSync(root)) return [];
   return readdirSync(root, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
@@ -180,6 +183,7 @@ function linuxChrome(id: string, def: ChromeDef | null): Engine {
   return {
     id,
     label: id === "chrome" ? "linux Chrome" : id,
+    profilesRoot: () => chromeProfilesRoot("linux"),
     capabilities: { localFiles: true, har: true, explore: true, allowedDomains: true },
     async start(options) {
       const executable = commandOf(def) ?? which("google-chrome");
@@ -197,6 +201,7 @@ function windowsChrome(id: string, def: ChromeDef | null): Engine {
     id,
     label: id === "chrome:windows" ? "windows Chrome" : id,
     windows: true,
+    profilesRoot: () => chromeProfilesRoot(resolveChromeHost("chrome:windows")),
     capabilities: { localFiles: true, har: true, explore: false, allowedDomains: true },
     async start(options) {
       resolveChromeHost("chrome:windows");

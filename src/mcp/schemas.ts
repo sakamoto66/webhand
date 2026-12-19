@@ -318,6 +318,7 @@ export const MCP_TOOLS: Tool[] = [
         lesson: { type: "string" },
         name: { type: "string" },
         url: { type: "string" },
+        browser: { type: "string" },
       },
     },
   },

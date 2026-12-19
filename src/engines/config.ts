@@ -40,6 +40,10 @@ export interface LocalDef extends Command {
   url?: string;
   /** Run when the session ends, for what killing the command does not end (a container). */
   stop?: Command;
+  /** How the browser is given a saved profile's folder ({profile}). Without it, it has no saved profile. */
+  profile?: { args: string[] };
+  /** How the browser is told to show its window. Without it, it has none. */
+  headed?: { args: string[] };
   startup_ms?: number;
   /** The page needs the snapshot's compat mode (no real layout or input). */
   compat?: boolean;
@@ -144,6 +148,8 @@ const TYPES: Record<BrowserDef["type"], Check> = {
     ...command,
     url: text,
     stop: shape(command),
+    profile: shape({ "args!": texts }),
+    headed: shape({ "args!": texts }),
     startup_ms: millis,
     compat: flag,
     dedupe_targets: flag,

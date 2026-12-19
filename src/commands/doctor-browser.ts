@@ -32,7 +32,8 @@ function problem(def: BrowserDef): string | null {
       filled([def.url, def.session?.create.url, def.session?.delete?.url]);
       return null;
     }
-    filled([def.command, ...(def.args ?? [])]);
+    const asked = def.ref ? [] : [...(def.profile?.args ?? []), ...(def.headed?.args ?? [])];
+    filled([def.command, ...(def.args ?? []), ...asked]);
     if (!def.command) return null;
     const command = expand(def.command, env);
     return isFile(command) || which(command) ? null : `${command} was not found`;
