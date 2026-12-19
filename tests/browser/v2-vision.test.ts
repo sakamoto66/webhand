@@ -5,8 +5,11 @@ import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { deps, OK } from "../../src/commands/context.ts";
 import { Decision } from "../../src/core/types.ts";
+import { executeAct } from "../../src/service/act.ts";
+import { executeRead } from "../../src/service/read.ts";
+import { executeVerify } from "../../src/service/verify.ts";
 import { SiteMemory } from "../../src/storage/memory.ts";
-import { cli } from "../helpers.ts";
+import { call, command } from "../helpers.ts";
 import { isolate } from "../jev.ts";
 
 const CANVAS_HTML = `<!doctype html>
@@ -99,7 +102,7 @@ test("VisionFallback clicks an unseen Canvas seat via click_box and visual read/
     }) as never;
 
   // 1. `do` triggers VisionFallback on NOT_VISIBLE and clicks Canvas seat B4!
-  const ran = await cli(
+  const ran = await command(
     "do",
     "--items",
     '[{"id":"goal","what":"Pick green seat B4","done_when":"text:Seat B4 Picked"}]',
@@ -117,26 +120,20 @@ test("VisionFallback clicks an unseen Canvas seat via click_box and visual read/
   expect(new SiteMemory().landmarks(baseUrl).length).toBeGreaterThanOrEqual(1);
 
   // 2. `act fill --visual` fills unlabeled input by visual box coordinates
-  const filled = JSON.parse((await cli("act", "fill", "--visual", "note box", "--text", "VIP")).out);
+  const filled = JSON.parse((await call(executeAct, { action: "fill", visual_target: "note box", text: "VIP" })).out);
   expect(filled.ok).toBe(true);
 
   // 3. `read visual --question` answers visual Q&A without sending image to host
-  const visRead = JSON.parse((await cli("read", "visual", "--question", "Is the green seat visible?")).out);
+  const visRead = JSON.parse((await call(executeRead, { mode: "visual", question: "Is the green seat visible?" })).out);
   expect(visRead.visual.answer).toBe(true);
   expect(visRead.visual.confidence).toBe(0.93);
 
   // 4. `verify` mixes deterministic DOM check and Jev Vision `visual:` check
-  const ver = await cli(
-    "verify",
-    "--check",
-    "text:Seat B4 Picked",
-    "--check",
-    "visual:Green seat rectangle is visible",
-  );
+  const ver = await call(executeVerify, { checks: ["text:Seat B4 Picked", "visual:Green seat rectangle is visible"] });
   expect(ver.code).toBe(OK);
   const verJson = JSON.parse(ver.out);
   expect(verJson.overall).toBe("ACCEPT");
   expect(verJson.items).toHaveLength(2);
 
-  await cli("session", "close", "--status", "done");
+  await command("session", "close", "--status", "done");
 });

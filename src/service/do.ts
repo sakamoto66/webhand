@@ -1,5 +1,5 @@
 /**
- * `browser_do` / `wiz-browser do`: unified goal-driven Jev execution.
+ * `browser_do`: unified goal-driven Jev execution.
  *
  * - Auto-opens an isolated session if none is active
  * - Auto-matches approved Playbooks & injects Site Memory directly into Jev (0 Host LLM tokens)

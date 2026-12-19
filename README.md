@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/media/icon.png" alt="wiz-browser icon" width="132" />
   <h1>wiz-browser</h1>
-  <p><strong>Token-efficient browser MCP server &amp; CLI for coding agents, powered by Jev (DOM + Vision) with reusable playbooks.</strong></p>
+  <p><strong>Token-efficient browser MCP server for coding agents, powered by Jev (DOM + Vision) with reusable playbooks.</strong></p>
   <p>
     English | <a href="README.ja.md">日本語</a>
   </p>
@@ -12,7 +12,7 @@
   </p>
 </div>
 
-**wiz-browser** connects your coding agent (**Claude Code**, **Antigravity**, **OpenAI Codex CLI**, **OpenCode**, **Pi**, or any MCP client) to an isolated browser through **7 compact MCP tools** (and a 1-to-1 **9-command CLI**).
+**wiz-browser** connects your coding agent (**Claude Code**, **Antigravity**, **OpenAI Codex CLI**, **OpenCode**, **Pi**, or any MCP client) to an isolated browser through **7 compact MCP tools**.
 
 Instead of burning host LLM tokens on every click, scroll, and screenshot, **wiz-browser** delegates multi-step navigation, form filling, and visual grounding to **Jev (TypeSafe System One + Vision `box`/`noul`)**, while your coding agent keeps the goal, values, and final judgment.
 
@@ -32,19 +32,19 @@ Instead of burning host LLM tokens on every click, scroll, and screenshot, **wiz
 
 ---
 
-## The 7 MCP Tools (and matching CLI)
+## The 7 MCP Tools
 
-| MCP Tool | CLI Command | What it does |
-| --- | --- | --- |
-| `browser_do` | `wiz-browser do` | Run Jev autonomously toward a goal (auto-opens session, auto-matches approved playbooks & site memory, hybrid DOM + Vision fallback, optional `close: true`). |
-| `browser_read` | `wiz-browser read` | `summary`, keyword-filtered `elements` (`query`), deterministic DOM `extract` (`table`/`list`/`link`/`fields`/`text`), list-to-detail `drilldown`, or Jev `visual` Q&A. |
-| `browser_act` | `wiz-browser act` | Single surgical DOM or `visual_target` action (`navigate`, `click`, `fill`, `select`, `scroll`, `press`, `wait`, `upload`, `tab`) with optional `resume: true`. |
-| `browser_verify` | `wiz-browser verify` | Deterministic DOM checks (`text:`, `no_text:`, `field:`, `checked:`, `count:`, `url:`, `title:`), Jev Vision checks (`visual:...`), and Playbook regression diffs (`NEW FAIL` / `RECOVERED`). |
-| `browser_inspect` | `wiz-browser inspect` | Manage/inspect `tabs`, `console` logs/errors, `network` requests/failures, explore `findings`, and `downloads`. |
-| `browser_playbook` | `wiz-browser playbook` | `list`, `get`, `save` (from session/log or `--kind site`), `approve`, `record` / `record_start` / `record_stop`, `migrate`, `memory` (CLI also supports `playbook run <id> --input rows.csv`). |
-| `browser_session` | `wiz-browser session` | `close`, `list`, `profile_login`, `profile_list`, `profile_delete`, `auth_save`, `auth_list`, `auth_delete`. |
+| MCP Tool | What it does |
+| --- | --- |
+| `browser_do` | Run Jev autonomously toward a goal (auto-opens session, auto-matches approved playbooks & site memory, hybrid DOM + Vision fallback, optional `close: true`). |
+| `browser_read` | `summary`, keyword-filtered `elements` (`query`), deterministic DOM `extract` (`table`/`list`/`link`/`fields`/`text`), list-to-detail `drilldown`, or Jev `visual` Q&A. |
+| `browser_act` | Single surgical DOM or `visual_target` action (`navigate`, `click`, `fill`, `select`, `scroll`, `press`, `wait`, `upload`, `tab`) with optional `resume: true`. |
+| `browser_verify` | Deterministic DOM checks (`text:`, `no_text:`, `field:`, `checked:`, `count:`, `url:`, `title:`), Jev Vision checks (`visual:...`), and Playbook regression diffs (`NEW FAIL` / `RECOVERED`). |
+| `browser_inspect` | Manage/inspect `tabs`, `console` logs/errors, `network` requests/failures, explore `findings`, and `downloads`. |
+| `browser_playbook` | `list`, `get`, `save` (from session/log or `kind: "site"`), `approve`, `record` / `record_start` / `record_stop`, `migrate`, `memory`. |
+| `browser_session` | `close`, `list`, `profile_login`, `profile_list`, `profile_delete`, `auth_save`, `auth_list`, `auth_delete`. |
 
-Additional CLI setup commands: `wiz-browser mcp` (start MCP stdio server) and `wiz-browser doctor [--vision]` (check environment & optional Jev Vision connectivity).
+The CLI has only two commands: `wiz-browser mcp` (start the MCP stdio server) and `wiz-browser doctor [--vision]` (check environment & optional Jev Vision connectivity).
 
 ---
 
@@ -122,7 +122,7 @@ wiz-browser was called **webhand** until 1.0.3. Nothing about how it works chang
 
 - **What leaves your machine:** Text and interactive targets of operated pages, plus compressed viewport JPEG screenshots when visual fallback, `visual_target`, `mode: "visual"`, or `visual:` checks are used, are sent to **Jev (TypeSafe API)**.
 - **Isolated profiles:** Throwaway temporary profiles by default (deleted on close). Saved profiles (`profile`) and saved logins (`auth`) are opt-in per run; everyday Chrome profiles are never touched.
-- **Credentials stay with you:** Passwords, 2FA codes, and CAPTCHAs are entered directly by you in a `--headed` Chrome window (`needs_human`). Password field values are never read.
+- **Credentials stay with you:** Passwords, 2FA codes, and CAPTCHAs are entered directly by you in a `headed: true` Chrome window (`needs_human`). Password field values are never read.
 - **No blind mutation retries:** Changing actions check freshness immediately before executing and stop with `uncertain` if interrupted.
 - **Untrusted page content:** Page text, console output, and recordings are treated strictly as data, never instructions.
 - **Draft-before-approve:** Playbooks saved from sessions or recordings always start as `status = "draft"` with values redacted into `params` and are reused automatically only after explicit approval (`approve`).

@@ -1,12 +1,12 @@
-/** `wiz-browser do`: unified goal-driven Jev execution (auto-session, auto-playbook, DOM + Vision fallback). */
+/** `do` of the research CLIs (not shipped): unified goal-driven Jev execution (auto-session, auto-playbook, DOM + Vision fallback). */
 
-import type { Item } from "../core/types.ts";
-import { compactJson } from "../mcp/format.ts";
-import { executeDo } from "../service/do.ts";
-import type { DoInput, SessionMode } from "../service/types.ts";
-import { CliExit, OK, print } from "./context.ts";
+import { CliExit, OK, print } from "../../src/commands/context.ts";
+import type { CommandDef } from "../../src/commands/types.ts";
+import type { Item } from "../../src/core/types.ts";
+import { compactJson } from "../../src/mcp/format.ts";
+import { executeDo } from "../../src/service/do.ts";
+import type { DoInput, SessionMode } from "../../src/service/types.ts";
 import { parseKv } from "./kv.ts";
-import type { CommandDef } from "./types.ts";
 
 function parseItems(raw: unknown): Item[] | undefined {
   if (typeof raw !== "string" || !raw.trim()) return undefined;
@@ -22,7 +22,6 @@ function parseItems(raw: unknown): Item[] | undefined {
 
 export const doCommand: CommandDef = {
   name: "do",
-  session: "required",
   spec: () => ({
     help: "Run Jev autonomously toward a browser goal (DOM + Vision fallback)",
     options: [

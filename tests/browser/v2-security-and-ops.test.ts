@@ -6,7 +6,8 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { FINDINGS, OK } from "../../src/commands/context.ts";
-import { cli, tmpPath } from "../helpers.ts";
+import { executeInspect } from "../../src/service/inspect.ts";
+import { call, command, tmpPath } from "../helpers.ts";
 import { isolate, ScriptedJev } from "../jev.ts";
 
 const ITEMS_ARG = '[{"id":"goal","what":"Achieve the goal","done_when":"The goal is achieved."}]';
@@ -56,7 +57,7 @@ test("mode=read_only refuses unapproved buttons and permits explicitly allowed c
     ["DONE", null, null],
   ];
   const refused = JSON.parse(
-    (await cli("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Show more", "--mode", "read_only")).out,
+    (await command("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Show more", "--mode", "read_only")).out,
   );
   expect(refused.status).toBe("read_only");
   expect(refused.text).toContain("Initial");
@@ -66,7 +67,7 @@ test("mode=read_only refuses unapproved buttons and permits explicitly allowed c
     ["CLICK", "Show More", null],
     ["DONE", null, null],
   ];
-  const allowed = JSON.parse((await cli("do", "--allow-control", "Show More", "--close")).out);
+  const allowed = JSON.parse((await command("do", "--allow-control", "Show More", "--close")).out);
   expect(allowed.status).toBe("done");
   expect(allowed.text).toContain("Clicked");
 });
@@ -77,7 +78,7 @@ test("mode=explore records findings and HAR recording writes valid HAR 1.2 on cl
     ["CLICK", "Cause Error", null],
     ["DONE", null, null],
   ];
-  const ran = await cli(
+  const ran = await command(
     "do",
     "--items",
     ITEMS_ARG,
@@ -94,11 +95,11 @@ test("mode=explore records findings and HAR recording writes valid HAR 1.2 on cl
   );
   expect(ran.code).toBe(OK);
 
-  const f = await cli("inspect", "findings");
+  const f = await call(executeInspect, { what: "findings" });
   expect(f.code).toBe(FINDINGS);
   expect(JSON.parse(f.out).findings.some((x: { signal: string }) => x.signal === "console_error")).toBe(true);
 
-  expect((await cli("session", "close", "--status", "done")).code).toBe(OK);
+  expect((await command("session", "close", "--status", "done")).code).toBe(OK);
   expect(existsSync(harPath)).toBe(true);
   const har = JSON.parse(readFileSync(harPath, "utf8"));
   expect(har.log.version).toBe("1.2");

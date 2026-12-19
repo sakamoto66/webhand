@@ -1,5 +1,5 @@
 /**
- * `browser_act` / `wiz-browser act`: single-shot DOM or Jev Vision (`visual_target`) action override.
+ * `browser_act`: single-shot DOM or Jev Vision (`visual_target`) action override.
  * Preserves freshness checking, read-only refusal, MutationUncertain safety, and optional `resume` back to Jev.
  */
 

@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { UsageError } from "../src/args.ts";
 import { home } from "../src/core/workspace.ts";
+import { executePlaybook } from "../src/service/playbook.ts";
 import { memoryEnabled, memoryUseEnabled, pageShape, plainLabel, SiteMemory } from "../src/storage/memory.ts";
-import { tmpPath } from "./helpers.ts";
+import { call, tmpPath } from "./helpers.ts";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -132,8 +132,7 @@ test("what is remembered can be listed, read and forgotten", () => {
 });
 
 test("playbook memory lists, shows and clears remembered sites (legacy memory/knowledge commands removed)", async () => {
-  const { cli } = await import("./helpers.ts");
-  expect(JSON.parse((await cli("playbook", "memory")).out).memory).toBeUndefined();
+  expect(JSON.parse((await call(executePlaybook, { action: "memory" })).out).memory).toBeUndefined();
   new SiteMemory().record({
     from: "https://a.test/x",
     to: "https://a.test/y",
@@ -141,13 +140,11 @@ test("playbook memory lists, shows and clears remembered sites (legacy memory/kn
     label: "Go",
     changed: true,
   });
-  const listed = JSON.parse((await cli("playbook", "memory")).out);
+  const listed = JSON.parse((await call(executePlaybook, { action: "memory" })).out);
   expect(listed.memory.hosts).toEqual([{ host: "a.test", pages: 1, operations: 1, worked: 0 }]);
-  await expect(cli("knowledge", "list")).rejects.toThrow(UsageError);
-  await expect(cli("memory", "list")).rejects.toThrow(UsageError);
-  const shown = JSON.parse((await cli("playbook", "memory", "a.test")).out);
+  const shown = JSON.parse((await call(executePlaybook, { action: "memory", host: "a.test" })).out);
   expect(shown.memory.lines.join("\n")).toContain('CLICK "Go": tried 1');
-  const cleared = JSON.parse((await cli("playbook", "memory", "a.test", "--clear")).out);
+  const cleared = JSON.parse((await call(executePlaybook, { action: "memory", host: "a.test", clear: true })).out);
   expect(cleared.memory.removed).toBe(1);
 });
 

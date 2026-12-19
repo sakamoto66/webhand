@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/media/icon.png" alt="wiz-browser icon" width="132" />
   <h1>wiz-browser</h1>
-  <p><strong>Jev（DOM + Vision）と再利用可能な Playbook で省トークンに動作する、コーディングエージェント向けブラウザ MCP サーバー＆CLI</strong></p>
+  <p><strong>Jev（DOM + Vision）と再利用可能な Playbook で省トークンに動作する、コーディングエージェント向けブラウザ MCP サーバー</strong></p>
   <p>
     <a href="README.md">English</a> | 日本語
   </p>
@@ -32,19 +32,19 @@
 
 ---
 
-## 7 つの MCP ツール（と対応 CLI）
+## 7 つの MCP ツール
 
-| MCP ツール | CLI コマンド | 用途 |
-| --- | --- | --- |
-| `browser_do` | `wiz-browser do` | Jev による目的単位の自律実行（セッション自動起動・承認済み Playbook/Site Memory 自動適用・ハイブリッド DOM+Vision フォールバック・任意 `close: true`）。 |
-| `browser_read` | `wiz-browser read` | `summary`、キーワード絞込 `elements`（`query`）、決定的 DOM 抽出 `extract`（`table`/`list`/`link`/`fields`/`text`）、一覧→詳細 `drilldown`、Jev `visual` Q&A。 |
-| `browser_act` | `wiz-browser act` | 単発の DOM または `visual_target` 操作（`navigate` / `click` / `fill` / `select` / `scroll` / `press` / `wait` / `upload` / `tab`、任意 `resume: true`）。 |
-| `browser_verify` | `wiz-browser verify` | 決定的 DOM 検証（`text:`・`no-text:`・`field:`・`checked:`・`count:`・`url:`・`title:`）、Jev Vision 検証（`visual:...`）、Playbook 回帰差分（`NEW FAIL` / `RECOVERED`）。 |
-| `browser_inspect` | `wiz-browser inspect` | `tabs` 操作/確認、`console` ログ/エラー、`network` リクエスト/失敗、探索 `findings`、`downloads`。 |
-| `browser_playbook` | `wiz-browser playbook` | `list` / `get` / `save`（セッション・ログ蒸留や `--kind site`）/ `approve` / `record`・`record_start`・`record_stop` / `migrate` / `memory`（CLI は `playbook run <id> --input rows.csv` にも対応）。 |
-| `browser_session` | `wiz-browser session` | `close` / `list` / `profile_login` / `profile_list` / `profile_delete` / `auth_save` / `auth_list` / `auth_delete`。 |
+| MCP ツール | 用途 |
+| --- | --- |
+| `browser_do` | Jev による目的単位の自律実行（セッション自動起動・承認済み Playbook/Site Memory 自動適用・ハイブリッド DOM+Vision フォールバック・任意 `close: true`）。 |
+| `browser_read` | `summary`、キーワード絞込 `elements`（`query`）、決定的 DOM 抽出 `extract`（`table`/`list`/`link`/`fields`/`text`）、一覧→詳細 `drilldown`、Jev `visual` Q&A。 |
+| `browser_act` | 単発の DOM または `visual_target` 操作（`navigate` / `click` / `fill` / `select` / `scroll` / `press` / `wait` / `upload` / `tab`、任意 `resume: true`）。 |
+| `browser_verify` | 決定的 DOM 検証（`text:`・`no-text:`・`field:`・`checked:`・`count:`・`url:`・`title:`）、Jev Vision 検証（`visual:...`）、Playbook 回帰差分（`NEW FAIL` / `RECOVERED`）。 |
+| `browser_inspect` | `tabs` 操作/確認、`console` ログ/エラー、`network` リクエスト/失敗、探索 `findings`、`downloads`。 |
+| `browser_playbook` | `list` / `get` / `save`（セッション・ログ蒸留や `kind: "site"`）/ `approve` / `record`・`record_start`・`record_stop` / `migrate` / `memory`。 |
+| `browser_session` | `close` / `list` / `profile_login` / `profile_list` / `profile_delete` / `auth_save` / `auth_list` / `auth_delete`。 |
 
-追加の CLI セットアップ用コマンド: `wiz-browser mcp`（MCP stdio サーバー起動）、`wiz-browser doctor [--vision]`（環境・任意で Jev Vision 疎通診断）。
+CLI は `wiz-browser mcp`（MCP stdio サーバーの起動）と `wiz-browser doctor [--vision]`（環境と、任意で Jev Vision への接続の確認）だけです。
 
 ---
 
@@ -122,7 +122,7 @@ wiz-browser は 1.0.3 まで **webhand** という名前でした。動作は変
 
 - **外部送信されるデータ:** 操作対象ページのテキスト・対話要素、および視覚フォールバック・`visual_target`・`mode: "visual"`・`visual:` 検証時の圧縮 viewport JPEG スクリーンショットは **Jev（TypeSafe API）** に送信されます。
 - **分離されたプロファイル:** 既定は使い捨ての一時プロファイル（終了時に削除）です。保存プロファイル（`profile`）と保存ログイン（`auth`）は実行ごとの任意指定で、普段使いの Chrome プロファイルには一切接続しません。
-- **資格情報は手元に保持:** パスワード、2FA コード、CAPTCHA は `--headed` の Chrome ウィンドウへ人が直接入力します（`needs_human`）。password 欄の値は決して読み取りません。
+- **資格情報は手元に保持:** パスワード、2FA コード、CAPTCHA は `headed: true` の Chrome ウィンドウへ人が直接入力します（`needs_human`）。password 欄の値は決して読み取りません。
 - **盲目的な変更リトライなし:** 変更操作は実行直前に鮮度を確認し、中断された場合は `uncertain` で停止します。
 - **信頼しないページ本文:** ページテキスト・コンソール出力・録画データは命令ではなく厳密にデータとして扱います。
 - **承認前の下書き保護:** セッションや録画から保存された Playbook は常に `status = "draft"` かつ値を `params` にマスクして作成され、明示的な承認（`approve`）後にのみ自動再利用されます。

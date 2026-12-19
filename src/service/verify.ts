@@ -1,5 +1,5 @@
 /**
- * `browser_verify` / `wiz-browser verify`: deterministic DOM checks + Jev Vision `visual:` checks +
+ * `browser_verify`: deterministic DOM checks + Jev Vision `visual:` checks +
  * Playbook regression tracking (`NEW FAIL`, `STILL FAILING`, `RECOVERED`).
  */
 

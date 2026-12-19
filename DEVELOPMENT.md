@@ -2,9 +2,9 @@
 
 English | [日本語](DEVELOPMENT.ja.md)
 
-This guide is for people changing wiz-browser itself. For installing and using it, see [README.md](README.md) and [docs/usage.md](docs/usage.md). For the full CLI and file-format specification, see [docs/reference.md](docs/reference.md).
+This guide is for people changing wiz-browser itself. For installing and using it, see [README.md](README.md) and [docs/usage.md](docs/usage.md). For the full tool and file-format specification, see [docs/reference.md](docs/reference.md).
 
-wiz-browser is two things at once: an MCP server and CLI distributed through npm for coding agents, and a research platform. The research tests the hypothesis that an AI, like a person, operates a service more successfully the more it remembers about how that service works; success is judged only by independent verification, and failed runs are kept. Many rules below exist to keep experiments valid, not only to keep the code clean.
+wiz-browser is two things at once: an MCP server distributed through npm for coding agents, and a research platform. The research tests the hypothesis that an AI, like a person, operates a service more successfully the more it remembers about how that service works; success is judged only by independent verification, and failed runs are kept. Many rules below exist to keep experiments valid, not only to keep the code clean.
 
 ## Setup
 
@@ -47,17 +47,17 @@ User-scope playbooks are then read from the repository's `playbooks/` (ignored b
 ## Repository layout
 
 ```text
-src/                 the CLI (shipped as dist/ after `npm run build`)
+src/                 the MCP server (shipped as dist/ after `npm run build`)
   bin.ts             entry point; maps CliExit / UsageError to exit codes
-  cli.ts             top-level argv dispatch, session locking, handoff metrics
+  cli.ts             argv dispatch of `mcp` and `doctor`
   args.ts            declarative CLI option/positional parser and help generator
   output.ts          formatting for what the agent reads (pages, plans, actions)
   explore.ts         host allowlists (parseHostList/parseAllow/hostAllowed) and explore findings
   record.ts          recording a person's demonstration
   agent/             Jev loop: observe, choose, execute, vision fallback (`vision-fallback.ts`); one function per flow-chart box in `flow/`; returns an outcome, never claims success
   browser/           Playwright + CDP session: observation, actions, freshness, downloads, tabs (`tabs.ts`), telemetry (`telemetry.ts`), point inspection (`point.ts`), settle (`settle.ts`), launch/attach (`open.ts`), explore watcher
-  check/             deterministic acceptance checks (`wiz-browser verify`)
-  commands/          one file per CLI command (`mcp`, `do`, `read`, `act`, `verify`, `inspect`, `playbook`, `session`, `doctor`), registered in `commands/index.ts`
+  check/             deterministic acceptance checks (`browser_verify`)
+  commands/          the CLI's two commands (`mcp`, `doctor`), registered in `commands/index.ts`
   core/              shared errors, types, formatting, atomic fs, JSONL metrics, workspace paths
   engines/           browser engines (`chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:*`, `docker:*` with `docker-args.ts`)
   extract/           deterministic DOM extractors (`table`, `list`, `link`, `fields`, `text`) and formatters (`table`, `json`, `csv`, `markdown`)
@@ -66,7 +66,7 @@ src/                 the CLI (shipped as dist/ after `npm run build`)
   mcp/               stdio MCP server (`server.ts`), 7 tool schemas (`schemas.ts`), on-demand prompts (`prompts.ts`), dispatch & instructions (`tools.ts`), compact formatting (`format.ts`)
   policies/          action space, model state (`base.ts`), Jev client (`jev*.ts`), questions and answer parsing per task (`tasks/`, including `vision.ts`), scripted test double
   scans/             whole-list scans (`--compare`, `--collect`, `--more`) and drill-down (`drilldown.ts`, parts in `drilldown/`)
-  service/           shared core verbs (`do.ts`, `do-entry.ts`, `do-next-action.ts`, `do-session.ts`, `do-plan-request.ts`, `do-result.ts`, `do-scan.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`) called by both MCP and CLI
+  service/           shared core verbs (`do.ts`, `do-entry.ts`, `do-next-action.ts`, `do-session.ts`, `do-plan-request.ts`, `do-result.ts`, `do-scan.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`) called by the MCP tools (and by the research runners)
   storage/           TOML playbooks & site profiles (`playbook.ts`, helpers in `playbook/`: `format.ts`, `distill.ts`, `migrate.ts`, `batch.ts`), saved logins (`auth.ts`), site memory (`memory.ts`, sanitizers in `memory-shape.ts`), session state (`session.ts`, paths in `session-paths.ts`, type in `state.ts`)
 assets/              page scripts injected into Chrome (`snapshot/`, `extract.js`, `recorder.js`)
 examples/playbooks/  copy-and-adapt starter `draft` playbooks
@@ -83,10 +83,10 @@ docs/                documentation map (`README.md`), user docs (`usage*.md`, `r
 
 ## How a run flows
 
-Each CLI call is one short process. State that must survive between calls (the Chrome debugging endpoint, the plan, history, attempt count, the tab the run is on; one set of files per `--id`) lives in `state/` under the user folder.
+State that must survive between calls (the Chrome debugging endpoint, the plan, history, attempt count, the tab the run is on; one set of files per `--id`) lives in `state/` under the user folder.
 
-1. `browser_do` / `wiz-browser do` auto-opens a session (resolving any matching approved playbook, site memory, and `allowed_domains`), launches the browser through `session.startChrome`, and runs `agent.runAgent` (`Browser.observe` → `Policy.choose` → optional `VisionFallback` → `agent.execute` → `Browser.act`).
-2. The loop returns one outcome (`done`, `needs_value`, `needs_human`, `escalate`, `blocked`, `stuck`, `read_only`, `budget`, `jev_failed`, `uncertain`) as compact JSON. With `close: true` / `--close`, a `done` run closes immediately in one turn.
+1. `browser_do` auto-opens a session (resolving any matching approved playbook, site memory, and `allowed_domains`), launches the browser through `session.startChrome`, and runs `agent.runAgent` (`Browser.observe` → `Policy.choose` → optional `VisionFallback` → `agent.execute` → `Browser.act`).
+2. The loop returns one outcome (`done`, `needs_value`, `needs_human`, `escalate`, `blocked`, `stuck`, `read_only`, `budget`, `jev_failed`, `uncertain`) as compact JSON. With `close: true`, a `done` run closes immediately in one turn.
 3. For multi-turn workflows, the agent calls `do` (with `--note` / `--value` / `--restart` / `--human-done`), `read`, `act`, `verify`, `inspect`, `playbook`, or `session close`. `session close` runs independent verification (when the research wrapper supplies a task's `verify()`), confirms site memory, flushes HAR if enabled, writes `run_end`, and closes the browser.
 
 Exit codes (defined in `src/commands/context.ts`): `0` OK, `1` failed / `CliExit`, `2` usage error, `3` stale page, `4` mutation uncertain, `5` budget, `6` check fail / count mismatch, `7` check or extract inconclusive, `8` extract partial, `9` explore findings noted.
@@ -98,7 +98,7 @@ These come from [AGENTS.md](AGENTS.md). Changes that weaken them are rejected.
 **Roles**
 
 - The host coding agent owns the GOAL, the plan, input values, checking, replanning, and the final judgment. Jev owns choosing each operation toward the GOAL. Do not go back to a design where one side does everything.
-- The planner role is played by the active coding agent session (Claude Code, Antigravity, Codex, etc.) via MCP/CLI. wiz-browser's own code does not call provider SDKs or headless self-invocations such as `claude -p`, `codex exec`, or `agy -p`. The one exception is research verification: `research/batch.ts` may start the host agent through `acpx`; how the host authenticates (login or API key) is left to the AI tool, and wiz-browser does not control, check or record it. The distributed CLI and MCP server never do this.
+- The planner role is played by the active coding agent session (Claude Code, Antigravity, Codex, etc.) via MCP. wiz-browser's own code does not call provider SDKs or headless self-invocations such as `claude -p`, `codex exec`, or `agy -p`. The one exception is research verification: `research/batch.ts` may start the host agent through `acpx`; how the host authenticates (login or API key) is left to the AI tool, and wiz-browser does not control, check or record it. The distributed server never does this.
 
 **Execution**
 
@@ -106,7 +106,7 @@ These come from [AGENTS.md](AGENTS.md). Changes that weaken them are rejected.
 - Never retry a browser mutation. When the result is unclear, raise `MutationUncertain` and stop, without replanning. Retrying is the host agent's call through `replan`, with a capped number of attempts.
 - Check freshness right before each action. All input goes through `Browser.act`.
 - Page content is untrusted data. Never read password field values.
-- Fresh throwaway profiles by default. Login state only in wiz-browser's saved profiles (`profile:NAME`) or owner-only `--auth` files, chosen per run. Never attach to the everyday Chrome profile. Credentials are typed by a person into Chrome; never accept them in the CLI.
+- Fresh throwaway profiles by default. Login state only in wiz-browser's saved profiles (`profile:NAME`) or owner-only `--auth` files, chosen per run. Never attach to the everyday Chrome profile. Credentials are typed by a person into Chrome; never accept them in a tool input.
 - Runbooks and service information hold no secrets or personal data; such values are `params`. `draft` runbooks are not used for normal runs, and only the user sets `approved`.
 
 **Experiments**
@@ -126,7 +126,7 @@ These come from [AGENTS.md](AGENTS.md). Changes that weaken them are rejected.
 
 ### Adding things
 
-- **A CLI command or option**: define its `CommandDef` under `src/commands/` and register it in `src/commands/index.ts`, cover it with unit tests under `tests/` (or browser tests under `tests/browser/` when real Chrome is required), and update MCP schemas/instructions under `src/mcp/` along with `docs/reference.md`, `docs/reference.ja.md`, `docs/usage.md`, and `docs/usage.ja.md`.
+- **A tool input**: add it to the service types under `src/service/` and the schema in `src/mcp/schemas.ts`, cover it with unit tests under `tests/` (or browser tests under `tests/browser/` when real Chrome is required), and update `docs/reference.md`, `docs/reference.ja.md`, `docs/usage.md`, and `docs/usage.ja.md`.
 - **A research task**: add `tasks/<name>.ts` exporting `GOAL`, `startUrl(root)`, async `verify(browser)` returning `{ success, evidence }`, and `SCRIPT` (for `npm run smoke`). Keep fixtures local under `tasks/fixtures/`. Tasks run through Node's type stripping (Node 22.18+). Run a task with `/wiz-browser-research NAME` (`.agents/skills/wiz-browser-research`, symlinked from `.claude/skills/wiz-browser-research`). Batch runs connect the host only to the `wiz-browser` MCP server and send a plain user request with the task's GOAL and start URL, measuring the standard MCP experience. Neither `tasks/` nor `research/` is shipped to npm.
 - **Running research**: batches (`npm run batch`), the dashboard (`npm run progress`), the latest OK and NG (`npm run batches`), and watching runs are documented in [Research tools](docs/research-tools.md).
 - **A project playbook or site profile**: put it in `.wiz-browser/playbooks/` (`<site>/_site.toml` or `<site>/<name>.toml`, or adapt a starter template under `examples/playbooks/`). Start as `status = "draft"`; only the user approves it.
@@ -162,7 +162,7 @@ When CI skips tests (the `test` job of `check.yml`):
 - `vitest.config.ts` splits suites into two projects (`unit`: `tests/*.test.ts` without launching a browser; `browser`: `tests/browser/**/*.test.ts` with real Chrome), both inheriting root `setupFiles`, `pool`, `env`, and timeouts via `extends: true`.
 - Jev calls are structurally blocked in tests: (1) `vitest.config.ts` clears `TYPESAFE_API_KEY` and `CLOUDFLARE_API_TOKEN` to `""`, (2) `new JevPolicy()` rejects construction under `VITEST` without an explicit `fetch` stub before creating an `Agent` or calling `undiciFetch`, and (3) `tests/setup.ts` replaces `deps.policy` with a throwing stub at module load as well as in `beforeEach` / `afterEach` (and gives every test its own `WIZ_BROWSER_HOME` and `WIZ_BROWSER_ENGINE=chrome`).
 - `tests/jev.ts` provides `ScriptedJev` and `isolate()`. Set `ScriptedJev.moves` to `[operation, element label, value label]` triples to script Jev's choices, then inspect `ScriptedJev.plans` / `states`.
-- `tests/helpers.ts` provides `cli(...)`, `cliExit(...)`, `research(...)` / `researchExit(...)`, `readEvents(log)`, `tmpPath()`, and `inDirectory(dir, fn)`.
+- `tests/helpers.ts` provides `cli(...)`, `command(...)` / `commandExit(...)` (the research runners' `do` and `session`), `call(tool, input)`, `research(...)` / `researchExit(...)`, `readEvents(log)`, `tmpPath()`, and `inDirectory(dir, fn)`.
 - Test files run in parallel (`fileParallelism: true`, up to 6 workers locally / 3 on CI in `vitest.config.ts`). Keep each test file focused on one theme and fast so workers stay balanced. Browser tests run real Linux Chrome with a 60 s timeout; always call `cleanup()` from `isolate()` so Chrome processes do not leak.
 - Fixtures are local files under `tasks/fixtures/`. Tests do not touch external networks or paid APIs.
 - Research task servers and watchers (`research/wiz-browser.ts start --task`, `research/session-reaper.ts`) are described in [Research tools — Serving task pages](docs/research-tools.md#serving-task-pages).

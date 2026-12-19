@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { probes } from "../src/engines/windows-host.ts";
-import { cliExit } from "./helpers.ts";
+import { commandExit } from "./helpers.ts";
 import { isolate } from "./jev.ts";
 
 let cleanup: () => Promise<void>;
@@ -18,7 +18,7 @@ afterEach(async () => {
   await cleanup();
 });
 
-const runDo = (...argv: string[]) => cliExit("do", "--goal", "g", "--url", "https://example.test/", ...argv);
+const runDo = (...argv: string[]) => commandExit("do", "--goal", "g", "--url", "https://example.test/", ...argv);
 
 test.each([
   [

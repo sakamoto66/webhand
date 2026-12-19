@@ -44,7 +44,8 @@ test("MCP server exposes exactly 7 compact browser_* tools and concise instructi
     expect(SERVER_INSTRUCTIONS).not.toContain("resume: true");
     expect(SERVER_INSTRUCTIONS).toContain("allow_draft");
     // The checklist schema is part of browser_do now; keep the whole tool list compact without it.
-    expect(JSON.stringify(MCP_TOOLS).length).toBeLessThan(11600);
+    // download_dir and max_total_actions have no other way in since the CLI's `do` was removed.
+    expect(JSON.stringify(MCP_TOOLS).length).toBeLessThan(11800);
     const playbookDesc = listed.tools.find((t) => t.name === "browser_playbook")?.description ?? "";
     expect(playbookDesc).toContain("record_start");
     expect(playbookDesc).toContain("allow_draft");

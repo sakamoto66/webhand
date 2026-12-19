@@ -1,6 +1,6 @@
 /** Real headless Chrome E2E tests for wiz-browser v2's 7 core verbs (CLI & service layer). No paid API calls. */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vi
 import { CHECK_FAIL, deps, OK } from "../../src/commands/context.ts";
 import { Decision, type Page, type Plan } from "../../src/core/types.ts";
 import { createMcpServer } from "../../src/mcp/server.ts";
+import { executeAct } from "../../src/service/act.ts";
 import {
   closeAllPersistentSessions,
   enablePersistentMode,
@@ -18,8 +19,10 @@ import {
   executeRead,
   executeSession,
 } from "../../src/service/index.ts";
+import { executePlaybook } from "../../src/service/playbook.ts";
+import { executeVerify } from "../../src/service/verify.ts";
 import { SiteMemory } from "../../src/storage/memory.ts";
-import { cli, tmpPath } from "../helpers.ts";
+import { call, command, tmpPath } from "../helpers.ts";
 import { isolate, ScriptedJev } from "../jev.ts";
 
 const GOAL_ITEMS = [{ id: "goal", what: "Achieve the goal", done_when: "The goal is achieved." }];
@@ -127,7 +130,7 @@ test("do --close completes a goal in a single turn; Jev's DONE alone does not ma
     ["CLICK", "Search", null],
     ["DONE", null, null],
   ];
-  const { code, out } = await cli(
+  const { code, out } = await command(
     "do",
     "--items",
     ITEMS_ARG,
@@ -146,22 +149,22 @@ test("do --close completes a goal in a single turn; Jev's DONE alone does not ma
   expect(res.text).toContain("Results for Kyoto");
 
   // SiteMemory recorded the click on Search, but a close that only follows Jev's DONE does not count it as worked
-  const mem = JSON.parse((await cli("playbook", "memory")).out);
+  const mem = JSON.parse((await call(executePlaybook, { action: "memory" })).out);
   expect(mem.memory.hosts.length).toBeGreaterThanOrEqual(1);
   expect(mem.memory.hosts[0].worked).toBe(0);
 });
 
 test("read (summary, elements --query, extract), act (fill/clear/click/press), and verify (DOM + Playbook regression)", async () => {
   ScriptedJev.moves = [["DONE", null, null]];
-  const started = await cli("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Open shop");
+  const started = await command("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Open shop");
   expect(started.code).toBe(OK);
 
   // read summary
-  const summary = JSON.parse((await cli("read", "summary")).out);
+  const summary = JSON.parse((await call(executeRead, { mode: "summary" })).out);
   expect(summary.text).toContain("Demo Shop");
 
   // read elements with keyword query
-  const found = JSON.parse((await cli("read", "elements", "--query", "City")).out);
+  const found = JSON.parse((await call(executeRead, { mode: "elements", query: "City" })).out);
   expect(found.elements.length).toBe(1);
   expect(found.elements[0]).toContain('"City"');
   const cityIndex = /^\[(\d+)\]/.exec(found.elements[0])?.[1] as string;
@@ -169,7 +172,7 @@ test("read (summary, elements --query, extract), act (fill/clear/click/press), a
   // read extract table + write CSV file
   const csvOut = join(tmpPath(), "plans.csv");
   const extracted = JSON.parse(
-    (await cli("read", "extract", "--kind", "table", "--format", "csv", "--out", csvOut)).out,
+    (await call(executeRead, { mode: "extract", kind: "table", format: "csv", out: csvOut })).out,
   );
   expect(extracted.extraction.result).toBe("COMPLETE");
   expect(extracted.extraction.count).toBe(2);
@@ -177,79 +180,49 @@ test("read (summary, elements --query, extract), act (fill/clear/click/press), a
   expect(readFileSync(csvOut, "utf8")).toContain("Standard");
 
   // act fill + clear + fill + click Search
-  expect((await cli("act", "fill", cityIndex, "--text", "Osaka")).code).toBe(OK);
-  expect((await cli("act", "fill", cityIndex, "--text", "")).code).toBe(OK);
-  expect((await cli("act", "fill", cityIndex, "--text", "Sapporo")).code).toBe(OK);
-  const searchEls = JSON.parse((await cli("read", "elements", "--query", "Search")).out);
+  expect((await call(executeAct, { action: "fill", target: cityIndex, text: "Osaka" })).code).toBe(OK);
+  expect((await call(executeAct, { action: "fill", target: cityIndex, text: "" })).code).toBe(OK);
+  expect((await call(executeAct, { action: "fill", target: cityIndex, text: "Sapporo" })).code).toBe(OK);
+  const searchEls = JSON.parse((await call(executeRead, { mode: "elements", query: "Search" })).out);
   const searchIndex = /^\[(\d+)\]/.exec(searchEls.elements[0])?.[1] as string;
-  const clicked = JSON.parse((await cli("act", "click", searchIndex)).out);
+  const clicked = JSON.parse((await call(executeAct, { action: "click", target: searchIndex })).out);
   expect(clicked.ok).toBe(true);
   expect(clicked.text).toContain("Results for Sapporo");
 
   // verify deterministic DOM assertions
-  const verified = await cli("verify", "--check", "text:Results for Sapporo", "--check", "field:City=Sapporo");
+  const verified = await call(executeVerify, { checks: ["text:Results for Sapporo", "field:City=Sapporo"] });
   expect(verified.code).toBe(OK);
   expect(JSON.parse(verified.out).overall).toBe("ACCEPT");
 
   // Save draft playbook from session, approve it, and run regression check (PASS -> NEW FAIL)
   const saved = JSON.parse(
-    (await cli("playbook", "save", "demo/shop", "--from-session", "--check", "text:Results for Sapporo")).out,
+    (
+      await call(executePlaybook, {
+        action: "save",
+        id: "demo/shop",
+        from_session: true,
+        checks: ["text:Results for Sapporo"],
+      })
+    ).out,
   );
   expect(saved.playbook.status).toBe("draft");
-  expect((await cli("playbook", "approve", "demo/shop")).code).toBe(OK);
+  expect((await call(executePlaybook, { action: "approve", id: "demo/shop" })).code).toBe(OK);
 
-  const reg1 = await cli("verify", "--playbook", "demo/shop");
+  const reg1 = await call(executeVerify, { playbook: "demo/shop" });
   expect(reg1.code).toBe(OK);
   expect(JSON.parse(reg1.out).overall).toBe("NO REGRESSION");
 
   // Change state so the saved expectation breaks -> NEW FAIL / REGRESSION
-  await cli("act", "fill", cityIndex, "--text", "Tokyo");
-  await cli("act", "click", searchIndex);
-  const reg2 = await cli("verify", "--playbook", "demo/shop", "--read-whole");
+  await call(executeAct, { action: "fill", target: cityIndex, text: "Tokyo" });
+  await call(executeAct, { action: "click", target: searchIndex });
+  const reg2 = await call(executeVerify, { playbook: "demo/shop", read_whole: true });
   expect(reg2.code).toBe(CHECK_FAIL);
   const reg2Json = JSON.parse(reg2.out);
   expect(reg2Json.overall).toBe("REGRESSION");
   expect(reg2Json.items[0].regression).toBe("NEW FAIL");
 
   // Close session
-  expect((await cli("session", "close", "--status", "done", "--reason", "Verified")).code).toBe(OK);
-});
-
-test("playbook run --input rows.csv executes batch rows cleanly", async () => {
-  const dir = tmpPath();
-  mkdirSync(dir, { recursive: true });
-  const csvPath = join(dir, "cities.csv");
-  writeFileSync(csvPath, "city\nKyoto\nSendai\n");
-
-  await cli(
-    "playbook",
-    "save",
-    "demo/batch",
-    "--url",
-    baseUrl,
-    "--param",
-    "city=City name",
-    "--step",
-    "Fill City with {city}",
-    "--step",
-    "Click Search",
-  );
-  await cli("playbook", "approve", "demo/batch");
-
-  ScriptedJev.moves = [
-    ["TYPE_TEXT", "City", "city"],
-    ["CLICK", "Search", null],
-    ["DONE", null, null],
-    ["TYPE_TEXT", "City", "city"],
-    ["CLICK", "Search", null],
-    ["DONE", null, null],
-  ];
-
-  const batchOut = await cli("playbook", "run", "demo/batch", "--input", csvPath);
-  expect(batchOut.code).toBe(OK);
-  const parsed = JSON.parse(batchOut.out);
-  expect(parsed.total).toBe(2);
-  expect(parsed.results.map((r: { status: string }) => r.status)).toEqual(["done", "done"]);
+  expect((await command("session", "close", "--status", "done", "--reason", "Verified")).code).toBe(OK);
 });
 
 test("persistent MCP mode preserves live console, network, and tab inspection across calls", async () => {
@@ -297,18 +270,18 @@ test("session auth_save and do --auth restore login cookies across sessions", as
     ["CLICK", "Sign In", null],
     ["DONE", null, null],
   ];
-  expect((await cli("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Sign in")).code).toBe(OK);
-  expect((await cli("session", "auth_save", "demo_login")).code).toBe(OK);
-  expect((await cli("session", "close", "--status", "done")).code).toBe(OK);
+  expect((await command("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Sign in")).code).toBe(OK);
+  expect((await command("session", "auth_save", "demo_login")).code).toBe(OK);
+  expect((await command("session", "close", "--status", "done")).code).toBe(OK);
 
-  const authList = JSON.parse((await cli("session", "auth_list")).out);
+  const authList = JSON.parse((await command("session", "auth_list")).out);
   expect(authList.auths).toContain("demo_login");
 
   // New throwaway session restores saved login
   ScriptedJev.moves = [["DONE", null, null]];
   const restored = JSON.parse(
     (
-      await cli(
+      await command(
         "do",
         "--items",
         ITEMS_ARG,
@@ -324,15 +297,15 @@ test("session auth_save and do --auth restore login cookies across sessions", as
   );
   expect(restored.text).toContain("SignedIn");
 
-  expect((await cli("session", "auth_delete", "demo_login")).code).toBe(OK);
+  expect((await command("session", "auth_delete", "demo_login")).code).toBe(OK);
 });
 
 test("read drilldown, act (navigate/select/scroll/press/resume), and verify (RECOVERED/production refusal)", async () => {
   ScriptedJev.moves = [["DONE", null, null]];
-  expect((await cli("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Open shop")).code).toBe(OK);
+  expect((await command("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Open shop")).code).toBe(OK);
 
   // read drilldown visits detail pages and extracts SKU & Rating fields
-  const dd = await cli("read", "drilldown", "--link-text", "Details", "--fields", "SKU,Rating");
+  const dd = await call(executeRead, { mode: "drilldown", fields: ["SKU", "Rating"], link_text: "Details" });
   expect(dd.code).toBe(OK);
   const ddJson = JSON.parse(dd.out);
   expect(ddJson.drilldown.visited).toBe(2);
@@ -340,37 +313,44 @@ test("read drilldown, act (navigate/select/scroll/press/resume), and verify (REC
   expect(JSON.stringify(ddJson.drilldown.items)).toContain("4.9");
 
   // act select, scroll, press, navigate, and --resume
-  const tierEls = JSON.parse((await cli("read", "elements", "--query", "Tier")).out);
+  const tierEls = JSON.parse((await call(executeRead, { mode: "elements", query: "Tier" })).out);
   const optTarget = /opts=\[(\d+:\d+)/.exec(tierEls.elements[0])?.[1] as string;
-  expect((await cli("act", "select", optTarget)).code).toBe(OK);
-  expect((await cli("act", "scroll", "--direction", "down")).code).toBe(OK);
-  expect((await cli("act", "scroll", "--direction", "up")).code).toBe(OK);
-  expect((await cli("act", "press", "Tab")).code).toBe(OK);
+  expect((await call(executeAct, { action: "select", target: optTarget })).code).toBe(OK);
+  expect((await call(executeAct, { action: "scroll", direction: "down" })).code).toBe(OK);
+  expect((await call(executeAct, { action: "scroll", direction: "up" })).code).toBe(OK);
+  expect((await call(executeAct, { action: "press", key: "Tab" })).code).toBe(OK);
 
   ScriptedJev.moves = [["DONE", null, null]];
-  const resumed = JSON.parse((await cli("act", "wait", "--resume")).out);
+  const resumed = JSON.parse((await call(executeAct, { action: "wait", resume: true })).out);
   expect(resumed.resumed.status).toBe("done");
 
-  const nav = JSON.parse((await cli("act", "navigate", `${baseUrl}detail/2`)).out);
+  const nav = JSON.parse((await call(executeAct, { action: "navigate", url: `${baseUrl}detail/2` })).out);
   expect(nav.url).toContain("/detail/2");
 
   // verify playbook production refusal (normal mode refused with --production)
-  await cli("playbook", "save", "demo/detail", "--url", `${baseUrl}detail/2`, "--check", "text:SKU-2");
-  await cli("playbook", "approve", "demo/detail");
-  await expect(cli("verify", "--playbook", "demo/detail", "--production")).rejects.toThrow("read_only");
+  await call(executePlaybook, {
+    action: "save",
+    id: "demo/detail",
+    start_url: `${baseUrl}detail/2`,
+    base_url: `${baseUrl}detail/2`,
+    url: `${baseUrl}detail/2`,
+    checks: ["text:SKU-2"],
+  });
+  await call(executePlaybook, { action: "approve", id: "demo/detail" });
+  await expect(call(executeVerify, { playbook: "demo/detail", production: true })).rejects.toThrow("read_only");
 
   // Verify PASS -> navigate to /detail/1 (NEW FAIL) -> back to /detail/2 (RECOVERED)
-  expect(JSON.parse((await cli("verify", "--playbook", "demo/detail")).out).overall).toBe("NO REGRESSION");
-  await cli("act", "navigate", `${baseUrl}detail/1`);
-  expect((await cli("verify", "--playbook", "demo/detail")).code).toBe(CHECK_FAIL);
-  await cli("act", "navigate", `${baseUrl}detail/2`);
-  const recovered = JSON.parse((await cli("verify", "--playbook", "demo/detail")).out);
+  expect(JSON.parse((await call(executeVerify, { playbook: "demo/detail" })).out).overall).toBe("NO REGRESSION");
+  await call(executeAct, { action: "navigate", url: `${baseUrl}detail/1` });
+  expect((await call(executeVerify, { playbook: "demo/detail" })).code).toBe(CHECK_FAIL);
+  await call(executeAct, { action: "navigate", url: `${baseUrl}detail/2` });
+  const recovered = JSON.parse((await call(executeVerify, { playbook: "demo/detail" })).out);
   expect(recovered.items[0].regression).toBe("RECOVERED");
 
   // inspect downloads + session list + close
-  expect((await cli("inspect", "downloads")).code).toBe(OK);
-  expect(JSON.parse((await cli("session", "list")).out).sessions.length).toBeGreaterThanOrEqual(1);
-  expect((await cli("session", "close", "--status", "done")).code).toBe(OK);
+  expect((await call(executeInspect, { what: "downloads" })).code).toBe(OK);
+  expect(JSON.parse((await command("session", "list")).out).sessions.length).toBeGreaterThanOrEqual(1);
+  expect((await command("session", "close", "--status", "done")).code).toBe(OK);
 });
 
 test("MCP browser_do captures screenshots and HAR beside log when screenshots/har args are true", async () => {
@@ -441,7 +421,7 @@ test("WIZ_BROWSER_HAR=1 and WIZ_BROWSER_SCREENSHOTS=1 save beside custom WIZ_BRO
   vi.stubEnv("WIZ_BROWSER_SCREENSHOTS", "1");
   try {
     ScriptedJev.moves = [["DONE", null, null]];
-    const { code, out } = await cli(
+    const { code, out } = await command(
       "do",
       "--items",
       ITEMS_ARG,
@@ -470,6 +450,6 @@ test("WIZ_BROWSER_HAR=1 and WIZ_BROWSER_SCREENSHOTS=1 save beside custom WIZ_BRO
 
 test("a lesson on the first call of a session is kept", async () => {
   ScriptedJev.moves = [["DONE", null, null]];
-  await cli("do", "--url", baseUrl, "--goal", "Look", "--items", ITEMS_ARG, "--lesson", "Dates are YYYY-MM-DD");
+  await command("do", "--url", baseUrl, "--goal", "Look", "--items", ITEMS_ARG, "--lesson", "Dates are YYYY-MM-DD");
   expect(new SiteMemory().candidates(baseUrl)).toEqual(["Dates are YYYY-MM-DD"]);
 });

@@ -239,7 +239,7 @@ async function runDoctor(engine = "chrome", vision = false): Promise<DoctorRepor
       name: "legacy_services",
       status: "WARN",
       detail: `0.x services/ found at ${summary} — ignored in 1.0`,
-      fix: "Run `wiz-browser playbook migrate` to convert 0.x services/ into playbooks/.",
+      fix: 'Ask your coding agent to run browser_playbook(action: "migrate") to convert 0.x services/ into playbooks/.',
     });
   }
   if (vision) checks.push(await checkVision());
@@ -252,7 +252,6 @@ async function runDoctor(engine = "chrome", vision = false): Promise<DoctorRepor
 
 export const doctorCommand: CommandDef = {
   name: "doctor",
-  session: "none",
   spec: () => ({
     help: "Check Node.js, Chrome, TYPESAFE_API_KEY, playbooks, and optional Jev Vision (--vision)",
     options: [

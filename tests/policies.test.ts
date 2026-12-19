@@ -2,7 +2,6 @@
 
 import { expect, test, vi } from "vitest";
 import { refusal } from "../src/agent/readonly.ts";
-import { parse } from "../src/cli.ts";
 import { summarize } from "../src/core/metrics.ts";
 import { type HistoryEntry, modelCall, type Page, type Plan, PolicyError } from "../src/core/types.ts";
 import {
@@ -587,14 +586,6 @@ test("render supports compact handoff modes: omitting elements, omitting offscre
   expect(sharedCompact).not.toContain(`  [4:${COMPACT_MAX_OPTIONS + 1}] Country ${COMPACT_MAX_OPTIONS + 1}`);
   expect(sharedCompact).toContain("  ... 3 more options (run observe --all to list all)");
 
-  // read --all flag parses cleanly and full render() remains complete.
-  const readDefault = parse(["read", "elements"]);
-  if ("help" in readDefault) throw new Error("unexpected help");
-  expect(readDefault.args.all).toBe(false);
-  const readAll = parse(["read", "elements", "--all"]);
-  if ("help" in readAll) throw new Error("unexpected help");
-  expect(readAll.args.all).toBe(true);
-
   const full = render(page);
   expect(full).toContain("Far row");
   expect(full).toContain("  [4:15] Country 15");
@@ -659,14 +650,6 @@ test("render compresses REGIONS to a one-line summary in compact mode unless fil
   const full = render(makePage());
   expect(full).toContain("REGIONS (shown/all; change with replan --focus/--skip):");
   expect(full).toContain("footer [below]");
-
-  // 4. read elements --all flag parses cleanly.
-  const readDefault = parse(["read", "elements"]);
-  if ("help" in readDefault) throw new Error("unexpected help");
-  expect(readDefault.args.all).toBe(false);
-  const parsedRead = parse(["read", "elements", "--all"]);
-  if ("help" in parsedRead) throw new Error("unexpected help");
-  expect(parsedRead.args.all).toBe(true);
 });
 
 test("render omits unchanged PAGE TEXT, READ, and REGIONS on consecutive same-URL renders with safety valves", () => {

@@ -5,9 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Page as PlaywrightPage } from "playwright-core";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { UsageError } from "../../src/args.ts";
 import { Browser } from "../../src/browser/index.ts";
-import { parse } from "../../src/cli.ts";
 import { Recorder } from "../../src/core/metrics.ts";
 import * as demo from "../../src/record.ts";
 import * as session from "../../src/storage/session.ts";
@@ -465,14 +463,4 @@ test("forged scroll metadata is bounded and keeps only valid numeric fields", ()
       })),
     ),
   ).toHaveLength(50);
-});
-
-test("record and memory are shown in main help while removed legacy aliases learn and knowledge fail to parse", () => {
-  const mainHelp = parse(["--help"]);
-  expect("help" in mainHelp && mainHelp.help).toContain("record");
-  expect("help" in mainHelp && mainHelp.help).toContain("memory");
-  expect("help" in mainHelp && mainHelp.help).not.toMatch(/\blearn\b/);
-  expect("help" in mainHelp && mainHelp.help).not.toMatch(/\bknowledge\b/);
-
-  expect(() => parse(["learn", "--name", "demo/flow", "--url", "https://example.test"])).toThrow(UsageError);
 });

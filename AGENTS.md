@@ -1,16 +1,16 @@
 # wiz-browser
 
-コーディングエージェント（Claude Code・Antigravity・Codex など）と Jev が役割を分担するブラウザエージェント。MCP サーバー＆CLI として公開し、研究基盤も兼ねる。使い方は README.md（日本語は README.ja.md）を参照。
+コーディングエージェント（Claude Code・Antigravity・Codex など）と Jev が役割を分担するブラウザエージェント。MCP サーバーとして公開し（CLI は `mcp` と `doctor` だけ）、研究基盤も兼ねる。使い方は README.md（日本語は README.ja.md）を参照。
 
 ## 実験の規則
 
 - `tasks/` を使う実験では、成功判定はタスクの `verify()` のみ。`DONE` は成功の証拠にしない。
-- `tasks/` を使わず、一般ユーザーと同じ使い方（MCP/CLI 経由）で外部ベンチマークを採点するときは、その judge の得点を別の指標として扱い、`verify()` による成功とは呼ばない。
+- `tasks/` を使わず、一般ユーザーと同じ使い方（MCP 経由）で外部ベンチマークを採点するときは、その judge の得点を別の指標として扱い、`verify()` による成功とは呼ばない。
 - GOAL と手順の計画、入力値、完了確認、計画の見直し、最終判断はホストエージェント、GOAL までの操作選択は Jev が担う。どちらか一方を選ぶ構成に戻さない。
 - 変える変数は実験ごとに1つ。
 - 失敗実行もログから除外しない。
-- 計画側は作業中のコーディングエージェント（Claude Code・Antigravity・Codex など）が MCP/CLI 経由で担う。wiz-browser 自身のコードは、各社 SDK や `claude -p`・`codex exec`・`agy -p` などを直接呼ばない。
-- 例外は研究検証に限る。`research/batch.ts` がホストエージェントを `acpx`（`npx acpx@X.Y.Z` で exact 固定）経由で起動することだけを許可する。ホストの認証方式（ログインか API キーか）は AI ツール側に一任し、wiz-browser は制御・検査・記録しない。配布する CLI/MCP と、研究以外では許可しない。保存する acpx のログからはアカウントのメールアドレスと組織名を除いてからコミット対象外の場所に置く。テストから acpx を実起動しない（deps をスタブ化する）。
+- 計画側は作業中のコーディングエージェント（Claude Code・Antigravity・Codex など）が MCP 経由で担う。wiz-browser 自身のコードは、各社 SDK や `claude -p`・`codex exec`・`agy -p` などを直接呼ばない。
+- 例外は研究検証に限る。`research/batch.ts` がホストエージェントを `acpx`（`npx acpx@X.Y.Z` で exact 固定）経由で起動することだけを許可する。ホストの認証方式（ログインか API キーか）は AI ツール側に一任し、wiz-browser は制御・検査・記録しない。配布するサーバーと、研究以外では許可しない。保存する acpx のログからはアカウントのメールアドレスと組織名を除いてからコミット対象外の場所に置く。テストから acpx を実起動しない（deps をスタブ化する）。
 - 検証に失敗した方式に合わせてタスクや検証を緩めない。
 
 ## 実行の規則
@@ -24,10 +24,10 @@
 - 保存したログイン（`~/.wiz-browser/state/auth/`）はログインそのものとして扱う。`auth` は新しいセッション専用で、`profile` と同時に指定しない。中身を表示、コミット、エージェントの出力に出さない。
 - Playbook に秘密情報、個人情報を書かない。値は `params` にする。
 - `draft` の Playbook を通常実行に使わない。`approved` にするのはユーザーの承認後のみ。
-- 資格情報は人が Chrome に直接入力する。ホストエージェントは受け取らず、CLI/MCP にも渡さない。
+- 資格情報は人が Chrome に直接入力する。ホストエージェントは受け取らず、MCP にも渡さない。
 - `.env`、`runs/`、`state/`（保存プロファイルを含む）はコミットしない。テストから有料 API を呼ばない。
 - Playbook はプロジェクト（`.wiz-browser/playbooks/<id>.toml`）とユーザー（`~/.wiz-browser/playbooks/<id>.toml`）に置く。サイト自動記憶（`~/.wiz-browser/memory/`）、ログイン状態、実行記録はユーザー側にだけ置く。例外はローカルのページ（`file://`、loopback、プライベート IP）のサイト自動記憶で、プロジェクトの `.wiz-browser/memory/` に置き、Git に載せない。Jev の API キーは環境変数（`TYPESAFE_API_KEY`）からだけ読み、`.env` などのファイルから読まない。
-- `tasks/`（独立検証）と `research/`（`--task` 付きの CLI ラッパー、smoke）は研究用リポジトリにだけ置き、npm の配布物に含めない。配布する CLI/MCP に `--task` を戻さない。研究の実行は `/wiz-browser-research NAME` で行う。
+- `tasks/`（独立検証）と `research/`（`do`・`session` の引数層と `--task` 付きのラッパー、smoke）は研究用リポジトリにだけ置き、npm の配布物に含めない。配布物に `--task` を戻さない。`do`・`session` などのブラウザ操作の CLI コマンドを配布物に戻さない。研究の実行は `/wiz-browser-research NAME` で行う。
 
 ## チェック
 
@@ -38,5 +38,5 @@
 - カバレッジは `npm run test:coverage`（`coverage/` に出力、unit と browser の合算）。合格ラインは lines・statements・functions・branches とも 70%（`vitest.config.ts`）で、下回ると CI が失敗する。CI ではテスト結果とカバレッジ表をジョブサマリー（`GITHUB_STEP_SUMMARY`）に書く。
 - テストからの Jev 誤呼出は構造的に遮断する（`vitest.config.ts` が `TYPESAFE_API_KEY` と `CLOUDFLARE_API_TOKEN` を空文字に固定し、`JevPolicy` は `VITEST` 下で `fetch` スタブなしの生成を拒否し、`tests/setup.ts` がモジュール読み込み時および各テスト前後で `deps.policy` を例外送出関数に差し替える）。
 
-- CLI の出力と Jev への state・質問は `tests/golden/` の基準出力と文字単位で一致させる。変えるときは実験の変数として扱い、`npm run test:golden:update` で golden を更新して理由を残す。
+- 出力と Jev への state・質問は `tests/golden/` の基準出力と文字単位で一致させる。変えるときは実験の変数として扱い、`npm run test:golden:update` で golden を更新して理由を残す。
 - レビューでは、変更にリポジトリ内スキル（`.agents/skills/`・`.claude/skills/`）の修正が含まれ、かつ Claude Code で作業している場合、`/claude-api prompt-audit` を変更したスキルに対して実行する。提案された修正は報告し、適用はユーザーの確認後に行う。

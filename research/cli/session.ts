@@ -1,14 +1,13 @@
-/** `wiz-browser session`: close/list sessions and manage saved profiles and logins (`auth`). */
+/** `session` of the research CLIs (not shipped): close/list sessions and manage saved profiles and logins (`auth`). */
 
-import { compactJson } from "../mcp/format.ts";
-import { executeSession } from "../service/session.ts";
-import type { SessionAction } from "../service/types.ts";
-import { OK, print } from "./context.ts";
-import type { CommandDef } from "./types.ts";
+import { OK, print } from "../../src/commands/context.ts";
+import type { CommandDef } from "../../src/commands/types.ts";
+import { compactJson } from "../../src/mcp/format.ts";
+import { executeSession } from "../../src/service/session.ts";
+import type { SessionAction } from "../../src/service/types.ts";
 
 export const sessionCommand: CommandDef = {
   name: "session",
-  session: (args) => args.action === "close" || args.action === "auth_save",
   spec: () => ({
     help: "Close/list sessions or manage saved profiles and logins",
     positionals: [

@@ -295,7 +295,7 @@ export function requireActiveSession(given?: string): session.State {
   const id = useSession(given);
   const state = session.load(id);
   if (!state) {
-    throw new CliExit(`No active session "${id}". Start one with browser_do / wiz-browser do.`);
+    throw new CliExit(`No active session "${id}". Start one with browser_do.`);
   }
   getContext().log = state.log;
   return state;
