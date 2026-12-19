@@ -43,28 +43,19 @@ export interface HostMemory {
   pages: Record<string, PageMemory>;
 }
 
-/** Whether site memory is recorded and offered. Honors legacy WIZ_BROWSER_KNOWLEDGE=0 as well. */
+/** Whether site memory is recorded and offered. */
 export function memoryEnabled(): boolean {
-  return process.env.WIZ_BROWSER_MEMORY !== "0" && process.env.WIZ_BROWSER_KNOWLEDGE !== "0";
+  return process.env.WIZ_BROWSER_MEMORY !== "0";
 }
 
-/** Whether recorded site memory is offered to Jev. Honors legacy WIZ_BROWSER_KNOWLEDGE_USE=0 as well. */
+/** Whether recorded site memory is offered to Jev. */
 export function memoryUseEnabled(): boolean {
-  return process.env.WIZ_BROWSER_MEMORY_USE !== "0" && process.env.WIZ_BROWSER_KNOWLEDGE_USE !== "0";
+  return process.env.WIZ_BROWSER_MEMORY_USE !== "0";
 }
 
-/** Default folder: $WIZ_BROWSER_HOME/memory, migrating legacy $WIZ_BROWSER_HOME/knowledge on first use. */
+/** Default folder: $WIZ_BROWSER_HOME/memory. */
 export function defaultMemoryDir(): string {
-  const current = join(home(), "memory");
-  const legacy = join(home(), "knowledge");
-  if (!existsSync(current) && existsSync(legacy)) {
-    try {
-      renameSync(legacy, current);
-    } catch {
-      return legacy;
-    }
-  }
-  return current;
+  return join(home(), "memory");
 }
 
 /** The kind of page an address is: numbers and ids in the path become :n and :id, query values are dropped. */

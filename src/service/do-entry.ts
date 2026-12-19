@@ -12,7 +12,6 @@ import {
   applyExternalChecklistCompletions,
   applyItemEdits,
   applySessionUpdates,
-  migrateLegacyPlan,
   openNewSession,
   playbookItems,
   recordHostLesson,
@@ -53,16 +52,15 @@ function resolvePlaybookContext(input: DoInput, hasSession: boolean) {
 
 /** The checklist this call carries, with its delta edits applied and validated. */
 function readChecklistInput(input: DoInput, state: session.State | null) {
-  // The external name is `checklist`/`checklist_edits`; `items`/`item_edits` remain as aliases.
-  const rawItems = input.checklist ?? input.items;
-  const rawEdits = input.checklist_edits ?? input.item_edits;
+  const rawItems = input.checklist;
+  const rawEdits = input.checklist_edits;
   // Delta edits merge onto the checklist this call carries, else the session checklist.
   const editedItems = rawEdits ? applyItemEdits(rawItems ?? state?.plan.items ?? [], rawEdits) : rawItems;
-  const effectiveInput = editedItems ? { ...input, items: editedItems } : input;
-  const itemProblems = effectiveInput.items?.length ? validateItems(effectiveInput.items) : [];
+  const effectiveInput = editedItems ? { ...input, checklist: editedItems } : input;
+  const itemProblems = effectiveInput.checklist?.length ? validateItems(effectiveInput.checklist) : [];
   const invalidItems = itemProblems.length ? itemProblems.join("; ") : null;
   // A rejected checklist is sent back to the host agent with the page, not thrown away.
-  const safeInput = invalidItems ? { ...effectiveInput, items: undefined } : effectiveInput;
+  const safeInput = invalidItems ? { ...effectiveInput, checklist: undefined } : effectiveInput;
   const emptiedByEdits = Boolean(rawEdits && editedItems !== rawItems && editedItems?.length === 0);
   return { effectiveInput, safeInput, invalidItems, emptiedByEdits };
 }
@@ -99,7 +97,6 @@ function updateFromHost(state: session.State, safeInput: DoInput): session.State
 
 /** What this call asks for: the checklist with its edits applied, and the playbook it runs under. */
 function readRequest(input: DoInput, loaded: session.State | null) {
-  if (loaded) migrateLegacyPlan(loaded);
   const checklist = readChecklistInput(input, loaded);
   const context = resolvePlaybookContext(checklist.effectiveInput, Boolean(loaded));
   return { ...checklist, input, isNewSession: !loaded, context };
@@ -112,7 +109,6 @@ function decidePlan(
   state: session.State,
   { input, isNewSession, context, invalidItems, emptiedByEdits }: Request,
 ): PlanDecision {
-  migrateLegacyPlan(state);
   // Exempting every item leaves an empty checklist, which pauses for a new plan below.
   if (emptiedByEdits) state.plan.items = [];
   // The first MCP call on a new session always pauses at needs_plan after opening the page

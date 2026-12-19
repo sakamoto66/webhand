@@ -87,7 +87,7 @@ function buildView(input: DoInput): ViewChoice | null {
 function resolveSessionSpec(input: DoInput, matchedPb: Playbook | null, domainFacts: string[]) {
   let startUrl = input.url?.trim() || "";
   let goal = input.goal?.trim() || "";
-  let items = input.items ?? [];
+  let items = input.checklist ?? [];
   let values = valuesFromRecord(input.values);
   const facts = [...domainFacts];
   let mode: SessionMode = input.mode ?? "normal";
@@ -321,18 +321,17 @@ export function recordHostLesson(state: session.State, input: DoInput): void {
 }
 
 export function applySessionUpdates(state: session.State, input: DoInput): void {
-  migrateLegacyPlan(state);
   const plan: Plan = state.plan;
-  if (input.items?.length) {
-    const problems = validateItems(input.items);
+  if (input.checklist?.length) {
+    const problems = validateItems(input.checklist);
     if (problems.length) throw new CliExit(`Checklist items are invalid: ${problems.join("; ")}`);
     // An event item that stayed in the checklist keeps its done mark: editing the plan must not repeat a mutation.
     const carried = (plan.checklist?.done ?? []).filter((id) =>
-      input.items?.some(
+      input.checklist?.some(
         (item) => item.id === id && (item.type === "event" || item.actor === "human" || item.actor === "host"),
       ),
     );
-    plan.items = input.items;
+    plan.items = input.checklist;
     plan.checklist = { done: carried };
     state.checklist_plan_rejections = 0;
   }
@@ -372,68 +371,6 @@ export function applySessionUpdates(state: session.State, input: DoInput): void 
   if (input.screenshots !== undefined) state.screenshots = input.screenshots;
   const newView = buildView(input);
   if (newView) state.view = newView;
-}
-
-/** One-time conversion for sessions persisted before checklist plans replaced steps/expect/list_mode. */
-export function migrateLegacyPlan(state: session.State): void {
-  const plan = state.plan as Plan & {
-    expects?: string[];
-    compare?: string | null;
-    collect?: string | null;
-    more?: string | null;
-  };
-  const items: Item[] = [...(plan.items ?? [])];
-  const ids = new Set(items.map((item) => item.id));
-  for (const [index, step] of (plan.steps ?? []).entries()) {
-    const id = `legacy_step_${index + 1}`;
-    if (ids.has(id)) continue;
-    items.push({
-      id,
-      what: step.instruction,
-      done_when: step.done_when || step.instruction,
-      ...(index ? { requires: [`legacy_step_${index}`] } : {}),
-      ...(step.actor === "human" ? { actor: "human" as const } : {}),
-    });
-    ids.add(id);
-  }
-  for (const [index, expect] of (plan.expects ?? []).entries()) {
-    const id = `legacy_expect_${index + 1}`;
-    if (ids.has(id)) continue;
-    items.push({ id, what: `Goal condition: ${expect}`, done_when: expect });
-    ids.add(id);
-  }
-  if (plan.compare && !ids.has("legacy_compare")) {
-    items.push({
-      id: "legacy_compare",
-      what: `Compare the list for ${plan.compare}`,
-      done_when: `The best list item for ${plan.compare} is identified`,
-      kind: "compare",
-      kind_args: { criterion: plan.compare, ...(plan.more ? { more: plan.more } : {}) },
-    });
-    ids.add("legacy_compare");
-  }
-  if (plan.collect && !ids.has("legacy_collect")) {
-    items.push({
-      id: "legacy_collect",
-      what: `Collect list items matching ${plan.collect}`,
-      done_when: `All list items matching ${plan.collect} are collected`,
-      kind: "collect",
-      kind_args: { criterion: plan.collect, ...(plan.more ? { more: plan.more } : {}) },
-    });
-    ids.add("legacy_collect");
-  }
-  if (items.length) plan.items = items;
-  if (plan.compared && ids.has("legacy_compare")) {
-    plan.checklist = { done: [...new Set([...(plan.checklist?.done ?? []), "legacy_compare"])] };
-  }
-  if (plan.collected && ids.has("legacy_collect")) {
-    plan.checklist = { done: [...new Set([...(plan.checklist?.done ?? []), "legacy_collect"])] };
-  }
-  delete plan.steps;
-  delete plan.expects;
-  delete plan.compare;
-  delete plan.collect;
-  delete plan.more;
 }
 
 /** Human/host work is only completed by an explicit host report, never by Jev's choice. */

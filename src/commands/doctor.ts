@@ -13,7 +13,7 @@ import { defaultChromeEngine } from "../engines/index.ts";
 import { which } from "../engines/process.ts";
 import * as auth from "../storage/auth.ts";
 import { SiteMemory } from "../storage/memory.ts";
-import { brokenPlaybooks, detectLegacyServices, listPlaybooks, listSites } from "../storage/playbook.ts";
+import { brokenPlaybooks, listPlaybooks, listSites } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
 import { deps, FAILED, OK, print } from "./context.ts";
 import { checkBrowsers, checkLiveBrowser, type DoctorCheck } from "./doctor-browser.ts";
@@ -232,16 +232,6 @@ async function runDoctor(vision = false): Promise<DoctorReport> {
       status: "WARN",
       detail: `not used, allowed_domains included: ${broken.join("; ")}`,
       fix: "Fix the TOML at the line shown.",
-    });
-  }
-  const legacy = detectLegacyServices();
-  if (legacy.length) {
-    const summary = legacy.map((l) => `${l.scope} (${l.services.join(", ")})`).join("; ");
-    checks.push({
-      name: "legacy_services",
-      status: "WARN",
-      detail: `0.x services/ found at ${summary} — ignored in 1.0`,
-      fix: 'Ask your coding agent to run browser_playbook(action: "migrate") to convert 0.x services/ into playbooks/.',
     });
   }
   if (vision) checks.push(await checkVision());

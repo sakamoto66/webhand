@@ -3,14 +3,7 @@
 import { cpSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
-import {
-  detectLegacyServices,
-  listPlaybooks,
-  listSites,
-  loadPlaybook,
-  loadSite,
-  userPlaybooksDir,
-} from "../src/storage/playbook.ts";
+import { listPlaybooks, listSites, loadPlaybook, loadSite, userPlaybooksDir } from "../src/storage/playbook.ts";
 import { ROOT } from "./helpers.ts";
 
 test("starter playbooks and site profiles under examples/playbooks/ are valid, draft-only, and domain-scoped", () => {
@@ -42,8 +35,7 @@ test("starter playbooks and site profiles under examples/playbooks/ are valid, d
   expect(internal?.steps[0]).toMatch(/^\[person\]/);
 });
 
-test("repository .wiz-browser/playbooks/ contains migrated sites and playbooks with no legacy services/", () => {
-  expect(detectLegacyServices(ROOT)).toEqual([]);
+test("repository .wiz-browser/playbooks/ contains the sites and playbooks", () => {
   expect(listSites(ROOT).map((s) => s.site)).toEqual(["hotel", "hotel-site", "kinari"]);
   expect(loadSite("kinari", ROOT)?.status).toBe("approved");
   expect(loadSite("hotel", ROOT)?.status).toBe("approved");

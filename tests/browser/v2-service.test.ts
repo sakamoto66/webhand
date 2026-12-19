@@ -132,7 +132,7 @@ test("do --close completes a goal in a single turn; Jev's DONE alone does not ma
   ];
   const { code, out } = await command(
     "do",
-    "--items",
+    "--checklist",
     ITEMS_ARG,
     "--url",
     baseUrl,
@@ -156,7 +156,7 @@ test("do --close completes a goal in a single turn; Jev's DONE alone does not ma
 
 test("read (summary, elements --query, extract), act (fill/clear/click/press), and verify (DOM + Playbook regression)", async () => {
   ScriptedJev.moves = [["DONE", null, null]];
-  const started = await command("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Open shop");
+  const started = await command("do", "--checklist", ITEMS_ARG, "--url", baseUrl, "--goal", "Open shop");
   expect(started.code).toBe(OK);
 
   // read summary
@@ -239,7 +239,7 @@ test("persistent MCP mode preserves live console, network, and tab inspection ac
       },
     }) as never;
 
-  const d = await executeDo({ url: baseUrl, goal: "Open demo", items: GOAL_ITEMS });
+  const d = await executeDo({ url: baseUrl, goal: "Open demo", checklist: GOAL_ITEMS });
   expect(d.status).toBe("done");
 
   // Click Trigger Error via read+act in persistent mode -> console & network logs captured!
@@ -270,7 +270,7 @@ test("session auth_save and do --auth restore login cookies across sessions", as
     ["CLICK", "Sign In", null],
     ["DONE", null, null],
   ];
-  expect((await command("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Sign in")).code).toBe(OK);
+  expect((await command("do", "--checklist", ITEMS_ARG, "--url", baseUrl, "--goal", "Sign in")).code).toBe(OK);
   expect((await command("session", "auth_save", "demo_login")).code).toBe(OK);
   expect((await command("session", "close", "--status", "done")).code).toBe(OK);
 
@@ -283,7 +283,7 @@ test("session auth_save and do --auth restore login cookies across sessions", as
     (
       await command(
         "do",
-        "--items",
+        "--checklist",
         ITEMS_ARG,
         "--url",
         baseUrl,
@@ -302,7 +302,7 @@ test("session auth_save and do --auth restore login cookies across sessions", as
 
 test("read drilldown, act (navigate/select/scroll/press/resume), and verify (RECOVERED/production refusal)", async () => {
   ScriptedJev.moves = [["DONE", null, null]];
-  expect((await command("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Open shop")).code).toBe(OK);
+  expect((await command("do", "--checklist", ITEMS_ARG, "--url", baseUrl, "--goal", "Open shop")).code).toBe(OK);
 
   // read drilldown visits detail pages and extracts SKU & Rating fields
   const dd = await call(executeRead, { mode: "drilldown", fields: ["SKU", "Rating"], link_text: "Details" });
@@ -372,7 +372,7 @@ test("MCP browser_do captures screenshots and HAR beside log when screenshots/ha
     const res = await client.callTool({
       name: "browser_do",
       arguments: {
-        items: GOAL_ITEMS,
+        checklist: GOAL_ITEMS,
         url: baseUrl,
         goal: "Search Sapporo with artifacts",
         values: { City: "Sapporo" },
@@ -423,7 +423,7 @@ test("WIZ_BROWSER_HAR=1 and WIZ_BROWSER_SCREENSHOTS=1 save beside custom WIZ_BRO
     ScriptedJev.moves = [["DONE", null, null]];
     const { code, out } = await command(
       "do",
-      "--items",
+      "--checklist",
       ITEMS_ARG,
       "--url",
       baseUrl,
@@ -450,6 +450,6 @@ test("WIZ_BROWSER_HAR=1 and WIZ_BROWSER_SCREENSHOTS=1 save beside custom WIZ_BRO
 
 test("a lesson on the first call of a session is kept", async () => {
   ScriptedJev.moves = [["DONE", null, null]];
-  await command("do", "--url", baseUrl, "--goal", "Look", "--items", ITEMS_ARG, "--lesson", "Dates are YYYY-MM-DD");
+  await command("do", "--url", baseUrl, "--goal", "Look", "--checklist", ITEMS_ARG, "--lesson", "Dates are YYYY-MM-DD");
   expect(new SiteMemory().candidates(baseUrl)).toEqual(["Dates are YYYY-MM-DD"]);
 });

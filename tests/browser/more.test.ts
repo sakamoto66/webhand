@@ -41,7 +41,7 @@ class Control implements MoreChooser {
   }
 }
 
-const plan = (goal: string): Plan => ({ goal, steps: [], values: [], attempt: 1 });
+const plan = (goal: string): Plan => ({ goal, values: [], attempt: 1 });
 
 async function open(name: string) {
   const task = await loadTask(name);

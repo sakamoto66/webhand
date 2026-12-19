@@ -35,7 +35,7 @@ class Matching implements Collector {
   }
 }
 
-const plan = (goal: string): Plan => ({ goal, steps: [], values: [], attempt: 1 });
+const plan = (goal: string): Plan => ({ goal, values: [], attempt: 1 });
 
 async function scan(name: string) {
   const task = await loadTask(name);

@@ -40,7 +40,7 @@ function recorder() {
   return new Recorder(join(tmpPath(), "run.jsonl"));
 }
 
-const plan = (over: Partial<Plan>): Plan => ({ goal: "g", steps: [], values: [], ...over });
+const plan = (over: Partial<Plan>): Plan => ({ goal: "g", values: [], ...over });
 
 const item = (over: Partial<Item> = {}): Item => ({
   id: "a",
@@ -205,16 +205,14 @@ test("a no-ready checklist gets two recovery selections before it stops", () => 
 test("editing the items keeps an event item done and drops a state item's mark", () => {
   const state = {
     plan: plan({
-      steps: [{ instruction: "old order" }],
       items: [item({ id: "event", type: "event" }), item({ id: "state" })],
       checklist: { done: ["event", "state"] },
     }),
   } as unknown as Parameters<typeof applySessionUpdates>[0];
   applySessionUpdates(state, {
-    items: [item({ id: "event", type: "event" }), item({ id: "state" }), item({ id: "new" })],
+    checklist: [item({ id: "event", type: "event" }), item({ id: "state" }), item({ id: "new" })],
   });
   expect(state.plan.checklist).toEqual({ done: ["event"] });
-  expect(state.plan.steps).toBeUndefined();
   expect(state.plan.items?.map((entry: Item) => entry.id)).toEqual(["event", "state", "new"]);
 });
 

@@ -3,8 +3,6 @@
 import type { ConsoleEntry, NetworkEntry } from "../browser/index.ts";
 import type {
   DistillSummary,
-  LegacyServicesLocation,
-  MigrateResult,
   Playbook,
   PlaybookMode,
   PlaybookScope,
@@ -62,8 +60,7 @@ export interface InspectResult {
   exit_code?: number;
 }
 
-export type PlaybookAction =
-  "list" | "get" | "save" | "approve" | "record" | "record_start" | "record_stop" | "migrate" | "memory";
+export type PlaybookAction = "list" | "get" | "save" | "approve" | "record" | "record_start" | "record_stop" | "memory";
 
 export interface PlaybookInput {
   action: PlaybookAction;
@@ -96,9 +93,6 @@ export interface PlaybookInput {
   chrome?: string;
   save?: boolean;
   max_minutes?: number;
-  /** migrate options */
-  dry_run?: boolean;
-  keep_approved?: boolean;
   /** memory options */
   host?: string;
   clear?: boolean;
@@ -133,7 +127,6 @@ export interface PlaybookResult {
   playbook?: Playbook;
   site?: SiteProfile;
   site_playbooks?: string[];
-  legacy_services?: LegacyServicesLocation[];
   /** Playbooks and site profiles left out because they cannot be read. */
   broken_files?: string[];
   memory?: {
@@ -145,7 +138,6 @@ export interface PlaybookResult {
   record_log?: string;
   counts?: Record<string, number>;
   distill_summary?: DistillSummary;
-  migrated?: MigrateResult;
   note?: string;
 }
 

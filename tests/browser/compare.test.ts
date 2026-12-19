@@ -39,7 +39,7 @@ class Cheapest implements Comparer {
   }
 }
 
-const plan = (goal: string): Plan => ({ goal, steps: [], values: [], attempt: 1 });
+const plan = (goal: string): Plan => ({ goal, values: [], attempt: 1 });
 
 async function scan(name: string, maxScrolls?: number) {
   const task = await loadTask(name);

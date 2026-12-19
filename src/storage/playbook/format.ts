@@ -8,7 +8,7 @@ import { parse as parseToml } from "smol-toml";
 import { PlaybookError } from "../../core/errors.ts";
 import { isLocalHostname } from "../../core/hosts.ts";
 
-export type PlaybookStatus = "draft" | "approved";
+type PlaybookStatus = "draft" | "approved";
 export type PlaybookMode = "normal" | "read_only";
 export type PlaybookScope = "project" | "user";
 

@@ -151,22 +151,6 @@ test("doctor --vision verifies Jev Vision locateBox via stubbed policy", async (
   expect(vis?.detail).toContain("jev-1.14.0");
 });
 
-test("doctor warns when legacy 0.x services/ folder exists without failing ready state", async () => {
-  const { writeFileSync } = await import("node:fs");
-  const cwd = process.cwd();
-  mkdirSync(join(cwd, ".wiz-browser", "services", "legacy-demo"), { recursive: true });
-  writeFileSync(join(cwd, ".wiz-browser", "services", "legacy-demo", "service.toml"), 'service = "legacy-demo"\n');
-
-  const { code, out } = await cli("doctor", "--json");
-  expect(code).toBe(OK);
-  const report = JSON.parse(out) as DoctorReport;
-  expect(report.ready).toBe(true);
-  const warn = report.checks.find((c) => c.name === "legacy_services");
-  expect(warn?.status).toBe("WARN");
-  expect(warn?.detail).toContain("legacy-demo");
-  expect(warn?.fix).toContain('browser_playbook(action: "migrate")');
-});
-
 test("doctor --browser chrome:windows says why the Windows side cannot be reached, without starting it", async () => {
   vi.spyOn(chromeProbes, "onWsl").mockReturnValue(true);
   vi.spyOn(chromeProbes, "networkingMode").mockReturnValue("nat");

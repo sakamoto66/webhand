@@ -72,7 +72,7 @@ test("viewport-first asks about the viewport first, and about the whole page on 
     };
     const policy = new JevPolicy({ fetch });
     const page: Page = { url: "http://local/v", title: "V", text: "V", actions: actions(hidden) };
-    const plan: Plan = { goal: "g", steps: [], values: [], ...planExtra };
+    const plan: Plan = { goal: "g", values: [], ...planExtra };
     const decision = await policy.choose(page, plan, []);
     return { bodies, decision, fields: policy.events.at(-1)?.fields, policy, page, plan };
   };
@@ -179,7 +179,7 @@ test("runAgent flushes policy.events (context_visible) into the recorder log", a
     },
   };
 
-  const result = await runAgent(browser, policy, { goal: "g", steps: [], values: [] }, recorder, new Budget());
+  const result = await runAgent(browser, policy, { goal: "g", values: [] }, recorder, new Budget());
   recorder.close();
 
   expect(result.outcome).toBe("GOAL_REPORTED");

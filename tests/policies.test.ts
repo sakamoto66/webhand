@@ -62,7 +62,6 @@ test.each([
 
 const PLAN: Plan = {
   goal: "goal",
-  steps: [{ instruction: "Go", actor: "jev" }],
   values: [{ label: "City", value: "Lisbon" }],
 };
 
@@ -429,7 +428,7 @@ test("dropdown options reach Jev once each in short form", async () => {
 });
 
 test("Claude's answers reach Jev only when there are some, and ESCALATE is offered", () => {
-  const plan: Plan = { goal: "g", steps: [], values: [] };
+  const plan: Plan = { goal: "g", values: [] };
   const page = { url: "u", title: "t", text: "x", actions: [] };
   expect("host_agent_instructions" in (modelState(page, [], plan).plan as object)).toBe(false);
   const answered = { ...plan, instructions: ["Use the second tab"] };

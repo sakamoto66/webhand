@@ -12,7 +12,6 @@
  *   playbooks-state/ check verdicts of this project's playbooks (kept out of git)
  *   memory/          site memory of local pages (kept out of git)
  *
- * The old name was webhand: a ~/.webhand is moved to ~/.wiz-browser once (src/core/legacy.ts), and a project's .webhand/ is still read.
  *
  * Sign-ins and logs never go into a project. The Jev key comes only from the environment (TYPESAFE_API_KEY).
  */
@@ -21,7 +20,6 @@ import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { isDir } from "./fs.ts";
-import { adoptLegacyHome, LEGACY_FOLDER } from "./legacy.ts";
 
 export type Scope = "project" | "user";
 const FOLDER = ".wiz-browser";
@@ -36,7 +34,7 @@ function expandUser(path: string): string {
 export function home(): string {
   const set = process.env.WIZ_BROWSER_HOME;
   if (set) return resolve(expandUser(set));
-  return resolve(adoptLegacyHome(join(homedir(), FOLDER)));
+  return join(homedir(), FOLDER);
 }
 
 /** Where the session state and saved profiles live. */
@@ -44,16 +42,14 @@ export function stateHome(): string {
   return join(home(), "state");
 }
 
-/** The nearest existing .wiz-browser/ (or a .webhand/ from before the rename) from cwd up, stopping at the home directory. null when there is none. */
+/** The nearest existing .wiz-browser/ from cwd up, stopping at the home directory. null when there is none. */
 export function projectRoot(cwd = process.cwd()): string | null {
   const stop = homedir();
   const user = home();
   let dir = resolve(cwd);
   while (dir !== stop) {
-    for (const name of [FOLDER, LEGACY_FOLDER]) {
-      const candidate = join(dir, name);
-      if (candidate !== user && isDir(candidate)) return candidate;
-    }
+    const candidate = join(dir, FOLDER);
+    if (candidate !== user && isDir(candidate)) return candidate;
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;

@@ -34,12 +34,6 @@ export const doCommand: CommandDef = {
         help: "Checklist items as JSON (id, what, done_when, requires, kind, kind_args, actor, type)",
       },
       {
-        name: "items",
-        type: "string",
-        hidden: true,
-        help: "Deprecated alias for --checklist",
-      },
-      {
         name: "completed-item",
         type: "string",
         multiple: true,
@@ -78,7 +72,7 @@ export const doCommand: CommandDef = {
       session: args.id,
       goal: args.goal,
       url: args.url,
-      items: parseItems(args.checklist ?? args.items),
+      checklist: parseItems(args.checklist),
       completed_items: args.completed_item?.length ? args.completed_item : undefined,
       values: parseKv(args.value, "value"),
       files: parseKv(args.file, "file"),

@@ -111,7 +111,6 @@ flowchart LR
     - 人の操作を一度で録画する場合は `browser_playbook(action: "record", ..., save: true)` を使います（Chrome を閉じるまで戻りません）。
   - 試行は `browser_do(playbook: "myservice/search", params: { q: "hello" }, allow_draft: true)` で行い、TOML を確認したうえでユーザー承認後に `browser_playbook(action: "approve", id: "myservice/search")` を呼びます。
 - **自動マッチとドメイン境界**: `domains` は自動マッチ用のホスト名です（相対パス／`file://` のローカルファイルパスでも一致）。ドキュメント遷移やリダイレクトを厳格に遮断したい場合のみ、明示的に `allowed_domains = ["app.example.com"]` を設定します（詳細は[許可ドメイン](reference.ja.md#許可ドメイン)）。
-- **0.x `services/` からの移行**: 1.0 では旧 `services/` フォルダは読み込まれません（存在時は `wiz-browser doctor` と `browser_playbook(action: "list")` が警告）。`browser_playbook(action: "migrate", dry_run?, keep_approved?)` で `service.toml` を `<site>/_site.toml` に、`runbooks/`＋`checks/` を Playbook に変換できます。
 - **自動 Site Memory**: 成功遷移と Vision ランドマークをページ形状ごとに自動記録し、通常の操作では使いません。ランドマークは Vision で探すときにだけ提示し、成功遷移は人が確認するための記録（`browser_playbook(action: "memory")`）です。保存先は `~/.wiz-browser/memory/<host>.json` で、プロジェクト内で開いたローカルのページはそのプロジェクトの `.wiz-browser/memory/` です。ホストが `lesson`（`browser_do` / `browser_session(action: "close")`） で渡した非 PII の教訓は候補として保存するだけで、ユーザーが `browser_playbook(action: "approve", url, lesson)` で承認すると Site Profile の facts になります（却下は `browser_playbook(action: "memory", clear: true, url, lesson)`）。`browser_playbook(action: "memory", host?, clear?)` で確認・消去できます。
 
 ---

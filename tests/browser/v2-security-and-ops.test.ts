@@ -55,7 +55,7 @@ test("mode=read_only refuses unapproved buttons and permits explicitly allowed c
     ["DONE", null, null],
   ];
   const refused = JSON.parse(
-    (await command("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Show more", "--mode", "read_only")).out,
+    (await command("do", "--checklist", ITEMS_ARG, "--url", baseUrl, "--goal", "Show more", "--mode", "read_only")).out,
   );
   expect(refused.status).toBe("read_only");
   expect(refused.text).toContain("Initial");
@@ -76,7 +76,7 @@ test("HAR recording writes valid HAR 1.2 on close", async () => {
     ["CLICK", "Show More", null],
     ["DONE", null, null],
   ];
-  const ran = await command("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Show more", "--har", harPath);
+  const ran = await command("do", "--checklist", ITEMS_ARG, "--url", baseUrl, "--goal", "Show more", "--har", harPath);
   expect(ran.code).toBe(OK);
 
   expect((await command("session", "close", "--status", "done")).code).toBe(OK);

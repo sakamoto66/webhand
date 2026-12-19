@@ -78,7 +78,7 @@ class FakePolicy {
   }
 }
 
-const PLAN: Plan = { goal: "g", steps: [], values: [{ label: "Destination", value: "Lisbon" }] };
+const PLAN: Plan = { goal: "g", values: [{ label: "Destination", value: "Lisbon" }] };
 
 let recorder: Recorder;
 

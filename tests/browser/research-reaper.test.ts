@@ -86,7 +86,7 @@ test("a do command that ends without closing its browser is watched too", async 
   vi.stubEnv("WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
   const url = pathToFileURL(join(ROOT, "tasks", "fixtures", "hotel.html")).href;
   ScriptedJev.moves = [];
-  await expect(research("do", "--items", ITEMS_ARG, "--goal", "Find a stay", "--url", url)).rejects.toThrow(
+  await expect(research("do", "--checklist", ITEMS_ARG, "--goal", "Find a stay", "--url", url)).rejects.toThrow(
     "ran out of moves",
   );
   const state = session.load();

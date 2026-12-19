@@ -245,7 +245,7 @@ export const MCP_TOOLS: Tool[] = [
       properties: {
         action: {
           type: "string",
-          enum: ["list", "get", "save", "approve", "record", "record_start", "record_stop", "migrate", "memory"],
+          enum: ["list", "get", "save", "approve", "record", "record_start", "record_stop", "memory"],
         },
         id: { type: "string" },
         kind: { type: "string", enum: ["playbook", "site"] },
