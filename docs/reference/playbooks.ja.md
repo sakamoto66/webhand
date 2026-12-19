@@ -1,0 +1,172 @@
+# Playbook とサイト記憶
+
+[English](playbooks.md) | 日本語
+
+wiz-browser が実行の間に残すサイトの知識と、それを誰が見るかをまとめます。
+
+## 概要
+
+| 種類 | 作り方 | 使い道 |
+| --- | --- | --- |
+| サイトプロファイル（`<site>/_site.toml`） | 下書きとして書き、ユーザーが承認する | サイト共通の facts、ログインページ、主なページ、ホスト |
+| Playbook（`<site>/<name>.toml`） | セッション・ログ・録画から作るか、手で書き、ユーザーが承認する | 1つの手順と、そのパラメーターと検査 |
+| サイト記憶（`memory/*.json`） | 自動で記録する | 位置は Vision が使う。残りは人が読むための記録 |
+
+通常の実行に使うのは、承認済みの facts と Playbook だけです。自動で記録したものを、Jev やホストに助言として渡すことはありません。例外は、Vision が部品を探すときに使う位置だけです。
+
+```mermaid
+flowchart LR
+  SRC["セッション、実行ログ<br/>または録画"] -->|"save"| D["下書き"]
+  H["ホストが渡す教訓"] --> C["候補"]
+  D -->|"試してから、ユーザーが承認"| A["承認済みの<br/>facts と手順"]
+  C -->|"ユーザーが承認"| A
+  A -->|"facts"| JEV["Jev"]
+  A -->|"facts、手順は suggested_items"| HOST["ホストエージェント"]
+```
+
+## ファイルの置き場所
+
+| 範囲 | フォルダ | 用途 |
+| --- | --- | --- |
+| プロジェクト | 作業ディレクトリから上にたどって最も近い `.wiz-browser/playbooks/` | Git で共有する。同じ ID ならユーザー側より優先 |
+| ユーザー | `~/.wiz-browser/playbooks/` | 個人用 |
+
+- `browser_playbook(action: "save")` は、`scope: "user"` を指定しなければプロジェクトに書きます。
+- ローカルのページ（`file://`、相対パス、loopback、プライベート IP、`.localhost`）の Playbook とプロファイルは、プロジェクトにだけ保存できます。
+- 秘密情報や個人情報は書かず、`params` にします。
+- ひな型は [`examples/playbooks/`](../../examples/playbooks/) にあります。
+
+## サイトプロファイルのファイル
+
+```toml
+# .wiz-browser/playbooks/hotel-planisphere/_site.toml
+site = "hotel-planisphere"
+title = "Hotel Planisphere"
+status = "draft" # "draft" | "approved"
+domains = ["hotel-example-site.takeyaqa.dev"]
+base_url = "https://hotel-example-site.takeyaqa.dev/ja/"
+facts = ["Check-in date takes YYYY/MM/DD"]
+
+[login]
+required = false
+url = "https://hotel-example-site.takeyaqa.dev/ja/login.html"
+
+[[pages]]
+url = "https://hotel-example-site.takeyaqa.dev/ja/plans.html"
+purpose = "Plan list"
+```
+
+| キー | 意味 |
+| --- | --- |
+| `site` | ID。フォルダ名と同じ。英数字・`-`・`_` |
+| `title`・`description` | サイトの説明 |
+| `status` | `draft` または `approved` |
+| `domains` | 自動で一致させるホスト。何も制限しない |
+| `allowed_domains` | ページを読み込んでよいホスト。任意で、書くと強制される。[許可ドメイン](browsers.ja.md#許可ドメイン)を参照 |
+| `base_url` | サイトのアドレス |
+| `facts` | サイトについて正しいこと。1文ずつ。Jev とホストに渡す |
+| `viewport` | ページの大きさ。例: `"1280x720"` |
+| `[login]` | `required` と `url` |
+| `[[pages]]` | 主なページの `url` と `purpose` |
+
+## Playbook のファイル
+
+```toml
+# .wiz-browser/playbooks/hotel-planisphere/reserve.toml
+id = "hotel-planisphere/reserve"
+title = "Reserve a room on Hotel Planisphere"
+status = "draft" # "draft" | "approved"
+domains = ["hotel-example-site.takeyaqa.dev"]
+# allowed_domains = ["hotel-example-site.takeyaqa.dev"] # optional strict boundary
+start_url = "https://hotel-example-site.takeyaqa.dev/ja/plans.html"
+mode = "normal" # "normal" | "read_only"
+# viewport = "1280x720" # optional per-playbook viewport override
+# focus = ["main"]
+# skip = ["header"]
+facts = [
+  "Check-in date takes YYYY/MM/DD",
+]
+steps = [
+  "Open the selected plan and switch to the new tab",
+  "Fill check-in={checkin}, nights={nights}",
+]
+checks = [
+  "text:予約を完了しました",
+]
+
+[params]
+checkin = "Check-in date (YYYY/MM/DD)"
+nights = "Number of nights"
+```
+
+| キー | 意味 |
+| --- | --- |
+| `id` | `<site>/<name>`。パスと同じ |
+| `title` | `browser_do` に `goal` がないときは、目的にもなる |
+| `status`・`domains`・`allowed_domains`・`viewport`・`facts` | サイトプロファイルと同じ |
+| `start_url` | 開始ページ。相対パスは、`.wiz-browser/` があるフォルダから解決する |
+| `mode` | `normal` または `read_only` |
+| `steps` | 順番に並べた手順。`[person] ` で始まる手順は人が行う |
+| `checks` | `browser_verify(playbook)` で使う[期待の書式](tools.ja.md#期待の書式) |
+| `focus`・`skip` | 先に読む領域と、本文から外す領域 |
+| `[params]` | パラメーターとその説明。`start_url`・`title`・`steps`・`checks` の `{name}` を置き換える |
+
+## 自動での一致
+
+`playbook` を指定せずに `browser_do` がセッションを開くとき:
+
+- 開始ページのホスト（またはローカルのファイル）に合う承認済みのプロファイルと Playbook が、`facts`、`allowed_domains`、`viewport` を与えます。
+- パラメーターがすべて渡され、ID・題名・手順が目的に最も合う Playbook を1つ選びます。
+- 選んだ Playbook の手順は、`needs_plan` の `suggested_items` として返ります。ホストが画面に合わせて直し、`checklist` として送ります。手順がそのまま実行されることはありません。
+- 下書きは一致しません。試すときは `playbook` と `allow_draft: true` を指定します。
+
+facts は、ホストに計画を求めるたびに、今のページでも探し直します。途中で移ったログイン先や決済先の facts も加わります。`allowed_domains` と `read_only` は、開始時のまま変わりません。
+
+TOML が壊れたファイルは、`allowed_domains` も含めて使われず、実行は続きます。ファイル名と行番号は、返答の `broken_files`、`browser_playbook(action: "list")`、`wiz-browser doctor` に出ます。
+
+## Playbook を教える
+
+1. **材料を1つ集める**
+   - 開いているセッション: `browser_playbook(action: "save", id, from_session: true)`
+   - 実行または録画のログ（失敗した実行も可）: `save` に `from_log`
+   - 人の実演: `id` と `url` を付けて `record_start`、人が窓で操作、`record_stop`。下書きが保存される
+2. **下書きを確かめる。** 入力した値は `params` に、記録できなかった操作は `[person]` の手順になります。
+3. **試す。** `browser_do(playbook, params, allow_draft: true)` で実行し、結果を確かめます。
+4. **承認する。** ユーザーが同意した後にだけ、`browser_playbook(action: "approve", id)` を呼びます。
+
+MCP プロンプト `teach_playbook` と、スキル `wiz-browser-site`（`npx skills add sakamoto66/wiz-browser`）が、この流れをエージェントに案内します。
+
+## 回帰の検査
+
+`browser_verify(playbook)` は、検査ごとの前回の結果を保存し、次の実行と比べます。保存先は、ユーザーの Playbook が `~/.wiz-browser/playbooks-state/`、プロジェクトの Playbook がプロジェクトの `.wiz-browser/playbooks-state/`（Git の対象外）です。結果の読み方は [`browser_verify`](tools.ja.md#browser_verify) を参照してください。
+
+## 教訓の候補
+
+教訓は「日付欄は YYYY/MM/DD で入力する」のような、サイトについての1文です。`browser_do`、終了時の `lesson`、または `browser_playbook(action: "memory", url, lesson)` で渡します。
+
+- 候補として残るだけで、誰にも渡しません。
+- 決めるのはユーザーです。`browser_playbook(action: "approve", url, lesson)` で、そのサイトの承認済みプロファイルの facts に加わります。プロファイルがなければ作ります。下書きのままなら、先にそれを承認してください。
+- `browser_playbook(action: "memory", clear: true, url, lesson)` で却下します。
+- 140字以内、ページの種類ごとに15件までです。メールアドレス、URL、長い数字に見えるものは残しません。
+
+誤った facts は害になります。画面に矛盾が出ないことがあるためです。正しいと分かっているものだけを承認してください。
+
+## 実行後の振り返り
+
+セッションを閉じた返答には `review` が入ります。内容は行った手順で、失敗したときは、承認済みの Playbook か、同じサイトで成功した過去の実行の手順も付きます。ホストはこれを使って、Playbook・facts・教訓を提案します。wiz-browser が自分で書くことはありません。承認もコミットもユーザーが行います。`WIZ_BROWSER_REVIEW=0` で省けます。
+
+## サイト記憶
+
+ページの種類ごとに記録します（パスの数字は `:n`、ID は `:id` にし、クエリの値は捨てます）。
+
+| 残すもの | 上限 | 使う相手 |
+| --- | --- | --- |
+| 操作: 何をクリック・選択・ホバーし、何回画面が変わり、どこへ移ったか | 1ページ30件、1サイト200ページ | なし。`browser_playbook(action: "memory", host)` で表示する |
+| Vision が見つけた部品の位置 | 1ページ15件 | 部品を探すときの Vision |
+| 教訓の候補 | 1ページ15件 | 承認されるまでなし |
+
+- 入力した文字、欄の値、一覧の行やカードの中のラベルは記録しません。
+- ファイルは `~/.wiz-browser/memory/<host>.json` です。プロジェクトの中で開いたローカルのページは、そのプロジェクトの `.wiz-browser/memory/`（Git の対象外）に記録します。
+- ローカルのページのキーは、`WIZ_BROWSER_MEMORY_SITE`（指定した場合はユーザー側に保存）、承認済みのサイトプロファイル、ホストとポートの順に決まります。
+- `WIZ_BROWSER_MEMORY=0` で記憶を止めます。`WIZ_BROWSER_MEMORY_USE=0` は、記録を続けて位置を渡しません。
+- `browser_playbook(action: "memory", clear: true, host)` で1サイト分を消します。`host` を省くと全サイト分を消します。

@@ -1,10 +1,34 @@
-# `browsers.json` specification
+# Browsers
 
-English | [日本語](browsers-json.ja.md)
+English | [日本語](browsers.ja.md)
 
-The file that defines the browsers wiz-browser can use. For an overview and how to add one, see [Browsers](engines.md).
+Which browsers wiz-browser can run on, and the specification of `browsers.json`, the file that adds more.
 
-## Where it lives
+## Built-in browsers
+
+| Name | Runs | Window, `[person]`, recording, `profile` | `files`, `download_dir`, `har` | `allowed_domains` |
+| --- | --- | --- | --- | --- |
+| `chrome` | Linux `google-chrome` | yes | yes | yes |
+| `chrome:windows` | Windows `chrome.exe` from WSL ([setup](#using-windows-chrome-from-wsl)) | yes | `files`, `har` only | yes |
+| `headless-shell` | `chrome-headless-shell` | no | yes | yes |
+
+`auto` (the default) takes `headless-shell` when the run needs no window or profile and one is installed or defined, else `chrome`.
+
+They are ordinary `local` definitions, in [`assets/browsers.json`](../../assets/browsers.json). `headless-shell` is Chromium without a window, at about half the memory of headless Chrome. It is looked for in `WIZ_BROWSER_HEADLESS_SHELL`, `PATH` and Playwright's cache. All of them show pages at 1280x720 unless `WIZ_BROWSER_VIEWPORT` or a playbook's `viewport` says otherwise.
+
+## Choosing a browser
+
+In order: `browser_do(browser)`, `WIZ_BROWSER_ENGINE`, `default` in `browsers.json`, `auto`.
+
+## Adding a browser
+
+```bash
+npx skills add sakamoto66/wiz-browser
+```
+
+Then ask your coding agent, for example "add Lightpanda to wiz-browser". The `wiz-browser-setup` skill has [templates](../../skills/wiz-browser-setup/references/) for Lightpanda, Obscura, Kitesurf, CloakBrowser, any Docker image, a CDP address and Cloudflare Browser Run. It also switches and removes browsers and diagnoses a failing setup. You can write the file yourself as well; the rest of this page is its specification.
+
+## Where `browsers.json` lives
 
 | Order | Place |
 | --- | --- |
@@ -38,7 +62,6 @@ The file that defines the browsers wiz-browser can use. For an overview and how 
 
 - A name starts with a letter or digit and may contain letters, digits, `_` `.` `:` `-`. `auto` is reserved.
 - Unknown keys, wrong types and empty strings are errors (items inside arrays such as `args` and objects such as `env` may be empty).
-- The browser is chosen by `browser_do(browser)`, then `WIZ_BROWSER_ENGINE`, then `default`, then `auto`.
 
 ## Types
 
@@ -46,7 +69,7 @@ Every definition needs `type`: `local` or `remote`. A `local` one behaves differ
 
 ### `local` with `ref`: a built-in, changed
 
-`chrome`, `chrome:windows` and `headless-shell` are `local` definitions shipped with wiz-browser ([`assets/browsers.json`](../assets/browsers.json)). `ref` starts from one: the keys you write replace its keys, and your `args` and `env` are added to its own.
+`chrome`, `chrome:windows` and `headless-shell` are `local` definitions shipped with wiz-browser ([`assets/browsers.json`](../../assets/browsers.json)). `ref` starts from one: the keys you write replace its keys, and your `args` and `env` are added to its own.
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -82,7 +105,7 @@ A definition with `{windows_data_dir}` in `args` (or `profile.args`) is taken to
 
 - `{windows_data_dir}` is the saved profile's folder, or a temporary one, as Windows names it. The folders are under `%LOCALAPPDATA%\wiz-browser\`.
 - `{port}` is `0`. The browser picks the port and must write it to `DevToolsActivePort` in `{windows_data_dir}` (as Chromium does), because a port bound on the WSL side cannot be used on the Windows side.
-- Reaching that port needs mirrored WSL networking ([setup](reference.md#using-windows-chrome-from-wsl)). It is not checked at start: without it the start fails, and the browser may be left running on Windows.
+- Reaching that port needs mirrored WSL networking ([setup](#using-windows-chrome-from-wsl)). It is not checked at start: without it the start fails, and the browser may be left running on Windows.
 - Uploads are given as file contents. There is no `download_dir`. It is stopped over CDP.
 - A `file:` start URL is turned into `//wsl.localhost/...`.
 
@@ -151,16 +174,46 @@ Connections to the browser the API made use the entry's `headers`. `delete` is c
 - Unset with no default fails, naming the variable (`stop` and `delete` are skipped silently).
 - Expansion happens when a browser is started or reached. Session state keeps the unexpanded definition.
 
-## Limits of `local` (without `ref`) and `remote`
+## What works where
 
-- Window and saved profile: a `local` entry has them when it defines `headed` and `profile`. A `remote` one has neither.
-- `files` and `download_dir`: not on `remote`. `har` works.
-- `auth`: works on both.
-- Runs with `allowed_domains`: a `local` entry without `ref` needs `allowed_domains: true`; a `remote` one cannot. The built-ins, and definitions based on them with `ref`, can.
+| | Built in, and `ref` definitions | `local` without `ref` | `remote` |
+| --- | --- | --- | --- |
+| Window (`headed`), recording | yes, except `headless-shell` | with `headed` | no |
+| Saved profile (`profile`) | yes, except `headless-shell` | with `profile` | no |
+| `auth` | yes | yes | yes |
+| `files` | yes | depends on the browser | no |
+| `download_dir` | yes, except `chrome:windows` | depends on the browser | no |
+| `har` | yes | depends on the browser | depends on the browser |
+| `allowed_domains` | yes | with `allowed_domains: true` | no |
 
-## Check
+## Allowed domains
+
+`allowed_domains` in a playbook or site profile, and `allow_domains` of `browser_do`, limit which hosts the run may load pages from. `domains` does not: it is for matching only.
+
+- An entry allows the host and its subdomains, and only the given port if it has one.
+- Every document request is checked: the start page, links, redirects, new tabs and frames. List the hosts of a sign-in as well.
+- Scripts, images and `fetch` are not checked. This keeps a run from wandering; it is not a firewall.
+- A browser that cannot enforce it is refused at the start.
+
+## Using Windows Chrome from WSL
+
+Use `WIZ_BROWSER_ENGINE=chrome:windows` (or `browser_do(browser: "chrome:windows")`) to launch Windows `chrome.exe` from WSL. The default (`auto`) uses `headless-shell` or Linux `chrome`.
+
+Windows Chrome listens for debugging on Windows `127.0.0.1`, so WSL networking must be set to mirrored:
+
+```ini
+# %USERPROFILE%\.wslconfig
+[wsl2]
+networkingMode=mirrored
+```
+
+Then restart WSL by running `wsl --shutdown` in PowerShell. Local file URLs are opened as `file://wsl.localhost/...`. Mirroring is not checked at start: without it the start fails, and Chrome may be left running on Windows (`wiz-browser doctor --browser chrome:windows` checks it).
+
+## Checking a browser
 
 ```bash
 wiz-browser doctor                    # file syntax and keys, unset variables, missing commands
-wiz-browser doctor --browser NAME     # start it, drive it, stop it
+wiz-browser doctor --browser NAME     # start it, click, try a second tab, window.open, allowed_domains if declared, upload, download and HAR, then stop it
 ```
+
+`doctor --browser` makes no Jev call and needs no API key.

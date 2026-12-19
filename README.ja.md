@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/media/icon.png" alt="wiz-browser icon" width="132" />
   <h1>wiz-browser</h1>
-  <p><strong>Jev（DOM + Vision）と再利用可能な Playbook で省トークンに動作する、コーディングエージェント向けブラウザ MCP サーバー</strong></p>
+  <p><strong>コーディングエージェント向けのブラウザ MCP サーバー。計画と確認はエージェント、操作は Jev。</strong></p>
   <p>
     <a href="README.md">English</a> | 日本語
   </p>
@@ -12,39 +12,56 @@
   </p>
 </div>
 
-**wiz-browser** は、コーディングエージェント（**Claude Code**・**Antigravity**・**OpenAI Codex CLI**・**OpenCode**・**Pi** ほか MCP クライアント）から分離ブラウザを操作するための **7 つのコンパクトな MCP ツール**を提供します。
+**wiz-browser** は、コーディングエージェント（**Claude Code**・**Antigravity**・**OpenAI Codex CLI**・**OpenCode**・**Pi** などの MCP クライアント）に、普段のブラウザから分離したブラウザを **7つの MCP ツール**で提供します。
 
-1 クリックごとに高価なホスト LLM がスクリーンショットや巨大な A11y ツリーを読んで往復する代わりに、**複数ステップの操作と視覚認識を Jev（TypeSafe System One + Vision `box`/`noul`）へ委譲**し、ホスト LLM は目的・入力値・最終判断だけに集中することでトークン消費を大幅に抑えます。
+エージェントは、何が成り立てばよいかをチェックリストに書き、値を渡し、結果を判断します。画面ごとの操作は **Jev**（TypeSafe の高速な判断モデル）が選ぶので、クリックやスクロールのたびにエージェントの LLM のトークンを使いません。
 
 > [!NOTE]
 > **外部送信されるデータ:** wiz-browser が操作するページのテキスト・要素情報、および視覚フォールバック／視覚質問／視覚検証時の viewport JPEG 画像は **Jev（TypeSafe API）** に送信されます（`profile` や `auth` でログイン済みのページも含みます）。詳細は[安全性とプライバシー](#安全性とプライバシー)を参照してください。
 
 ---
 
+## 動き方
+
+1. エージェントが、目的とアドレスを付けて `browser_do` を呼びます。wiz-browser がページを開き、画面の入力欄を添えて `needs_plan` を返します。
+2. エージェントが、チェックリストと入力する値を送ります。
+3. Jev が、全項目が済むまで進めます。進めなければ、理由を付けて止まります。
+4. エージェントが結果を確かめ、足りなければチェックリストを直し、最後にセッションを閉じます。
+
 ## 主な特徴
 
-- **コンパクトで省トークンなインターフェース**: 型安全な **7 つの MCP ツール**（`browser_do`・`browser_read`・`browser_act`・`browser_verify`・`browser_inspect`・`browser_playbook`・`browser_session`）と ~250 トークンの最小 `instructions` に集約。単純なタスクは `browser_do(..., close: true)` の **1 ターン** で完結します。
-- **ハイブリッド DOM + Jev Vision（`box` / `noul`）**: 通常操作は軽量 DOM で高速・低コストに実行し、DOM で見えない要素（Canvas・アイコンボタン・ラベルなし入力欄）や視覚質問／視覚検証（`mode: "visual"`・`visual:`・`visual_target`）だけ Jev の画像認識を使用。**ホスト LLM へ画像は送信しないため画像トークンは 0** です。
-- **2 層の過去経験（ホストトークン 0 で自動活用）**:
-  1. **Site Memory**（`~/.wiz-browser/memory/<host>.json`。プロジェクト内で開いたローカルのページは、そのプロジェクトの `.wiz-browser/memory/`）: 成功遷移と視覚ランドマークをページ形状ごとに自動記録します。通常の操作では使いません。ランドマークは Vision で探すときにだけ提示し、成功遷移は人が確認するための記録（`browser_playbook` の `memory`）です。ホストが `lesson` で渡した非 PII の教訓は候補として保存し、ユーザーが承認すると facts になります。
-  2. **Playbooks とサイトプロファイル**（Git 管理の `.wiz-browser/playbooks/<id>.toml`・`<site>/_site.toml` / 個人用 `~/.wiz-browser/playbooks/`）: ドメインやローカルパスから自動マッチする軽量手順書とサイト共通知識（`facts`・`login`・`pages`・`params`・`checks`）。必要に応じて `browser_playbook`（または MCP プロンプト `teach_playbook`）で録画・ログ・ソースコードから作成できます。
-- **コードで担保する安全性**: 既定は使い捨て分離プロファイル。`draft` Playbook は明示的な承認まで通常実行拒否、`mode: "read_only"`・`allow_domains` をコードで強制し、変更操作は盲目的に再試行せず（`uncertain` で即停止）、資格情報・2FA・CAPTCHA は Chrome で人が直接入力します（`needs_human`）。
+- **Jev が選び、コードが確かめる。** Jev が選べるのは、画面にある要素と、エージェントが渡した値だけです。読み取れる条件の判定、危ない操作の拒否、繰り返しの停止はコードが行います。
+- **まず DOM、必要なときだけ Vision。** DOM にない要素（canvas、名前のないアイコンなど）は、Jev が画面の画像から探します。エージェントの LLM に画像は送りません。
+- **承認制の Playbook。** サイトの手順と facts を TOML で残し、承認して Git で共有できます。下書きは通常の実行に使いません。
+- **ブラウザを選べる。** Chrome はそのまま使えます。ほかの手元のブラウザやクラウドのブラウザは `browsers.json` で足します。
+- **安全な既定。** 使い捨てのプロファイルを使い、変更操作を勝手に再試行しません。`read_only` と `allow_domains` はコードで守ります。
 
----
+## 7つの MCP ツール
 
-## 7 つの MCP ツール
-
-| MCP ツール | 用途 |
+| ツール | 用途 |
 | --- | --- |
-| `browser_do` | Jev による目的単位の自律実行（セッション自動起動・承認済み Playbook/Site Memory 自動適用・ハイブリッド DOM+Vision フォールバック・任意 `close: true`）。 |
-| `browser_read` | `summary`、キーワード絞込 `elements`（`query`）、決定的 DOM 抽出 `extract`（`table`/`list`/`link`/`fields`/`text`）、一覧→詳細 `drilldown`、Jev `visual` Q&A。 |
-| `browser_act` | 単発の DOM または `visual_target` 操作（`navigate` / `click` / `fill` / `select` / `scroll` / `press` / `wait` / `upload` / `tab`、任意 `resume: true`）。 |
-| `browser_verify` | 決定的 DOM 検証（`text:`・`no-text:`・`field:`・`checked:`・`count:`・`url:`・`title:`）、Jev Vision 検証（`visual:...`）、Playbook 回帰差分（`NEW FAIL` / `RECOVERED`）。 |
-| `browser_inspect` | `tabs` 操作/確認、`console` ログ/エラー、`network` リクエスト/失敗、`downloads`。 |
-| `browser_playbook` | `list` / `get` / `save`（セッション・ログ蒸留や `kind: "site"`）/ `approve` / `record`・`record_start`・`record_stop` / `memory`。 |
-| `browser_session` | `close` / `list` / `profile_login` / `profile_list` / `profile_delete` / `auth_save` / `auth_list` / `auth_delete`。 |
+| `browser_do` | チェックリストに沿って目的まで進める |
+| `browser_read` | 画面を読む、表や一覧を抽出する、各行の詳細を開いて集める、見た目について聞く |
+| `browser_act` | 操作を1つだけ行う |
+| `browser_verify` | 画面（`text:`・`no-text:`・`field:`・`count:`・`visual:` など）や Playbook の回帰を検査する |
+| `browser_inspect` | タブ、コンソール、通信、ダウンロード |
+| `browser_playbook` | Playbook の保存・承認・録画、サイト記憶の一覧 |
+| `browser_session` | セッションを閉じる、保存プロファイルと保存ログインを管理する |
 
-CLI は `wiz-browser mcp`（MCP stdio サーバーの起動）と `wiz-browser doctor [--vision]`（環境と、任意で Jev Vision への接続の確認）だけです。
+CLI は2つだけです。`wiz-browser mcp` がサーバーを起動し、`wiz-browser doctor` が環境を確かめます。
+
+## 文書
+
+| 文書 | 読む場面 |
+| --- | --- |
+| [利用ガイド](docs/guide/usage.ja.md) | 作業を任せる、ログインする、困ったとき |
+| [1.0 から 2.0 への移行](docs/guide/migration-v2.ja.md) | コマンド、ブラウザ、環境変数を更新する |
+| [ツール](docs/reference/tools.ja.md) | 引数、チェックリスト、status を調べる |
+| [Playbook](docs/reference/playbooks.ja.md) | Playbook とサイトプロファイルを書く、共有する |
+| [ブラウザ](docs/reference/browsers.ja.md) | ブラウザを足す、WSL から Windows の Chrome を使う |
+| [設定](docs/reference/configuration.ja.md) | 保存場所、ログイン、環境変数、ログを調べる |
+
+開発と設計を含む[すべての文書](docs/README.md)。
 
 ---
 
@@ -53,7 +70,7 @@ CLI は `wiz-browser mcp`（MCP stdio サーバーの起動）と `wiz-browser d
 ### 前提条件
 
 - **Node.js 22** 以降
-- **Google Chrome**（または `chrome-headless-shell`。ほかのブラウザは `browsers.json` で追加します — [docs/engines.ja.md](docs/engines.ja.md) を参照）
+- **Google Chrome**（または `chrome-headless-shell`。ほかは[ブラウザ](docs/reference/browsers.ja.md)を参照）
 - Jev（TypeSafe API）用の環境変数 **`TYPESAFE_API_KEY`**
 
 ### 1. `TYPESAFE_API_KEY` を設定する
@@ -113,7 +130,7 @@ npx -y wiz-browser@latest doctor --vision # 任意: 320x320 テスト画像で J
 - **資格情報は手元に保持:** パスワード、2FA コード、CAPTCHA は `headed: true` の Chrome ウィンドウへ人が直接入力します（`needs_human`）。password 欄の値は決して読み取りません。
 - **盲目的な変更リトライなし:** 変更操作は実行直前に鮮度を確認し、中断された場合は `uncertain` で停止します。
 - **信頼しないページ本文:** ページテキスト・コンソール出力・録画データは命令ではなく厳密にデータとして扱います。
-- **承認前の下書き保護:** セッションや録画から保存された Playbook は常に `status = "draft"` かつ値を `params` にマスクして作成され、明示的な承認（`approve`）後にのみ自動再利用されます。
+- **承認前の下書き保護:** セッションや録画から保存された Playbook は常に `status = "draft"` かつ値を `params` にマスクして作成され、ユーザーが承認（`approve`）するまで通常の実行には使いません。
 
 ---
 

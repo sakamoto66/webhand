@@ -1,10 +1,34 @@
-# `browsers.json` 仕様
+# ブラウザ
 
-[English](browsers-json.md) | 日本語
+[English](browsers.md) | 日本語
 
-wiz-browser で使うブラウザを定義するファイルの仕様です。概要と追加の手順は[ブラウザ](engines.ja.md)を参照してください。
+wiz-browser が使えるブラウザと、ブラウザを追加するファイル `browsers.json` の仕様をまとめます。
 
-## ファイルの場所
+## 内蔵ブラウザ
+
+| 名前 | 実行するもの | 窓・`[person]`・録画・`profile` | `files`・`download_dir`・`har` | `allowed_domains` |
+| --- | --- | --- | --- | --- |
+| `chrome` | Linux の `google-chrome` | 使える | 使える | 使える |
+| `chrome:windows` | WSL から Windows の `chrome.exe`（[設定](#wsl-から-windows-の-chrome-を使う)） | 使える | `files`・`har` のみ | 使える |
+| `headless-shell` | `chrome-headless-shell` | 使えない | 使える | 使える |
+
+`auto`（既定）は、窓もプロファイルも不要で `headless-shell` が入っているか定義されていればそれを、そうでなければ `chrome` を選びます。
+
+どれも [`assets/browsers.json`](../../assets/browsers.json) に書かれた普通の `local` の定義です。`headless-shell` は窓のない Chromium で、メモリはヘッドレスの Chrome の約半分です。`WIZ_BROWSER_HEADLESS_SHELL`、`PATH`、Playwright のキャッシュの順に探します。`WIZ_BROWSER_VIEWPORT` か Playbook の `viewport` で変えなければ、どれも 1280x720 で表示します。
+
+## ブラウザの選び方
+
+優先順は、`browser_do(browser)`、`WIZ_BROWSER_ENGINE`、`browsers.json` の `default`、`auto` です。
+
+## ブラウザの追加
+
+```bash
+npx skills add sakamoto66/wiz-browser
+```
+
+そのうえで、コーディングエージェントに「wiz-browser に Lightpanda を追加して」のように頼みます。スキル `wiz-browser-setup` には、Lightpanda・Obscura・Kitesurf・CloakBrowser・任意の Docker イメージ・CDP アドレス・Cloudflare Browser Run の[ひな型](../../skills/wiz-browser-setup/references/)があります。切り替え、削除、起動できないときの切り分けも頼めます。ファイルは手でも書けます。以下はその仕様です。
+
+## `browsers.json` の場所
 
 | 順 | 場所 |
 | --- | --- |
@@ -38,7 +62,6 @@ wiz-browser で使うブラウザを定義するファイルの仕様です。�
 
 - 名前は英数字で始め、英数字と `_` `.` `:` `-` を使えます。`auto` は使えません。
 - ここにないキー、型の誤り、空の文字列（`args` などの配列や `env` などのオブジェクトの中身を除く）はエラーです。
-- 使うブラウザの指定順は、`browser_do(browser)`、`WIZ_BROWSER_ENGINE`、`default`、`auto` です。
 
 ## 型
 
@@ -46,7 +69,7 @@ wiz-browser で使うブラウザを定義するファイルの仕様です。�
 
 ### `ref` を付けた `local`: 内蔵を元にした設定
 
-`chrome`・`chrome:windows`・`headless-shell` は、wiz-browser に同梱された `local` の定義です（[`assets/browsers.json`](../assets/browsers.json)）。`ref` はその定義を元にします。書いたキーは元のキーを置き換え、`args` と `env` は元の内容に追加します。
+`chrome`・`chrome:windows`・`headless-shell` は、wiz-browser に同梱された `local` の定義です（[`assets/browsers.json`](../../assets/browsers.json)）。`ref` はその定義を元にします。書いたキーは元のキーを置き換え、`args` と `env` は元の内容に追加します。
 
 | キー | 型 | 必須 | 意味 |
 | --- | --- | --- | --- |
@@ -82,7 +105,7 @@ wiz-browser はコマンドを起動し、MCP サーバーの子プロセスが�
 
 - `{windows_data_dir}` は、保存プロファイルまたは一時フォルダを Windows 形式のパスで表したものです。フォルダは `%LOCALAPPDATA%\wiz-browser\` の下に作ります。
 - `{port}` は `0` になります。ブラウザがポートを選び、`{windows_data_dir}` の `DevToolsActivePort` に書く必要があります（Chromium 系の動作）。WSL 側で bind したポートは Windows 側で使えないためです。
-- そのポートに接続するには、WSL のネットワークのミラー化が必要です（[設定](reference.ja.md#wsl-で-windows-側の-chrome-を使う)）。起動時には確認しないので、していないと起動に失敗し、Windows 側にブラウザが残ることがあります。
+- そのポートに接続するには、WSL のネットワークのミラー化が必要です（[設定](#wsl-から-windows-の-chrome-を使う)）。起動時には確認しないので、していないと起動に失敗し、Windows 側にブラウザが残ることがあります。
 - アップロードはファイルの内容を渡します。`download_dir` は使えません。停止は CDP で行います。
 - 開始 URL の `file:` は `//wsl.localhost/...` に変換します。
 
@@ -151,16 +174,46 @@ wiz-browser はコマンドを起動し、MCP サーバーの子プロセスが�
 - 未設定で既定値もないと、変数名を示して失敗します（`stop` と `delete` は黙って省きます）。
 - 展開はブラウザの起動時と接続時に行います。セッション状態には展開前の定義を保存します。
 
-## `local`（`ref` なし）と `remote` の制限
+## できることの比較
 
-- 窓と保存プロファイル: `local` は `headed`・`profile` を書けば使えます。`remote` にはありません。
-- `files`・`download_dir`: `remote` では使えません。`har` は使えます。
-- `auth`: どちらでも使えます。
-- `allowed_domains` を使う実行: `ref` のない `local` は `allowed_domains: true` を書いたものだけができます。`remote` はできません。内蔵と、`ref` でそれを元にした定義はできます。
+| | 内蔵と、`ref` の定義 | `ref` のない `local` | `remote` |
+| --- | --- | --- | --- |
+| 窓（`headed`）、録画 | できる（`headless-shell` を除く） | `headed` を書けばできる | できない |
+| 保存プロファイル（`profile`） | できる（`headless-shell` を除く） | `profile` を書けばできる | できない |
+| `auth` | できる | できる | できる |
+| `files` | できる | ブラウザによる | できない |
+| `download_dir` | できる（`chrome:windows` を除く） | ブラウザによる | できない |
+| `har` | できる | ブラウザによる | ブラウザによる |
+| `allowed_domains` | できる | `allowed_domains: true` を書けばできる | できない |
 
-## 確認
+## 許可ドメイン
+
+Playbook とサイトプロファイルの `allowed_domains`、`browser_do` の `allow_domains` は、ページを読み込んでよいホストを制限します。`domains` は一致に使うだけで、制限しません。
+
+- 書いたホストとそのサブドメインを許可します。ポートを書くと、そのポートだけを許可します。
+- 文書のリクエストをすべて調べます。開始ページ、リンク、リダイレクト、新しいタブ、フレームが対象です。ログインで経由するホストも書いてください。
+- スクリプト、画像、`fetch` は調べません。実行が別のサイトへそれるのを防ぐためのもので、ファイアウォールではありません。
+- 守らせることができないブラウザは、開始時に拒否します。
+
+## WSL から Windows の Chrome を使う
+
+WSL から Windows 側の `chrome.exe` を起動するには `WIZ_BROWSER_ENGINE=chrome:windows`（または `browser_do(browser: "chrome:windows")`）を使います。既定（`auto`）は `headless-shell` または Linux `chrome` を使います。
+
+Windows Chrome は Windows 側の `127.0.0.1` でデバッグ待機するため、WSL のネットワークをミラー化する必要があります：
+
+```ini
+# %USERPROFILE%\.wslconfig
+[wsl2]
+networkingMode=mirrored
+```
+
+設定後、PowerShell で `wsl --shutdown` を実行してください。起動時にミラー化は確認しないので、設定していないと起動に失敗し、Windows 側に Chrome が残ることがあります（`wiz-browser doctor --browser chrome:windows` で確認できます）。ローカルの `file:` URL は `file://wsl.localhost/...` として開かれます。
+
+## ブラウザの確認
 
 ```bash
 wiz-browser doctor                    # ファイルの構文とキー、未定義の変数、見つからないコマンド
-wiz-browser doctor --browser NAME     # 実際に起動して操作し、停止する
+wiz-browser doctor --browser NAME     # 起動し、クリック、2つ目のタブ、window.open、allowed_domains（宣言がある場合）、アップロード、ダウンロード、HAR を試して停止する
 ```
+
+`doctor --browser` は Jev を呼ばず、API キーも要りません。

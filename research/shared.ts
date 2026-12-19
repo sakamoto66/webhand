@@ -1,6 +1,6 @@
 /**
- * Phase 0 of docs/design-shared-browser.md: N sessions on N headless shells ("separate", today) against one shell with
- * N contexts ("shared", the design). Research only; not shipped.
+ * Measures what sharing a browser would save: N sessions on N headless shells ("separate", today) against one shell with
+ * N contexts ("shared"). Research only; not shipped.
  *
  *   node research/shared.ts [--sizes 2,4,8,16] [--rounds 5] [--reps 2]
  */
