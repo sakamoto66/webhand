@@ -1,6 +1,6 @@
 /** Gives a file to a file input. */
 
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import type { ElementHandle } from "playwright-core";
 import { type Action, MutationUncertain, PolicyError, StalePage } from "../../core/types.ts";
 import { frameOf } from "../frames.ts";
@@ -26,8 +26,21 @@ export async function uploadFile(ctx: ActionContext, action: Action, path: strin
   try {
     if (!element) throw new StalePage("Target changed", ["target_gone"]);
     await element.setInputFiles(path);
+    // A browser that cannot read the path (a container without the working directory
+    // mounted) accepts the call and sets no file: say so instead of reporting success.
+    const received = (await element.evaluate((node) => {
+      const input = node as unknown as HTMLInputElement;
+      return [input.files?.length ?? 0, input.files?.[0]?.name ?? "", input.files?.[0]?.size ?? -1];
+    })) as [number, string, number];
+    const wanted = path.split(/[\\/]/).pop() ?? path;
+    if (received[0] === 0) throw new MutationUncertain("The file did not reach the page: no file is set on the input");
+    if (received[1] !== wanted)
+      throw new MutationUncertain(`The page holds ${received[1]}, not the file that was given`);
+    // A path the browser cannot read still produces a named, empty entry.
+    if (received[2] !== statSync(path).size)
+      throw new MutationUncertain("The file did not reach the page: the input holds an empty file");
   } catch (error) {
-    if (error instanceof StalePage) throw error;
+    if (error instanceof StalePage || error instanceof MutationUncertain) throw error;
     throw new MutationUncertain("The upload was interrupted");
   } finally {
     await handle.dispose().catch(() => {});
