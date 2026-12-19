@@ -77,6 +77,12 @@ wiz-browser の常駐プロセスがコマンドを起動し、セッション�
 
 `command`・`args`・`url`・`stop` では、`{port}` が割り当てた空きポート、`{id}` がセッションごとの名前になります。コマンドは前面で動き続ける必要があります（終了するとセッションも終わります）。
 
+#### ファイル、ダウンロード、HAR
+
+`files`・`download_dir`・`har` はどの `local` でも使えます（宣言するキーはありません）。できるかどうかはブラウザしだいで、`doctor --browser` が3つを試し、できないものを WARN にします。できないブラウザで使うと、アップロードは `uncertain` で止まり、ダウンロードと HAR はエラーを出さずに欠けます。
+
+アップロードするファイルは、ブラウザにパスで渡します。コンテナのブラウザは作業ディレクトリを同じパスにマウントしてください（`-v {cwd}:{cwd}:ro`。`{cwd}` は `command`・`args`・`url`・`stop` で使えます）。このマウントは、アップロードしない実行でも有効です。
+
 #### 保存プロファイルとウィンドウ
 
 ```json
@@ -138,7 +144,7 @@ wiz-browser の常駐プロセスがコマンドを起動し、セッション�
 
 ## `local`（`ref` なし）と `remote` の制限
 
-窓と保存プロファイルはなく（`local` は `headed`・`profile` を書けば使えます）、`files`・`download_dir`・`har`・explore は使えません。`auth` は使えます。`allowed_domains` を使う実行ができるのは、`allowed_domains: true` を書いた `local` だけです。
+窓と保存プロファイルはありません（`local` は `headed`・`profile` を書けば使えます）。`remote` は `files`・`download_dir`・`har` も使えません。explore は使えません。`auth` は使えます。`allowed_domains` を使う実行ができるのは、`allowed_domains: true` を書いた `local` だけです。
 
 ## 確認
 

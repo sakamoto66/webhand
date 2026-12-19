@@ -4,6 +4,7 @@ import type { PageClosedInfo, ViewChoice, Viewport } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import type { Driver } from "../ipc/remote.ts";
 import type { State } from "../storage/state.ts";
+import type { LocalDef } from "./config.ts";
 
 export interface StartOptions {
   headed: boolean;
@@ -16,9 +17,14 @@ export interface StartOptions {
   signal?: AbortSignal;
 }
 
+/** A debugging port, or what gives a held browser's address: unexpanded, so no secret is on a command line. */
+export type HarTarget = number | { def: LocalDef; port: number; id: string };
+
 interface EngineCapabilities {
-  /** Supports --file uploads and --download-dir on the local machine. */
-  localFiles: boolean;
+  /** Takes files of this machine for upload. */
+  files: boolean;
+  /** Saves downloads to this machine. */
+  downloads: boolean;
   /** Supports --har CDP network recording. */
   har: boolean;
   /** Supports --explore (local Linux Chrome network routing and console/error collection). */
@@ -39,6 +45,8 @@ export interface Engine {
   daemon?: true;
   /** The folder of its saved profiles. Absent: it has none. */
   profilesRoot?(): string;
+  /** How the HAR recorder reaches the browser. Absent: by the state's debugging port. */
+  harTarget?(state: State): HarTarget;
   start(options: StartOptions): Promise<State>;
   stop(state: State): Promise<void>;
   /**

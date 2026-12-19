@@ -32,9 +32,12 @@ export interface Asked {
   headed?: boolean;
 }
 
-/** `${VAR}` and then {port} and {id}. */
+/** `${VAR}` and then {port}, {id} and {cwd} (where uploads come from, which a container has to mount). */
 function fill(value: string, env: NodeJS.ProcessEnv, instance: Instance): string {
-  return expand(value, env).replaceAll("{port}", String(instance.port)).replaceAll("{id}", instance.id);
+  return expand(value, env)
+    .replaceAll("{port}", String(instance.port))
+    .replaceAll("{id}", instance.id)
+    .replaceAll("{cwd}", process.cwd());
 }
 
 /** `args` with the profile and window arguments where `{profile_args}` and `{headed_args}` stand, else at the end. */
@@ -105,7 +108,14 @@ export function localEngine(name: string, def: LocalDef): Engine {
     label: name,
     daemon: true,
     ...(def.profile ? { profilesRoot: () => profilesRoot(name) } : {}),
-    capabilities: { localFiles: false, har: false, explore: false, allowedDomains: def.allowed_domains ?? false },
+    capabilities: {
+      // Whether this browser can really do these is what `doctor --browser` tries.
+      files: true,
+      downloads: true,
+      har: true,
+      explore: false,
+      allowedDomains: def.allowed_domains ?? false,
+    },
     async start(options: StartOptions): Promise<State> {
       rejectWindowAndProfile(name, {
         headed: options.headed && !def.headed,
@@ -141,6 +151,7 @@ export function localEngine(name: string, def: LocalDef): Engine {
       await stopLocal({ ...state, saved_profile: null });
       await runStop(def, state.instance);
     },
+    harTarget: (state) => ({ def, ...(state.instance as Instance) }),
     attach: (state, url, view) => attachDaemon(state, url, view),
   };
 }

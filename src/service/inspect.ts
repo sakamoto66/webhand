@@ -90,10 +90,10 @@ const INSPECT_HANDLERS: Record<InspectWhat, (ctx: InspectContext) => InspectResu
   console: (ctx) => inspectLocalStream(ctx, "console", "Console", (b) => b.getConsoleMessages(ctx.input.filter)),
   network: (ctx) => inspectLocalStream(ctx, "network", "Network", (b) => b.getNetworkRequests(ctx.input.filter)),
   findings: inspectFindings,
-  downloads: ({ sid, driver }) => ({
+  downloads: async ({ sid, driver }) => ({
     session: sid,
     what: "downloads",
-    downloads: driver instanceof Browser ? driver.takeDownloads() : [],
+    downloads: (await driver.takeDownloads?.()) ?? [],
     exit_code: OK,
   }),
 };

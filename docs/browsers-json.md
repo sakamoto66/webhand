@@ -77,6 +77,12 @@ A wiz-browser daemon runs the command and holds the connection for the session.
 
 In `command`, `args`, `url` and `stop`, `{port}` is the free port it was given and `{id}` a name unique to the session. The command must stay in the foreground: when it exits, the session ends.
 
+#### Files, downloads and HAR
+
+Every `local` entry takes `files`, `download_dir` and `har`; there is no key to declare them. Whether it works is up to the browser: `doctor --browser` tries all three and warns about those that fail. On a browser that cannot, an upload stops as `uncertain`, while a download or a HAR is missing without an error.
+
+Uploads are given to the browser as paths. A browser in a container mounts the working directory at the same path (`-v {cwd}:{cwd}:ro`; `{cwd}` works in `command`, `args`, `url` and `stop`). The mount is there on runs that upload nothing too.
+
 #### Saved profiles and windows
 
 ```json
@@ -138,7 +144,7 @@ Connections to the browser the API made use the entry's `headers`. `delete` is c
 
 ## Limits of `local` (without `ref`) and `remote`
 
-No window and no saved profile (a `local` entry has them when it defines `headed` and `profile`), and no `files`, `download_dir`, `har` or explore. `auth` works. Only a `local` entry with `allowed_domains: true` can run with `allowed_domains`.
+No window and no saved profile (a `local` entry has them when it defines `headed` and `profile`), and no explore. A `remote` entry also has no `files`, `download_dir` or `har`. `auth` works. Only a `local` entry with `allowed_domains: true` can run with `allowed_domains`.
 
 ## Check
 

@@ -2,7 +2,7 @@
 /** `local` and `url` browsers through the real daemon, with a headless Chrome standing in for the command. */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -263,3 +263,27 @@ test("the allowed_domains check fails a browser that does not block, and only wa
     await browser.close();
   }
 }, 60_000);
+
+test("doctor --browser tries files, download_dir and har on a local browser", async () => {
+  const binary = shellProbe.binary() ?? "google-chrome";
+  mkdirSync(home(), { recursive: true });
+  writeFileSync(
+    join(home(), "browsers.json"),
+    JSON.stringify({
+      browsers: {
+        mine: {
+          type: "local",
+          command: binary,
+          args: ["--headless=new", "--remote-debugging-port={port}", `--user-data-dir=${tmpPath()}/p`, "about:blank"],
+          startup_ms: 30_000,
+        },
+      },
+    }),
+  );
+  const ran = await cli("doctor", "--browser", "mine", "--json");
+  const checks: { name: string; status: string }[] = JSON.parse(ran.out).checks;
+  for (const name of ["files", "download_dir", "har"]) {
+    expect(checks.find((check) => check.name === name)).toMatchObject({ status: "OK" });
+  }
+  expect(readdirSync(process.cwd()).filter((entry) => entry.startsWith(".wiz-browser-doctor-"))).toEqual([]);
+}, 90_000);

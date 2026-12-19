@@ -57,8 +57,8 @@ export interface Actor {
   ignoredWindows?(): Promise<string[]>;
   /** Whether the last act sent a request that is not a read, as a form or a save does. */
   sentRequest?(): Promise<boolean>;
-  /** Files the last act downloaded, once. Only a local Chrome with a download directory has any. */
-  takeDownloads?(): { name: string; bytes: number }[];
+  /** Files the last act downloaded, once. Needs a download directory. */
+  takeDownloads?(): { name: string; bytes: number }[] | Promise<{ name: string; bytes: number }[]>;
 }
 
 export interface AgentResult {

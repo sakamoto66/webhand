@@ -29,9 +29,13 @@ async function closeUnloadedTabs(base: string): Promise<number> {
  * times it out. With onClosed, such tabs are then closed and the connection is made once more. Only the connection is
  * made again: no command has done anything in the browser yet.
  */
-export async function connectLocal(port: number, onClosed?: (count: number) => void): Promise<Browser> {
+export async function connectLocal(
+  port: number,
+  onClosed?: (count: number) => void,
+  isLocal = false,
+): Promise<Browser> {
   const base = `http://127.0.0.1:${port}`;
-  const connect = (timeout: number) => chromium.connectOverCDP(base, { timeout });
+  const connect = (timeout: number) => chromium.connectOverCDP(base, { timeout, isLocal });
   try {
     return await connect(connectLimit.ms);
   } catch (error) {

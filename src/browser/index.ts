@@ -318,6 +318,10 @@ export class Browser {
     return this.explorer.take();
   }
 
+  allowDownloads(dir: string): void {
+    this.downloads.saveInto(dir, this.context);
+  }
+
   takeDownloads(): { name: string; bytes: number }[] {
     return this.downloads.take();
   }

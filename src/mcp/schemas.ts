@@ -112,7 +112,10 @@ export const MCP_TOOLS: Tool[] = [
         download_dir: { type: "string", description: "Save downloads here." },
         max_total_actions: { type: "number", description: "Explore mode action budget." },
         screenshots: { type: "boolean", description: "Save step PNG screenshots beside log (not sent to Jev)." },
-        har: { type: "boolean", description: "Record HTTP Archive (.har) beside log (local Chrome only)." },
+        har: {
+          type: "boolean",
+          description: "Record HTTP Archive (.har) beside log (browsers on this machine; not remote).",
+        },
         close: {
           type: "boolean",
           description: "Auto-close session and confirm memory when `status` is `done`.",

@@ -30,7 +30,9 @@ A project entry replaces the user's entry of the same name whole. An entry named
 | `dedupe_targets` | `true` if it repeats `Target.attachedToTarget` |
 | `allowed_domains` | `true` only if its CDP `Fetch` pauses every document request, redirects included. `doctor --browser` checks it |
 
-`profile.args` and `headed.args` go where an `args` element `{profile_args}` or `{headed_args}` stands, else at the end. Add them only when the browser documents such options.
+`profile.args` and `headed.args` go where an `args` element `{profile_args}` or `{headed_args}` stands, else at the end. Add `profile` and `headed` only when the browser documents such options.
+
+`files`, `download_dir` and `har` need no key. Uploads reach the browser as paths, so a container mounts the working directory at the same path (`-v {cwd}:{cwd}:ro`).
 
 A Docker image (keep it in the foreground, bind to `127.0.0.1`, and remove it in `stop`):
 
