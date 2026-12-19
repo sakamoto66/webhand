@@ -154,7 +154,9 @@ test("doctor --browser reports a browser that does not start", async () => {
 });
 
 test("a local browser keeps a saved profile, and shows a window, only as its definition says", async () => {
-  const server = createServer((_request, response) => {
+  const asked: string[] = [];
+  const server = createServer((request, response) => {
+    asked.push(request.url ?? "");
     response.writeHead(200, { "content-type": "text/html" }).end("<title>Profile</title>");
   });
   await new Promise<void>((resolve) => server.listen(0, resolve));
@@ -204,9 +206,9 @@ test("a local browser keeps a saved profile, and shows a window, only as its def
     expect(await cookies("work")).toBe("");
 
     // Sign-in: it waits until the person closes the window, which ends the browser (only the one on this folder here).
-    const login = executeSession({ action: "profile_login", browser: "mine", name: "signin", url });
+    const login = executeSession({ action: "profile_login", browser: "mine", name: "signin", url: `${url}signin` });
     const folder = join(home(), "state", "browser-profiles", "mine", "signin");
-    await vi.waitFor(() => expect(existsSync(join(folder, "DevToolsActivePort"))).toBe(true), { timeout: 30_000 });
+    await vi.waitFor(() => expect(asked).toContain("/signin"), { timeout: 30_000 });
     await new Promise((resolve) => setTimeout(resolve, 2000));
     execFileSync("pkill", ["-f", "--", `--user-data-dir=${folder}`]);
     expect(await login).toMatchObject({ action: "profile_login" });
