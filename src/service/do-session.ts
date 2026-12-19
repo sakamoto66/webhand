@@ -125,7 +125,9 @@ const NO_FILES = "`files` needs a browser on this machine: a remote browser cann
 function assertEngineCapabilities(input: DoInput, engine: string, effectiveAllowed: string[]): void {
   const engineDef = engineFor(engine);
   if (input.mode === "explore" && !engineDef.capabilities.explore) {
-    throw new CliExit('mode "explore" needs a local Linux Chrome (browser chrome or headless-shell)');
+    throw new CliExit(
+      'mode "explore" needs Linux Chrome (browser chrome or headless-shell) or a `local` entry with allowed_domains: true',
+    );
   }
   if (input.files && Object.keys(input.files).length > 0 && !engineDef.capabilities.files) {
     throw new CliExit(NO_FILES);

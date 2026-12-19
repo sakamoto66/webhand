@@ -74,6 +74,8 @@ export class Browser {
   private viewport: { width: number; height: number } | null = null;
   private readonly downloads: DownloadTracker;
   private harPath: string | null = null;
+  /** Exploring intercepts requests too. */
+  private exploring = false;
   private readonly explorer = new ExploreWatcher();
   private readonly tabs: TabManager;
   private readonly sending = new SentTracker();
@@ -100,6 +102,7 @@ export class Browser {
     instance.keepsTab = options.rememberTab ?? true;
     instance.tracksWindows = options.trackWindows ?? false;
     instance.compat = options.compat ?? false;
+    instance.exploring = Boolean(options.explore);
     instance.harPath = attached ? (options.har ?? null) : null;
     try {
       const watch = (ctx: BrowserContext) => instance.watchContext(ctx);
@@ -528,7 +531,7 @@ export class Browser {
     if (!this.browser) return;
     // Closing the connection ends its sessions. While one intercepts requests, detaching it first makes Lightpanda 1.1.0
     // nightly answer out of turn, and Playwright ends the process on that.
-    if (this.attached && !this.guarded) await this.cdp?.detach().catch(() => {});
+    if (this.attached && !this.guarded && !this.exploring) await this.cdp?.detach().catch(() => {});
     await this.browser.close().catch(() => {});
   }
 }

@@ -21,7 +21,7 @@ interface EngineCapabilities {
   files: boolean;
   /** Saves downloads to this machine. */
   downloads: boolean;
-  /** Supports --explore (local Linux Chrome network routing and console/error collection). */
+  /** Supports mode explore: request routing within its hosts, and console/error collection. */
   explore: boolean;
   /** Can keep a run inside a service's allowed_domains. A run that has them is refused without it. */
   allowedDomains: boolean;
@@ -35,8 +35,6 @@ export interface Engine {
   capabilities: EngineCapabilities;
   /** Chrome on the Windows side of WSL, which cannot save to Linux paths. */
   windows?: true;
-  /** Its state has no debugging port, so playbook recording cannot attach to it. */
-  unrecordable?: true;
   /** The folder of its saved profiles. Absent: it has none. */
   profilesRoot?(): string;
   start(options: StartOptions): Promise<State>;
@@ -52,6 +50,8 @@ export interface Engine {
     onStuckTabsClosed?: (count: number) => void,
     onPageClosed?: (info: PageClosedInfo) => void,
     sessionId?: string,
+    /** false: the tab the run ends on is not remembered for the session. */
+    rememberTab?: boolean,
   ): Promise<Driver>;
 }
 

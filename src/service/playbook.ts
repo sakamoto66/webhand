@@ -387,6 +387,12 @@ function handleMemory(input: PlaybookInput): PlaybookResult {
   return { action: "memory", memory: { hosts: memory.hosts() } };
 }
 
+/** The browser's own engine connects, so a `local` browser is recorded as Chrome is. Every engine gives a Browser. */
+async function attachRecorder(state: session.State): Promise<Browser> {
+  const engine = engineFor(state.engine, state.browser ?? null);
+  return (await engine.attach(state, null, null, undefined, undefined, undefined, false)) as Browser;
+}
+
 function prepareRecordingTarget(input: PlaybookInput): {
   id: string;
   chromeHost: "linux" | "windows";
@@ -398,11 +404,6 @@ function prepareRecordingTarget(input: PlaybookInput): {
   if (!input.id || !input.url) throw new CliExit('`id` and `url` are required for action="record".');
   const id = validatePlaybookId(input.id);
   const engine = resolveEngine({ chrome: input.chrome, headed: true, profile: input.profile ?? null });
-  if (engineFor(engine).unrecordable) {
-    throw new CliExit(
-      `Recording needs Chrome: browser ${engine} is not one wiz-browser launches. Use chrome or an entry with ref.`,
-    );
-  }
   const chromeHost = resolveChromeHost(engine);
   const rawUrl = input.url.trim();
   const resolvedUrl = resolvePlaybookUrl(rawUrl, process.cwd(), {
@@ -443,7 +444,6 @@ function distillRecordedOutput(
 async function handleRecord(input: PlaybookInput): Promise<PlaybookResult> {
   const { id, chromeHost, engine, resolvedUrl, targetUrl, log } = prepareRecordingTarget(input);
   const { startRecording } = await import("../record.ts");
-  const { Browser } = await import("../browser/index.ts");
   const maxMinutes = input.max_minutes && input.max_minutes > 0 ? input.max_minutes : DEFAULT_RECORD_MAX_MINUTES;
   const deadline = performance.now() + maxMinutes * 60_000;
 
@@ -468,7 +468,7 @@ async function handleRecord(input: PlaybookInput): Promise<PlaybookResult> {
       signal: controller.signal,
     });
     if (stopSignal) throw new CliExit("Recording aborted by MCP shutdown");
-    const browser = await Browser.open(null, { port: chromeState.port, rememberTab: false });
+    const browser = await attachRecorder(chromeState);
     try {
       recorder.event("record_start", {
         name: id,
@@ -519,7 +519,6 @@ async function handleRecordStart(input: PlaybookInput): Promise<PlaybookResult> 
     throw new CliExit(`Recording already active for "${id}". Stop it with \`record_stop\` first.`);
   }
   const { startRecording } = await import("../record.ts");
-  const { Browser } = await import("../browser/index.ts");
   const maxMinutes = input.max_minutes && input.max_minutes > 0 ? input.max_minutes : DEFAULT_RECORD_MAX_MINUTES;
   const deadline = performance.now() + maxMinutes * 60_000;
 
@@ -566,7 +565,7 @@ async function handleRecordStart(input: PlaybookInput): Promise<PlaybookResult> 
       signal: controller.signal,
     });
     if (aborted) throw new CliExit("Recording startup aborted by MCP shutdown");
-    browser = await Browser.open(null, { port: chromeState.port, rememberTab: false });
+    browser = await attachRecorder(chromeState);
     if (aborted) throw new CliExit("Recording startup aborted by MCP shutdown");
     recorder.event("record_start", {
       name: id,

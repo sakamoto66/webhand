@@ -7,7 +7,7 @@ import {
   type Browser as PlaywrightBrowser,
   type Page as PlaywrightPage,
 } from "playwright-core";
-import { connectLocal } from "./connect.ts";
+import { connectCdp } from "./connect.ts";
 import type { ExploreWatcher } from "./explore-watcher.ts";
 import { startHar } from "./har.ts";
 import { guardDocuments } from "./request-guard.ts";
@@ -43,13 +43,11 @@ export async function openAttachedBrowser(
   keepsTab: boolean,
 ): Promise<OpenedBrowser> {
   const endpoint = options.endpoint ?? null;
-  const browser = endpoint
-    ? await chromium.connectOverCDP(endpoint.url, {
-        headers: endpoint.headers,
-        isLocal: options.sameHost ?? false,
-        ...(endpoint.timeout !== undefined ? { timeout: endpoint.timeout } : {}),
-      })
-    : await connectLocal(options.port as number, options.onStuckTabsClosed, options.sameHost);
+  const browser = await connectCdp(
+    endpoint ?? { url: `http://127.0.0.1:${options.port}`, headers: {} },
+    options.onStuckTabsClosed,
+    options.sameHost,
+  );
   let cdp: CDPSession | undefined;
   try {
     const context = browser.contexts()[0] ?? (await browser.newContext());
@@ -59,14 +57,15 @@ export async function openAttachedBrowser(
       const allow = options.allowedDomains;
       await guardDocuments(await browser.newBrowserCDPSession(), () => allow); // Before any page opens.
     }
-    await explorer.watch(browser, context, tabs.openTabs(context), options.explore ?? null);
     const none = options.newTabIfNone && tabs.openTabs(context).length === 0;
     const page = none ? await context.newPage() : await selectRunTab(context, tabs, Boolean(url));
     cdp = await context.newCDPSession(page);
     if (options.viewport) await setViewport(cdp, options.viewport.width, options.viewport.height);
     watchContext(context);
-    if (url) await page.goto(url, { waitUntil: "load" });
     await tabs.rememberTab(context, page, attached, keepsTab);
+    // After the tab's sessions: Lightpanda ends the process for one made after the browser-wide guard.
+    await explorer.watch(browser, context, tabs.openTabs(context), options.explore ?? null);
+    if (url) await page.goto(url, { waitUntil: "load" });
     return { browser, context, page, cdp };
   } catch (error) {
     if (attached) await cdp?.detach().catch(() => {});

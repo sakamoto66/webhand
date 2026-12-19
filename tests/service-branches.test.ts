@@ -1728,6 +1728,7 @@ test("Round 2 hardening: shutdown parallel/catch/har_error/SiteMemory guards, ha
   expect(allPagesClosedFor("reclosed")?.url).toBe("https://demo.test/second");
 
   // 8. stopAllActiveRecordings stops multiple recordings concurrently via Promise.allSettled.
+  vi.mocked(engines.engineFor).mockRestore(); // Recording attaches through the engine.
   deps.startChrome = async () => ({ pid: 99990, port: 44490, engine: "chrome", headed: true }) as never;
   vi.spyOn(session, "stopChrome").mockResolvedValue(undefined);
   vi.spyOn(Browser, "open").mockImplementation((async () => ({

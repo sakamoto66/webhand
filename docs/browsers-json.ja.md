@@ -73,7 +73,7 @@ wiz-browser はコマンドを起動し、MCP サーバーの子プロセスが�
 | `startup_ms` | 正の整数 | いいえ | `15000` | 起動を待つ時間。`WIZ_BROWSER_STARTUP_MS` の方が長ければそちら |
 | `compat` | 真偽値 | いいえ | `false` | 実際の入力やレイアウトがないエンジンなら `true` |
 | `dedupe_targets` | 真偽値 | いいえ | `false` | `Target.attachedToTarget` を重複して送るなら `true` |
-| `allowed_domains` | 真偽値 | いいえ | `false` | CDP の `Fetch` が文書リクエストをすべて止められるなら `true`。`doctor --browser` がリダイレクトと `window.open` で確かめる |
+| `allowed_domains` | 真偽値 | いいえ | `false` | CDP の `Fetch` が文書リクエストをすべて止められるなら `true`。`doctor --browser` がリダイレクトと `window.open` で確かめ、続けて explore も試す |
 
 `command`・`args`・`url`・`stop` では、`{port}` が割り当てた空きポート、`{id}` がセッションごとの名前になります。コマンドは前面で動き続ける必要があります（終了するとセッションも終わります）。
 
@@ -100,7 +100,7 @@ wiz-browser はコマンドを起動し、MCP サーバーの子プロセスが�
 - フォルダは `~/.wiz-browser/state/browser-profiles/<ブラウザ名>/<プロファイル名>` で、ブラウザごとに分かれ、停止後も残ります。停止の前にブラウザを CDP で終了させ、保存内容を書き出させます。
 - `browser_session` の `profile_login`・`profile_list`・`profile_delete` は、`browser` でブラウザを指定できます。人がログインするには `headed` と `profile` の両方が必要です。
 - 保存プロファイルでログインしたページは Jev（TypeSafe）に送られます。
-- 保存できるかはブラウザ側の対応次第です。操作の記録（`browser_playbook` の `record`）は使えません。
+- 保存できるかはブラウザ側の対応次第です。操作の記録（`browser_playbook` の `record`）には `headed` が必要です。
 
 ### `remote`: 別の場所のブラウザ
 
@@ -144,7 +144,7 @@ wiz-browser はコマンドを起動し、MCP サーバーの子プロセスが�
 
 ## `local`（`ref` なし）と `remote` の制限
 
-窓と保存プロファイルはありません（`local` は `headed`・`profile` を書けば使えます）。`remote` は `files`・`download_dir`・`har` も使えません。explore は使えません。`auth` は使えます。`allowed_domains` を使う実行ができるのは、`allowed_domains: true` を書いた `local` だけです。
+窓と保存プロファイルはありません（`local` は `headed`・`profile` を書けば使えます）。`remote` は `files`・`download_dir`・`har` も使えません。explore は `allowed_domains: true` を書いた `local` で使えます。`auth` は使えます。`allowed_domains` を使う実行ができるのは、`allowed_domains: true` を書いた `local` だけです。
 
 ## 確認
 

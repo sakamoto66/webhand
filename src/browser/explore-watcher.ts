@@ -56,7 +56,6 @@ export class ExploreWatcher {
     // The route misses redirect hops. The browser session sees those of every document loaded from now on, new tabs
     // and workers included. A document an earlier command loaded is only seen by a session of its own page, or of its
     // own frame when that frame runs in another process.
-    await guardRequests(await browser.newBrowserCDPSession(), refuses);
     for (const page of open) {
       await guardRequests(await context.newCDPSession(page), refuses);
       for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
@@ -67,6 +66,7 @@ export class ExploreWatcher {
         if (session) await guardRequests(session, refuses);
       }
     }
+    await guardRequests(await browser.newBrowserCDPSession(), refuses); // Last: see openAttachedBrowser.
   }
 
   /** What exploring noted since the last call, once each. */
