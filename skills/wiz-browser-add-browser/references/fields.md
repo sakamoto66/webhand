@@ -1,0 +1,53 @@
+# browsers.json
+
+```json
+{ "default": "NAME", "browsers": { "NAME": { "type": "local", "command": "..." } } }
+```
+
+A project entry replaces the user's entry of the same name whole. An entry named `chrome`, `chrome:windows` or `headless-shell` replaces the built-in. Unknown keys are errors.
+
+`${VAR}` and `${VAR:-default}` are filled from the environment plus the entry's `env`, when the browser is started or reached.
+
+## `chrome`: another Chrome build, fully featured
+
+`command` (executable), `args`, `env`. wiz-browser still manages the launch, profiles and HAR.
+
+```json
+{ "type": "chrome", "command": "chromium", "args": ["--lang=ja"] }
+```
+
+## `local`: a command that serves CDP
+
+| Key | Meaning |
+| --- | --- |
+| `command`, `args`, `env` | What to run. `{port}` is the port to serve on, `{id}` a name unique to the session |
+| `url` | CDP address, default `http://127.0.0.1:{port}` |
+| `stop` | `{command, args}` run when the session ends, such as removing a container |
+| `startup_ms` | Longer wait for a slow start (image pull, first download) |
+| `compat` | `true` for an engine without real input or layout |
+| `dedupe_targets` | `true` if it repeats `Target.attachedToTarget` |
+| `allowed_domains` | `true` only if its CDP `Fetch` pauses every document request, redirects included |
+
+A Docker image (keep it in the foreground, bind to `127.0.0.1`, and remove it in `stop`):
+
+```json
+{
+  "type": "local",
+  "command": "docker",
+  "args": ["run", "--rm", "--name", "wiz-{id}", "-p", "127.0.0.1:{port}:9222", "IMAGE"],
+  "stop": { "command": "docker", "args": ["rm", "-f", "wiz-{id}"] },
+  "startup_ms": 60000
+}
+```
+
+## `remote`: a browser elsewhere
+
+Either `url` (with optional `headers`), for a CDP address that already exists, including a running container:
+
+```json
+{ "type": "remote", "url": "${CDP_URL}", "headers": { "Authorization": "Bearer ${CDP_TOKEN}" } }
+```
+
+Or `session`, for an API that makes a browser per session: `create` (`url`, `method` default `POST`, `headers`, `body`), `url_from` (reply field with the CDP URL), `id_from` (reply field with the session id), `delete` (`url` with `{session_id}`, `method` default `DELETE`, `headers`). `create` and `delete` send the entry's `headers` unless they set their own. See `cloudflare.md`.
+
+`compat` and `dedupe_targets` (not with `headers`) need `url`. `startup_ms` works with `url` and `session`.

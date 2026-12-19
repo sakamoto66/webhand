@@ -59,10 +59,10 @@ src/                 MCP サーバー本体（`npm run build` で dist/ とし�
   check/             決定的な受け入れ照合（`browser_verify`）
   commands/          CLI の2つのコマンド（`mcp`・`doctor`）。`commands/index.ts` に登録
   core/              共通エラー、型、整形、原子的ファイル書込、JSONL メトリクス、ワークスペース解決
-  engines/           ブラウザエンジン（`chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:*`, `docker:*`・`docker-args.ts`）
+  engines/           内蔵の Chrome 系と、`browsers.json`（`config.ts`）の `local` / `remote` ブラウザ
   extract/           決定的な DOM 抽出器（`table`, `list`, `link`, `fields`, `text`）と出力形式（`table`, `json`, `csv`, `markdown`）
   har/               セッション単位の常駐 CDP HAR 1.2 記録（`--har`）
-  ipc/               ステートレスエンジン（Lightpanda・Obscura）向けの常駐デーモン＋Unix ソケット
+  ipc/               `local` と `url` のブラウザ用の常駐プロセスと unix ソケット越しのドライバ
   mcp/               stdio MCP サーバー（`server.ts`）、7 ツールのスキーマ（`schemas.ts`）、オンデマンドプロンプト（`prompts.ts`）、ディスパッチ・instructions（`tools.ts`）、出力整形（`format.ts`）
   policies/          行動空間・モデル state（`base.ts`）、Jev クライアント（`jev*.ts`）、用途ごとの質問と回答の読み取り（`tasks/`、`vision.ts` 含む）、テスト用ダブル
   scans/             一覧全体のスキャン（`--compare`, `--collect`, `--more`）、ドリルダウン（`drilldown.ts`、部品は `drilldown/`）

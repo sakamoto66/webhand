@@ -10,7 +10,7 @@ wiz-browser はユーザー単位（`~/.wiz-browser/`）とプロジェクト単
 
 | スコープ | パス | 内容 |
 | --- | --- | --- |
-| ユーザー | `~/.wiz-browser/`（`WIZ_BROWSER_HOME` で変更可能） | `playbooks/<id>.toml`・`playbooks/<site>/_site.toml`（個人用 Playbook とサイトプロファイル）、`playbooks-state/<id>.json`（`0600`、回帰チェック履歴）、`memory/<host>.json`（サイト記憶。旧 `knowledge/` を自動移行）、`runs/`（JSONL 実行／録画ログと任意スクリーンショット）、`state/`（実行中セッション状態、保存 Chrome プロファイル、`auth/` 保存ログイン） |
+| ユーザー | `~/.wiz-browser/`（`WIZ_BROWSER_HOME` で変更可能） | `browsers.json`, `playbooks/<id>.toml`・`playbooks/<site>/_site.toml`（個人用 Playbook とサイトプロファイル）、`playbooks-state/<id>.json`（`0600`、回帰チェック履歴）、`memory/<host>.json`（サイト記憶。旧 `knowledge/` を自動移行）、`runs/`（JSONL 実行／録画ログと任意スクリーンショット）、`state/`（実行中セッション状態、保存 Chrome プロファイル、`auth/` 保存ログイン） |
 | プロジェクト | 作業ディレクトリから上に辿った最寄りの `.wiz-browser/playbooks/` | `<id>.toml`・`<site>/_site.toml`（Git でチーム共有。同一 `id` ではプロジェクト側が優先） |
 
 - ローカルのページ（`file://`、ローカルパス、loopback・プライベート IP・`.localhost` のアドレス。`start_url`、`base_url`、`pages[].url`、`domains`）を持つ Playbook とサイトプロファイルは、ユーザー側に保存できません（`scope: "user"` はエラー。承認と `migrate` も同じ）。プロジェクト側に保存します。
@@ -22,7 +22,7 @@ wiz-browser はユーザー単位（`~/.wiz-browser/`）とプロジェクト単
 flowchart LR
   AG["コーディングエージェント<br>(MCP)"] -->|"browser_do"| RT["wiz-browser ランタイム"]
   PB["Playbooks (.toml)<br>& Site Memory"] -->|"自動マッチ"| RT
-  RT -->|"CDP"| BR["ブラウザ<br>(Chrome / headless-shell / Docker / Cloud)"]
+  RT -->|"CDP"| BR["ブラウザ<br>(Chrome / headless-shell / browsers.json)"]
   RT -->|"DOM 状態 + Vision JPEG"| JEV["Jev (TypeSafe API)<br>要素番号・値番号・box/noul を選択"]
 ```
 
@@ -110,36 +110,9 @@ networkingMode=mirrored
 - **ビューポート**: 全エンジン共通の既定ビューポートは **`1280x720`**（`WIZ_BROWSER_VIEWPORT=WIDTHxHEIGHT` または Playbook の `viewport` で変更可能、範囲 `200..8192`）です。Chrome はブラウザ UI 分 `87px` を足した `--window-size=1280,807` で起動し、UI のない `headless-shell` は `1280,720` で起動して表示領域を一致させます。
 - **制約**: ウィンドウ表示と保存プロファイルは使えません（`headed: true`、`[person]`、`playbook record`、`profile` は拒否）。ログインが必要なら `auth` を使います。
 
-## Lightpanda
+## ほかのブラウザ
 
-`WIZ_BROWSER_ENGINE=lightpanda` は [Lightpanda](https://lightpanda.io)（`PATH` 上の `lightpanda`）で実行します。CDP 接続を切るとページが消えるため、`src/ipc/daemon.ts` が `lightpanda serve` を起動し、所有者専用 unix ソケット越しに `browser_session(action: "close")` / `close: true` まで 1 本の接続を保持します。
-
-制約:
-- `profile`、`headed: true`、`[person]`、`playbook record`、`files`、`download_dir`、`har`、`mode: "explore"` は不可（`auth` は可）。
-- `file:` URL 不可（HTTP 配信が必要）、単一タブのみ（`target="_blank"` / `window.open` は `window_ignored` を記録）。
-- 疑似レイアウト＆プレースホルダー画像のため、Vision フォールバック・`read visual`・`visual:` 検証は利用不可／判定不能になります。
-- `allow_domains` / Playbook `allowed_domains` はドキュメント遷移とリダイレクトで強制されます。
-
-## Obscura
-
-`WIZ_BROWSER_ENGINE=obscura` は [Obscura](https://github.com/h4ckf0r0day/obscura)（Rust・V8）を `src/ipc/daemon.ts` 経由で動かします（`WIZ_BROWSER_OBSCURA` または `PATH`）。Lightpanda と異なり実際のレイアウトとスクリーンショットを持ちます。
-
-- ローカル／プライベートアドレスのテストページを開く場合のみ `WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE=1` を設定します（既定の SSRF ガードがループバック等を拒否するため）。
-- ウィンドウ／プロファイル／ファイル系の制約は Lightpanda と同様で、さらに `allow_domains` / Playbook `allowed_domains` もリダイレクト事前遮断不可のため拒否されます。
-- 互換シム（`src/browser/scripts/compat.ts`）で `select.selectedOptions`・`isContentEditable`・名前付きフォーム要素等を補います。`window.open` は `window_ignored`、`target="_blank"` は同一タブ遷移になります。
-
-## Browser Run
-
-`WIZ_BROWSER_ENGINE=cloudflare:chrome` および `WIZ_BROWSER_ENGINE=cloudflare:kitesurf` は [Cloudflare Browser Run](https://developers.cloudflare.com/browser-run/) 上でリモート実行します（`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN`（"Browser Rendering - Edit" 権限）が必要）。
-
-- **開いたページと `auth` のログイン情報は Cloudflare に送信されます。** 実行前にユーザーへ伝えてください。
-- `cloudflare:chrome`: ヘッドレス Chromium（`keep_alive=1200000`、無操作上限 20 分）。
-- `cloudflare:kitesurf`: ステートレス非 Chromium（ベータ版、無操作上限 60 秒、`keep_alive` 不可）。
-- どちらも `profile`、`headed: true`、`[person]`、`playbook record`、`files`、`download_dir`、`har`、`mode: "explore"`、`allow_domains` / Playbook `allowed_domains` を拒否します。
-
-## Docker コンテナ型エンジン（`docker:cloakbrowser`・`docker:kitesurf`・`docker`）
-
-管理モード・外部接続モード・環境変数・制約の詳細は [ブラウザエンジン](engines.ja.md#docker-コンテナ型エンジンdockercloakbrowserdockerkitesurfdocker) を参照してください。
+Lightpanda・Obscura・Docker イメージ・Cloudflare Browser Run などは `browsers.json` で定義します。[ブラウザ](engines.ja.md)を参照してください。
 
 ## 許可ドメイン
 
@@ -147,9 +120,9 @@ Playbook / サイトプロファイルの `allowed_domains`（任意・明示指
 
 | エンジン | 遮断される範囲 |
 | --- | --- |
-| `lightpanda` | 開始から終了までの全ドキュメント要求・リダイレクト |
+| `allowed_domains: true` を持つ `local` ブラウザ | 開始から終了まで、すべてのドキュメントリクエストとリダイレクト |
 | `chrome`・`chrome:windows`・`headless-shell` | コマンド実行中の全タブ・全フレームのドキュメント要求とリダイレクト（コマンド間の自動遷移は非対象） |
-| `obscura`・`cloudflare:*`・`docker:*` | 起動時に拒否（`allowedDomains: false`） |
+| その他の `local`・`remote` ブラウザ | 起動時に拒否 |
 
 これは安全ガードでありネットワークファイアウォールではないため、厳格な通信遮断にはプロキシやファイアウォールを併用してください。
 
@@ -201,7 +174,7 @@ Playbook / サイトプロファイルの `allowed_domains`（任意・明示指
 | `WIZ_BROWSER_HOME` | `~/.wiz-browser` | ユーザーデータ保存先（`playbooks/`, `playbooks-state/`, `memory/`, `runs/`, `state/`） |
 | `WIZ_BROWSER_LOG` | `~/.wiz-browser/runs/<stamp>/<name>.jsonl` | 実行ログ（JSONL）の出力先ファイルパスを上書き（既定は `runs/` 配下に実行ごとのフォルダを作成） |
 | `WIZ_BROWSER_RUNS_KEEP_DAYS` | `30` | 新規 `browser_do` 時にこの日数より古いログフォルダを 1 日 1 回自動削除（`0` で無期限保持） |
-| `WIZ_BROWSER_ENGINE` | `auto` | 既定のブラウザエンジン（`auto`, `chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:chrome`, `cloudflare:kitesurf`, `docker:cloakbrowser`, `docker:kitesurf`, `docker`） |
+| `WIZ_BROWSER_ENGINE` | `auto` | 既定のブラウザ名（内蔵または `browsers.json` の定義。[ブラウザ](engines.ja.md)） |
 | `WIZ_BROWSER_VIEWPORT` | `1280x720` | ビューポート指定 `WIDTHxHEIGHT`（`200..8192`。Playbook の `viewport` が優先） |
 | `WIZ_BROWSER_MEMORY` | `1` | `0` でサイト記憶の記録・提示を無効化（旧名互換: `WIZ_BROWSER_KNOWLEDGE`） |
 | `WIZ_BROWSER_MEMORY_USE` | `1` | `0` で記録のみ続け、提示を停止（Vision の landmarks。旧名互換: `WIZ_BROWSER_KNOWLEDGE_USE`） |
@@ -211,12 +184,6 @@ Playbook / サイトプロファイルの `allowed_domains`（任意・明示指
 | `WIZ_BROWSER_SCREENSHOTS` | *(無効)* | `1`（または `screenshots: true`）で実行ログ横に PNG スクリーンショットを保存（`<log>-screenshots/`、Jev には送らない） |
 | `WIZ_BROWSER_HAR` | *(無効)* | `1`（または `har: true`）で実行ログ横に CDP HAR 1.2 を記録（`<log>.har`、ローカル Chrome 系のみ。共有・コミット厳禁） |
 | `WIZ_BROWSER_HEADLESS_SHELL` | *(自動検出)* | `chrome-headless-shell` バイナリの明示パス |
-| `WIZ_BROWSER_OBSCURA` | *(PATH)* | `obscura` バイナリの明示パス |
-| `WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE` | *(無効)* | `1` で Obscura にループバック／プライベートアドレスを許可（ローカルテスト専用） |
-| `CLOUDFLARE_ACCOUNT_ID` | — | `cloudflare:chrome` / `cloudflare:kitesurf` 用 |
-| `CLOUDFLARE_API_TOKEN` | — | `cloudflare:chrome` / `cloudflare:kitesurf` 用（"Browser Rendering - Edit"） |
-
-Docker CDP 系の環境変数（`WIZ_BROWSER_CLOAKBROWSER_*`, `CLOAKBROWSER_LICENSE_KEY`, `WIZ_BROWSER_KITESURF_DOCKER_*`, `WIZ_BROWSER_DOCKER_*`, `WIZ_BROWSER_CDP_URL`）は[ブラウザエンジン — 環境変数](engines.ja.md#環境変数)を参照してください。
 
 ## 経験メモリ: Site Memory と Playbook
 

@@ -2,6 +2,8 @@
 name: wiz-browser-refactor
 description: wiz-browser を9観点（エンジン型のファイル分割、if、ネスト、循環参照、長いファイル、YAGNI、KISS、DRY、SOLID）で調査し、動作と golden を変えずにリファクタリングする手順とルール。リファクタリング、循環参照の解消、大きいファイルの分割、観点別の見直しを頼まれたときに使う。このリポジトリ専用で、配布物には含めない。
 argument-hint: "[観点番号やディレクトリで範囲を絞る場合に指定]"
+metadata:
+  internal: true
 ---
 
 # wiz-browser リファクタリング

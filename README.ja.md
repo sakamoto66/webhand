@@ -53,7 +53,7 @@ CLI は `wiz-browser mcp`（MCP stdio サーバーの起動）と `wiz-browser d
 ### 前提条件
 
 - **Node.js 22** 以降
-- **Google Chrome**（または `chrome-headless-shell` / Docker / Cloudflare エンジン — [docs/engines.ja.md](docs/engines.ja.md) を参照）
+- **Google Chrome**（または `chrome-headless-shell`。ほかのブラウザは `browsers.json` で追加します — [docs/engines.ja.md](docs/engines.ja.md) を参照）
 - Jev（TypeSafe API）用の環境変数 **`TYPESAFE_API_KEY`**
 
 ### 1. `TYPESAFE_API_KEY` を設定する
