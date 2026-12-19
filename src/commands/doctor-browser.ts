@@ -1,6 +1,6 @@
 /**
  * The browser checks of `wiz-browser doctor`: what browsers.json defines, and (--browser NAME) whether that browser
- * can really be started, read, clicked and stopped. Jev is never called.
+ * can really be started, read, clicked and stopped, and (as warnings) hold a second tab. Jev is never called.
  */
 
 import { type BrowserDef, browserEnv, expand, expandAll, loadBrowsers } from "../engines/config.ts";
@@ -66,6 +66,22 @@ const BUTTON = "wiz-browser check";
 const CLICKED = "wiz-browser clicked";
 /** A page made in about:blank, so no server is needed and nothing is fetched. */
 const MAKE_PAGE = `document.body.innerHTML = '<button onclick="this.textContent=\\'${CLICKED}\\'">${BUTTON}</button>'`;
+const OPENER = "wiz-browser open window";
+const MAKE_OPENER = `document.body.innerHTML = '<button onclick="window.open(\\'about:blank\\')">${OPENER}</button>'`;
+/** A browser without tabs may never answer, so the tab checks give up. */
+const TAB_MS = 10_000;
+
+async function within<T>(ms: number, run: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer in ${ms / 1000} seconds`)), ms);
+  });
+  try {
+    return await Promise.race([run, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function observed(driver: Driver, label: string) {
   const page = await driver.observe();
@@ -74,7 +90,31 @@ async function observed(driver: Driver, label: string) {
   return { page, action };
 }
 
-/** Each step in order; after one fails only the stop still runs. */
+/** The button made by MAKE_PAGE, pressed, with the change read back. */
+async function clickButton(driver: Driver, read: Awaited<ReturnType<typeof observed>>) {
+  await driver.act(read.action, read.page);
+  await observed(driver, CLICKED);
+}
+
+async function checkSecondTab(driver: Driver): Promise<void> {
+  await driver.openTab();
+  await driver.evaluate(MAKE_PAGE);
+  await clickButton(driver, await observed(driver, BUTTON));
+}
+
+async function checkWindowOpen(driver: Driver): Promise<void> {
+  await driver.evaluate(MAKE_OPENER);
+  const { page, action } = await observed(driver, OPENER);
+  const before = page.tabs?.count ?? 1;
+  await driver.act(action, page);
+  const after = (await driver.observe()).tabs?.count ?? 1;
+  if (after <= before) throw new Error("window.open made no tab that can be switched to");
+}
+
+/**
+ * Each step in order; after one fails only the stop still runs. The screenshot and tab steps only warn, and each
+ * of them runs whatever the others gave.
+ */
 export async function checkLiveBrowser(asked: string): Promise<DoctorCheck[]> {
   const checks: DoctorCheck[] = [];
   /** null when the step failed. */
@@ -109,12 +149,21 @@ export async function checkLiveBrowser(asked: string): Promise<DoctorCheck[]> {
     const read = await step("observe", async () => ["read the page", await observed(used, BUTTON)]);
     if (!read) return;
     const clicked = await step("click", async () => {
-      await used.act(read.action, read.page);
-      await observed(used, CLICKED);
+      await clickButton(used, read);
       return ["clicked and saw the change", true];
     });
     if (!clicked) return;
     await step("screenshot", async () => [`${(await used.screenshot()).length} bytes`, true], "WARN");
+    const second = async () => {
+      await within(TAB_MS, checkSecondTab(used));
+      return ["opened one and clicked in it", true] as [string, boolean];
+    };
+    await step("second tab", second, "WARN");
+    const popup = async () => {
+      await within(TAB_MS, checkWindowOpen(used));
+      return ["the new window can be switched to", true] as [string, boolean];
+    };
+    await step("window.open", popup, "WARN");
   };
   await tried();
   await step("stop", async () => {
