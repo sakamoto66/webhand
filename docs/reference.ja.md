@@ -100,7 +100,7 @@ Windows Chrome は Windows 側の `127.0.0.1` でデバッグ待機するため�
 networkingMode=mirrored
 ```
 
-設定後、PowerShell で `wsl --shutdown` を実行してください。起動時にミラー化は確認しないので、設定していないと起動に失敗し、Windows 側に Chrome が残ることがあります（`wiz-browser doctor --engine chrome:windows` で確認できます）。ローカルの `file:` URL は `file://wsl.localhost/...` として開かれます。
+設定後、PowerShell で `wsl --shutdown` を実行してください。起動時にミラー化は確認しないので、設定していないと起動に失敗し、Windows 側に Chrome が残ることがあります（`wiz-browser doctor --browser chrome:windows` で確認できます）。ローカルの `file:` URL は `file://wsl.localhost/...` として開かれます。
 
 ## ヘッドレスシェル
 
@@ -127,7 +127,7 @@ Playbook / サイトプロファイルの `allowed_domains`（任意・明示指
 
 ## コマンド
 
-ブラウザの操作は **7 つの MCP ツール**で、`wiz-browser mcp` が提供します。CLI は `mcp` と `doctor`（読み取り専用の環境診断: `--engine`・`--vision`・`--json`）だけです。グローバル未導入時は `npx -y wiz-browser@latest` を前に付けます。各ツールの入力は MCP のスキーマに書かれています。
+ブラウザの操作は **7 つの MCP ツール**で、`wiz-browser mcp` が提供します。CLI は `mcp` と `doctor`（読み取り専用の環境診断: `--vision`・`--json`）だけです。グローバル未導入時は `npx -y wiz-browser@latest` を前に付けます。各ツールの入力は MCP のスキーマに書かれています。
 
 | MCP ツール | 用途 |
 | --- | --- |

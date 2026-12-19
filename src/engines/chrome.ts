@@ -15,8 +15,6 @@ import { windowsLocalAppData } from "./windows-host.ts";
 
 export { browserUrl, checkWindowsChrome, probes } from "./windows-host.ts";
 
-/** Chrome engines (--engine chrome / chrome:windows). */
-export const CHROME_ENGINE_CHOICES = ["chrome", "chrome:windows"] as const;
 export const PROFILE_NAME = /^[\p{L}\p{N}_-]+$/u;
 function chromeProfilesRoot(chrome: string): string {
   if (chrome === "windows") return join(windowsLocalAppData(), "wiz-browser", "profiles");

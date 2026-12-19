@@ -100,7 +100,7 @@ Windows Chrome listens for debugging on Windows `127.0.0.1`, so WSL networking m
 networkingMode=mirrored
 ```
 
-Then restart WSL by running `wsl --shutdown` in PowerShell. Local file URLs are opened as `file://wsl.localhost/...`. Mirroring is not checked at start: without it the start fails, and Chrome may be left running on Windows (`wiz-browser doctor --engine chrome:windows` checks it).
+Then restart WSL by running `wsl --shutdown` in PowerShell. Local file URLs are opened as `file://wsl.localhost/...`. Mirroring is not checked at start: without it the start fails, and Chrome may be left running on Windows (`wiz-browser doctor --browser chrome:windows` checks it).
 
 ## Headless shell
 
@@ -127,7 +127,7 @@ This is a safety guard, not a network firewall; use a proxy or firewall where ha
 
 ## Tools
 
-Browser operations are **7 MCP tools**, served by `wiz-browser mcp`. The CLI has only two commands: `mcp` and `doctor` (read-only environment diagnostic: `--engine`, `--vision`, `--json`). If not installed globally, prefix them with `npx -y wiz-browser@latest`. Each tool's inputs are described in its MCP schema.
+Browser operations are **7 MCP tools**, served by `wiz-browser mcp`. The CLI has only two commands: `mcp` and `doctor` (read-only environment diagnostic: `--vision`, `--json`). If not installed globally, prefix them with `npx -y wiz-browser@latest`. Each tool's inputs are described in its MCP schema.
 
 | MCP Tool | Purpose |
 | --- | --- |

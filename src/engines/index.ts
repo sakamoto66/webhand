@@ -69,7 +69,7 @@ export function chooseEngine(engine: string, options: { headed: boolean; profile
   return loadBrowsers().entries.has("headless-shell") || shellProbe.binary() ? "headless-shell" : "chrome";
 }
 
-/** Default Chrome engine for Chrome-only commands (profile, playbook record, doctor). */
+/** The Chrome that doctor looks for: the Windows one when WIZ_BROWSER_ENGINE names it. */
 export function defaultChromeEngine(): "chrome" | "chrome:windows" {
   return process.env.WIZ_BROWSER_ENGINE === "chrome:windows" ? "chrome:windows" : "chrome";
 }

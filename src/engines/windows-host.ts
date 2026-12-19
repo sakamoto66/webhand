@@ -40,10 +40,9 @@ export function windowsLocalAppData(): string {
   return run("wslpath", ["-u", folder]);
 }
 
-/** Returns null if Windows Chrome on WSL is usable, or the reason why it is not. */
-export function checkWindowsChrome(): string | null {
+/** Returns null if a browser on the Windows side can be reached from here, or the reason why not. */
+export function checkWindowsSide(): string | null {
   if (!probes.onWsl()) return "not running on WSL";
-  if (!probes.windowsChrome()) return "chrome.exe was not found on Windows";
   if (probes.networkingMode() !== "mirrored") {
     return (
       "WSL networking is not mirrored, so the Windows Chrome debugging port is unreachable. " +
@@ -51,6 +50,12 @@ export function checkWindowsChrome(): string | null {
     );
   }
   return null;
+}
+
+/** Returns null if Windows Chrome on WSL is usable, or the reason why it is not. */
+export function checkWindowsChrome(): string | null {
+  if (probes.onWsl() && !probes.windowsChrome()) return "chrome.exe was not found on Windows";
+  return checkWindowsSide();
 }
 
 /** A local file under WSL must be addressed through \\wsl.localhost for the Windows Chrome. */

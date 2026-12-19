@@ -74,30 +74,33 @@ test("doctor fails when Node.js is below 22 or TYPESAFE_API_KEY is missing", asy
   expect(out).toContain("NOT READY");
 });
 
-test("doctor reports missing Linux Chrome and failed --engine chrome:windows clearly", async () => {
+test("doctor reports missing Linux Chrome and a failed Windows Chrome clearly", async () => {
   vi.spyOn(doctorProbes, "linuxChrome").mockReturnValue(null);
-  const linux = await cli("doctor", "--engine", "chrome");
+  const linux = await cli("doctor");
   expect(linux.code).toBe(FAILED);
   expect(linux.out).toContain("[FAIL] chrome");
   expect(linux.out).toContain("google-chrome was not found");
   expect(linux.out).toContain("fix:");
 
-  const windows = await cli("doctor", "--engine", "chrome:windows");
+  vi.stubEnv("WIZ_BROWSER_ENGINE", "chrome:windows");
+  const windows = await cli("doctor");
   expect(windows.code).toBe(FAILED);
   expect(windows.out).toContain("Cannot use the Windows Chrome: not running on WSL");
 });
 
-test("doctor handles --engine chrome:windows on WSL mirrored and non-mirrored networking", async () => {
+test("doctor checks the Windows Chrome on WSL mirrored and non-mirrored networking", async () => {
   vi.spyOn(chromeProbes, "onWsl").mockReturnValue(true);
   vi.spyOn(chromeProbes, "windowsChrome").mockReturnValue("/mnt/c/Program Files/Google/Chrome/Application/chrome.exe");
   vi.spyOn(chromeProbes, "networkingMode").mockReturnValue("mirrored");
-  const mirrored = await cli("doctor", "--engine", "chrome:windows", "--json");
+  vi.stubEnv("WIZ_BROWSER_ENGINE", "chrome:windows");
+  const mirrored = await cli("doctor", "--json");
   expect(mirrored.code).toBe(OK);
   const mirroredReport = JSON.parse(mirrored.out) as DoctorReport;
   expect(mirroredReport.checks.find((c) => c.name === "chrome")?.detail).toContain("windows (");
 
   vi.spyOn(chromeProbes, "networkingMode").mockReturnValue("nat");
-  const notMirrored = await cli("doctor", "--engine", "chrome:windows", "--json");
+  vi.stubEnv("WIZ_BROWSER_ENGINE", "chrome:windows");
+  const notMirrored = await cli("doctor", "--json");
   expect(notMirrored.code).toBe(FAILED);
 });
 
@@ -162,4 +165,15 @@ test("doctor warns when legacy 0.x services/ folder exists without failing ready
   expect(warn?.status).toBe("WARN");
   expect(warn?.detail).toContain("legacy-demo");
   expect(warn?.fix).toContain('browser_playbook(action: "migrate")');
+});
+
+test("doctor --browser chrome:windows says why the Windows side cannot be reached, without starting it", async () => {
+  vi.spyOn(chromeProbes, "onWsl").mockReturnValue(true);
+  vi.spyOn(chromeProbes, "networkingMode").mockReturnValue("nat");
+  const { out } = await cli("doctor", "--browser", "chrome:windows", "--json");
+  expect(JSON.parse(out).checks).toContainEqual({
+    name: "start",
+    status: "FAIL",
+    detail: expect.stringContaining("not mirrored"),
+  });
 });
