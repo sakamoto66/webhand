@@ -22,6 +22,9 @@ interface ActionHandler {
   run(ctx: ActionContext, action: Action, page: Page, text: string | null, point: ClickPoint | null): Promise<void>;
 }
 
+const SCROLL_WAIT_MS = 500;
+const SCROLL_POLL_MS = 25;
+
 async function click(ctx: ActionContext, x: number, y: number): Promise<void> {
   for (const type of ["mousePressed", "mouseReleased"]) {
     await ctx.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
@@ -75,6 +78,16 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
   scroll: {
     mutates: true,
     async run(ctx, action) {
+      // The wheel input only queues the scroll; a following observe (or the next
+      // scroll back up) can run before the page has moved. Wait briefly for
+      // scrollY to change. Best effort: an unreadable position skips the wait,
+      // and a page that cannot scroll exits at the deadline instead of failing.
+      let before: unknown;
+      try {
+        before = await ctx.evaluate("scrollY");
+      } catch {
+        before = undefined;
+      }
       await ctx.call("Input.dispatchMouseEvent", {
         type: "mouseWheel",
         x: 550,
@@ -82,6 +95,18 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
         deltaX: 0,
         deltaY: action.delta,
       });
+      if (typeof before !== "number") return;
+      const deadline = Date.now() + SCROLL_WAIT_MS;
+      while (Date.now() < deadline) {
+        await sleep(SCROLL_POLL_MS);
+        let now: unknown;
+        try {
+          now = await ctx.evaluate("scrollY");
+        } catch {
+          return;
+        }
+        if (now !== before) return;
+      }
     },
   },
   scroll_element: {
