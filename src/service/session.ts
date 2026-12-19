@@ -5,6 +5,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import * as agent from "../agent/index.ts";
+import { recordedEntries } from "../browser/har.ts";
 import { Browser } from "../browser/index.ts";
 import { parseExpectation } from "../check/index.ts";
 import { CliExit, deps, type Hooks } from "../commands/context.ts";
@@ -13,7 +14,6 @@ import { Recorder, safeUrl } from "../core/metrics.ts";
 import type { Item } from "../core/types.ts";
 import { PROFILE_NAME, profileNames } from "../engines/chrome.ts";
 import { engineFor } from "../engines/index.ts";
-import { stopHarRecorder } from "../har/session.ts";
 import * as authStore from "../storage/auth.ts";
 import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
 import * as session from "../storage/session.ts";
@@ -156,8 +156,7 @@ async function performClose(
     const lessonNote = keepCandidate(state, input.lesson);
     const review = reviewRun(state, status);
 
-    const harResult =
-      state.har && typeof state.har === "object" ? await stopHarRecorder(state.har).catch(() => null) : null;
+    const harResult = state.har?.path ? await finishHar(sid, state.har.path) : null;
     if (
       ((status === "done" && !effectivePageClosed && verified !== false && doneIsEvidenced(state, input, verified)) ||
         (status === "shutdown" && verified === true)) &&
@@ -222,6 +221,12 @@ async function performClose(
   } finally {
     markSessionClosing(sid, false);
   }
+}
+
+/** The HAR's entry count, after writing what a live connection still holds. */
+async function finishHar(sid: string, path: string): Promise<{ entries: number; error?: string }> {
+  const written = await liveDriverFor(sid)?.stopHar?.();
+  return written ?? { entries: recordedEntries(path) };
 }
 
 async function closeSessionInternal(
@@ -333,7 +338,6 @@ export async function closeOpenSessionsForShutdown(
         try {
           const latest = session.load(sid);
           if (latest) {
-            if (latest.har && typeof latest.har === "object") await stopHarRecorder(latest.har).catch(() => {});
             await detachPersistentDriver(sid).catch(() => {});
             await session.stopChrome(latest).catch(() => {});
             session.clear(sid);

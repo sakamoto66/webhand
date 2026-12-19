@@ -28,7 +28,6 @@ const runDo = (...argv: string[]) => commandExit("do", "--goal", "g", "--url", "
 
 test.each([
   [["--engine", "far", "--download-dir", "."], "`download_dir` needs a browser on this machine, not a remote one"],
-  [["--engine", "far", "--har", "run.har"], "`har` needs a browser on this machine, not a remote one"],
   [
     ["--engine", "chrome:windows", "--download-dir", "."],
     "`download_dir` needs Linux Chrome (browser chrome or headless-shell): the Windows Chrome cannot save to its paths",

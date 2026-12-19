@@ -114,7 +114,7 @@ export const MCP_TOOLS: Tool[] = [
         screenshots: { type: "boolean", description: "Save step PNG screenshots beside log (not sent to Jev)." },
         har: {
           type: "boolean",
-          description: "Record HTTP Archive (.har) beside log (browsers on this machine; not remote).",
+          description: "Record HTTP Archive (.har) beside the run log.",
         },
         close: {
           type: "boolean",

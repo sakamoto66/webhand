@@ -79,7 +79,7 @@ In `command`, `args`, `url` and `stop`, `{port}` is the free port it was given a
 
 #### Files, downloads and HAR
 
-Every `local` entry takes `files`, `download_dir` and `har`; there is no key to declare them. Whether it works is up to the browser: `doctor --browser` tries all three and warns about those that fail. On a browser that cannot, an upload stops as `uncertain`, while a download or a HAR is missing without an error.
+Every `local` entry takes `files`, `download_dir` and `har`; there is no key to declare them. Whether it works is up to the browser: `doctor --browser` tries all three and warns about those that fail. On a browser that cannot, an upload stops as `uncertain`, while a download is missing without an error. A HAR records only http(s) and WebSocket requests.
 
 Uploads are given to the browser as paths. A browser in a container mounts the working directory at the same path (`-v {cwd}:{cwd}:ro`; `{cwd}` works in `command`, `args`, `url` and `stop`). The mount is there on runs that upload nothing too.
 

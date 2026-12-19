@@ -61,7 +61,6 @@ src/                 MCP サーバー本体（`npm run build` で dist/ とし�
   core/              共通エラー、型、整形、原子的ファイル書込、JSONL メトリクス、ワークスペース解決
   engines/           内蔵の Chrome 系と、`browsers.json`（`config.ts`）の `local` / `remote` ブラウザ
   extract/           決定的な DOM 抽出器（`table`, `list`, `link`, `fields`, `text`）と出力形式（`table`, `json`, `csv`, `markdown`）
-  har/               セッション単位の常駐 CDP HAR 1.2 記録（`--har`）
   ipc/               `local` と `url` のブラウザ用の常駐プロセスと unix ソケット越しのドライバ
   mcp/               stdio MCP サーバー（`server.ts`）、7 ツールのスキーマ（`schemas.ts`）、オンデマンドプロンプト（`prompts.ts`）、ディスパッチ・instructions（`tools.ts`）、出力整形（`format.ts`）
   policies/          行動空間・モデル state（`base.ts`）、Jev クライアント（`jev*.ts`）、用途ごとの質問と回答の読み取り（`tasks/`、`vision.ts` 含む）、テスト用ダブル

@@ -4,7 +4,6 @@ import type { Driver } from "../browser/driver.ts";
 import type { PageClosedInfo, ViewChoice, Viewport } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import type { State } from "../storage/state.ts";
-import type { LocalDef } from "./config.ts";
 
 export interface StartOptions {
   headed: boolean;
@@ -17,16 +16,11 @@ export interface StartOptions {
   signal?: AbortSignal;
 }
 
-/** A debugging port, or what gives a held browser's address: unexpanded, so no secret is on a command line. */
-export type HarTarget = number | { def: LocalDef; port: number; id: string };
-
 interface EngineCapabilities {
   /** Takes files of this machine for upload. */
   files: boolean;
   /** Saves downloads to this machine. */
   downloads: boolean;
-  /** Supports --har CDP network recording. */
-  har: boolean;
   /** Supports --explore (local Linux Chrome network routing and console/error collection). */
   explore: boolean;
   /** Can keep a run inside a service's allowed_domains. A run that has them is refused without it. */
@@ -45,8 +39,6 @@ export interface Engine {
   unrecordable?: true;
   /** The folder of its saved profiles. Absent: it has none. */
   profilesRoot?(): string;
-  /** How the HAR recorder reaches the browser. Absent: by the state's debugging port. */
-  harTarget?(state: State): HarTarget;
   start(options: StartOptions): Promise<State>;
   stop(state: State): Promise<void>;
   /**

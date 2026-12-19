@@ -69,6 +69,7 @@ export async function attachServed(served: Served, options: AttachOptions): Prom
       sameHost: served.sameHost,
       newTabIfNone: true,
       downloadDir: state.download_dir ?? null,
+      har: state.har?.path ?? null,
       viewport: state.headed ? null : (state.viewport ?? null), // A window keeps its own size.
     });
     // The tab's session and the browser-wide one: some browsers accept the second and block nothing with it.

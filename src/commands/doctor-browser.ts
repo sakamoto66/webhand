@@ -11,7 +11,6 @@ import type { Driver } from "../browser/driver.ts";
 import { type BrowserDef, browserEnv, expand, expandAll, type LocalDef, loadBrowsers } from "../engines/config.ts";
 import { engineFor } from "../engines/index.ts";
 import { isFile, which } from "../engines/process.ts";
-import type { HarTarget } from "../engines/types.ts";
 import { resolveEngine } from "../service/runtime.ts";
 import * as session from "../storage/session.ts";
 import { deps } from "./context.ts";
@@ -161,13 +160,13 @@ export async function checkLiveBrowser(asked: string): Promise<DoctorCheck[]> {
 
   let driver: Driver | null = null;
   /** Uploads, downloads and HAR: a browser that cannot do one still does everything else, so these only warn. */
-  async function checkAbilities(used: Driver, target: HarTarget, folder: string): Promise<void> {
+  async function checkAbilities(used: Driver, folder: string): Promise<void> {
     const upload = async () => [await within(TAB_MS * 2, checkUpload(used, folder)), true] as [string, boolean];
     await step("files", upload, "WARN");
     const download = async () => [await within(TAB_MS * 2, checkDownload(used, folder)), true] as [string, boolean];
     await step("download_dir", download, "WARN");
     const har = async () => {
-      const found = await within(TAB_MS * 2, checkHar(used, target, folder));
+      const found = await within(TAB_MS * 2, checkHar(used, folder));
       if (!found) throw new Error("not verified: the browser cannot reach a test server on this machine");
       return [found, true] as [string, boolean];
     };
@@ -176,9 +175,11 @@ export async function checkLiveBrowser(asked: string): Promise<DoctorCheck[]> {
 
   const tried = async () => {
     driver = await step("connect", async () => {
-      const downloads = dir ? { download_dir: dir as string } : {};
+      const folder = dir as string | null;
+      // Uploads, downloads and HAR are tried in that folder.
+      const extra = folder ? { download_dir: folder, har: { path: join(folder, "check.har") } } : {};
       const connected = await engineFor(state.engine, state.browser ?? null).attach(
-        { ...state, ...downloads },
+        { ...state, ...extra },
         "about:blank",
       );
       await connected.evaluate(MAKE_PAGE);
@@ -205,7 +206,7 @@ export async function checkLiveBrowser(asked: string): Promise<DoctorCheck[]> {
     };
     await step("window.open", popup, "WARN");
     const def = declared(state.browser);
-    if (def && dir) await checkAbilities(used, engineFor(state.engine, def).harTarget?.(state) as HarTarget, dir);
+    if (def && dir) await checkAbilities(used, dir);
     if (def?.allowed_domains) {
       try {
         checks.push({ name: "allowed_domains", ...(await within(TAB_MS * 2, checkDomainGuard(used))) });

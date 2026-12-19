@@ -9,6 +9,7 @@ import {
 } from "playwright-core";
 import { connectLocal } from "./connect.ts";
 import type { ExploreWatcher } from "./explore-watcher.ts";
+import { startHar } from "./har.ts";
 import { guardDocuments } from "./request-guard.ts";
 import type { TabManager } from "./tabs.ts";
 import type { OpenOptions } from "./types.ts";
@@ -53,6 +54,7 @@ export async function openAttachedBrowser(
   try {
     const context = browser.contexts()[0] ?? (await browser.newContext());
     await tabs.findPlaceholder(context);
+    if (options.har) await startHar(context, options.har); // Before anything is asked for.
     if (!options.explore && options.allowedDomains?.length) {
       const allow = options.allowedDomains;
       await guardDocuments(await browser.newBrowserCDPSession(), () => allow); // Before any page opens.

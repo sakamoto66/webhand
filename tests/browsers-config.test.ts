@@ -159,7 +159,7 @@ test("profile and headed belong to a local command only", () => {
 test("a local browser is allowed uploads, downloads and HAR, a remote one is not, and {cwd} is filled in", () => {
   const def = { type: "local" as const, command: "x", args: ["-v", "{cwd}:{cwd}:ro"] };
   write(home(), { browsers: { mine: def, far: { type: "remote", url: "ws://127.0.0.1:1" } } });
-  expect(engineFor("mine").capabilities).toMatchObject({ files: true, downloads: true, har: true });
-  expect(engineFor("far").capabilities).toMatchObject({ files: false, downloads: false, har: false });
+  expect(engineFor("mine").capabilities).toMatchObject({ files: true, downloads: true });
+  expect(engineFor("far").capabilities).toMatchObject({ files: false, downloads: false });
   expect(localCommand(def, { port: 1, id: "a" }).args).toEqual(["-v", `${process.cwd()}:${process.cwd()}:ro`]);
 });

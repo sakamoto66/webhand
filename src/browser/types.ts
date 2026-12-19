@@ -40,6 +40,8 @@ export interface OpenOptions {
   sameHost?: boolean;
   /** With port or endpoint: a browser that has no tab yet (a command just started) is given one. */
   newTabIfNone?: boolean;
+  /** With port or endpoint: record the connection's requests into this HAR file, until close. */
+  har?: string | null;
   /** Where Chrome saves files the page downloads. Absolute; made if missing. Local Chrome only. */
   downloadDir?: string | null;
   /** Exploring: refuse requests to hosts outside this list, and note what the pages report going wrong. Local Chrome only. */

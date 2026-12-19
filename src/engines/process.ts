@@ -2,7 +2,7 @@
 
 import { type ChildProcess, execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
-import { type AddressInfo, connect, createServer } from "node:net";
+import { type AddressInfo, createServer } from "node:net";
 import { delimiter, join } from "node:path";
 import { chromium } from "playwright-core";
 import { sleep } from "../core/format.ts";
@@ -62,18 +62,6 @@ export async function freePort(): Promise<number> {
       const { port } = server.address() as AddressInfo;
       server.close(() => resolve(port));
     });
-  });
-}
-
-/** Whether something accepts connections on this unix socket. */
-export async function listening(path: string): Promise<boolean> {
-  return await new Promise((resolve) => {
-    const probe = connect(path);
-    probe.once("connect", () => {
-      probe.destroy();
-      resolve(true);
-    });
-    probe.once("error", () => resolve(false));
   });
 }
 

@@ -12,8 +12,8 @@
  */
 
 import { execFileSync, spawn } from "node:child_process";
-import { readFileSync, rmSync, statSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { IO } from "../src/cli.ts";
@@ -51,49 +51,9 @@ function ownsBrowser(state: State): boolean {
   return names(args, `--user-data-dir=${escaped(state.profile)}`);
 }
 
-const ownsRecorder = (state: State) =>
-  Boolean(state.har?.socket) && names(commandLine(state.har.pid), escaped(state.har.socket));
-
-/**
- * The HAR recorders of the session's browser. A session `start` has not saved yet names none, so they are found by the
- * browser's debugging port, which no other browser holds while this one runs.
- */
-function recorders(state: State): { pid: number; socket: string }[] {
-  if (state.har) return ownsRecorder(state) ? [state.har] : [];
-  if (!state.port || !ownsBrowser(state)) return [];
-  const recorder = new RegExp(`har/daemon\\.[tj]s (\\S+) ${Number(state.port)} `);
-  return execFileSync("ps", ["-ww", "-eo", "pid=,args="], { encoding: "utf8" })
-    .split("\n")
-    .flatMap((line) => {
-      const socket = recorder.exec(line)?.[1];
-      return socket ? [{ pid: Number.parseInt(line, 10), socket }] : [];
-    });
-}
-
-/**
- * Asks the session's HAR recorder to flush (SIGTERM; it saves on SIGTERM and when the browser goes away), then
- * stops its browser. SIGKILL only if the recorder does not exit after the flush grace period.
- */
-export async function reapSession(state: State, options: { flushGraceMs?: number } = {}): Promise<void> {
+/** Stops the session's browser, if its pid is still that browser. A HAR was written as each connection closed. */
+export async function reapSession(state: State): Promise<void> {
   const { stopChrome } = await import("../src/storage/session.ts");
-  const { exited } = await import("../src/engines/process.ts");
-  const flushGraceMs = options.flushGraceMs ?? 5000;
-  for (const { pid, socket } of recorders(state)) {
-    try {
-      process.kill(-pid, "SIGTERM");
-    } catch {
-      // Already gone.
-    }
-    if (!(await exited(pid, flushGraceMs))) {
-      try {
-        process.kill(-pid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
-      await exited(pid, 2000);
-    }
-    rmSync(dirname(socket), { recursive: true, force: true });
-  }
   if (ownsBrowser(state)) await stopChrome(state);
 }
 
@@ -123,7 +83,7 @@ async function watch(id: string, file: string, launched: State, idleMs: number):
     if (mine) saved = true;
     else if (saved) return null;
     const watched = mine && state ? state : launched;
-    return ownsBrowser(watched) || ownsRecorder(watched) ? watched : null;
+    return ownsBrowser(watched) ? watched : null;
   };
   const idle = (state: State) => Date.now() - Math.max(started, modified(file), modified(state.log)) >= idleMs;
   for (;;) {

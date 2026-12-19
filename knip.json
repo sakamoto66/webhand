@@ -3,7 +3,6 @@
   "entry": [
     "src/bin.ts",
     "src/mcp/worker.ts",
-    "src/har/daemon.ts",
     "research/wiz-browser.ts",
     "research/webarena-wiz-browser.ts",
     "research/engines.ts",
