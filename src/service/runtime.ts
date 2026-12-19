@@ -5,7 +5,6 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import * as agent from "../agent/index.ts";
 import type { Driver } from "../browser/driver.ts";
 import { Browser, type PageClosedInfo, type ViewChoice } from "../browser/index.ts";
 import { CliExit, deps, getContext, type Hooks } from "../commands/context.ts";
@@ -16,7 +15,6 @@ import { type Page, type Policy, PolicyError, type Value } from "../core/types.t
 import * as workspace from "../core/workspace.ts";
 import { loadBrowsers } from "../engines/config.ts";
 import { chooseEngine, engineFor } from "../engines/index.ts";
-import { dedupe, type Finding, isDeadEnd, plainUrl } from "../explore.ts";
 import { actionSpace } from "../policies/base.ts";
 import { loadPlaybook, type Playbook } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
@@ -427,34 +425,6 @@ export async function closeAllPersistentSessions(): Promise<void> {
   allPagesClosedInfo.clear();
   closingSessionIds.clear();
   closingQueuedIds.clear();
-}
-
-export function recordFindings(state: session.State, browser: Driver, recorder: Recorder): Finding[] {
-  if (!state.explore) return [];
-  const raw = browser instanceof Browser ? browser.takeFindings() : [];
-  if (state.page && isDeadEnd(state.page)) {
-    raw.push({
-      signal: "dead_end",
-      url: plainUrl(state.page.url),
-      detail: "",
-    });
-  }
-  const existing: Finding[] = state.explore.findings ?? [];
-  const existingKeys = new Set(existing.map((f) => `${f.signal}|${f.url}|${f.detail}`));
-  const uniqueRaw = dedupe(raw).filter((f) => !existingKeys.has(`${f.signal}|${f.url}|${f.detail}`));
-  if (uniqueRaw.length) {
-    const step = agent.executed(state.history).length;
-    for (const f of uniqueRaw) {
-      recorder.event("finding", { signal: f.signal, url: f.url, detail: f.detail, step });
-    }
-    state.explore.findings = [...existing, ...uniqueRaw];
-  }
-  return uniqueRaw;
-}
-
-export function exploreActionsLeft(state: session.State): number | null {
-  if (!state.explore) return null;
-  return Math.max(0, state.explore.max_total - agent.executed(state.history).length);
 }
 
 /** Compact visible elements formatter for host LLM (omits offscreen unless requested, supports query filter). */

@@ -1,13 +1,12 @@
-/** Real headless Chrome E2E tests for read_only guard, explore findings, and HAR recording in wiz-browser v2. */
+/** Real headless Chrome E2E tests for read_only guard and HAR recording in wiz-browser v2. */
 
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
-import { FINDINGS, OK } from "../../src/commands/context.ts";
-import { executeInspect } from "../../src/service/inspect.ts";
-import { call, command, tmpPath } from "../helpers.ts";
+import { OK } from "../../src/commands/context.ts";
+import { command, tmpPath } from "../helpers.ts";
 import { isolate, ScriptedJev } from "../jev.ts";
 
 const ITEMS_ARG = '[{"id":"goal","what":"Achieve the goal","done_when":"The goal is achieved."}]';
@@ -18,7 +17,6 @@ const PAGE_HTML = `<!doctype html>
 <body>
   <button id="ext" type="button" onclick="document.getElementById('out').textContent='Clicked'">Show More</button>
   <form method="post" action="/buy"><button type="submit">Buy Now</button></form>
-  <button id="err" type="button" onclick="console.error('explore-err')">Cause Error</button>
   <p id="out">Initial</p>
 </body>
 </html>`;
@@ -72,32 +70,14 @@ test("mode=read_only refuses unapproved buttons and permits explicitly allowed c
   expect(allowed.text).toContain("Clicked");
 });
 
-test("mode=explore records findings and HAR recording writes valid HAR 1.2 on close", async () => {
+test("HAR recording writes valid HAR 1.2 on close", async () => {
   const harPath = join(tmpPath(), "trace.har");
   ScriptedJev.moves = [
-    ["CLICK", "Cause Error", null],
+    ["CLICK", "Show More", null],
     ["DONE", null, null],
   ];
-  const ran = await command(
-    "do",
-    "--items",
-    ITEMS_ARG,
-    "--url",
-    baseUrl,
-    "--goal",
-    "Click Cause Error",
-    "--mode",
-    "explore",
-    "--allow-domain",
-    hostPort,
-    "--har",
-    harPath,
-  );
+  const ran = await command("do", "--items", ITEMS_ARG, "--url", baseUrl, "--goal", "Show more", "--har", harPath);
   expect(ran.code).toBe(OK);
-
-  const f = await call(executeInspect, { what: "findings" });
-  expect(f.code).toBe(FINDINGS);
-  expect(JSON.parse(f.out).findings.some((x: { signal: string }) => x.signal === "console_error")).toBe(true);
 
   expect((await command("session", "close", "--status", "done")).code).toBe(OK);
   expect(existsSync(harPath)).toBe(true);

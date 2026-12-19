@@ -21,8 +21,6 @@ interface EngineCapabilities {
   files: boolean;
   /** Saves downloads to this machine. */
   downloads: boolean;
-  /** Supports mode explore: request routing within its hosts, and console/error collection. */
-  explore: boolean;
   /** Can keep a run inside a service's allowed_domains. A run that has them is refused without it. */
   allowedDomains: boolean;
 }

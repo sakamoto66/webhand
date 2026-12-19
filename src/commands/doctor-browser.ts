@@ -1,7 +1,7 @@
 /**
  * The browser checks of `wiz-browser doctor`: what browsers.json defines, and (--browser NAME) whether that browser
  * can really be started, read, clicked and stopped, (as warnings) hold a second tab, and enforce allowed_domains when
- * its definition says so, in which case exploring is tried too. A browser with a command of its own is also tried (as warnings) for uploads, downloads and
+ * its definition says so. A browser with a command of its own is also tried (as warnings) for uploads, downloads and
  * HAR. Jev is never called.
  */
 
@@ -15,7 +15,7 @@ import { resolveEngine } from "../service/runtime.ts";
 import * as session from "../storage/session.ts";
 import { deps } from "./context.ts";
 import { checkDownload, checkHar, checkUpload } from "./doctor-features.ts";
-import { checkDomainGuard, checkExplore } from "./doctor-guard.ts";
+import { checkDomainGuard } from "./doctor-guard.ts";
 
 export interface DoctorCheck {
   name: string;
@@ -215,24 +215,7 @@ export async function checkLiveBrowser(asked: string): Promise<DoctorCheck[]> {
       }
     }
   };
-  /** Exploring is set up as the connection is made, so this makes one of its own. */
-  async function checkExploring(): Promise<void> {
-    await (driver as Driver | null)?.close().catch(() => {});
-    driver = null;
-    const explore = { allow: ["127.0.0.1"], max_total: 1, findings: [] };
-    try {
-      const exploring = await engineFor(state?.engine, state?.browser ?? null).attach(
-        { ...(state as session.State), explore },
-        null,
-      );
-      driver = exploring;
-      checks.push({ name: "explore", ...(await within(TAB_MS * 2, checkExplore(exploring))) });
-    } catch (error) {
-      checks.push({ name: "explore", status: "WARN", detail: `not verified: ${message(error)}` });
-    }
-  }
   await tried();
-  if (driver && declared(state.browser)?.allowed_domains) await checkExploring();
   await step("stop", async () => {
     await (driver as Driver | null)?.close().catch(() => {});
     await session.stopChrome(state);

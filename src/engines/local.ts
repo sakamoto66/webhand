@@ -119,8 +119,6 @@ export function localEngine(name: string, def: LocalDef): Engine {
       // Whether this browser can really do these is what `doctor --browser` tries.
       files: true,
       downloads: true,
-      // Exploring is kept to its hosts, so it needs a browser that can refuse requests.
-      explore: def.allowed_domains ?? false,
       allowedDomains: def.allowed_domains ?? false,
     },
     async start(options: StartOptions): Promise<State> {

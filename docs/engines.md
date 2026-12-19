@@ -6,7 +6,7 @@ wiz-browser has the Chrome family built in. Every other browser is defined in `b
 
 ## Built in
 
-| Name | Runs | Window, `[person]`, recording, `profile` | `files`, `download_dir`, `har`, explore | `allowed_domains` |
+| Name | Runs | Window, `[person]`, recording, `profile` | `files`, `download_dir`, `har` | `allowed_domains` |
 | --- | --- | --- | --- | --- |
 | `chrome` | Linux `google-chrome` | yes | yes | yes |
 | `chrome:windows` | Windows `chrome.exe` from WSL ([setup](reference.md#using-windows-chrome-from-wsl)) | yes | `files`, `har` only | yes |
@@ -28,7 +28,7 @@ Then ask your coding agent, for example "add Lightpanda to wiz-browser". The ski
 - Which browser a run uses: `browser_do(browser)`, then `WIZ_BROWSER_ENGINE`, then `default`, then `auto`.
 - Two types: `local` (started on this machine: a command that serves CDP, including `docker run`, or with `"ref": "chrome"` and the like, a built-in with changes), `remote` (a CDP address, or an API that makes a browser per session). Every key is in the [`browsers.json` specification](browsers-json.md).
 - `${VAR}` and `${VAR:-default}` are filled when the browser is started or reached. The session state keeps the unfilled definition.
-- `local` (without `ref`) and `remote` browsers have no window or saved profile unless a `local` entry defines `headed` or `profile`. Explore mode needs a `local` entry with `allowed_domains: true`, and `remote` refuses it. Recording needs a window a person can use (`headed`). `files`, `download_dir` and `har` work on a `local` browser as far as it can, and not on a `remote` one. `auth` works. Only a `local` entry with `allowed_domains: true` can run with allowed domains.
+- `local` (without `ref`) and `remote` browsers have no window or saved profile unless a `local` entry defines `headed` or `profile`. Recording needs a window a person can use (`headed`). `files`, `download_dir` and `har` work on a `local` browser as far as it can, and not on a `remote` one. `auth` works. Only a `local` entry with `allowed_domains: true` can run with allowed domains.
 - When a connection times out because a tab never got its first document, that tab is closed and the connection made once more, on every browser that answers `Target.closeTarget`.
 
 > A project `browsers.json` is used without approval. Whoever can change it can run commands on your machine and send your environment variables elsewhere. Review it in a repository you cloned.
@@ -37,7 +37,7 @@ Then ask your coding agent, for example "add Lightpanda to wiz-browser". The ski
 
 ```bash
 wiz-browser doctor                    # the file's syntax and keys, unset variables, missing commands
-wiz-browser doctor --browser NAME     # start it, click, try a second tab, window.open, (if declared) allowed_domains and explore, files, download_dir and har, stop it (no Jev call)
+wiz-browser doctor --browser NAME     # start it, click, try a second tab, window.open, (if declared) allowed_domains, files, download_dir and har, stop it (no Jev call)
 ```
 
 ## Moving from 1.0 engine names

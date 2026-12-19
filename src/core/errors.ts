@@ -25,8 +25,3 @@ export class ExpectationError extends WizBrowserError {
 export class ExtractError extends WizBrowserError {
   override name = "ExtractError";
 }
-
-/** Invalid options given to `--explore`. */
-export class ExploreError extends WizBrowserError {
-  override name = "ExploreError";
-}

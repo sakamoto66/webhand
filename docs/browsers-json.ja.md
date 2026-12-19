@@ -55,7 +55,7 @@ wiz-browser で使うブラウザを定義するファイルの仕様です。�
 | `args` | 文字列の配列 | いいえ | 追加の引数 |
 | `env` | 文字列のオブジェクト | いいえ | Chrome に足す環境変数 |
 
-エントリの名前は自由です。内蔵と同じ名前にすれば、その内蔵の設定を置き換えます（その場合も `ref` が必要で、なければ普通の `local` です）。機能は `ref` の内蔵と同じです（`chrome:windows` は `download_dir` と explore が使えず、`headless-shell` は画面表示と保存プロファイルがありません）。
+エントリの名前は自由です。内蔵と同じ名前にすれば、その内蔵の設定を置き換えます（その場合も `ref` が必要で、なければ普通の `local` です）。機能は `ref` の内蔵と同じです（`chrome:windows` は `download_dir` が使えず、`headless-shell` は画面表示と保存プロファイルがありません）。
 
 ### `local`: CDP を提供するコマンド（`ref` なし）
 
@@ -73,7 +73,7 @@ wiz-browser はコマンドを起動し、MCP サーバーの子プロセスが�
 | `startup_ms` | 正の整数 | いいえ | `15000` | 起動を待つ時間。`WIZ_BROWSER_STARTUP_MS` の方が長ければそちら |
 | `compat` | 真偽値 | いいえ | `false` | 実際の入力やレイアウトがないエンジンなら `true` |
 | `dedupe_targets` | 真偽値 | いいえ | `false` | `Target.attachedToTarget` を重複して送るなら `true` |
-| `allowed_domains` | 真偽値 | いいえ | `false` | CDP の `Fetch` が文書リクエストをすべて止められるなら `true`。`doctor --browser` がリダイレクトと `window.open` で確かめ、続けて explore も試す |
+| `allowed_domains` | 真偽値 | いいえ | `false` | CDP の `Fetch` が文書リクエストをすべて止められるなら `true`。`doctor --browser` がリダイレクトと `window.open` で確かめる |
 
 `command`・`args`・`url`・`stop` では、`{port}` が割り当てた空きポート、`{id}` がセッションごとの名前になります。コマンドは前面で動き続ける必要があります（終了するとセッションも終わります）。
 
@@ -144,7 +144,7 @@ wiz-browser はコマンドを起動し、MCP サーバーの子プロセスが�
 
 ## `local`（`ref` なし）と `remote` の制限
 
-窓と保存プロファイルはありません（`local` は `headed`・`profile` を書けば使えます）。`remote` は `files`・`download_dir`・`har` も使えません。explore は `allowed_domains: true` を書いた `local` で使えます。`auth` は使えます。`allowed_domains` を使う実行ができるのは、`allowed_domains: true` を書いた `local` だけです。
+窓と保存プロファイルはありません（`local` は `headed`・`profile` を書けば使えます）。`remote` は `files`・`download_dir`・`har` も使えません。`auth` は使えます。`allowed_domains` を使う実行ができるのは、`allowed_domains: true` を書いた `local` だけです。
 
 ## 確認
 

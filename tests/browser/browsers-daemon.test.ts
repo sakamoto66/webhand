@@ -300,8 +300,7 @@ test("doctor --browser tries files, download_dir and har on a local browser", as
   expect(readdirSync(process.cwd()).filter((entry) => entry.startsWith(".wiz-browser-doctor-"))).toEqual([]);
 }, 90_000);
 
-test("a local browser with allowed_domains explores, and one with headed is recorded", async () => {
-  vi.spyOn(process, "cwd").mockReturnValue(tmpPath());
+test("a local browser with headed is recorded", async () => {
   const binary = shellProbe.binary() ?? "google-chrome";
   mkdirSync(home(), { recursive: true });
   writeFileSync(
@@ -314,15 +313,10 @@ test("a local browser with allowed_domains explores, and one with headed is reco
           args: ["--headless=new", "--remote-debugging-port={port}", `--user-data-dir=${tmpPath()}/p`, "about:blank"],
           startup_ms: 30_000,
           headed: { args: [] },
-          allowed_domains: true,
         },
       },
     }),
   );
-  const ran = await cli("doctor", "--browser", "mine", "--json");
-  const checks: { name: string; status: string }[] = JSON.parse(ran.out).checks;
-  expect(checks.find((check) => check.name === "explore")).toMatchObject({ status: "OK" });
-
   const page = join(tmpPath(), "form.html");
   writeFileSync(page, "<title>Form</title><button>Go</button>");
   vi.stubEnv("WIZ_BROWSER_ENGINE", "mine");

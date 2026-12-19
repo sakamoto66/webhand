@@ -34,7 +34,6 @@ test("a project entry replaces the user's entry of the same name, and either rep
   expect(loaded.entries.get("b")?.def).toMatchObject({ command: "user-b" });
   expect(browserNames()).toEqual(["auto", "chrome", "chrome:windows", "headless-shell", "a", "b"]);
   expect(engineFor("chrome").capabilities.files).toBe(true);
-  expect(engineFor("a").capabilities.explore).toBe(false);
   expect(() => engineFor("nope")).toThrow(/Unknown browser nope\. Available: auto, chrome, .*, a, b/);
 });
 
@@ -113,10 +112,9 @@ test("ref gives a definition of any name the features of that built-in", () => {
   });
   expect(engineFor("edge").capabilities).toEqual(engineFor("headless-shell").capabilities);
   expect(engineFor("edge").id).toBe("edge");
-  expect(engineFor("win")).toMatchObject({ id: "win", windows: true, capabilities: { explore: false } });
+  expect(engineFor("win")).toMatchObject({ id: "win", windows: true });
   expect(engineFor("small")).toMatchObject({ id: "small", capabilities: { files: true } });
   // Without ref it is an ordinary command, whatever its name.
-  expect(engineFor("chrome").capabilities.explore).toBe(false);
 });
 
 test("the command of a definition with ref is filled from the environment", () => {

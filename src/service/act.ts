@@ -24,7 +24,6 @@ import {
   createPolicy,
   isSessionClosing,
   loggable,
-  recordFindings,
   requireActiveSession,
   runSessionOp,
   saveActiveSession,
@@ -238,7 +237,6 @@ export async function executeAct(input: ActInput): Promise<ActResult> {
         });
         throwIfOpAborted(signal);
         state.ran = true;
-        recordFindings(state, driver, recorder);
       }
       saveActiveSession(sid, state);
     } catch (error) {

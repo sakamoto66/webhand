@@ -1,18 +1,15 @@
 /**
- * `browser_inspect`: inspect and manage tabs, console, network, findings, and downloads.
+ * `browser_inspect`: inspect and manage tabs, console, network, and downloads.
  */
 
 import type { Driver } from "../browser/driver.ts";
 import { Browser } from "../browser/index.ts";
-import { CliExit, FINDINGS, OK } from "../commands/context.ts";
-import { Recorder } from "../core/metrics.ts";
+import { CliExit, OK } from "../commands/context.ts";
 import { resolve as resolveDomAction } from "../policies/base.ts";
 import * as session from "../storage/session.ts";
 import {
   attachDriver,
-  canWriteRecorder,
   forgetAllPagesClosed,
-  recordFindings,
   requireActiveSession,
   runSessionOp,
   saveActiveSession,
@@ -72,24 +69,10 @@ function inspectLocalStream(
   return { session: ctx.sid, what, [what]: read(ctx.driver), exit_code: OK };
 }
 
-function inspectFindings({ state, sid, driver, signal }: InspectContext): InspectResult {
-  throwIfOpAborted(signal);
-  const recorder = new Recorder(state.log, canWriteRecorder(signal, sid));
-  try {
-    recordFindings(state, driver, recorder);
-  } finally {
-    recorder.close();
-  }
-  saveActiveSession(sid, state);
-  const findings = state.explore?.findings ?? [];
-  return { session: sid, what: "findings", findings, exit_code: findings.length > 0 ? FINDINGS : OK };
-}
-
 const INSPECT_HANDLERS: Record<InspectWhat, (ctx: InspectContext) => InspectResult | Promise<InspectResult>> = {
   tabs: inspectTabs,
   console: (ctx) => inspectLocalStream(ctx, "console", "Console", (b) => b.getConsoleMessages(ctx.input.filter)),
   network: (ctx) => inspectLocalStream(ctx, "network", "Network", (b) => b.getNetworkRequests(ctx.input.filter)),
-  findings: inspectFindings,
   downloads: async ({ sid, driver }) => ({
     session: sid,
     what: "downloads",

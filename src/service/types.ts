@@ -29,7 +29,7 @@ export interface SiteKnowledge {
   note: string;
 }
 
-export type SessionMode = "normal" | "read_only" | "explore";
+export type SessionMode = "normal" | "read_only";
 
 export interface DoInput {
   goal?: string;
@@ -66,7 +66,6 @@ export interface DoInput {
   read?: string[];
   recover?: boolean;
   max_actions?: number;
-  max_total_actions?: number;
   download_dir?: string;
   har?: string | boolean;
   screenshots?: boolean;

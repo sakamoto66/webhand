@@ -6,9 +6,9 @@
  */
 
 import type { Driver } from "../browser/driver.ts";
+import { hostAllowed } from "../core/hosts.ts";
 import type { Recorder } from "../core/metrics.ts";
 import type { Page, Plan } from "../core/types.ts";
-import { hostAllowed } from "../explore.ts";
 import type { Collector } from "./collect.ts";
 import { detailExtractExpression } from "./drilldown/detail-extract.ts";
 import { fieldPicker } from "./drilldown/field-picker.ts";

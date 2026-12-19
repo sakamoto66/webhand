@@ -40,7 +40,7 @@
 | `browser_read` | `summary`、キーワード絞込 `elements`（`query`）、決定的 DOM 抽出 `extract`（`table`/`list`/`link`/`fields`/`text`）、一覧→詳細 `drilldown`、Jev `visual` Q&A。 |
 | `browser_act` | 単発の DOM または `visual_target` 操作（`navigate` / `click` / `fill` / `select` / `scroll` / `press` / `wait` / `upload` / `tab`、任意 `resume: true`）。 |
 | `browser_verify` | 決定的 DOM 検証（`text:`・`no-text:`・`field:`・`checked:`・`count:`・`url:`・`title:`）、Jev Vision 検証（`visual:...`）、Playbook 回帰差分（`NEW FAIL` / `RECOVERED`）。 |
-| `browser_inspect` | `tabs` 操作/確認、`console` ログ/エラー、`network` リクエスト/失敗、探索 `findings`、`downloads`。 |
+| `browser_inspect` | `tabs` 操作/確認、`console` ログ/エラー、`network` リクエスト/失敗、`downloads`。 |
 | `browser_playbook` | `list` / `get` / `save`（セッション・ログ蒸留や `kind: "site"`）/ `approve` / `record`・`record_start`・`record_stop` / `migrate` / `memory`。 |
 | `browser_session` | `close` / `list` / `profile_login` / `profile_list` / `profile_delete` / `auth_save` / `auth_list` / `auth_delete`。 |
 

@@ -40,7 +40,7 @@ Instead of burning host LLM tokens on every click, scroll, and screenshot, **wiz
 | `browser_read` | `summary`, keyword-filtered `elements` (`query`), deterministic DOM `extract` (`table`/`list`/`link`/`fields`/`text`), list-to-detail `drilldown`, or Jev `visual` Q&A. |
 | `browser_act` | Single surgical DOM or `visual_target` action (`navigate`, `click`, `fill`, `select`, `scroll`, `press`, `wait`, `upload`, `tab`) with optional `resume: true`. |
 | `browser_verify` | Deterministic DOM checks (`text:`, `no_text:`, `field:`, `checked:`, `count:`, `url:`, `title:`), Jev Vision checks (`visual:...`), and Playbook regression diffs (`NEW FAIL` / `RECOVERED`). |
-| `browser_inspect` | Manage/inspect `tabs`, `console` logs/errors, `network` requests/failures, explore `findings`, and `downloads`. |
+| `browser_inspect` | Manage/inspect `tabs`, `console` logs/errors, `network` requests/failures, and `downloads`. |
 | `browser_playbook` | `list`, `get`, `save` (from session/log or `kind: "site"`), `approve`, `record` / `record_start` / `record_stop`, `migrate`, `memory`. |
 | `browser_session` | `close`, `list`, `profile_login`, `profile_list`, `profile_delete`, `auth_save`, `auth_list`, `auth_delete`. |
 

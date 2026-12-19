@@ -44,8 +44,6 @@ export interface OpenOptions {
   har?: string | null;
   /** Where Chrome saves files the page downloads. Absolute; made if missing. Local Chrome only. */
   downloadDir?: string | null;
-  /** Exploring: refuse requests to hosts outside this list, and note what the pages report going wrong. Local Chrome only. */
-  explore?: { allow: string[] } | null;
   /** Service boundary: refuse document navigations, redirects, and new tabs outside these hosts. */
   allowedDomains?: string[] | null;
   /** Fill in what the engine lacks (Obscura: iterable select.selectedOptions) so snapshot reads the page as in Chrome. */
