@@ -52,6 +52,8 @@ export interface AttachOptions {
   view?: ViewChoice | null;
   onPageClosed?: (info: PageClosedInfo) => void;
   sessionId?: string;
+  rememberTab?: boolean;
+  onStuckTabsClosed?: (count: number) => void;
 }
 
 export async function attachServed(served: Served, options: AttachOptions): Promise<Browser> {
@@ -63,6 +65,9 @@ export async function attachServed(served: Served, options: AttachOptions): Prom
       endpoint: relay ? { ...served.address, url: relay.url } : served.address,
       view: options.view ?? null,
       sessionId: options.sessionId,
+      rememberTab: options.rememberTab,
+      onStuckTabsClosed: options.onStuckTabsClosed,
+      explore: state.explore ?? null,
       onPageClosed: options.onPageClosed,
       trackWindows: true, // Some of these open no second window for target=_blank or window.open: the log should say so
       compat: served.compat,
@@ -73,7 +78,8 @@ export async function attachServed(served: Served, options: AttachOptions): Prom
       viewport: state.headed ? null : (state.viewport ?? null), // A window keeps its own size.
     });
     // The tab's session and the browser-wide one: some browsers accept the second and block nothing with it.
-    if (state.allowed_domains?.length) await browser.guardDocuments(state.allowed_domains);
+    // Exploring refuses hosts itself, and notes what it refused.
+    if (!state.explore && state.allowed_domains?.length) await browser.guardDocuments(state.allowed_domains);
     if (url) await browser.goto(url);
   } catch (error) {
     await browser?.close().catch(() => {});

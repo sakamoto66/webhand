@@ -114,13 +114,13 @@ export function localEngine(name: string, def: LocalDef): Engine {
   return {
     id: name,
     label: name,
-    unrecordable: true,
     ...(def.profile ? { profilesRoot: () => profilesRoot(name) } : {}),
     capabilities: {
       // Whether this browser can really do these is what `doctor --browser` tries.
       files: true,
       downloads: true,
-      explore: false,
+      // Exploring is kept to its hosts, so it needs a browser that can refuse requests.
+      explore: def.allowed_domains ?? false,
       allowedDomains: def.allowed_domains ?? false,
     },
     async start(options: StartOptions): Promise<State> {
@@ -170,7 +170,7 @@ export function localEngine(name: string, def: LocalDef): Engine {
       await terminateProcessGroup(state.pid);
       await runStop(def, state.instance);
     },
-    attach: (state, url, view, _onStuckTabsClosed, onPageClosed, sessionId) =>
+    attach: (state, url, view, onStuckTabsClosed, onPageClosed, sessionId, rememberTab) =>
       attachServed(
         {
           address: addressOf(def, state.instance),
@@ -179,7 +179,7 @@ export function localEngine(name: string, def: LocalDef): Engine {
           // Uploads go as paths: some browsers cannot be given a file's contents (Obscura 0.2.8).
           sameHost: true,
         },
-        { state, url, view, onPageClosed, sessionId },
+        { state, url, view, onStuckTabsClosed, onPageClosed, sessionId, rememberTab },
       ),
   };
 }

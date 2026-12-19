@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect, test, vi } from "vitest";
 import type { Driver as RemoteBrowser } from "../../src/browser/driver.ts";
 import { Browser } from "../../src/browser/index.ts";
@@ -226,8 +227,8 @@ test("a local browser keeps a saved profile, and shows a window, only as its def
     execFileSync("pkill", ["-f", "--", `--user-data-dir=${folder}`]);
     expect(await login).toMatchObject({ action: "profile_login" });
 
-    vi.stubEnv("WIZ_BROWSER_ENGINE", "mine");
-    await expect(executePlaybook({ action: "record", id: "a/b", url })).rejects.toThrow("not one wiz-browser launches");
+    vi.stubEnv("WIZ_BROWSER_ENGINE", "bare");
+    await expect(executePlaybook({ action: "record", id: "a/b", url })).rejects.toThrow("has no window");
 
     const shown = await session.startChrome({ engine: "mine", headed: true });
     expect(shown.headed).toBe(true);
@@ -298,3 +299,40 @@ test("doctor --browser tries files, download_dir and har on a local browser", as
   }
   expect(readdirSync(process.cwd()).filter((entry) => entry.startsWith(".wiz-browser-doctor-"))).toEqual([]);
 }, 90_000);
+
+test("a local browser with allowed_domains explores, and one with headed is recorded", async () => {
+  vi.spyOn(process, "cwd").mockReturnValue(tmpPath());
+  const binary = shellProbe.binary() ?? "google-chrome";
+  mkdirSync(home(), { recursive: true });
+  writeFileSync(
+    join(home(), "browsers.json"),
+    JSON.stringify({
+      browsers: {
+        mine: {
+          type: "local",
+          command: binary,
+          args: ["--headless=new", "--remote-debugging-port={port}", `--user-data-dir=${tmpPath()}/p`, "about:blank"],
+          startup_ms: 30_000,
+          headed: { args: [] },
+          allowed_domains: true,
+        },
+      },
+    }),
+  );
+  const ran = await cli("doctor", "--browser", "mine", "--json");
+  const checks: { name: string; status: string }[] = JSON.parse(ran.out).checks;
+  expect(checks.find((check) => check.name === "explore")).toMatchObject({ status: "OK" });
+
+  const page = join(tmpPath(), "form.html");
+  writeFileSync(page, "<title>Form</title><button>Go</button>");
+  vi.stubEnv("WIZ_BROWSER_ENGINE", "mine");
+  try {
+    enablePersistentMode(true);
+    await executePlaybook({ action: "record_start", id: "local-record", url: pathToFileURL(page).href });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const stopped = await executePlaybook({ action: "record_stop", id: "local-record", save: false });
+    expect(stopped.counts?.page).toBeGreaterThan(0);
+  } finally {
+    enablePersistentMode(false);
+  }
+}, 60_000);

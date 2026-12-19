@@ -73,7 +73,7 @@ wiz-browser runs the command, and a child process of the MCP server holds the co
 | `startup_ms` | positive integer | no | `15000` | How long to wait for the start. `WIZ_BROWSER_STARTUP_MS` wins when longer |
 | `compat` | boolean | no | `false` | `true` for an engine without real input or layout |
 | `dedupe_targets` | boolean | no | `false` | `true` if it repeats `Target.attachedToTarget` |
-| `allowed_domains` | boolean | no | `false` | `true` only if its CDP `Fetch` pauses every document request. `doctor --browser` tries it with a redirect and `window.open` |
+| `allowed_domains` | boolean | no | `false` | `true` only if its CDP `Fetch` pauses every document request. `doctor --browser` tries it with a redirect and `window.open`, and then tries explore mode |
 
 In `command`, `args`, `url` and `stop`, `{port}` is the free port it was given and `{id}` a name unique to the session. The command must stay in the foreground: when it exits, the session ends.
 
@@ -100,7 +100,7 @@ Uploads are given to the browser as paths. A browser in a container mounts the w
 - The folder is `~/.wiz-browser/state/browser-profiles/<browser>/<profile>`, separate for each browser, and kept after the run. Before stopping, the browser is asked over CDP to quit so that it writes the profile out.
 - `profile_login`, `profile_list` and `profile_delete` of `browser_session` take `browser`. A person can sign in only with both `headed` and `profile`.
 - Pages signed in with a saved profile are sent to Jev (TypeSafe).
-- Whether anything is kept depends on the browser. Recording (`record` of `browser_playbook`) is not available.
+- Whether anything is kept depends on the browser. Recording (`record` of `browser_playbook`) needs `headed`.
 
 ### `remote`: a browser elsewhere
 
@@ -144,7 +144,7 @@ Connections to the browser the API made use the entry's `headers`. `delete` is c
 
 ## Limits of `local` (without `ref`) and `remote`
 
-No window and no saved profile (a `local` entry has them when it defines `headed` and `profile`), and no explore. A `remote` entry also has no `files`, `download_dir` or `har`. `auth` works. Only a `local` entry with `allowed_domains: true` can run with `allowed_domains`.
+No window and no saved profile (a `local` entry has them when it defines `headed` and `profile`). A `remote` entry also has no `files`, `download_dir` or `har`. `auth` works. Only a `local` entry with `allowed_domains: true` can run with `allowed_domains`, and so explore.
 
 ## Check
 

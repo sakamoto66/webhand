@@ -112,7 +112,7 @@ export function remoteEngine(name: string, def: RemoteDef): Engine {
     async stop(state: State): Promise<void> {
       if (def.session) await deleteSession(def, state.session_id);
     },
-    async attach(state, url, view, _onStuckTabsClosed, onPageClosed, sessionId) {
+    async attach(state, url, view, onStuckTabsClosed, onPageClosed, sessionId) {
       if (!def.session) {
         return attachServed(
           {
@@ -121,7 +121,7 @@ export function remoteEngine(name: string, def: RemoteDef): Engine {
             dedupe: def.dedupe_targets ?? false,
             sameHost: false,
           },
-          { state, url, view, onPageClosed, sessionId },
+          { state, url, view, onStuckTabsClosed, onPageClosed, sessionId },
         );
       }
       const connect = headers(def);
@@ -131,6 +131,7 @@ export function remoteEngine(name: string, def: RemoteDef): Engine {
         viewport: state.viewport ?? null,
         har: state.har?.path ?? null,
         sessionId,
+        onStuckTabsClosed,
       });
     },
   };

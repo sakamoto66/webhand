@@ -1,3 +1,4 @@
+import type { Finding } from "../explore.ts";
 import type { RowReader } from "../scans/collect.ts";
 import type { Reader } from "../scans/compare.ts";
 import type { StorageState } from "../storage/auth.ts";
@@ -28,6 +29,8 @@ export interface Driver extends Reader, RowReader {
   stopHar?(): Promise<{ entries: number; error?: string } | null>;
   /** Files the last act downloaded, once. */
   takeDownloads?(): { name: string; bytes: number }[] | Promise<{ name: string; bytes: number }[]>;
+  /** What exploring noted since the last call. */
+  takeFindings?(): Finding[];
   /** Refuses document requests outside these hosts, for as long as it is connected. */
   guardDocuments(allow: string[]): Promise<void>;
   close(): Promise<void>;

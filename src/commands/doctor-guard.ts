@@ -69,3 +69,51 @@ export async function checkDomainGuard(driver: Driver): Promise<GuardResult> {
     server.close();
   }
 }
+
+/** The page of the explore check: one of each anomaly, a request and a redirect leaving the allowed host. */
+function anomalies(outside: string): string {
+  return `<a href="/redirect">wiz-browser</a><script>console.error("wiz-browser");
+    fetch("/error"); fetch("/drop").catch(() => {}); fetch("${outside}").catch(() => {});
+    setTimeout(() => { throw new Error("wiz-browser") }, 0)</script>`;
+}
+
+const SIGNALS = ["console_error", "pageerror", "http_5xx", "request_failed"];
+
+/** The driver must have been opened exploring, with 127.0.0.1 allowed. */
+export async function checkExplore(driver: Driver): Promise<GuardResult> {
+  const received = new Set<string>();
+  let port = 0;
+  const server = createServer((request, response) => {
+    const path = (request.url ?? "").slice(1);
+    received.add(path);
+    if (path === "drop") return void request.socket.destroy();
+    if (path === "error") return void response.writeHead(500).end();
+    const outside = `http://localhost:${port}/`;
+    if (path === "redirect") return void response.writeHead(302, { location: `${outside}redirected` }).end();
+    response.writeHead(200, { "content-type": "text/html" }).end(anomalies(`${outside}outside`));
+  });
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  port = (server.address() as AddressInfo).port;
+  try {
+    const inside = `http://127.0.0.1:${port}/`;
+    await driver.goto(`${inside}start`).catch(() => {});
+    await pause();
+    if (!received.has("start")) {
+      return { status: "WARN", detail: "not verified: the browser cannot reach a test server on this machine" };
+    }
+    await driver.goto(`${inside}redirect`).catch(() => {});
+    await pause();
+    const passed = ["outside", "redirected"].filter((path) => received.has(path));
+    if (passed.length) {
+      return { status: "FAIL", detail: "a request outside the hosts was sent: remove allowed_domains" };
+    }
+    const noted = new Set(driver.takeFindings?.().map((finding) => finding.signal));
+    const missed = SIGNALS.filter((signal) => !noted.has(signal as never));
+    return missed.length
+      ? { status: "WARN", detail: `explore does not see ${missed.join(", ")}` }
+      : { status: "OK", detail: "noted page anomalies and kept to the allowed host" };
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
