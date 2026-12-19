@@ -37,7 +37,7 @@ Then ask your coding agent, for example "add Lightpanda to wiz-browser". The ski
 
 ```bash
 wiz-browser doctor                    # the file's syntax and keys, unset variables, missing commands
-wiz-browser doctor --browser NAME     # start it, click, try a second tab, window.open, (if declared) allowed_domains, files, download_dir and har, stop it (no Jev call)
+wiz-browser doctor --browser NAME     # start it, click, try a second tab, window.open, (if declared) allowed_domains, upload, download and HAR, stop it (no Jev call)
 ```
 
 ## Moving from 1.0 engine names

@@ -26,6 +26,16 @@ export interface DoctorCheck {
   fix?: string;
 }
 
+/** What a warning of the live check means for a run, and what to do about it. */
+const WARN_FIX: Record<string, string> = {
+  screenshot: "Vision fallback and `visual:` checks do not work here. Use chrome or headless-shell for them.",
+  "second tab": "Use this browser only for work that stays in one tab.",
+  "window.open": "A site that opens a popup or a new window does not work here. Use chrome or headless-shell for it.",
+  "upload files": "Use chrome or headless-shell to upload. Some browsers need a setting (see the browser's template).",
+  "download files": "Use chrome or headless-shell to download: here the file is lost without an error.",
+  har: "Use chrome or headless-shell to record a HAR.",
+};
+
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** What would stop a definition from starting: an unset variable or a missing command. null when nothing is seen. */
@@ -125,7 +135,7 @@ async function checkWindowOpen(driver: Driver): Promise<void> {
   const before = page.tabs?.count ?? 1;
   await driver.act(action, page);
   const after = (await driver.observe()).tabs?.count ?? 1;
-  if (after <= before) throw new Error("window.open made no tab that can be switched to");
+  if (after <= before) throw new Error("no new tab that can be switched to was opened");
 }
 
 /**
@@ -141,7 +151,8 @@ export async function checkLiveBrowser(asked: string): Promise<DoctorCheck[]> {
       checks.push({ name, status: "OK", detail });
       return value;
     } catch (error) {
-      checks.push({ name, status: onFailure, detail: message(error) });
+      const fix = onFailure === "WARN" ? WARN_FIX[name] : undefined;
+      checks.push({ name, status: onFailure, detail: message(error), ...(fix ? { fix } : {}) });
       return null;
     }
   }
@@ -166,9 +177,9 @@ export async function checkLiveBrowser(asked: string): Promise<DoctorCheck[]> {
   /** Uploads, downloads and HAR: a browser that cannot do one still does everything else, so these only warn. */
   async function checkAbilities(used: Driver, folder: string): Promise<void> {
     const upload = async () => [await within(TAB_MS * 2, checkUpload(used, folder)), true] as [string, boolean];
-    await step("files", upload, "WARN");
+    await step("upload files", upload, "WARN");
     const download = async () => [await within(TAB_MS * 2, checkDownload(used, folder)), true] as [string, boolean];
-    await step("download_dir", download, "WARN");
+    await step("download files", download, "WARN");
     const har = async () => {
       const found = await within(TAB_MS * 2, checkHar(used, folder));
       if (!found) throw new Error("not verified: the browser cannot reach a test server on this machine");
