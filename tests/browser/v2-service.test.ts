@@ -372,7 +372,7 @@ test("MCP browser_do captures screenshots and HAR beside log when screenshots/ha
     const res = await client.callTool({
       name: "browser_do",
       arguments: {
-        items: GOAL_ITEMS,
+        checklist: GOAL_ITEMS,
         url: baseUrl,
         goal: "Search Sapporo with artifacts",
         values: { City: "Sapporo" },
