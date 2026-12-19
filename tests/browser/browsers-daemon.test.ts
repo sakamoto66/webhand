@@ -1,13 +1,15 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: ${VAR} is browsers.json syntax.
 /** `local` and `url` browsers through the real daemon, with a headless Chrome standing in for the command. */
 
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
+import { OK } from "../../src/commands/context.ts";
 import { home } from "../../src/core/workspace.ts";
 import { shellProbe } from "../../src/engines/headless-shell.ts";
 import { engineFor } from "../../src/engines/index.ts";
 import * as session from "../../src/storage/session.ts";
-import { processGone, tmpPath } from "../helpers.ts";
+import { cli, processGone, tmpPath } from "../helpers.ts";
 
 const PAGE = "data:text/html,<title>Daemon</title><button>Go</button>";
 
@@ -46,3 +48,26 @@ test("a local command is started on its port, driven, stopped, and its stop comm
   await processGone(state.pid);
   expect(existsSync(stopped)).toBe(true);
 }, 60_000);
+
+test("doctor --browser starts, clicks and stops the browser without an API key", async () => {
+  vi.stubEnv("TYPESAFE_API_KEY", "");
+  const ran = await cli("doctor", "--browser", "chrome", "--json");
+  const report = JSON.parse(ran.out);
+  expect(report.checks.map((check: { name: string; status: string }) => `${check.name}:${check.status}`)).toEqual([
+    "browsers:INFO",
+    "start:OK",
+    "connect:OK",
+    "observe:OK",
+    "click:OK",
+    "screenshot:OK",
+    "stop:OK",
+  ]);
+  expect(ran.code).toBe(OK);
+}, 60_000);
+
+test("doctor --browser reports a browser that does not start", async () => {
+  const ran = await cli("doctor", "--browser", "nope", "--json");
+  const report = JSON.parse(ran.out);
+  expect(report.ready).toBe(false);
+  expect(report.checks.at(-1)).toMatchObject({ name: "start", status: "FAIL" });
+});

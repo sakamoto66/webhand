@@ -15,6 +15,7 @@ import { SiteMemory } from "../storage/memory.ts";
 import { detectLegacyServices, listPlaybooks, listSites } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
 import { deps, FAILED, OK, print } from "./context.ts";
+import { checkBrowsers, checkLiveBrowser, type DoctorCheck } from "./doctor-browser.ts";
 import { chromeEngineOption } from "./options.ts";
 import type { CommandDef } from "./types.ts";
 
@@ -67,15 +68,6 @@ function makeProbePngDataUri(): string {
     chunk("IEND", Buffer.alloc(0)),
   ]);
   return `data:image/png;base64,${png.toString("base64")}`;
-}
-
-type DoctorStatus = "OK" | "WARN" | "FAIL" | "INFO";
-
-interface DoctorCheck {
-  name: string;
-  status: DoctorStatus;
-  detail: string;
-  fix?: string;
 }
 
 export interface DoctorReport {
@@ -229,6 +221,7 @@ async function runDoctor(engine = "chrome", vision = false): Promise<DoctorRepor
     checkNode(),
     chrome.check,
     checkHeadlessShell(),
+    checkBrowsers(),
     checkApiKey(),
     checkWorkspace(chrome.resolved),
   ];
@@ -243,25 +236,38 @@ async function runDoctor(engine = "chrome", vision = false): Promise<DoctorRepor
     });
   }
   if (vision) checks.push(await checkVision());
-  return {
-    version: packageVersion(),
-    ready: checks.every((c) => c.status !== "FAIL"),
-    checks,
-  };
+  return report(checks);
+}
+
+function report(checks: DoctorCheck[]): DoctorReport {
+  return { version: packageVersion(), ready: checks.every((c) => c.status !== "FAIL"), checks };
+}
+
+/** --browser: only what that browser needs, so it works without Chrome or an API key. */
+async function runBrowserCheck(name: string): Promise<DoctorReport> {
+  const config = checkBrowsers();
+  return report(config.status === "FAIL" ? [config] : [config, ...(await checkLiveBrowser(name))]);
 }
 
 export const doctorCommand: CommandDef = {
   name: "doctor",
   spec: () => ({
-    help: "Check Node.js, Chrome, TYPESAFE_API_KEY, playbooks, and optional Jev Vision (--vision)",
+    help: "Check Node.js, Chrome, browsers.json, TYPESAFE_API_KEY, playbooks; --browser NAME tries a browser",
     options: [
       chromeEngineOption(),
+      {
+        name: "browser",
+        type: "string",
+        help: "Start this browser (built-in or from browsers.json), click, and stop it",
+      },
       { name: "vision", type: "boolean", default: false, help: "Send a 1x1 test image to verify Jev Vision box API" },
       { name: "json", type: "boolean", default: false, help: "Output diagnostics as JSON" },
     ],
   }),
   async run(args: Args) {
-    const report = await runDoctor(args.engine ?? "chrome", Boolean(args.vision));
+    const report = args.browser
+      ? await runBrowserCheck(args.browser)
+      : await runDoctor(args.engine ?? "chrome", Boolean(args.vision));
     if (args.json) {
       print(JSON.stringify(report, null, 2));
     } else {

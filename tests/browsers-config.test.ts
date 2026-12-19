@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: ${VAR} is browsers.json syntax.
 /** browsers.json: where it is read from, what it refuses, and how it is filled in. */
 
 import { mkdirSync, writeFileSync } from "node:fs";
