@@ -13,6 +13,7 @@ import { isDir } from "../core/fs.ts";
 import { logOnce, Recorder, safeUrl } from "../core/metrics.ts";
 import { type Page, type Policy, PolicyError, type Value } from "../core/types.ts";
 import * as workspace from "../core/workspace.ts";
+import { loadBrowsers } from "../engines/config.ts";
 import { chooseEngine, engineFor } from "../engines/index.ts";
 import { dedupe, type Finding, isDeadEnd, plainUrl } from "../explore.ts";
 import type { Driver } from "../ipc/remote.ts";
@@ -348,15 +349,14 @@ export function jevDiagnostic(error: Error): { jev?: Record<string, unknown> } {
 }
 
 export function resolveEngine(
-  options: { engine?: string; chrome?: string; headed?: boolean; profile?: string | null } = {},
+  options: { browser?: string; chrome?: string; headed?: boolean; profile?: string | null } = {},
 ): string {
   const raw =
-    options.engine ||
-    (options.chrome === "windows"
-      ? "chrome:windows"
-      : options.chrome === "linux"
-        ? "chrome"
-        : process.env.WIZ_BROWSER_ENGINE || "auto");
+    options.browser ||
+    (options.chrome === "windows" ? "chrome:windows" : options.chrome === "linux" ? "chrome" : null) ||
+    process.env.WIZ_BROWSER_ENGINE ||
+    loadBrowsers().fallback ||
+    "auto";
   return chooseEngine(raw, { headed: Boolean(options.headed), profile: options.profile ?? null });
 }
 
@@ -373,7 +373,6 @@ export async function attachDriver(
     if (url && existing.goto) await existing.goto(url);
     return { driver: existing, release: async () => {} };
   }
-  const engineId = state.engine ?? (state.cdp ? "cloudflare:chrome" : state.socket ? "lightpanda" : "chrome");
   const onPageClosed = ({ url: closedUrl, remainingTabs }: PageClosedInfo) => {
     if (closedUrl === "about:blank" && remainingTabs > 0) return;
     if (remainingTabs === 0) markAllPagesClosed(id, closedUrl);
@@ -385,7 +384,7 @@ export async function attachDriver(
       }
     }
   };
-  const driver = await engineFor(engineId).attach(
+  const driver = await engineFor(state.engine, state.browser ?? null).attach(
     state,
     url,
     view,

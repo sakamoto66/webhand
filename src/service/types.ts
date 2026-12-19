@@ -74,8 +74,8 @@ export interface DoInput {
   profile?: string;
   auth?: string;
   headed?: boolean;
-  engine?: string;
-  chrome?: string;
+  /** A browser name: a built-in or one from browsers.json. */
+  browser?: string;
   note?: string;
   /** A fact about this kind of page worth keeping for later runs (a format, a quirk). Saved to site memory; `note` is not. */
   lesson?: string;

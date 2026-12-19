@@ -124,24 +124,24 @@ function resolveSessionSpec(input: DoInput, matchedPb: Playbook | null, domainFa
 function assertEngineCapabilities(input: DoInput, engine: string, effectiveAllowed: string[], wantsHar: boolean): void {
   const engineDef = engineFor(engine);
   if (input.mode === "explore" && !engineDef.capabilities.explore) {
-    throw new CliExit("--mode explore needs a local Linux Chrome (--engine chrome or headless-shell)");
+    throw new CliExit('mode "explore" needs a local Linux Chrome (browser chrome or headless-shell)');
   }
   if (wantsHar && !engineDef.capabilities.har) {
-    throw new CliExit("--har needs Chrome or headless-shell (--engine chrome, chrome:windows, or headless-shell)");
+    throw new CliExit("`har` needs Chrome or headless-shell (browser chrome, chrome:windows, or headless-shell)");
   }
   const wantsFiles = Boolean(input.download_dir || (input.files && Object.keys(input.files).length > 0));
   if (wantsFiles && !engineDef.capabilities.localFiles) {
     throw new CliExit(
-      "--file and --download-dir need a local Chrome (--engine chrome, chrome:windows, or headless-shell)",
+      "`files` and `download_dir` need a local Chrome (browser chrome, chrome:windows, or headless-shell)",
     );
   }
   if (input.download_dir && engineDef.id === "chrome:windows") {
     throw new CliExit(
-      "--download-dir needs Linux Chrome (--engine chrome or headless-shell): the Windows Chrome cannot save to its paths",
+      "`download_dir` needs Linux Chrome (browser chrome or headless-shell): the Windows Chrome cannot save to its paths",
     );
   }
   if (effectiveAllowed.length > 0 && !engineDef.capabilities.allowedDomains) {
-    throw new CliExit(`Engine ${engineDef.label} does not support allowed_domains enforcement.`);
+    throw new CliExit(`Browser ${engineDef.label} does not support allowed_domains enforcement.`);
   }
 }
 
@@ -170,8 +170,7 @@ export async function openNewSession(
     if (problems.length) throw new CliExit(`Checklist items are invalid: ${problems.join("; ")}`);
   }
   const engine = resolveEngine({
-    engine: input.engine,
-    chrome: input.chrome,
+    browser: input.browser,
     headed: Boolean(input.headed),
     profile: input.profile ?? null,
   });

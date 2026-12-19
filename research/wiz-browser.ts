@@ -23,6 +23,7 @@ import { runMcpStdioServer } from "../src/mcp/server.ts";
 import type { McpToolHooks } from "../src/mcp/tools.ts";
 import * as session from "../src/storage/session.ts";
 import { runCommand } from "./cli/run.ts";
+import { registerResearchBrowsers } from "./lib/cloakbrowser.ts";
 import { spawnWatcher, startWatched } from "./session-reaper.ts";
 import { listTasks, loadTask, TaskError } from "./tasks.ts";
 import { acquireResearchWeb, type ResearchWebLease, releaseResearchWeb } from "./web.ts";
@@ -423,6 +424,8 @@ export async function run(argv: string[], io?: IO): Promise<number> {
   if (command === "finish" || (command === "session" && args[0] === "close")) return runFinish(argv, io);
   return startWatched(argv, io);
 }
+
+registerResearchBrowsers();
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   let code: number;

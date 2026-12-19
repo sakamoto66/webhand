@@ -18,6 +18,7 @@ import { quote, sleepAbortable } from "../core/format.ts";
 import * as workspace from "../core/workspace.ts";
 import type { Driver } from "../ipc/remote.ts";
 import type { State } from "../storage/state.ts";
+import { browserEnv, type ChromeDef, expand } from "./config.ts";
 import { childExited, children, isFile, reachable, stopLocal, which } from "./process.ts";
 import type { Engine, StartOptions } from "./types.ts";
 import { probes, resolveChromeHost, windowsLocalAppData } from "./windows-host.ts";
@@ -73,7 +74,7 @@ export function chromeArgs(
 /** Starts a Chrome-family binary (Chrome, or the headless shell) on a fresh or saved profile and waits for its debugging port. */
 export async function launchChrome(
   executable: string,
-  options: StartOptions & { chrome: "linux" | "windows"; shell?: boolean },
+  options: StartOptions & { chrome: "linux" | "windows"; shell?: boolean; args?: string[]; env?: NodeJS.ProcessEnv },
 ): Promise<State> {
   if (options.signal?.aborted) throw new SessionError("Chrome startup aborted");
   const { headed, profile, chrome, shell } = options;
@@ -92,10 +93,12 @@ export async function launchChrome(
   }
   const userDataDir = chrome === "windows" ? probes.toWindows(folder) : folder;
   const [command, ...args] = chromeArgs(executable, userDataDir, { headed, shell, viewport });
+  args.splice(-1, 0, ...(options.args ?? [])); // Before the about:blank that ends the list.
   const child = spawn(command, args, {
     detached: true, // its own process group, so it outlives this CLI call and stops as a group
     stdio: "ignore",
     cwd: chrome === "windows" ? "/mnt/c" : undefined,
+    env: options.env,
   });
   child.on("error", () => {});
   child.unref();
@@ -154,29 +157,57 @@ export async function attachLocal(
   });
 }
 
-export const chrome: Engine = {
-  id: "chrome",
-  label: "linux Chrome",
-  capabilities: { localFiles: true, har: true, explore: true, allowedDomains: true },
-  async start(options) {
-    const executable = which("google-chrome");
-    if (!executable) throw new SessionError("google-chrome was not found");
-    return launchChrome(executable, { ...options, chrome: "linux" });
-  },
-  stop: stopLocal,
-  attach: attachLocal,
-};
+/** An executable a definition names: a path, or a command on PATH. */
+export function executableOf(command: string): string {
+  const found = isFile(command) ? command : which(command);
+  if (!found) throw new SessionError(`${command} was not found`);
+  return found;
+}
 
-export const chromeWindows: Engine = {
-  id: "chrome:windows",
-  label: "windows Chrome",
-  capabilities: { localFiles: true, har: true, explore: false, allowedDomains: true },
-  async start(options) {
-    resolveChromeHost("chrome:windows");
-    const executable = probes.windowsChrome();
-    if (!executable) throw new SessionError("chrome.exe was not found on Windows");
-    return launchChrome(executable, { ...options, chrome: "windows" });
-  },
-  stop: stopLocal,
-  attach: attachLocal,
-};
+/** What a definition adds to a Chrome launch. */
+export function launchExtras(def: ChromeDef | null) {
+  if (!def) return {};
+  const env = browserEnv(def);
+  return { args: (def.args ?? []).map((arg) => expand(arg, env)), env };
+}
+
+function linuxChrome(id: string, def: ChromeDef | null): Engine {
+  return {
+    id,
+    label: id === "chrome" ? "linux Chrome" : id,
+    capabilities: { localFiles: true, har: true, explore: true, allowedDomains: true },
+    async start(options) {
+      const executable = def?.command ? executableOf(def.command) : which("google-chrome");
+      if (!executable) throw new SessionError("google-chrome was not found");
+      const state = await launchChrome(executable, { ...options, ...launchExtras(def), chrome: "linux" });
+      return def ? { ...state, engine: id, browser: def } : state;
+    },
+    stop: stopLocal,
+    attach: attachLocal,
+  };
+}
+
+function windowsChrome(def: ChromeDef | null): Engine {
+  return {
+    id: "chrome:windows",
+    label: "windows Chrome",
+    capabilities: { localFiles: true, har: true, explore: false, allowedDomains: true },
+    async start(options) {
+      resolveChromeHost("chrome:windows");
+      const executable = def?.command ? executableOf(def.command) : probes.windowsChrome();
+      if (!executable) throw new SessionError("chrome.exe was not found on Windows");
+      const state = await launchChrome(executable, { ...options, ...launchExtras(def), chrome: "windows" });
+      return def ? { ...state, browser: def } : state;
+    },
+    stop: stopLocal,
+    attach: attachLocal,
+  };
+}
+
+export const chrome = linuxChrome("chrome", null);
+export const chromeWindows = windowsChrome(null);
+
+/** A `type: "chrome"` definition: the Windows one by name, else a Linux Chrome. */
+export function chromeFrom(name: string, def: ChromeDef): Engine {
+  return name === "chrome:windows" ? windowsChrome(def) : linuxChrome(name, def);
+}

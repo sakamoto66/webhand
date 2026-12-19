@@ -13,7 +13,7 @@ import {
   resolveChromeHost,
 } from "../../src/engines/chrome.ts";
 import { shellProbe } from "../../src/engines/headless-shell.ts";
-import { chooseEngine, ENGINE_CHOICES, hostName } from "../../src/engines/index.ts";
+import { browserNames, chooseEngine, engineFor } from "../../src/engines/index.ts";
 import * as session from "../../src/storage/session.ts";
 import { tmpPath } from "../helpers.ts";
 
@@ -112,39 +112,14 @@ test("an id is letters, digits, - and _, and is found in the arguments", () => {
   expect(session.idFrom(["finish"])).toBe("default");
 });
 
-test.each(["lightpanda", "obscura"])("%s has no saved profile and no window", async (engine) => {
-  await expect(session.startChrome({ engine, profile: "work" })).rejects.toThrow(/no saved profile/);
-  await expect(session.startChrome({ engine, headed: true })).rejects.toThrow(/no window/);
+test("a built-in reads as which Chrome it is", () => {
+  expect(engineFor("chrome").label).toBe("linux Chrome");
+  expect(engineFor("chrome:windows").label).toBe("windows Chrome");
 });
 
-test.each(["lightpanda", "obscura"])("a missing %s is an error, not a crash", async (engine) => {
-  vi.stubEnv("PATH", tmpPath());
-  vi.stubEnv("WIZ_BROWSER_OBSCURA", "");
-  await expect(session.startChrome({ engine })).rejects.toThrow(new RegExp(`${engine} was not found`));
-  vi.unstubAllEnvs();
-});
-
-test("hostName reads as the engine or as Chrome", () => {
-  expect(hostName("obscura")).toBe("Obscura");
-  expect(hostName("chrome")).toBe("linux Chrome");
-  expect(hostName("chrome:windows")).toBe("windows Chrome");
-});
-
-test("ENGINE_CHOICES and CHROME_ENGINE_CHOICES expose the new engine taxonomy", () => {
+test("only the Chrome family is built in", () => {
   expect(CHROME_ENGINE_CHOICES).toEqual(["chrome", "chrome:windows"]);
-  expect(ENGINE_CHOICES).toEqual([
-    "auto",
-    "chrome",
-    "chrome:windows",
-    "headless-shell",
-    "lightpanda",
-    "obscura",
-    "cloudflare:chrome",
-    "cloudflare:kitesurf",
-    "docker:cloakbrowser",
-    "docker:kitesurf",
-    "docker",
-  ]);
+  expect(browserNames()).toEqual(["auto", "chrome", "chrome:windows", "headless-shell"]);
 });
 
 test("the headless shell has no window and no saved profile", async () => {
@@ -185,6 +160,5 @@ test("auto uses the headless shell for a run that needs no window or profile, an
   shell.mockReturnValue(null);
   expect(chooseEngine("auto", plain)).toBe("chrome"); // no shell installed: what the run used before
   shell.mockReturnValue("/x/chrome-headless-shell");
-  for (const named of ["chrome", "chrome:windows", "lightpanda", "obscura"])
-    expect(chooseEngine(named, plain)).toBe(named);
+  for (const named of ["chrome", "chrome:windows", "mine"]) expect(chooseEngine(named, plain)).toBe(named);
 });

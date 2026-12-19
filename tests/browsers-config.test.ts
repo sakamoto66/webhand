@@ -1,0 +1,91 @@
+/** browsers.json: where it is read from, what it refuses, and how it is filled in. */
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, vi } from "vitest";
+import { home } from "../src/core/workspace.ts";
+import { expand, loadBrowsers } from "../src/engines/config.ts";
+import { browserNames, chooseEngine, engineFor } from "../src/engines/index.ts";
+import { resolveEngine } from "../src/service/runtime.ts";
+import * as session from "../src/storage/session.ts";
+import { tmpPath } from "./helpers.ts";
+
+function write(dir: string, content: unknown): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "browsers.json"), typeof content === "string" ? content : JSON.stringify(content));
+}
+
+const local = (command: string) => ({ type: "local", command, args: ["--port", "{port}"] });
+
+test("a project entry replaces the user's entry of the same name, and either replaces a built-in", () => {
+  const cwd = tmpPath();
+  vi.spyOn(process, "cwd").mockReturnValue(cwd);
+  write(home(), { default: "a", browsers: { a: local("user-a"), b: local("user-b") } });
+  write(join(cwd, ".wiz-browser"), {
+    default: "b",
+    browsers: { a: local("project-a"), chrome: { type: "chrome", command: "chromium" } },
+  });
+  const loaded = loadBrowsers();
+  expect(loaded.fallback).toBe("b");
+  expect(loaded.entries.get("a")?.def).toMatchObject({ command: "project-a" });
+  expect(loaded.entries.get("b")?.def).toMatchObject({ command: "user-b" });
+  expect(browserNames()).toEqual(["auto", "chrome", "chrome:windows", "headless-shell", "a", "b"]);
+  expect(engineFor("chrome").capabilities.localFiles).toBe(true);
+  expect(engineFor("a").capabilities.localFiles).toBe(false);
+  expect(() => engineFor("nope")).toThrow(/Unknown browser nope\. Available: auto, chrome, .*, a, b/);
+});
+
+test("the browser is the one asked for, then WIZ_BROWSER_ENGINE, then default, then auto", () => {
+  write(home(), { default: "mine", browsers: { mine: local("x") } });
+  vi.stubEnv("WIZ_BROWSER_ENGINE", "");
+  expect(resolveEngine({})).toBe("mine");
+  vi.stubEnv("WIZ_BROWSER_ENGINE", "chrome");
+  expect(resolveEngine({})).toBe("chrome");
+  expect(resolveEngine({ browser: "mine" })).toBe("mine");
+});
+
+test("auto uses a headless shell that is only defined in the file", () => {
+  write(home(), { browsers: { "headless-shell": { type: "chrome", command: "/opt/shell" } } });
+  expect(chooseEngine("auto", { headed: false, profile: null })).toBe("headless-shell");
+  expect(chooseEngine("auto", { headed: true, profile: null })).toBe("chrome");
+});
+
+test.each([
+  ["not JSON", "{", /is not valid JSON/],
+  ["an unknown top key", { browser: {} }, /unknown key "browser"/],
+  ["an unknown type", { browsers: { a: { type: "http" } } }, /browsers\.a\.type must be/],
+  ["an unknown key", { browsers: { a: { ...local("x"), evn: {} } } }, /unknown key "evn"/],
+  ["a missing command", { browsers: { a: { type: "local" } } }, /browsers\.a\.command is required/],
+  ["args that are not strings", { browsers: { a: { ...local("x"), args: [1] } } }, /args must be an array/],
+  ["remote with no address", { browsers: { a: { type: "remote" } } }, /either url or session/],
+  [
+    "relay with headers",
+    { browsers: { a: { type: "remote", url: "ws://x", headers: { a: "b" }, dedupe_targets: true } } },
+    /cannot send headers/,
+  ],
+  ["the name auto", { browsers: { auto: local("x") } }, /is not a browser name/],
+])("refuses %s", (_name, content, message) => {
+  write(home(), content);
+  expect(() => loadBrowsers()).toThrow(message);
+});
+
+test("variables are filled in from the environment, and a missing one is named without any value", () => {
+  expect(expand("a-${X}-${Y:-d}", { X: "1" })).toBe("a-1-d");
+  expect(() => expand("${MISSING}", {})).toThrow(/MISSING is not set/);
+});
+
+test("a local or remote browser has no window and no profile, and a missing command is an error", async () => {
+  write(home(), { browsers: { mine: local("no-such-binary"), far: { type: "remote", url: "ws://127.0.0.1:1" } } });
+  for (const engine of ["mine", "far"]) {
+    await expect(session.startChrome({ engine, profile: "work" })).rejects.toThrow(/no saved profile/);
+    await expect(session.startChrome({ engine, headed: true })).rejects.toThrow(/no window/);
+  }
+  await expect(session.startChrome({ engine: "mine" })).rejects.toThrow(/no-such-binary was not found/);
+});
+
+test("a browser without allowed_domains refuses to attach a session that has them", async () => {
+  write(home(), { browsers: { far: { type: "remote", url: "ws://127.0.0.1:1" } } });
+  await expect(engineFor("far").attach({ allowed_domains: ["a.test"] }, null)).rejects.toThrow(
+    /cannot enforce allowed_domains/,
+  );
+});

@@ -2,6 +2,7 @@
 
 import { randomBytes } from "node:crypto";
 import { SessionError } from "../../src/core/errors.ts";
+import { freePort } from "../../src/engines/process.ts";
 import {
   CLOAKBROWSER_DEFAULT_DOCKER_ARGS,
   CLOAKBROWSER_IMAGE,
@@ -10,9 +11,8 @@ import {
   GRACEFUL_STOP_SECONDS,
   MIN_STARTUP_MS,
   waitForAvailableSeat,
-} from "../../src/engines/cloakbrowser.ts";
-import { dockerProbes, parseDockerArgs, usesHostNetwork } from "../../src/engines/docker.ts";
-import { freePort } from "../../src/engines/process.ts";
+} from "./cloakbrowser.ts";
+import { dockerProbes, parseDockerArgs, usesHostNetwork } from "./docker.ts";
 
 const CLOAKBROWSER_FIXTURE_PORT = 18080;
 

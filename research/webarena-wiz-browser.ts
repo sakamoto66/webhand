@@ -12,6 +12,7 @@ import { WizBrowserError } from "../src/core/errors.ts";
 import { runMcpStdioServer } from "../src/mcp/server.ts";
 import type { McpToolHooks } from "../src/mcp/tools.ts";
 import * as session from "../src/storage/session.ts";
+import { registerResearchBrowsers } from "./lib/cloakbrowser.ts";
 import { spawnWatcher, startWatched } from "./session-reaper.ts";
 import { COMMANDS, prepareWebArenaSession } from "./webarena/commands.ts";
 import { materializeHar } from "./webarena/har.ts";
@@ -141,6 +142,8 @@ export async function run(argv: string[], io?: IO): Promise<number> {
   };
   return COMMANDS.do(["--task-id", id, "--out-dir", out, ...argv.slice(1)], quiet);
 }
+
+registerResearchBrowsers();
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   let code: number;

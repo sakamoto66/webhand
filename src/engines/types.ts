@@ -1,4 +1,4 @@
-/** What an engine is: how it starts, stops, attaches, and what capabilities it supports. One file per engine implements this. */
+/** What an engine is: how it starts, stops, attaches, and what capabilities it supports. */
 
 import type { PageClosedInfo, ViewChoice, Viewport } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
@@ -28,7 +28,7 @@ interface EngineCapabilities {
 }
 
 export interface Engine {
-  /** The --engine value. */
+  /** The browser's name. */
   id: string;
   /** How output names it ("Lightpanda", "linux Chrome", "windows Chrome"). */
   label: string;
@@ -47,16 +47,10 @@ export interface Engine {
     onPageClosed?: (info: PageClosedInfo) => void,
     sessionId?: string,
   ): Promise<Driver>;
-  /** Printed by `start`. */
-  notes?: { start?: string; auth?: string };
-  /** An engine held by a daemon (see ipc/daemon.ts): its own command line, and whether the page needs snapshot compat. */
-  serve?: { arguments(port: number): string[]; compat: boolean };
-  /** Whether daemon endpoint connections deduplicate Target.attachedToTarget events via a localhost CDP relay. */
-  dedupeTargets?: boolean;
 }
 
 /** Engines without a window have nothing to sign in in, and no saved profile: fail rather than drop the ask quietly. */
 export function rejectWindowAndProfile(name: string, options: { headed: boolean; profile: string | null }): void {
-  if (options.profile) throw new SessionError(`${name} has no saved profile. Use --session new`);
-  if (options.headed) throw new SessionError(`${name} has no window, so --headed is not available`);
+  if (options.profile) throw new SessionError(`${name} has no saved profile. Use a session without \`profile\``);
+  if (options.headed) throw new SessionError(`${name} has no window, so \`headed\` is not available`);
 }

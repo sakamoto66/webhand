@@ -99,8 +99,8 @@ export const doCommand: CommandDef = {
       profile: args.profile,
       auth: args.auth,
       headed: Boolean(args.headed),
-      engine: args.engine,
-      chrome: args.chrome,
+      browser:
+        args.engine ?? (args.chrome === "windows" ? "chrome:windows" : args.chrome === "linux" ? "chrome" : undefined),
       har: args.har ?? undefined,
       screenshots: args.screenshots ? true : undefined,
       download_dir: args.download_dir,
