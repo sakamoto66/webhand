@@ -13,7 +13,7 @@ Documentation map for **wiz-browser 1.0** — organized by audience so you can j
 | --- | --- | --- |
 | [README](../README.md) | [README.ja.md](../README.ja.md) | 1.0 overview, 7 MCP tools, hybrid DOM + Jev Vision, 2-layer experience memory, quick start, safety |
 | [Usage guide](usage.md) | [利用ガイド](usage.ja.md) | Task-oriented workflows: DOM + Vision, extraction, verification & regression, exploration, playbooks, sessions & logins, troubleshooting |
-| [Browser engines](engines.md) | [ブラウザエンジン](engines.ja.md) | All `--engine` choices, comparison matrix, Docker / Cloudflare / local daemon setup, and limits |
+| [Browsers](engines.md) | [ブラウザ](engines.ja.md) | Built-in Chrome, `browsers.json`, adding a browser with the skill, checking it with `doctor`, moving from 1.0 engine names |
 | [Reference](reference.md) | [リファレンス](reference.ja.md) | Complete specification: 7 MCP tools, exit codes (`0–9`), environment variables, Playbook TOML schema, Site Memory, Vision, engines, logs |
 | [Starter playbooks](../examples/playbooks/) | [スターター Playbook](../examples/playbooks/) | Copy-and-adapt `draft` playbooks (`hotel-planisphere/reserve.toml`, `internal-form/submit.toml`) |
 

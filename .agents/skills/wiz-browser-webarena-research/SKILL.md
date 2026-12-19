@@ -3,6 +3,8 @@ name: wiz-browser-webarena-research
 description: Run a ServiceNow/webarena-verified benchmark task through wiz-browser, recording network.har and agent_response.json for deterministic offline evaluation. Research repository only; not part of the plugin. Use when asked to run a WebArena-Verified benchmark task, such as /wiz-browser-webarena-research 108.
 argument-hint: "[TASK_ID... | --sites SITE] [--out-dir DIR]"
 allowed-tools: Read(.agents/skills/wiz-browser-webarena-research/references/*), Bash(node research/webarena.ts:*), Bash(node research/batch.ts:*), AskUserQuestion
+metadata:
+  internal: true
 ---
 
 # wiz-browser WebArena-Verified research run

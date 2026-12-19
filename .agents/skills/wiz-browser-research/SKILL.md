@@ -3,6 +3,8 @@ name: wiz-browser-research
 description: Run a research task from tasks/ through wiz-browser, with independent verification by the task's verify(). Research repository only; not part of the plugin. Use when asked to run a wiz-browser research task, such as /wiz-browser-research hotel_filter.
 argument-hint: "TASK_NAME..."
 allowed-tools: Bash(node research/wiz-browser.ts:*), Bash(node research/batch.ts:*), Bash(node research/batches.ts:*), AskUserQuestion
+metadata:
+  internal: true
 ---
 
 # wiz-browser research run

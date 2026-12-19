@@ -10,7 +10,7 @@ wiz-browser uses two locations: one per user (`~/.wiz-browser/`) and one per pro
 
 | Scope | Path | Contents |
 | --- | --- | --- |
-| User | `~/.wiz-browser/` (override with `WIZ_BROWSER_HOME`) | `playbooks/<id>.toml` and `playbooks/<site>/_site.toml` (personal playbooks & site profiles), `playbooks-state/<id>.json` (mode `0600`; regression check history), `memory/<host>.json` (site memory; migrates legacy `knowledge/` automatically), `runs/` (JSONL run & recording logs and optional screenshots), `state/` (open session files, saved Chrome profiles, and `auth/` saved logins) |
+| User | `~/.wiz-browser/` (override with `WIZ_BROWSER_HOME`) | `browsers.json`, `playbooks/<id>.toml` and `playbooks/<site>/_site.toml` (personal playbooks & site profiles), `playbooks-state/<id>.json` (mode `0600`; regression check history), `memory/<host>.json` (site memory; migrates legacy `knowledge/` automatically), `runs/` (JSONL run & recording logs and optional screenshots), `state/` (open session files, saved Chrome profiles, and `auth/` saved logins) |
 | Project | Nearest `.wiz-browser/playbooks/` walking up from cwd | `<id>.toml` and `<site>/_site.toml` (project-shared in Git; overrides user entries on duplicate id) |
 
 - A playbook or site profile for a local page (a `file://` URL, a local path, or a loopback, private-IP or `.localhost` address in `start_url`, `base_url`, `pages[].url` or `domains`) cannot be saved user-wide (`scope: "user"` is an error, and so are approving and `migrate` there). Save it in the project.
@@ -22,7 +22,7 @@ wiz-browser uses two locations: one per user (`~/.wiz-browser/`) and one per pro
 flowchart LR
   AG["Coding Agent<br>(MCP)"] -->|"browser_do"| RT["wiz-browser Runtime"]
   PB["Playbooks (.toml)<br>& Site Memory"] -->|"auto-matched"| RT
-  RT -->|"CDP"| BR["Browser<br>(Chrome / headless-shell / Docker / Cloud)"]
+  RT -->|"CDP"| BR["Browser<br>(Chrome / headless-shell / browsers.json)"]
   RT -->|"DOM state + Vision JPEG"| JEV["Jev (TypeSafe API)<br>chooses element/value or box/noul"]
 ```
 
@@ -110,36 +110,9 @@ Then restart WSL by running `wsl --shutdown` in PowerShell. Local file URLs are 
 - **Viewport**: The universal default viewport across engines is **`1280x720`** (configurable via `WIZ_BROWSER_VIEWPORT=WIDTHxHEIGHT` or a Playbook's `viewport`, valid range `200..8192`). Chrome adds `87px` of height for browser UI (`--window-size=1280,807`), whereas `headless-shell` has no UI (`1280,720`), keeping the observed page area identical.
 - **Limits**: No visible window and no saved Chrome profile (`headed: true`, `[person]` steps, `playbook record`, and `profile` are refused). Use `auth` when headless runs need sign-in.
 
-## Lightpanda
+## Other browsers
 
-`WIZ_BROWSER_ENGINE=lightpanda` runs the session on [Lightpanda](https://lightpanda.io) (`lightpanda` on `PATH`). Because Lightpanda drops pages when a CDP connection closes, `src/ipc/daemon.ts` starts `lightpanda serve` and holds one CDP connection over an owner-only unix socket until `browser_session(action: "close")` / `close: true`.
-
-Limits:
-- No `profile`, `headed: true`, `[person]` steps, `playbook record`, `files`, `download_dir`, `har`, or `mode: "explore"`. `auth` is supported.
-- `file:` URLs cannot be opened (serve pages over HTTP) and only one tab is supported (`target="_blank"` / `window.open` logs `window_ignored`).
-- Simulated layout and placeholder screenshots: Vision fallback, `read visual`, and `visual:` checks are unavailable or inconclusive.
-- `allow_domains` / Playbook `allowed_domains` are enforced across document requests and redirects.
-
-## Obscura
-
-`WIZ_BROWSER_ENGINE=obscura` runs the session on [Obscura](https://github.com/h4ckf0r0day/obscura) (Rust, V8) via `src/ipc/daemon.ts` (`WIZ_BROWSER_OBSCURA` or `PATH`). Unlike Lightpanda, it renders real layout and screenshots.
-
-- Set `WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE=1` only for local/private test pages (Obscura blocks loopback/private addresses by default).
-- Same window/profile/file limits as Lightpanda; additionally refuses `allow_domains` / Playbook `allowed_domains` (cannot intercept redirects before sending).
-- Injects compatibility shims (`src/browser/scripts/compat.ts`) for `select.selectedOptions`, `isContentEditable`, and named form controls. `window.open` logs `window_ignored`; `target="_blank"` navigates in the same tab.
-
-## Browser Run
-
-`WIZ_BROWSER_ENGINE=cloudflare:chrome` and `WIZ_BROWSER_ENGINE=cloudflare:kitesurf` run remotely on [Cloudflare Browser Run](https://developers.cloudflare.com/browser-run/) via CDP using `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` ("Browser Rendering - Edit").
-
-- **Opened pages and `auth` logins are sent to Cloudflare.** Tell the user before running.
-- `cloudflare:chrome`: Headless Chromium with `keep_alive=1200000` (20-minute idle timeout).
-- `cloudflare:kitesurf`: Stateless non-Chromium beta engine with no `keep_alive` (60-second idle timeout).
-- Both refuse `profile`, `headed: true`, `[person]`, `playbook record`, `files`, `download_dir`, `har`, `mode: "explore"`, and `allow_domains` / Playbook `allowed_domains`.
-
-## Docker engines (`docker:cloakbrowser`, `docker:kitesurf`, `docker`)
-
-See [Browser engines](engines.md#docker-engines-dockercloakbrowser-dockerkitesurf-docker) for the full Docker CDP engine specification, managed vs. external modes, environment variables, and limits.
+Lightpanda, Obscura, Docker images, Cloudflare Browser Run and others are defined in `browsers.json`. See [Browsers](engines.md).
 
 ## Allowed domains
 
@@ -147,9 +120,9 @@ Playbook / site-profile `allowed_domains` (opt-in) and `browser_do(allow_domains
 
 | Engine | What is blocked |
 | --- | --- |
-| `lightpanda` | Every document request and redirect hop from start until close |
+| A `local` browser with `allowed_domains: true` | Every document request and redirect hop from start until close |
 | `chrome`, `chrome:windows`, `headless-shell` | Every document request in every tab and frame (including redirects) while a wiz-browser command is running; background navigations between commands are not blocked |
-| `obscura`, `cloudflare:*`, `docker:*` | Refused at startup (`allowedDomains: false`) |
+| Other `local` and `remote` browsers | Refused at startup |
 
 This is a safety guard, not a network firewall; use a proxy or firewall where hard network isolation is required.
 
@@ -201,7 +174,7 @@ Browser operations are **7 MCP tools**, served by `wiz-browser mcp`. The CLI has
 | `WIZ_BROWSER_HOME` | `~/.wiz-browser` | User data root (`playbooks/`, `playbooks-state/`, `memory/`, `runs/`, `state/`) |
 | `WIZ_BROWSER_LOG` | `~/.wiz-browser/runs/<stamp>/<name>.jsonl` | Override the JSONL run log file path (default creates a timestamped folder under `runs/`) |
 | `WIZ_BROWSER_RUNS_KEEP_DAYS` | `30` | New sessions remove run folders older than this many days (at most once a day; `0` keeps all) |
-| `WIZ_BROWSER_ENGINE` | `auto` | Default browser engine (`auto`, `chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:chrome`, `cloudflare:kitesurf`, `docker:cloakbrowser`, `docker:kitesurf`, `docker`) |
+| `WIZ_BROWSER_ENGINE` | `auto` | Default browser name (built in or from `browsers.json`, see [Browsers](engines.md)) |
 | `WIZ_BROWSER_VIEWPORT` | `1280x720` | Viewport override `WIDTHxHEIGHT` (`200..8192`; overridden by Playbook `viewport`) |
 | `WIZ_BROWSER_MEMORY` | `1` | Set `0` to disable site-memory recording and offering (legacy: `WIZ_BROWSER_KNOWLEDGE`) |
 | `WIZ_BROWSER_MEMORY_USE` | `1` | Set `0` to keep recording but stop offering it (Vision landmarks; legacy: `WIZ_BROWSER_KNOWLEDGE_USE`) |
@@ -211,12 +184,6 @@ Browser operations are **7 MCP tools**, served by `wiz-browser mcp`. The CLI has
 | `WIZ_BROWSER_SCREENSHOTS` | *(off)* | Set `1` (or pass `screenshots: true`) to save PNG screenshots alongside the run log (`<log>-screenshots/`, not sent to Jev) |
 | `WIZ_BROWSER_HAR` | *(off)* | Set `1` (or pass `har: true`) to record a CDP HAR 1.2 file beside the run log (`<log>.har`, local Chrome engines only; never share/commit) |
 | `WIZ_BROWSER_HEADLESS_SHELL` | *(auto-detect)* | Explicit path to the `chrome-headless-shell` binary |
-| `WIZ_BROWSER_OBSCURA` | *(PATH)* | Explicit path to the `obscura` binary |
-| `WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE` | *(off)* | Set `1` to allow Obscura to open loopback/private addresses (local test pages only) |
-| `CLOUDFLARE_ACCOUNT_ID` | — | Required for `cloudflare:chrome` / `cloudflare:kitesurf` |
-| `CLOUDFLARE_API_TOKEN` | — | Required for `cloudflare:chrome` / `cloudflare:kitesurf` ("Browser Rendering - Edit") |
-
-For Docker CDP environment variables (`WIZ_BROWSER_CLOAKBROWSER_*`, `CLOAKBROWSER_LICENSE_KEY`, `WIZ_BROWSER_KITESURF_DOCKER_*`, `WIZ_BROWSER_DOCKER_*`, `WIZ_BROWSER_CDP_URL`), see [Browser engines — Environment variables](engines.md#environment-variables).
 
 ## Experience memory: Site Memory & Playbooks
 

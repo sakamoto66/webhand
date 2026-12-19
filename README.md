@@ -53,7 +53,7 @@ The CLI has only two commands: `wiz-browser mcp` (start the MCP stdio server) an
 ### Prerequisites
 
 - **Node.js 22** or later
-- **Google Chrome** (or `chrome-headless-shell` / Docker / Cloudflare engines — see [docs/engines.md](docs/engines.md))
+- **Google Chrome** (or `chrome-headless-shell`; other browsers are added in `browsers.json` — see [docs/engines.md](docs/engines.md))
 - **`TYPESAFE_API_KEY`** environment variable for Jev (TypeSafe API)
 
 ### 1. Set `TYPESAFE_API_KEY`
