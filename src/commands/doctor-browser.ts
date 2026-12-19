@@ -12,6 +12,7 @@ import { type BrowserDef, browserEnv, expand, expandAll, type LocalDef, loadBrow
 import { shellProbe } from "../engines/headless-shell.ts";
 import { engineFor } from "../engines/index.ts";
 import { isFile, which } from "../engines/process.ts";
+import { probes as chromeProbes } from "../engines/windows-host.ts";
 import { resolveEngine } from "../service/runtime.ts";
 import * as session from "../storage/session.ts";
 import { deps } from "./context.ts";
@@ -43,6 +44,7 @@ function problem(def: BrowserDef): string | null {
     filled([def.command, ...(def.args ?? []), ...asked]);
     if (!def.command) return null;
     if (def.command === "{headless-shell}") return shellProbe.binary() ? null : "chrome-headless-shell was not found";
+    if (def.command === "{windows-chrome}") return chromeProbes.windowsChrome() ? null : "chrome.exe was not found";
     const command = expand(def.command, env);
     return isFile(command) || which(command) ? null : `${command} was not found`;
   } catch (error) {

@@ -91,9 +91,7 @@ test("a browser without allowed_domains refuses to attach a session that has the
   );
 });
 
-test("ref takes no key for attaching to a command, and there is no chrome type", () => {
-  write(home(), { browsers: { a: { type: "local", ref: "chrome:windows", url: "http://127.0.0.1:1" } } });
-  expect(() => loadBrowsers()).toThrow('has an unknown key "url"');
+test("ref names a built-in, and there is no chrome type", () => {
   write(home(), { browsers: { a: { type: "local", ref: "edge" } } });
   expect(() => loadBrowsers()).toThrow('.ref must be one of "chrome", "chrome:windows", "headless-shell"');
   write(home(), { browsers: { a: { type: "chrome" } } });
@@ -150,10 +148,7 @@ test("profile and window arguments go where they are marked, else at the end, an
 });
 
 test("profile and headed belong to what wiz-browser starts from a definition", () => {
-  for (const def of [
-    { type: "local", ref: "chrome:windows", profile: { args: [] } },
-    { type: "remote", url: "ws://127.0.0.1:1", headed: { args: [] } },
-  ]) {
+  for (const def of [{ type: "remote", url: "ws://127.0.0.1:1", headed: { args: [] } }]) {
     write(home(), { browsers: { a: def } });
     expect(() => loadBrowsers()).toThrow("has an unknown key");
   }

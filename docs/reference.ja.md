@@ -100,7 +100,7 @@ Windows Chrome は Windows 側の `127.0.0.1` でデバッグ待機するため�
 networkingMode=mirrored
 ```
 
-設定後、PowerShell で `wsl --shutdown` を実行してください。ローカルの `file:` URL は `file://wsl.localhost/...` として開かれます。
+設定後、PowerShell で `wsl --shutdown` を実行してください。起動時にミラー化は確認しないので、設定していないと起動に失敗し、Windows 側に Chrome が残ることがあります（`wiz-browser doctor --engine chrome:windows` で確認できます）。ローカルの `file:` URL は `file://wsl.localhost/...` として開かれます。
 
 ## ヘッドレスシェル
 

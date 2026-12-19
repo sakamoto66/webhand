@@ -22,22 +22,13 @@ interface Command {
 /** The built-ins a definition can be based on. */
 const REFS = ["chrome", "chrome:windows", "headless-shell"] as const;
 
-/** `ref` "chrome:windows": the Windows Chrome as wiz-browser launches it, with these changes. */
-export interface ChromeDef {
-  type: "local";
-  ref: "chrome:windows";
-  command?: string;
-  args?: string[];
-  env?: Record<string, string>;
-}
-
 /**
  * A command that serves CDP, running for the session. With `ref`, the built-in of that name (assets/browsers.json)
  * with the keys written here over it, and these args added to its own.
  */
 export interface LocalDef extends Command {
   type: "local";
-  ref?: "chrome" | "headless-shell";
+  ref?: (typeof REFS)[number];
   env?: Record<string, string>;
   /** Where it answers; {port} is the free port it was given. Default: the Chrome-style http://127.0.0.1:{port}. */
   url?: string;
@@ -86,7 +77,7 @@ export interface RemoteDef {
   dedupe_targets?: boolean;
 }
 
-export type BrowserDef = ChromeDef | LocalDef | RemoteDef;
+export type BrowserDef = LocalDef | RemoteDef;
 
 export interface Browsers {
   entries: Map<string, { def: BrowserDef; source: string }>;
@@ -162,8 +153,7 @@ const LOCAL = {
 const reference: Check = (value, where) => {
   if (!REFS.some((name) => name === value)) fail(where, `one of ${REFS.map(quote).join(", ")}`);
 };
-/** `local` with `ref`: every key is optional. The Windows Chrome is launched by code, so only these reach it. */
-const WINDOWS: Check = shape({ ...shared, ref: reference, command: text, args: texts });
+/** `local` with `ref`: every key is optional. */
 const { "command!": _required, ...optional } = LOCAL;
 const BASED: Check = shape({ ...optional, ref: reference, command: text });
 
@@ -189,8 +179,7 @@ function checkDef(value: unknown, where: string): BrowserDef {
   const type = isObject(value) ? value.type : undefined;
   if (typeof type !== "string" || !Object.hasOwn(TYPES, type)) fail(`${where}.type`, '"local" or "remote"');
   const ref = type === "local" ? (value as { ref?: unknown }).ref : undefined;
-  const based = ref === "chrome:windows" ? WINDOWS : BASED;
-  (ref === undefined ? TYPES[type as BrowserDef["type"]] : based)(value, where);
+  (ref === undefined ? TYPES[type as BrowserDef["type"]] : BASED)(value, where);
   const def = value as BrowserDef;
   if (def.type === "remote") {
     if (Boolean(def.url) === Boolean(def.session)) throw new SessionError(`${where} needs either url or session`);
@@ -201,19 +190,19 @@ function checkDef(value: unknown, where: string): BrowserDef {
       throw new SessionError(`${where}: dedupe_targets cannot send headers`);
     }
   }
-  return def.type === "local" && def.ref && def.ref !== "chrome:windows" ? basedOn(def) : def;
+  return def.type === "local" && def.ref ? basedOn(def) : def;
 }
 
 // --- Built-ins -------------------------------------------------------------------------------
 
-/** chrome and headless-shell, as this package defines them. */
-export function builtinDefs(): Record<"chrome" | "headless-shell", LocalDef> {
+/** chrome, chrome:windows and headless-shell, as this package defines them. */
+export function builtinDefs(): Record<(typeof REFS)[number], LocalDef> {
   const path = new URL("../../assets/browsers.json", import.meta.url);
   return (JSON.parse(readFileSync(path, "utf8")) as { browsers: ReturnType<typeof builtinDefs> }).browsers;
 }
 
 function basedOn(def: LocalDef): LocalDef {
-  const base = builtinDefs()[def.ref as "chrome" | "headless-shell"];
+  const base = builtinDefs()[def.ref as (typeof REFS)[number]];
   const profile = def.profile ? { ...base.profile, ...def.profile } : base.profile;
   return {
     ...base,
