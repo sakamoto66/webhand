@@ -2,7 +2,7 @@
 
 English | [日本語](engines.ja.md)
 
-wiz-browser has the Chrome family built in. Every other browser is defined in `browsers.json`, shaped like an MCP server list.
+wiz-browser has the Chrome family built in: `chrome` and `headless-shell` as `local` definitions in [`assets/browsers.json`](../assets/browsers.json), `chrome:windows` in code. Every other browser is defined in `browsers.json`, shaped like an MCP server list.
 
 ## Built in
 

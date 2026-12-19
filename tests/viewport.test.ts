@@ -1,4 +1,4 @@
-/** Unit tests for viewport parsing, WIZ_BROWSER_VIEWPORT env resolution, precedence, and chromeArgs. */
+/** Unit tests for viewport parsing, WIZ_BROWSER_VIEWPORT env resolution, precedence, and the window size. */
 
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
@@ -9,7 +9,8 @@ import {
   resolveViewport,
 } from "../src/browser/viewport.ts";
 import { PlaybookError, SessionError } from "../src/core/errors.ts";
-import { chromeArgs } from "../src/engines/chrome.ts";
+import { builtinDefs } from "../src/engines/config.ts";
+import { localCommand } from "../src/engines/local.ts";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -57,14 +58,11 @@ describe("viewport parsing and resolution", () => {
     expect(() => resolveViewport({ width: 1440, height: 900 })).toThrow(/WIZ_BROWSER_VIEWPORT/);
   });
 
-  test("chromeArgs applies the given viewport with +87px UI offset only for full Chrome", () => {
-    const full = chromeArgs("chrome", "/tmp/p", { headed: false, viewport: { width: 1440, height: 900 } });
-    expect(full).toContain("--window-size=1440,987");
-    const shell = chromeArgs("shell", "/tmp/p", {
-      headed: false,
-      shell: true,
-      viewport: { width: 1440, height: 900 },
-    });
-    expect(shell).toContain("--window-size=1440,900");
+  test("the window adds 87px of browser UI only for full Chrome", () => {
+    const viewport = { width: 1440, height: 900 };
+    const args = (name: "chrome" | "headless-shell") =>
+      localCommand(builtinDefs()[name], { port: 1, id: "x" }, { viewport, dataDir: "/tmp/p" }).args;
+    expect(args("chrome")).toContain("--window-size=1440,987");
+    expect(args("headless-shell")).toContain("--window-size=1440,900");
   });
 });

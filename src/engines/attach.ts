@@ -56,6 +56,10 @@ export interface AttachOptions {
   onStuckTabsClosed?: (count: number) => void;
 }
 
+async function closeOtherTabs(browser: Browser): Promise<void> {
+  for (const tab of (await browser.listTabs()).reverse()) if (!tab.active) await browser.closeTab(tab.index);
+}
+
 export async function attachServed(served: Served, options: AttachOptions): Promise<Browser> {
   const { state, url } = options;
   const relay = served.dedupe ? await startCdpRelay(served.address.url) : null;
@@ -79,6 +83,8 @@ export async function attachServed(served: Served, options: AttachOptions): Prom
     // The tab's session and the browser-wide one: some browsers accept the second and block nothing with it.
     if (state.allowed_domains?.length) await browser.guardDocuments(state.allowed_domains);
     if (url) await browser.goto(url);
+    // A saved profile may restore old tabs. A run that starts on an address owns one tab.
+    if (url && state.saved_profile) await closeOtherTabs(browser);
   } catch (error) {
     await browser?.close().catch(() => {});
     await relay?.close();

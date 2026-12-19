@@ -5,14 +5,21 @@
 
 import { SessionError } from "../core/errors.ts";
 import type { State } from "../storage/state.ts";
-import { chrome, chromeFrom, chromeWindows } from "./chrome.ts";
-import { type BrowserDef, loadBrowsers } from "./config.ts";
-import { headlessShell, headlessShellFrom, shellProbe } from "./headless-shell.ts";
+import { chromeWindows, windowsChromeFrom } from "./chrome.ts";
+import { type BrowserDef, builtinDefs, loadBrowsers } from "./config.ts";
+import { shellProbe } from "./headless-shell.ts";
 import { localEngine } from "./local.ts";
 import { remoteEngine } from "./remote.ts";
 import type { Engine } from "./types.ts";
 
-const BUILTIN = new Map([chrome, chromeWindows, headlessShell].map((engine) => [engine.id, engine]));
+const defs = builtinDefs();
+const BUILTIN = new Map(
+  [
+    localEngine("chrome", defs.chrome, "linux Chrome"),
+    chromeWindows,
+    localEngine("headless-shell", defs["headless-shell"], "Chrome headless shell"),
+  ].map((engine) => [engine.id, engine]),
+);
 
 /** Every name a session can be asked to run on. */
 export function browserNames(): string[] {
@@ -21,8 +28,7 @@ export function browserNames(): string[] {
 
 function build(name: string, def: BrowserDef): Engine {
   if (def.type === "remote") return remoteEngine(name, def);
-  if (!def.ref) return localEngine(name, def);
-  return def.ref === headlessShell.id ? headlessShellFrom(name, def) : chromeFrom(name, def);
+  return def.ref === "chrome:windows" ? windowsChromeFrom(name, def) : localEngine(name, def);
 }
 
 /** A session saved with allowed_domains is not attached by an engine that cannot enforce them. */

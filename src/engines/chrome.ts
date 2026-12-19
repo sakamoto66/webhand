@@ -1,5 +1,6 @@
 /**
- * The local Chrome, which is also what the headless shell launches. Two kinds of profile:
+ * The Windows Chrome on WSL, which code launches (the Linux Chrome and the headless shell are definitions in
+ * assets/browsers.json), and the saved profiles of both Chromes. Two kinds of profile:
  * - new: a temporary folder, deleted when the run ends. Nothing is signed in.
  * - profile:NAME: a saved wiz-browser profile. A person signs in once with `profile login`, and later
  *   runs reuse that sign-in. It is never the person's everyday Chrome profile.
@@ -10,7 +11,6 @@
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Driver } from "../browser/driver.ts";
 import { Browser, DEFAULT_VIEWPORT, type PageClosedInfo, type ViewChoice, type Viewport } from "../browser/index.ts";
@@ -53,7 +53,7 @@ export function profileNames(root: string): string[] {
 export function chromeArgs(
   executable: string,
   userDataDir: string,
-  options: { headed: boolean; shell?: boolean; viewport?: Viewport },
+  options: { headed: boolean; viewport?: Viewport },
 ): string[] {
   const viewport = options.viewport ?? DEFAULT_VIEWPORT;
   const args = [
@@ -63,44 +63,39 @@ export function chromeArgs(
     "--no-first-run",
     "--no-default-browser-check",
     "--hide-crash-restore-bubble",
-    // Chrome's window includes 87px of browser UI, so W x (H + 87) shows a W x H page. The headless shell has no UI:
-    // its window is the page, so it takes the page size. The same viewport, or the two read different elements.
-    options.shell
-      ? `--window-size=${viewport.width},${viewport.height}`
-      : `--window-size=${viewport.width},${viewport.height + 87}`,
+    // Chrome's window includes 87px of browser UI, so W x (H + 87) shows a W x H page.
+    `--window-size=${viewport.width},${viewport.height + 87}`,
     "about:blank",
   ];
-  if (!options.headed && !options.shell) args.splice(1, 0, "--headless=new");
+  if (!options.headed) args.splice(1, 0, "--headless=new");
   return args;
 }
 
-/** Starts a Chrome-family binary (Chrome, or the headless shell) on a fresh or saved profile and waits for its debugging port. */
-export async function launchChrome(
+/** Starts the Windows Chrome on a fresh or saved profile and waits for its debugging port. */
+async function launchChrome(
   executable: string,
-  options: StartOptions & { chrome: "linux" | "windows"; shell?: boolean; args?: string[]; env?: NodeJS.ProcessEnv },
+  options: StartOptions & { args?: string[]; env?: NodeJS.ProcessEnv },
 ): Promise<State> {
   if (options.signal?.aborted) throw new SessionError("Chrome startup aborted");
-  const { headed, profile, chrome, shell } = options;
+  const { headed, profile } = options;
   const viewport = options.viewport ?? DEFAULT_VIEWPORT;
   let folder: string;
   if (profile) {
-    folder = profileDir(chrome, profile);
+    folder = profileDir("windows", profile);
     mkdirSync(folder, { recursive: true });
     rmSync(join(folder, "DevToolsActivePort"), { force: true });
-  } else if (chrome === "windows") {
+  } else {
     const temporary = join(windowsLocalAppData(), "wiz-browser", "tmp");
     mkdirSync(temporary, { recursive: true });
     folder = mkdtempSync(join(temporary, "wiz-browser-"));
-  } else {
-    folder = mkdtempSync(join(tmpdir(), "wiz-browser-"));
   }
-  const userDataDir = chrome === "windows" ? probes.toWindows(folder) : folder;
-  const [command, ...args] = chromeArgs(executable, userDataDir, { headed, shell, viewport });
+  const userDataDir = probes.toWindows(folder);
+  const [command, ...args] = chromeArgs(executable, userDataDir, { headed, viewport });
   args.splice(-1, 0, ...(options.args ?? [])); // Before the about:blank that ends the list.
   const child = spawn(command, args, {
     detached: true, // its own process group, so it outlives this CLI call and stops as a group
     stdio: "ignore",
-    cwd: chrome === "windows" ? "/mnt/c" : undefined,
+    cwd: "/mnt/c",
     env: options.env,
   });
   child.on("error", () => {});
@@ -111,19 +106,18 @@ export async function launchChrome(
     pid,
     profile: folder,
     saved_profile: profile,
-    chrome,
+    chrome: "windows",
+    engine: "chrome:windows",
     headed,
     viewport: { width: viewport.width, height: viewport.height },
-    ...(shell ? { engine: "headless-shell" } : chrome === "windows" ? { engine: "chrome:windows" } : {}),
   };
   const portFile = join(folder, "DevToolsActivePort");
   const deadline = performance.now() + options.startupMs;
   while (performance.now() < deadline && !options.signal?.aborted) {
-    if (childExited(pid) && chrome === "linux") break;
     const text = isFile(portFile) ? readFileSync(portFile, "utf8") : "";
     if (text.trim()) {
       state.port = Number.parseInt(text.split(/\s/)[0], 10);
-      if (chrome === "linux" || (await reachable(state.port))) {
+      if (await reachable(state.port)) {
         if (options.signal?.aborted) break;
         return state;
       }
@@ -138,8 +132,8 @@ export async function launchChrome(
   throw new SessionError("Chrome did not open a reachable debugging port");
 }
 
-/** Connects to a local Chrome or headless-shell instance over its debugging port. */
-export async function attachLocal(
+/** Connects to the Windows Chrome over its debugging port. */
+async function attachLocal(
   state: State,
   url: string | null,
   view?: ViewChoice | null,
@@ -170,32 +164,15 @@ function executableOf(command: string): string {
 }
 
 /** The definition's own executable, `${VAR}` filled in. null: it names none. */
-export function commandOf(def: ChromeDef | null): string | null {
+function commandOf(def: ChromeDef | null): string | null {
   return def?.command ? executableOf(expand(def.command, browserEnv(def))) : null;
 }
 
 /** What a definition adds to a Chrome launch. */
-export function launchExtras(def: ChromeDef | null) {
+function launchExtras(def: ChromeDef | null) {
   if (!def) return {};
   const env = browserEnv(def);
   return { args: (def.args ?? []).map((arg) => expand(arg, env)), env };
-}
-
-function linuxChrome(id: string, def: ChromeDef | null): Engine {
-  return {
-    id,
-    label: id === "chrome" ? "linux Chrome" : id,
-    profilesRoot: () => chromeProfilesRoot("linux"),
-    capabilities: { files: true, downloads: true, allowedDomains: true },
-    async start(options) {
-      const executable = commandOf(def) ?? which("google-chrome");
-      if (!executable) throw new SessionError("google-chrome was not found");
-      const state = await launchChrome(executable, { ...options, ...launchExtras(def), chrome: "linux" });
-      return def ? { ...state, engine: id, browser: def } : state;
-    },
-    stop: stopLocal,
-    attach: attachLocal,
-  };
 }
 
 function windowsChrome(id: string, def: ChromeDef | null): Engine {
@@ -209,7 +186,7 @@ function windowsChrome(id: string, def: ChromeDef | null): Engine {
       resolveChromeHost("chrome:windows");
       const executable = commandOf(def) ?? probes.windowsChrome();
       if (!executable) throw new SessionError("chrome.exe was not found on Windows");
-      const state = await launchChrome(executable, { ...options, ...launchExtras(def), chrome: "windows" });
+      const state = await launchChrome(executable, { ...options, ...launchExtras(def) });
       return def ? { ...state, engine: id, browser: def } : state;
     },
     stop: stopLocal,
@@ -217,10 +194,9 @@ function windowsChrome(id: string, def: ChromeDef | null): Engine {
   };
 }
 
-export const chrome = linuxChrome("chrome", null);
 export const chromeWindows = windowsChrome("chrome:windows", null);
 
-/** A definition with `ref` "chrome" or "chrome:windows". */
-export function chromeFrom(name: string, def: ChromeDef): Engine {
-  return def.ref === "chrome:windows" ? windowsChrome(name, def) : linuxChrome(name, def);
+/** A definition with `ref` "chrome:windows". */
+export function windowsChromeFrom(name: string, def: ChromeDef): Engine {
+  return windowsChrome(name, def);
 }

@@ -12,8 +12,10 @@ import {
   profileDir,
   resolveChromeHost,
 } from "../../src/engines/chrome.ts";
+import { builtinDefs } from "../../src/engines/config.ts";
 import { shellProbe } from "../../src/engines/headless-shell.ts";
 import { browserNames, chooseEngine, engineFor } from "../../src/engines/index.ts";
+import { type Asked, localCommand } from "../../src/engines/local.ts";
 import * as session from "../../src/storage/session.ts";
 import { tmpPath } from "../helpers.ts";
 
@@ -51,7 +53,7 @@ test("chrome:windows off WSL fails clearly", () => {
 });
 
 test("headless and profile arguments", () => {
-  const args = chromeArgs("chrome", "C:\\p", { headed: false });
+  const args = chromeArgs("chrome.exe", "C:\\p", { headed: false });
   expect(args[1]).toBe("--headless=new");
   expect(args).toContain("--user-data-dir=C:\\p");
   expect(args).toContain("--remote-debugging-port=0");
@@ -139,16 +141,16 @@ test("a missing headless shell is an error, not a crash", async () => {
 });
 
 test("the headless shell gets the page size and no --headless flag; Chrome keeps its window size", () => {
-  const shell = chromeArgs("shell", "p", { headed: false, shell: true });
-  expect(shell).toContain("--window-size=1280,720");
-  expect(shell).not.toContain("--headless=new");
-  const chrome = chromeArgs("chrome", "p", { headed: false });
-  expect(chrome).toContain("--window-size=1280,807");
-  expect(chrome).toContain("--headless=new");
-  const custom = chromeArgs("chrome", "p", { headed: false, viewport: { width: 1000, height: 600 } });
-  expect(custom).toContain("--window-size=1000,687");
-  const customShell = chromeArgs("shell", "p", { headed: false, shell: true, viewport: { width: 1000, height: 600 } });
-  expect(customShell).toContain("--window-size=1000,600");
+  const args = (name: "chrome" | "headless-shell", asked: Asked = {}) =>
+    localCommand(builtinDefs()[name], { port: 1, id: "x" }, { dataDir: "p", ...asked }).args;
+  expect(args("headless-shell")).toContain("--window-size=1280,720");
+  expect(args("headless-shell")).not.toContain("--headless=new");
+  expect(args("chrome")).toContain("--window-size=1280,807");
+  expect(args("chrome")).toContain("--headless=new");
+  expect(args("chrome", { headed: true })).not.toContain("--headless=new");
+  const viewport = { width: 1000, height: 600 };
+  expect(args("chrome", { viewport })).toContain("--window-size=1000,687");
+  expect(args("headless-shell", { viewport })).toContain("--window-size=1000,600");
 });
 
 test("auto uses the headless shell for a run that needs no window or profile, and Chrome otherwise", () => {

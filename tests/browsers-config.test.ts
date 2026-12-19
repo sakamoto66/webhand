@@ -5,8 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { home } from "../src/core/workspace.ts";
-import { commandOf } from "../src/engines/chrome.ts";
-import { expand, loadBrowsers } from "../src/engines/config.ts";
+import { expand, type LocalDef, loadBrowsers } from "../src/engines/config.ts";
 import { browserNames, chooseEngine, engineFor } from "../src/engines/index.ts";
 import { localCommand } from "../src/engines/local.ts";
 import { resolveEngine } from "../src/service/runtime.ts";
@@ -93,7 +92,7 @@ test("a browser without allowed_domains refuses to attach a session that has the
 });
 
 test("ref takes no key for attaching to a command, and there is no chrome type", () => {
-  write(home(), { browsers: { a: { type: "local", ref: "chrome", url: "http://127.0.0.1:1" } } });
+  write(home(), { browsers: { a: { type: "local", ref: "chrome:windows", url: "http://127.0.0.1:1" } } });
   expect(() => loadBrowsers()).toThrow('has an unknown key "url"');
   write(home(), { browsers: { a: { type: "local", ref: "edge" } } });
   expect(() => loadBrowsers()).toThrow('.ref must be one of "chrome", "chrome:windows", "headless-shell"');
@@ -117,10 +116,18 @@ test("ref gives a definition of any name the features of that built-in", () => {
   // Without ref it is an ordinary command, whatever its name.
 });
 
-test("the command of a definition with ref is filled from the environment", () => {
+test("a definition with ref is the built-in with its keys over it and its args added", () => {
   vi.stubEnv("WIZ_TEST_CHROME", process.execPath);
-  expect(commandOf({ type: "local", ref: "chrome", command: "${WIZ_TEST_CHROME}" })).toBe(process.execPath);
-  expect(commandOf({ type: "local", ref: "chrome" })).toBeNull();
+  write(home(), {
+    browsers: { mine: { type: "local", ref: "chrome", command: "${WIZ_TEST_CHROME}", args: ["--lang=ja"] } },
+  });
+  const def = loadBrowsers().entries.get("mine")?.def as LocalDef;
+  expect(def).toMatchObject({ ref: "chrome", command: "${WIZ_TEST_CHROME}", profile: { folder: "profiles" } });
+  expect(def.args?.at(-1)).toBe("--lang=ja");
+  const { command, args } = localCommand(def, { port: 9, id: "x" }, { dataDir: "d" });
+  expect(command).toBe(process.execPath);
+  expect(args).toContain("--remote-debugging-port=9");
+  expect(args).toContain("--user-data-dir=d");
 });
 
 test("profile and window arguments go where they are marked, else at the end, and only when asked", () => {
@@ -142,9 +149,9 @@ test("profile and window arguments go where they are marked, else at the end, an
   ]);
 });
 
-test("profile and headed belong to a local command only", () => {
+test("profile and headed belong to what wiz-browser starts from a definition", () => {
   for (const def of [
-    { type: "local", ref: "chrome", profile: { args: [] } },
+    { type: "local", ref: "chrome:windows", profile: { args: [] } },
     { type: "remote", url: "ws://127.0.0.1:1", headed: { args: [] } },
   ]) {
     write(home(), { browsers: { a: def } });

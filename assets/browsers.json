@@ -1,0 +1,35 @@
+{
+  "browsers": {
+    "chrome": {
+      "type": "local",
+      "command": "google-chrome",
+      "args": [
+        "--remote-debugging-port={port}",
+        "--user-data-dir={data_dir}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--hide-crash-restore-bubble",
+        "--window-size={width},{height+87}",
+        "about:blank"
+      ],
+      "headless": { "args": ["--headless=new"] },
+      "headed": { "args": [] },
+      "profile": { "args": [], "folder": "profiles" },
+      "allowed_domains": true
+    },
+    "headless-shell": {
+      "type": "local",
+      "command": "{headless-shell}",
+      "args": [
+        "--remote-debugging-port={port}",
+        "--user-data-dir={data_dir}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--hide-crash-restore-bubble",
+        "--window-size={width},{height}",
+        "about:blank"
+      ],
+      "allowed_domains": true
+    }
+  }
+}
