@@ -28,7 +28,7 @@ npx skills add sakamoto66/wiz-browser
 - 使うブラウザの指定順は、`browser_do(browser)`、`WIZ_BROWSER_ENGINE`、`default`、`auto` です。
 - 型は2つです。`local`（手元で起動するもの。CDP を提供するコマンドや `docker run`。`"ref": "chrome"` などを付けると内蔵ブラウザを元にした設定）、`remote`（CDP アドレス、またはセッションごとにブラウザを作る API）。全キーは [`browsers.json` 仕様](browsers-json.ja.md)にあります。
 - `${VAR}` と `${VAR:-既定値}` は、ブラウザの起動時と接続時に展開します。セッション状態には展開前の定義を保存します。
-- `local` と `remote` には窓も保存プロファイルもなく、`files`・`download_dir`・`har`・explore は使えません。`auth` は使えます。`allowed_domains` を使う実行ができるのは、`allowed_domains: true` を書いた `local` だけです。
+- `local`（`ref` なし）と `remote` には窓も保存プロファイルもなく、`files`・`download_dir`・`har`・explore は使えません。`auth` は使えます。`allowed_domains` を使う実行ができるのは、`allowed_domains: true` を書いた `local` だけです。
 
 > プロジェクトの `browsers.json` は承認なしで使われます。このファイルを書き換えられる人は、あなたのマシンでコマンドを実行でき、環境変数を外部へ送れます。clone したリポジトリでは内容を確認してください。
 

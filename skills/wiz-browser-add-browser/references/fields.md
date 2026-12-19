@@ -8,7 +8,7 @@ A project entry replaces the user's entry of the same name whole. An entry named
 
 `${VAR}` and `${VAR:-default}` are filled from the environment plus the entry's `env`, when the browser is started or reached.
 
-## `local` with `ref`: a built-in, changed, fully featured
+## `local` with `ref`: a built-in, changed, with that built-in's features
 
 `ref` is `chrome`, `chrome:windows` or `headless-shell`, the built-in to start from. `command` (executable), `args` and `env` change it, all optional; the other `local` keys are errors here. wiz-browser manages the launch, profiles and HAR. The entry can have any name; one that changes a built-in in place needs `ref` too.
 
