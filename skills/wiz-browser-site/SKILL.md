@@ -1,6 +1,6 @@
 ---
 name: wiz-browser-site
-description: Maintain what wiz-browser knows about a website - site profiles, playbooks and site memory. Use when asked to teach wiz-browser a site or a task, list or show what it has learned, check that saved playbooks still work, fix or update one, approve a draft, or delete a playbook, profile or remembered site. Not for running a browser task (call the wiz-browser MCP tools directly) or for adding a browser (wiz-browser-add-browser).
+description: Maintain what wiz-browser knows about a website - site profiles, playbooks and site memory. Use when asked to teach wiz-browser a site or a task, list or show what it has learned, check that saved playbooks still work, fix or update one, approve a draft, or delete a playbook, profile or remembered site. Not for running a browser task (call the wiz-browser MCP tools directly) or for adding a browser (wiz-browser-setup).
 ---
 
 # Maintain sites in wiz-browser
