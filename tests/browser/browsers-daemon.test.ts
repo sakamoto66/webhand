@@ -2,12 +2,16 @@
 /** `local` and `url` browsers through the real daemon, with a headless Chrome standing in for the command. */
 
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { OK } from "../../src/commands/context.ts";
 import { home } from "../../src/core/workspace.ts";
 import { shellProbe } from "../../src/engines/headless-shell.ts";
 import { engineFor } from "../../src/engines/index.ts";
+import type { RemoteBrowser } from "../../src/ipc/remote.ts";
+import { executeInspect, type InspectInput } from "../../src/service/index.ts";
 import * as session from "../../src/storage/session.ts";
 import { cli, processGone, tmpPath } from "../helpers.ts";
 
@@ -90,6 +94,55 @@ test("doctor --browser checks tabs through the daemon too", async () => {
     expect.objectContaining({ name: "window.open", status: "OK" }),
   ]);
   expect(ran.code).toBe(OK);
+}, 60_000);
+
+test("browser_inspect manages the tabs of a daemon browser, within allowed_domains", async () => {
+  const server = createServer((request, response) => {
+    response.writeHead(200, { "content-type": "text/html" }).end(`<title>${request.url?.slice(1)}</title><p>ok</p>`);
+  });
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const { port } = server.address() as AddressInfo;
+  const at = (path: string, host = "127.0.0.1") => `http://${host}:${port}/${path}`;
+  const binary = shellProbe.binary() ?? "google-chrome";
+  mkdirSync(home(), { recursive: true });
+  writeFileSync(
+    join(home(), "browsers.json"),
+    JSON.stringify({
+      browsers: {
+        mine: {
+          type: "local",
+          command: binary,
+          args: ["--headless=new", "--remote-debugging-port={port}", `--user-data-dir=${tmpPath()}/p`, "about:blank"],
+          startup_ms: 30_000,
+          allowed_domains: true,
+        },
+      },
+    }),
+  );
+  const state = await session.startChrome({ engine: "mine" });
+  session.save({ ...state, log: join(tmpPath(), "run.jsonl"), history: [], allowed_domains: ["127.0.0.1"] });
+  const tabs = async (input: Omit<InspectInput, "what">) => {
+    const result = await executeInspect({ what: "tabs", ...input });
+    return result.tabs?.map((tab) => `${tab.active ? "*" : ""}${tab.title}`);
+  };
+  try {
+    const driver = await engineFor(state.engine, state.browser).attach(state, at("first"));
+    await driver.close();
+
+    expect(await tabs({ tab_action: "new", url: at("second") })).toEqual(["first", "*second"]);
+    expect(await tabs({ tab_action: "switch", tab_index: 1 })).toEqual(["*first", "second"]);
+    expect(await tabs({ tab_action: "switch", tab_index: 2 })).toEqual(["first", "*second"]);
+    // The guard follows the run to the tab it is on.
+    const guarded = await engineFor(state.engine, state.browser).attach(state, null);
+    await expect((guarded as RemoteBrowser).goto(at("outside", "localhost"))).rejects.toThrow();
+    await guarded.close();
+    expect(await tabs({ tab_action: "close", tab_index: 2 })).toEqual(["*first"]);
+    await expect(tabs({ tab_action: "new", url: at("outside", "localhost") })).rejects.toThrow();
+    await expect(tabs({ tab_action: "close", tab_index: 9 })).rejects.toThrow("Cannot close tab");
+  } finally {
+    await session.stopChrome(state);
+    server.close();
+  }
 }, 60_000);
 
 test("doctor --browser reports a browser that does not start", async () => {

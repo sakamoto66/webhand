@@ -32,6 +32,9 @@ export interface Driver extends Reader, RowReader {
   restore(state: StorageState, url: string): Promise<string[]>;
   /** A further tab, which becomes the one observed and acted on. */
   openTab(url?: string): Promise<void>;
+  listTabs(): Promise<{ index: number; active: boolean; url: string; title: string }[]>;
+  /** False when only one tab is open or there is no tab of that number. */
+  closeTab(index?: number): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -60,6 +63,8 @@ const METHODS = [
   "restore",
   "guardDocuments",
   "openTab",
+  "listTabs",
+  "closeTab",
 ] as const;
 
 export type Method = (typeof METHODS)[number];
@@ -258,6 +263,14 @@ export class RemoteBrowser implements Driver {
 
   async openTab(url?: string): Promise<void> {
     await this.call("openTab", url);
+  }
+
+  listTabs(): Promise<{ index: number; active: boolean; url: string; title: string }[]> {
+    return this.call("listTabs");
+  }
+
+  closeTab(index?: number): Promise<boolean> {
+    return this.call("closeTab", index);
   }
 
   /** Ends this connection only. The daemon, its browser and the page stay until the session is stopped. */

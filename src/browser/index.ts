@@ -70,6 +70,7 @@ export class Browser {
   private readonly pendingPageCloseTimers = new Set<ReturnType<typeof setTimeout>>();
   private readonly pendingPageCloseResolvers = new Set<() => void>();
   private guarded: string[] | null = null;
+  private viewport: { width: number; height: number } | null = null;
   private readonly downloads: DownloadTracker;
   private readonly explorer = new ExploreWatcher();
   private readonly tabs: TabManager;
@@ -255,7 +256,9 @@ export class Browser {
   }
 
   async openTab(url?: string): Promise<void> {
-    const opened = await this.tabs.openTab(this.context, this.attached, this.keepsTab, url);
+    const opened = await this.tabs.openTab(this.context, this.attached, this.keepsTab, url, (cdp) =>
+      this.prepareTab(cdp),
+    );
     this.page = opened.page;
     this.cdp = opened.cdp;
   }
@@ -274,10 +277,7 @@ export class Browser {
         this.intentionallyClosingPages.delete(page);
       },
     );
-    if (res.next) {
-      this.page = res.next.page;
-      this.cdp = res.next.cdp;
-    }
+    if (res.next) await this.moveTo(res.next);
     return res.closed;
   }
 
@@ -286,6 +286,22 @@ export class Browser {
     const guarding = this.guarded !== null;
     this.guarded = allow;
     if (!guarding) await guardDocuments(this.cdp, () => this.guarded ?? []);
+  }
+
+  /** Gives a tab's session what setViewport and guardDocuments put on the first one. */
+  private async prepareTab(cdp: CDPSession): Promise<void> {
+    if (this.guarded) await guardDocuments(cdp, () => this.guarded ?? []);
+    if (this.viewport) await this.emulate(cdp, this.viewport);
+  }
+
+  private async moveTo(tab: { page: PlaywrightPage; cdp: CDPSession }): Promise<void> {
+    await this.prepareTab(tab.cdp);
+    this.page = tab.page;
+    this.cdp = tab.cdp;
+  }
+
+  private async emulate(cdp: CDPSession, size: { width: number; height: number }): Promise<void> {
+    await cdp.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
   }
 
   takeFindings(): Finding[] {
@@ -316,12 +332,8 @@ export class Browser {
 
   /** Makes a served engine report the same page geometry as Chrome. */
   async setViewport(width = DEFAULT_VIEWPORT.width, height = DEFAULT_VIEWPORT.height): Promise<void> {
-    await this.cdp.send("Emulation.setDeviceMetricsOverride", {
-      width,
-      height,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
+    this.viewport = { width, height };
+    await this.emulate(this.cdp, this.viewport);
   }
 
   /** Read-only evaluation. A navigation in progress surfaces as StalePage. */
@@ -355,8 +367,7 @@ export class Browser {
     const left = await this.tabs.leaveClosedTab(this.context, this.page, this.attached, this.keepsTab);
     if (left) {
       await this.cdp?.detach().catch(() => {});
-      this.page = left.page;
-      this.cdp = left.cdp;
+      await this.moveTo(left);
     }
   }
 
@@ -451,8 +462,7 @@ export class Browser {
             this.attached,
             this.keepsTab,
           );
-          this.page = switched.page;
-          this.cdp = switched.cdp;
+          await this.moveTo(switched);
         },
       },
       action,

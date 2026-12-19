@@ -28,12 +28,7 @@ interface InspectContext {
   signal: AbortSignal;
 }
 
-async function applyLocalTabAction(
-  state: session.State,
-  sid: string,
-  driver: Browser,
-  input: InspectInput,
-): Promise<void> {
+async function applyTabAction(state: session.State, sid: string, driver: Driver, input: InspectInput): Promise<void> {
   const action = input.tab_action ?? "list";
   if (action === "list") return;
   if (action === "new") {
@@ -55,20 +50,8 @@ async function applyLocalTabAction(
 }
 
 async function inspectTabs({ state, sid, driver, input }: InspectContext): Promise<InspectResult> {
-  if (driver instanceof Browser) {
-    await applyLocalTabAction(state, sid, driver, input);
-    return { session: sid, what: "tabs", tabs: await driver.listTabs(), exit_code: OK };
-  }
-  const page = await driver.observe();
-  const tabs = Array.isArray(page.tabs)
-    ? page.tabs.map((t: { index?: number; active?: boolean; url?: string; title?: string }, i: number) => ({
-        index: t.index ?? i + 1,
-        active: Boolean(t.active),
-        url: String(t.url ?? ""),
-        title: String(t.title ?? ""),
-      }))
-    : [{ index: 1, active: true, url: String(page.url ?? ""), title: String(page.title ?? "") }];
-  return { session: sid, what: "tabs", tabs, exit_code: OK };
+  await applyTabAction(state, sid, driver, input);
+  return { session: sid, what: "tabs", tabs: await driver.listTabs(), exit_code: OK };
 }
 
 function inspectLocalStream(

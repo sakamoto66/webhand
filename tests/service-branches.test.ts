@@ -207,6 +207,7 @@ test("executeRead, executeVerify, executeInspect, executePlaybook, and executeSe
   mockAttach({
     observe: async () => session.load()?.page,
     fresh: async () => true,
+    listTabs: async () => [{ index: 1, active: true, url: "", title: "" }],
   });
 
   // Read visual errors

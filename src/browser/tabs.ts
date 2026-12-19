@@ -220,10 +220,12 @@ export class TabManager {
     attached: boolean,
     keepsTab: boolean,
     url?: string,
+    prepare?: (cdp: CDPSession) => Promise<void>,
   ): Promise<{ page: PlaywrightPage; cdp: CDPSession }> {
     const next = await context.newPage();
-    if (url) await next.goto(url, { waitUntil: "load" });
     const cdp = await context.newCDPSession(next);
+    await prepare?.(cdp); // Before the tab loads anything.
+    if (url) await next.goto(url, { waitUntil: "load" });
     await this.rememberTab(context, next, attached, keepsTab);
     return { page: next, cdp };
   }
