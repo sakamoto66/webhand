@@ -37,22 +37,12 @@ import {
   validatePlaybookId,
   validateSiteId,
 } from "./playbook/format.ts";
-import {
-  detectLegacyServices,
-  type LegacyServicesLocation,
-  type MigrateResult,
-  migrateLegacyServices,
-} from "./playbook/migrate.ts";
 
 export {
   type DistillSummary,
-  detectLegacyServices,
   distillFromHistory,
   distillFromLog,
   fillParams,
-  type LegacyServicesLocation,
-  type MigrateResult,
-  migrateLegacyServices,
   type Playbook,
   type PlaybookCheckRecord,
   type PlaybookMode,

@@ -41,7 +41,7 @@
 | `browser_act` | 単発の DOM または `visual_target` 操作（`navigate` / `click` / `fill` / `select` / `scroll` / `press` / `wait` / `upload` / `tab`、任意 `resume: true`）。 |
 | `browser_verify` | 決定的 DOM 検証（`text:`・`no-text:`・`field:`・`checked:`・`count:`・`url:`・`title:`）、Jev Vision 検証（`visual:...`）、Playbook 回帰差分（`NEW FAIL` / `RECOVERED`）。 |
 | `browser_inspect` | `tabs` 操作/確認、`console` ログ/エラー、`network` リクエスト/失敗、`downloads`。 |
-| `browser_playbook` | `list` / `get` / `save`（セッション・ログ蒸留や `kind: "site"`）/ `approve` / `record`・`record_start`・`record_stop` / `migrate` / `memory`。 |
+| `browser_playbook` | `list` / `get` / `save`（セッション・ログ蒸留や `kind: "site"`）/ `approve` / `record`・`record_start`・`record_stop` / `memory`。 |
 | `browser_session` | `close` / `list` / `profile_login` / `profile_list` / `profile_delete` / `auth_save` / `auth_list` / `auth_delete`。 |
 
 CLI は `wiz-browser mcp`（MCP stdio サーバーの起動）と `wiz-browser doctor [--vision]`（環境と、任意で Jev Vision への接続の確認）だけです。
@@ -105,18 +105,6 @@ npx -y wiz-browser@latest doctor --vision # 任意: 320x320 テスト画像で J
 ```
 
 ---
-
-## webhand からの移行
-
-wiz-browser は 1.0.3 まで **webhand** という名前でした。動作は変わらず、名前だけが変わっています。
-
-| 以前 | 現在 |
-| :-- | :-- |
-| npm パッケージとコマンド `webhand` | `wiz-browser`（`npx wiz-browser`）。`webhand` パッケージは非推奨です |
-| MCP サーバー `webhand`、ツール `mcp__webhand__*` | `wiz-browser`、`mcp__wiz-browser__*`。MCP の設定とツールの許可を書き換えてください |
-| 環境変数 `WEBHAND_*` | `WIZ_BROWSER_*`。旧名は当面そのまま使え、stderr に警告を出します。将来のリリースで廃止します |
-| `~/.webhand` | `~/.wiz-browser`。初回の実行でフォルダごと 1 回で移動します（保存したログインとプロファイルを含みます）。移動に失敗したときは旧フォルダを使い続けます |
-| プロジェクトの `.webhand/` | `.wiz-browser/`。既存の `.webhand/` も読みます。都合のよいときに名前を変えてください |
 
 ## 安全性とプライバシー
 

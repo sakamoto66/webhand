@@ -42,8 +42,6 @@ export interface DoInput {
   via_mcp?: boolean;
   /** The host agent's checklist. With a checklist, the attempt works toward those items instead of ordered steps. */
   checklist?: Item[];
-  /** Deprecated alias for `checklist`, accepted for older callers. */
-  items?: Item[];
   /** Explicit completion of host/human items after their work is done; Jev cannot set these. */
   completed_items?: string[];
   /**
@@ -51,8 +49,6 @@ export interface DoInput {
    * by id, upsert replaces by id in place or appends. Lets a replan resend only what changed.
    */
   checklist_edits?: { upsert?: Item[]; exempt?: string[]; remove?: string[] };
-  /** Deprecated alias for `checklist_edits`, accepted for older callers. */
-  item_edits?: { upsert?: Item[]; exempt?: string[]; remove?: string[] };
   values?: Record<string, string>;
   files?: Record<string, string>;
   playbook?: string;

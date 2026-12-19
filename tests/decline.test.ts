@@ -29,7 +29,7 @@ async function run(noul: number) {
     decline: async () => ({ key: "2", noul }),
   };
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
-  const result = await runAgent(browser, policy, { goal: "g", steps: [], values: [] }, recorder);
+  const result = await runAgent(browser, policy, { goal: "g", values: [] }, recorder);
   recorder.close();
   return { result, acts };
 }

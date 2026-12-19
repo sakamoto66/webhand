@@ -25,7 +25,6 @@ const PAGE = {
 
 const plan = (over: Partial<Plan> = {}): Plan => ({
   goal: "g",
-  steps: [],
   values: [],
   items: [
     { id: "a", what: "Order placed", done_when: "The order is placed." },

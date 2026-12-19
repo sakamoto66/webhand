@@ -67,7 +67,7 @@ async function run(score: number, shown = "1") {
       return decision;
     },
   };
-  const plan: Plan = { goal: "g", steps: [], values: values("Quantity", "3") };
+  const plan: Plan = { goal: "g", values: values("Quantity", "3") };
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
   const result = await runAgent(browser, policy, plan, recorder);
   recorder.close();

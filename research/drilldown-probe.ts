@@ -318,7 +318,7 @@ async function scan(row: string, links: [string, string][], labels: string[], wa
   const result = await drilldownScan(
     browser,
     null,
-    { goal: "probe", steps: [], values: [] },
+    { goal: "probe", values: [] },
     // For the fields, --link-text takes the row's one link, so no link question is asked.
     { linkChooser: counted, fields: wanted, fieldJudge: counted, linkText: wanted ? "open" : null },
     recorder,

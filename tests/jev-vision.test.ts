@@ -165,7 +165,7 @@ test("runAgent triggers VisionFallback on NOT_VISIBLE, clicks box center, and re
     }),
   };
 
-  const plan: Plan = { goal: "Select seat B4", steps: [{ instruction: "Click seat B4" }], values: [] };
+  const plan: Plan = { goal: "Select seat B4", values: [] };
   const result = await runAgent(browser, policy, plan, recorder, new Budget(), { memory });
   recorder.close();
 
@@ -198,7 +198,7 @@ test("VisionFallback enforces read-only refusal when inspectPoint finds a mutati
     }),
   };
 
-  const plan: Plan = { goal: "Inspect pay page", steps: [], values: [] };
+  const plan: Plan = { goal: "Inspect pay page", values: [] };
   const result = await runAgent(browser, policy, plan, recorder, new Budget(), { readOnly: { allow: [] } });
   recorder.close();
   expect(result.outcome).toBe(READ_ONLY);
@@ -209,7 +209,7 @@ test("JevPolicy.verifyClaims, recover, and selectBlocks parse structured Jev ans
   vi.stubEnv("TYPESAFE_API_KEY", "test-key");
   const { RECOVERY_STRATEGIES } = await import("../src/policies/prompts.ts");
   const page: Page = { url: "https://shop.test/", title: "Shop", text: "Order confirmed #42", actions: [] };
-  const plan: Plan = { goal: "Confirm order", steps: [], values: [] };
+  const plan: Plan = { goal: "Confirm order", values: [] };
 
   const pVerify = new JevPolicy({
     fetch: fakeFetch({

@@ -60,7 +60,7 @@ test("a refused save is sent once, though a menu was opened and closed before it
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
   const policy = scripted(["Submit Comment", "System Messages", "Close", "Submit Comment"]);
 
-  const result = await runAgent(browser, policy, { goal: "g", steps: [], values: [] }, recorder);
+  const result = await runAgent(browser, policy, { goal: "g", values: [] }, recorder);
   recorder.close();
 
   expect(result.outcome).toBe("STUCK");

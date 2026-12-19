@@ -33,7 +33,7 @@ async function run(actions: Page["actions"], kind = "ready") {
     choose: async () => new Decision("BLOCKED"),
   };
   const recorder = new Recorder(join(tmpPath(), "run.jsonl"));
-  const result = await runAgent(browser, policy, { goal: "g", steps: [], values: [] }, recorder);
+  const result = await runAgent(browser, policy, { goal: "g", values: [] }, recorder);
   recorder.close();
   return { opened, outcome: result.outcome };
 }

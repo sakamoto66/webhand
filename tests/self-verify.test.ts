@@ -47,7 +47,7 @@ function recorder() {
   };
 }
 
-const plan = (over: Partial<Plan>): Plan => ({ goal: "g", steps: [], values: [], ...over });
+const plan = (over: Partial<Plan>): Plan => ({ goal: "g", values: [], ...over });
 const item = (done_when: string) => ({ id: "goal", what: "Complete the requested order", done_when });
 
 test("a numeric mismatch rejects DONE even when the checklist item is already visibly done", async () => {

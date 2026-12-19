@@ -41,7 +41,7 @@ Instead of burning host LLM tokens on every click, scroll, and screenshot, **wiz
 | `browser_act` | Single surgical DOM or `visual_target` action (`navigate`, `click`, `fill`, `select`, `scroll`, `press`, `wait`, `upload`, `tab`) with optional `resume: true`. |
 | `browser_verify` | Deterministic DOM checks (`text:`, `no_text:`, `field:`, `checked:`, `count:`, `url:`, `title:`), Jev Vision checks (`visual:...`), and Playbook regression diffs (`NEW FAIL` / `RECOVERED`). |
 | `browser_inspect` | Manage/inspect `tabs`, `console` logs/errors, `network` requests/failures, and `downloads`. |
-| `browser_playbook` | `list`, `get`, `save` (from session/log or `kind: "site"`), `approve`, `record` / `record_start` / `record_stop`, `migrate`, `memory`. |
+| `browser_playbook` | `list`, `get`, `save` (from session/log or `kind: "site"`), `approve`, `record` / `record_start` / `record_stop`, `memory`. |
 | `browser_session` | `close`, `list`, `profile_login`, `profile_list`, `profile_delete`, `auth_save`, `auth_list`, `auth_delete`. |
 
 The CLI has only two commands: `wiz-browser mcp` (start the MCP stdio server) and `wiz-browser doctor [--vision]` (check environment & optional Jev Vision connectivity).
@@ -105,18 +105,6 @@ npx -y wiz-browser@latest doctor --vision # optional: verify Jev Vision box API 
 ```
 
 ---
-
-## Moving from webhand
-
-wiz-browser was called **webhand** until 1.0.3. Nothing about how it works changed; only the names did.
-
-| Before | Now |
-| :-- | :-- |
-| npm package and command `webhand` | `wiz-browser` (`npx wiz-browser`); the `webhand` package is deprecated |
-| MCP server `webhand`, tools `mcp__webhand__*` | `wiz-browser`, `mcp__wiz-browser__*`: update your MCP config and any tool permissions |
-| `WEBHAND_*` environment variables | `WIZ_BROWSER_*`. The old names still work for now and print a warning on stderr; a later release will drop them |
-| `~/.webhand` | `~/.wiz-browser`. The first run moves the whole folder in one step (saved sign-ins and profiles included); if the move fails, the old folder keeps being used |
-| `.webhand/` in a project | `.wiz-browser/`. An existing `.webhand/` is still read; rename it when convenient |
 
 ## Safety and privacy
 

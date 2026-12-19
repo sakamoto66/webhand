@@ -8,7 +8,6 @@ import { PlaybookError } from "../src/core/errors.ts";
 import {
   approvePlaybook,
   approveSite,
-  detectLegacyServices,
   distillFromHistory,
   distillFromLog,
   fillParams,
@@ -18,7 +17,6 @@ import {
   loadPlaybook,
   loadSite,
   matchPlaybooks,
-  migrateLegacyServices,
   requiredParams,
   resolvePlaybookUrl,
   saveCheckRecord,
@@ -380,71 +378,6 @@ test("distillFromLog parses both recording logs and run logs safely", () => {
   const emptyLog = join(dir, "empty.jsonl");
   writeFileSync(emptyLog, "not-json\n");
   expect(() => distillFromLog({ id: "app/empty", logPath: emptyLog })).toThrow(PlaybookError);
-});
-
-test("detectLegacyServices and migrateLegacyServices convert 0.x services/ non-destructively", () => {
-  const project = tmpPath();
-  const svcDir = join(project, ".wiz-browser", "services", "billing");
-  mkdirSync(join(svcDir, "runbooks"), { recursive: true });
-  mkdirSync(join(svcDir, "checks"), { recursive: true });
-  writeFileSync(
-    join(svcDir, "service.toml"),
-    `service = "billing"\ndescription = "Billing portal"\nbase_url = "https://billing.test/"\nfacts = ["Dates use YYYY-MM-DD"]\n[login]\nrequired = true\nurl = "https://billing.test/login"\n[[pages]]\nurl = "https://billing.test/invoices"\npurpose = "Invoices"\n`,
-  );
-  writeFileSync(
-    join(svcDir, "runbooks", "export.toml"),
-    `service = "billing"\nname = "export"\ngoal = "Export {month}"\nstart_url = "https://billing.test/invoices"\nstatus = "approved"\nfocus = ["main"]\nskip = ["footer"]\n[params.month]\ndescription = "Target month"\n[[steps]]\nactor = "human"\ninstruction = "Sign in"\ndone_when = "Dashboard shown"\n[[steps]]\ninstruction = "Download {month}"\nhints = ["Wait for CSV"]\n`,
-  );
-  writeFileSync(
-    join(svcDir, "checks", "export.toml"),
-    `status = "approved"\nenv = "read-only"\nrunbook = "billing/export"\nstart_url = "https://billing.test/invoices"\n[[checks]]\nid = "c1"\ntitle = "Verify export"\nsteps = ["Open"]\nexpect = ["text:Exported"]\n`,
-  );
-  writeFileSync(
-    join(svcDir, "checks", "health.toml"),
-    `status = "approved"\nenv = "read-only"\nstart_url = "https://billing.test/health"\n[[checks]]\nid = "h1"\ntitle = "Health check"\nsteps = ["Open health"]\nexpect = ["text:OK"]\n`,
-  );
-
-  const detected = detectLegacyServices(project);
-  expect(detected).toHaveLength(1);
-  expect(detected[0].services).toEqual(["billing"]);
-
-  const dry = migrateLegacyServices({ cwd: project, dryRun: true });
-  expect(dry.dry_run).toBe(true);
-  expect(dry.created).toHaveLength(3);
-  expect(existsSync(join(project, ".wiz-browser", "playbooks", "billing", "_site.toml"))).toBe(false);
-
-  const migrated = migrateLegacyServices({ cwd: project, keepApproved: true });
-  expect(migrated.created).toHaveLength(3);
-  expect(existsSync(svcDir)).toBe(true); // non-destructive
-
-  const site = loadSite("billing", project);
-  expect(site).not.toBeNull();
-  if (!site) throw new Error("missing billing site");
-  expect(site.status).toBe("approved");
-  expect(site.login?.required).toBe(true);
-  expect(site.facts).toEqual(["Dates use YYYY-MM-DD"]);
-
-  const expPb = loadPlaybook("billing/export", project);
-  expect(expPb).not.toBeNull();
-  if (!expPb) throw new Error("missing billing/export");
-  expect(expPb.status).toBe("approved");
-  expect(expPb.mode).toBe("read_only");
-  expect(expPb.checks).toEqual(["text:Exported"]);
-  expect(expPb.focus).toEqual(["main"]);
-  expect(expPb.steps[0]).toBe("[person] Sign in (done when: Dashboard shown)");
-  expect(expPb.facts).toEqual(["Wait for CSV"]);
-
-  const healthPb = loadPlaybook("billing/health", project);
-  expect(healthPb).not.toBeNull();
-  if (!healthPb) throw new Error("missing billing/health");
-  expect(healthPb.mode).toBe("read_only");
-  expect(healthPb.checks).toEqual(["text:OK"]);
-
-  // Second run skips already-created files
-  const second = migrateLegacyServices({ cwd: project });
-  expect(second.created).toEqual([]);
-  expect(second.skipped).toHaveLength(3);
-  expect(readFileSync(site.path, "utf8")).toContain('site = "billing"');
 });
 
 test("fillParams, validatePlaybookId, check records, and CSV/JSON batch loading", () => {

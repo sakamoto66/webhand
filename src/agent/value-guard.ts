@@ -128,12 +128,10 @@ export interface GuardRefusal {
 function personStepAllows(plan: {
   items?: { actor?: string }[];
   /** Persisted old sessions can reach browser_act before browser_do migrates their plan. */
-  steps?: { actor?: string }[];
   instructions?: string[];
 }): boolean {
   return (
     (plan.items ?? []).some((item) => item.actor === "human") ||
-    (plan.steps ?? []).some((step) => step.actor === "human") ||
     (plan.instructions ?? []).some((i) => i.includes("completed the manual step"))
   );
 }
@@ -148,7 +146,7 @@ const SIGNIN_LABEL = /sign[\s-]?in|log[\s-]?in|login|サインイン|ログイ�
  */
 export function credentialRefusal(
   action: Action | null | undefined,
-  plan: { items?: { actor?: string }[]; steps?: { actor?: string }[]; instructions?: string[] },
+  plan: { items?: { actor?: string }[]; instructions?: string[] },
 ): GuardRefusal | null {
   if (!action || (action.kind !== "click" && action.kind !== "click_box") || !action.password_submit) return null;
   if (!SIGNIN_LABEL.test(String(action.label ?? ""))) return null;
@@ -172,7 +170,7 @@ const ADJUST_ONLY = new Set(["+", "-", "−", "＋", "－"]);
 export function hostActRefusal(
   page: Page,
   decision: Decision,
-  plan: { items?: { actor?: string }[]; steps?: { actor?: string }[]; instructions?: string[]; values?: Value[] },
+  plan: { items?: { actor?: string }[]; instructions?: string[]; values?: Value[] },
 ): GuardRefusal | null {
   const action = decision.action as Action | null;
   if (!action) return null;

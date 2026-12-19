@@ -174,41 +174,13 @@ test("SiteMemory v2 stores non-PII lessons and visual landmarks per page shape",
   expect(memory.describe("a.test").join("\n")).toContain('VISUAL "Green seat B4": hits 2');
 });
 
-test("legacy $WIZ_BROWSER_HOME/knowledge is migrated to memory on first use", () => {
-  const legacyDir = join(home(), "knowledge");
-  const memoryDir = join(home(), "memory");
-  mkdirSync(legacyDir, { recursive: true });
-  writeFileSync(
-    join(legacyDir, "old.test.json"),
-    JSON.stringify({
-      host: "old.test",
-      pages: {
-        "/x": {
-          seen: 1,
-          transitions: { "click|Go": { kind: "click", label: "Go", tried: 1, changed: 1, ok: 1, to: { "/y": 1 } } },
-        },
-      },
-    }),
-  );
-  const memory = new SiteMemory();
-  expect(existsSync(memoryDir)).toBe(true);
-  expect(existsSync(legacyDir)).toBe(false);
-  expect(memory.hosts()).toEqual([{ host: "old.test", pages: 1, operations: 1, worked: 1 }]);
-});
-
-test("WIZ_BROWSER_MEMORY and legacy WIZ_BROWSER_KNOWLEDGE env vars both switch memory off", () => {
+test("the WIZ_BROWSER_MEMORY env vars switch memory off", () => {
   expect(memoryEnabled()).toBe(true);
   expect(memoryUseEnabled()).toBe(true);
   vi.stubEnv("WIZ_BROWSER_MEMORY", "0");
   expect(memoryEnabled()).toBe(false);
   vi.unstubAllEnvs();
-  vi.stubEnv("WIZ_BROWSER_KNOWLEDGE", "0");
-  expect(memoryEnabled()).toBe(false);
-  vi.unstubAllEnvs();
   vi.stubEnv("WIZ_BROWSER_MEMORY_USE", "0");
-  expect(memoryUseEnabled()).toBe(false);
-  vi.unstubAllEnvs();
-  vi.stubEnv("WIZ_BROWSER_KNOWLEDGE_USE", "0");
   expect(memoryUseEnabled()).toBe(false);
 });
 

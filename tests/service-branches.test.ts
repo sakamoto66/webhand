@@ -58,7 +58,13 @@ function seedFakeSession(id = "default", overrides: Record<string, unknown> = {}
         { id: "wait", kind: "wait", label: "Wait" },
       ],
     },
-    plan: { goal: "Demo goal", steps: [{ instruction: "Step 1" }], values: [], notes: [], attempt: 1 },
+    plan: {
+      goal: "Demo goal",
+      items: [{ id: "s1", what: "Step 1", done_when: "Step 1" }],
+      values: [],
+      notes: [],
+      attempt: 1,
+    },
     history: [],
     decisions: 0,
     max_attempts: 2,
@@ -132,7 +138,7 @@ test("executeDo validates conflicting flags, draft playbooks, and attempt limits
   await expect(executeDo({ playbook: "draft/only" })).rejects.toThrow("still draft");
 
   // Exceeding attempt limit on restart
-  seedFakeSession("limit", { max_attempts: 1, plan: { goal: "g", steps: [], values: [], notes: [], attempt: 1 } });
+  seedFakeSession("limit", { max_attempts: 1, plan: { goal: "g", values: [], notes: [], attempt: 1 } });
   await expect(executeDo({ session: "limit", restart: true })).rejects.toThrow("Attempt limit");
 
   // Outcome mapping branches (needs_value, needs_human, escalate, stuck, blocked, uncertain, budget, jev_failed)
@@ -267,7 +273,7 @@ test("executeRead, executeVerify, executeInspect, executePlaybook, and executeSe
     "flags",
     "--goal",
     "Updated goal",
-    "--items",
+    "--checklist",
     '[{"id":"step-a","what":"Step A","done_when":"text:Hello"},{"id":"signin","what":"Sign in","done_when":"Signed in.","actor":"human"}]',
     "--value",
     "City=Kyoto",
@@ -427,7 +433,7 @@ test("executeAct refuses a finalizing press at the wrong number and a password-f
   };
   const plan = {
     goal: "Order 3 Notebooks: set the quantity to 3 and press Place order",
-    steps: [{ instruction: "Set quantity to 3" }],
+    items: [{ id: "s1", what: "Set quantity to 3", done_when: "Set quantity to 3" }],
     values: [{ label: "Quantity", value: "3" }],
     notes: [],
     attempt: 1,
@@ -460,7 +466,7 @@ test("executeAct refuses a finalizing press at the wrong number and a password-f
   // With a [person] sign-in step the same submit is allowed.
   seedFakeSession("act-guard-person", {
     page,
-    plan: { ...plan, values: [], steps: [{ actor: "human", instruction: "Sign in" }] },
+    plan: { ...plan, values: [], items: [{ id: "s1", what: "Sign in", done_when: "Sign in", actor: "human" }] },
   });
   const person = await executeAct({ session: "act-guard-person", action: "click", target: "4" });
   expect(person.ok).toBe(true);
@@ -482,7 +488,7 @@ test("browser_do asks for a numeric field's value up front, then runs once the h
     },
     plan: {
       goal: "Order 3 Notebooks: set the quantity to 3 and press Place order",
-      steps: [{ instruction: "Set the quantity to 3" }],
+      items: [{ id: "s1", what: "Set the quantity to 3", done_when: "Set the quantity to 3" }],
       values: [],
       notes: [],
       attempt: 1,
@@ -808,17 +814,6 @@ test("executePlaybook handles site CRUD, from_log, migrate, and recording lifecy
   const pbWithSite = await executePlaybook({ action: "get", id: "portal/search" });
   expect(pbWithSite.site?.site).toBe("portal");
 
-  // Migrate (none -> present)
-  expect((await executePlaybook({ action: "migrate" })).note).toContain("No legacy");
-  const legacyDir = join(cwd, ".wiz-browser", "services", "oldsvc");
-  mkdirSync(legacyDir, { recursive: true });
-  writeFileSync(join(legacyDir, "service.toml"), 'service = "oldsvc"\nbase_url = "https://old.test/"\n');
-  const listedWithLegacy = await executePlaybook({ action: "list" });
-  expect(listedWithLegacy.legacy_services).toHaveLength(1);
-  const migCli = await call(executePlaybook, { action: "migrate", dry_run: true });
-  expect(migCli.code).toBe(OK);
-  expect(JSON.parse(migCli.out).migrated.created).toHaveLength(1);
-
   // record_start / record_stop error paths
   await expect(
     executePlaybook({ action: "record_start", id: "portal/rec", url: "https://portal.test" }),
@@ -926,22 +921,22 @@ test("a new session with a goal and no steps returns needs_plan, then runs the i
 
   const second = await executeDo({
     session: "needs-plan",
-    items: [{ id: "saved", what: "The form is saved", done_when: "text:Saved" }],
+    checklist: [{ id: "saved", what: "The form is saved", done_when: "text:Saved" }],
   });
   expect(second.status).toBe("done");
   expect(second.checklist).toEqual({ done: ["saved"], open: [] });
 
-  const rejected = await executeDo({ session: "needs-plan", items: [{ id: "saved", what: "", done_when: "" }] });
+  const rejected = await executeDo({ session: "needs-plan", checklist: [{ id: "saved", what: "", done_when: "" }] });
   expect(rejected.status).toBe("needs_plan");
   expect(rejected.needs?.why).toContain("items were rejected");
   expect(rejected.needs?.why).toContain("has no what");
   expect(rejected.plan_request?.format.join("\n")).toContain("done_when");
   const secondCorrection = await executeDo({
     session: "needs-plan",
-    items: [{ id: "saved", what: "", done_when: "" }],
+    checklist: [{ id: "saved", what: "", done_when: "" }],
   });
   expect(secondCorrection.status).toBe("needs_plan");
-  const beyondLimit = await executeDo({ session: "needs-plan", items: [{ id: "saved", what: "", done_when: "" }] });
+  const beyondLimit = await executeDo({ session: "needs-plan", checklist: [{ id: "saved", what: "", done_when: "" }] });
   expect(beyondLimit.status).toBe("plan_invalid");
 });
 
@@ -1056,7 +1051,7 @@ test("a repeat browser_do on an unchanged page returns a delta instead of resend
   expect(second.elements).toBeUndefined();
 });
 
-test("checklist_edits replans by delta (items/item_edits aliases still work) and invalid edits keep the old checklist", async () => {
+test("checklist_edits replans by delta and invalid edits keep the old checklist", async () => {
   deps.startChrome = async () => ({ pid: 99994, port: 44443, engine: "chrome" }) as never;
   mockAttach({
     observe: async () => ({
@@ -1074,7 +1069,7 @@ test("checklist_edits replans by delta (items/item_edits aliases still work) and
     session: "needs-plan-edit",
     url: "https://demo.test/form",
     goal: "Save the form",
-    items: [
+    checklist: [
       { id: "saved", what: "The form is saved", done_when: "text:Saved" },
       { id: "extra", what: "An extra thing", done_when: "text:Saved" },
     ],
@@ -1099,7 +1094,7 @@ test("checklist_edits replans by delta (items/item_edits aliases still work) and
 
   const rejected = await executeDo({
     session: "needs-plan-edit",
-    item_edits: { upsert: [{ id: "saved", what: "", done_when: "" }] },
+    checklist_edits: { upsert: [{ id: "saved", what: "", done_when: "" }] },
   });
   expect(rejected.status).toBe("needs_plan");
   expect(rejected.needs?.why).toContain("has no what");
@@ -1274,7 +1269,7 @@ test("a host item is explicitly completed before its dependent browser item beco
   ];
   const first = await executeDo({ session: "host-item", url: "https://demo.test/summary", goal: "Submit the total" });
   expect(first.status).toBe("needs_plan");
-  const handedOff = await executeDo({ session: "host-item", items });
+  const handedOff = await executeDo({ session: "host-item", checklist: items });
   expect(handedOff.status).toBe("escalate");
   expect(handedOff.needs?.pending_items).toEqual(["total"]);
   expect(handedOff.checklist?.open[0]).toMatchObject({ id: "total", actor: "host", mark: "ready" });
@@ -1307,7 +1302,7 @@ test("human_done completes only the human checklist item handed off for manual w
   expect(first.status).toBe("needs_plan");
   const handedOff = await executeDo({
     session: "human-item",
-    items: [{ id: "signin", what: "Sign in", done_when: "text:Signed in", actor: "human", type: "event" }],
+    checklist: [{ id: "signin", what: "Sign in", done_when: "text:Signed in", actor: "human", type: "event" }],
   });
   expect(handedOff.status).toBe("needs_human");
   expect(handedOff.needs?.pending_items).toEqual(["signin"]);
@@ -1414,7 +1409,7 @@ test("executeDo enforces explicit allowed_domains only, safely skips unmet-param
   const autoRes = await executeDo({
     url: "local.html",
     goal: "Search books",
-    items: [{ id: "search", what: "Search books", done_when: "text:Local" }],
+    checklist: [{ id: "search", what: "Search books", done_when: "text:Local" }],
   });
   expect(autoRes.status).toBe("done");
   expect(autoRes.matched_site).toBe("local");

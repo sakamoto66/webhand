@@ -153,7 +153,7 @@ test("same-direction nested scrolls change progress with empty page text, while 
     result = await runAgent(
       browser,
       new ScriptedPolicy([{ operation }, { operation }]),
-      { goal: "Scroll the panel down twice", steps: [], values: [] },
+      { goal: "Scroll the panel down twice", values: [] },
       recorder,
       new Budget(),
       { page, history },

@@ -54,10 +54,6 @@ afterAll(() => {
 
 const plan: Plan = {
   goal: "Find a stay",
-  steps: [
-    { actor: "jev", instruction: "Search", hints: ["Press Find"], done_when: "Results shown" },
-    { actor: "human", instruction: "Sign in" },
-  ],
   values: [
     { label: "Destination", value: "Lisbon" },
     { label: "Name's", value: "O'Neil" },
@@ -152,7 +148,7 @@ test("the comparison and what Jev is told after it are as recorded", () => {
     rounds: 5,
     stopped: "bottom" as const,
   };
-  const after = { ...plan, compare: "lowest monthly price", compared };
+  const after = { ...plan, compared };
   golden(toJson(buildQuestions(after, targets, controls, valueChoices(after), true)[0]), "compare", "questions_after");
   golden(toJson(modelState(page, history, after)), "compare", "model_state_after");
   golden(comparedLine(compared), "compare", "line");
@@ -176,12 +172,11 @@ test("the collection and what Claude is told after it are as recorded", () => {
   };
   golden(collectedLine(collected), "collect", "line");
   golden(collectedLine({ ...collected, matched: 150, stopped: "limit" }), "collect", "line_limit");
-  golden(describePlan({ ...plan, collect: collected.criterion }, null), "collect", "describe_plan");
+  golden(describePlan(plan, null), "collect", "describe_plan");
   const page = pages.plans_reveal;
   const [, targets, controls] = actionSpace(page.actions);
   const after = {
     ...plan,
-    collect: collected.criterion,
     collected,
     steps: [{ instruction: "Type the Plan names value into the Plan names box" }, { instruction: "Press Submit" }],
     values: [{ label: "Plan names", value: "Dolomite, Tuff" }],
@@ -250,13 +245,13 @@ test("the control for more items and the scans that pressed it are as recorded",
     stopped: "bottom" as const,
   };
   golden(collectedLine({ ...collected, pages: 3 }), "more", "collected");
-  golden(describePlan({ ...plan, collect: "c", more: "Show more plans" }, null), "more", "describe_plan");
+  golden(describePlan(plan, null), "more", "describe_plan");
 });
 
 test("plans and recent actions print as recorded", () => {
   const state = { plan, history, max_attempts: 3, page: pages.tricky };
   golden(describePlan(plan, { focus: ["form", "x"], skip: [] }), "describe_plan");
-  golden(describePlan({ goal: "g", steps: [], values: [] }, null), "describe_plan_goal_only");
+  golden(describePlan({ goal: "g", values: [] }, null), "describe_plan_goal_only");
   golden(describePlan(plan, { focus: [], skip: ["nav"], read: ["table", "list"] }), "describe_plan_read");
   golden(recentActions(state), "recent_actions");
   golden(recentActions({ ...state, history: [] }), "recent_actions_empty");

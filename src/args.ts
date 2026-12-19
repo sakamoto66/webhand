@@ -23,7 +23,6 @@ interface OptionSpec {
   required?: boolean;
   help?: string;
   metavar?: string;
-  hidden?: boolean;
 }
 
 interface PositionalSpec {
@@ -39,14 +38,11 @@ export interface CommandSpec {
   run: (args: Args) => Promise<number>;
   /** Options that cannot be given together. */
   conflicts?: [string, string][];
-  /** Hidden aliases stay callable for backward compatibility without cluttering main help. */
-  hidden?: boolean;
 }
 
 function usage(name: string, spec: CommandSpec): string {
   const parts = [`usage: wiz-browser ${name}`];
   for (const option of spec.options) {
-    if (option.hidden) continue;
     const value =
       option.type === "boolean" ? "" : ` ${option.metavar ?? option.name.toUpperCase().replaceAll("-", "_")}`;
     parts.push(option.required ? `--${option.name}${value}` : `[--${option.name}${value}]`);
@@ -63,7 +59,6 @@ function help(name: string, spec: CommandSpec): string {
     lines.push(`  ${positional.name}${positional.choices ? ` {${positional.choices.join(",")}}` : ""}`);
   }
   for (const option of spec.options) {
-    if (option.hidden) continue;
     const details = [
       option.help,
       option.choices ? `one of: ${option.choices.join(", ")}` : null,
@@ -81,14 +76,14 @@ function version(): string {
 }
 
 function mainHelp(specs: Record<string, CommandSpec>): string {
-  const visible = Object.entries(specs).filter(([, spec]) => !spec.hidden);
+  const entries = Object.entries(specs);
   const lines = [
-    `usage: wiz-browser {${visible.map(([name]) => name).join(",")}} ...`,
+    `usage: wiz-browser {${entries.map(([name]) => name).join(",")}} ...`,
     "",
     "CLI for the host agent + Jev. Each call is one short process.",
     "",
   ];
-  for (const [name, spec] of visible) lines.push(`  ${name.padEnd(9)} ${spec.help}`);
+  for (const [name, spec] of entries) lines.push(`  ${name.padEnd(9)} ${spec.help}`);
   lines.push(
     "",
     "  --version  Print the version",

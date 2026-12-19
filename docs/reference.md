@@ -10,10 +10,10 @@ wiz-browser uses two locations: one per user (`~/.wiz-browser/`) and one per pro
 
 | Scope | Path | Contents |
 | --- | --- | --- |
-| User | `~/.wiz-browser/` (override with `WIZ_BROWSER_HOME`) | `browsers.json`, `playbooks/<id>.toml` and `playbooks/<site>/_site.toml` (personal playbooks & site profiles), `playbooks-state/<id>.json` (mode `0600`; regression check history), `memory/<host>.json` (site memory; migrates legacy `knowledge/` automatically), `runs/` (JSONL run & recording logs and optional screenshots), `state/` (open session files, saved Chrome profiles, and `auth/` saved logins) |
+| User | `~/.wiz-browser/` (override with `WIZ_BROWSER_HOME`) | `browsers.json`, `playbooks/<id>.toml` and `playbooks/<site>/_site.toml` (personal playbooks & site profiles), `playbooks-state/<id>.json` (mode `0600`; regression check history), `memory/<host>.json` (site memory), `runs/` (JSONL run & recording logs and optional screenshots), `state/` (open session files, saved Chrome profiles, and `auth/` saved logins) |
 | Project | Nearest `.wiz-browser/playbooks/` walking up from cwd | `<id>.toml` and `<site>/_site.toml` (project-shared in Git; overrides user entries on duplicate id) |
 
-- A playbook or site profile for a local page (a `file://` URL, a local path, or a loopback, private-IP or `.localhost` address in `start_url`, `base_url`, `pages[].url` or `domains`) cannot be saved user-wide (`scope: "user"` is an error, and so are approving and `migrate` there). Save it in the project.
+- A playbook or site profile for a local page (a `file://` URL, a local path, or a loopback, private-IP or `.localhost` address in `start_url`, `base_url`, `pages[].url` or `domains`) cannot be saved user-wide (`scope: "user"` is an error, and so is approving there). Save it in the project.
 - Login state, saved profiles, site memory, regression state, and run logs live only in the user folder (`~/.wiz-browser/`), never in the project.
 - The Jev API key is never stored in a file; it is read only from the `TYPESAFE_API_KEY` environment variable.
 - Run folders older than 30 days (`WIZ_BROWSER_RUNS_KEEP_DAYS`) are pruned automatically at most once a day when a new session starts. Only folders named by timestamp under `runs/` (or one level below) are removed. New run folders (`0700`) and logs (`0600`) are readable by you only.
@@ -136,7 +136,7 @@ Browser operations are **7 MCP tools**, served by `wiz-browser mcp`. The CLI has
 | `browser_act` | Single surgical DOM or `visual_target` action (`navigate`, `click`, `fill`, `select`, `scroll`, `press`, `wait`, `upload`, `tab`, optional `resume: true`) |
 | `browser_verify` | Deterministic DOM checks (`text:`, `no-text:`, `field:`, `checked:`, `count:`, `url:`, `title:`), Jev Vision `visual:` checks, and Playbook regression diffs |
 | `browser_inspect` | `tabs` (`tab_action`), `console`, `network`, `downloads` |
-| `browser_playbook` | `list`, `get`, `save` (`from_session` / `from_log` / `kind: "site"`), `approve`, `record` / `record_start` / `record_stop`, `migrate`, `memory` (`clear`) |
+| `browser_playbook` | `list`, `get`, `save` (`from_session` / `from_log` / `kind: "site"`), `approve`, `record` / `record_start` / `record_stop`, `memory` (`clear`) |
 | `browser_session` | `close` (`status`), `list`, `profile_login\|profile_list\|profile_delete`, `auth_save\|auth_list\|auth_delete` |
 
 - Prefix any step in a playbook's `steps` with `[person] ` to mark a human-executed step (requires `headed: true`).
@@ -172,8 +172,8 @@ The shipped CLI (`mcp`, `doctor`) returns `0`, `1`, and `2`. Codes from `3` up a
 | `WIZ_BROWSER_RUNS_KEEP_DAYS` | `30` | New sessions remove run folders older than this many days (at most once a day; `0` keeps all) |
 | `WIZ_BROWSER_ENGINE` | `auto` | Default browser name (built in or from `browsers.json`, see [Browsers](engines.md)) |
 | `WIZ_BROWSER_VIEWPORT` | `1280x720` | Viewport override `WIDTHxHEIGHT` (`200..8192`; overridden by Playbook `viewport`) |
-| `WIZ_BROWSER_MEMORY` | `1` | Set `0` to disable site-memory recording and offering (legacy: `WIZ_BROWSER_KNOWLEDGE`) |
-| `WIZ_BROWSER_MEMORY_USE` | `1` | Set `0` to keep recording but stop offering it (Vision landmarks; legacy: `WIZ_BROWSER_KNOWLEDGE_USE`) |
+| `WIZ_BROWSER_MEMORY` | `1` | Set `0` to disable site-memory recording and offering |
+| `WIZ_BROWSER_MEMORY_USE` | `1` | Set `0` to keep recording but stop offering it (Vision landmarks) |
 | `WIZ_BROWSER_MEMORY_SITE` | unset | A site id that keys the site memory of local addresses (loopback, private IP, `file://`), whatever the port. Without it, an approved site profile's id is used, else host:port. A declared id is stored user-wide; otherwise the memory is stored in the project |
 | `WIZ_BROWSER_PLAN_KNOWLEDGE` | `1` | Set `0` to leave `site_knowledge` out of the `needs_plan` and stop replies to the host; Jev keeps its facts |
 | `WIZ_BROWSER_REVIEW` | `1` | Set `0` to leave `review` out of the close reply |
@@ -186,7 +186,7 @@ The shipped CLI (`mcp`, `doctor`) returns `0`, `1`, and `2`. Codes from `3` up a
 
 ### Site Memory
 
-wiz-browser stores automatic experience in `~/.wiz-browser/memory/<host>.json` (mode `0600`; migrates `~/.wiz-browser/knowledge/` on first use). A local page (`file://`, loopback, private IP) opened inside a project (an existing `.wiz-browser/`, else the git root) is stored in that project's `.wiz-browser/memory/`, with a `.gitignore` that keeps it out of git. Per URL shape (numeric segments become `:n`, hex/UUIDs become `:id`, query values are stripped), it stores:
+wiz-browser stores automatic experience in `~/.wiz-browser/memory/<host>.json` (mode `0600`). A local page (`file://`, loopback, private IP) opened inside a project (an existing `.wiz-browser/`, else the git root) is stored in that project's `.wiz-browser/memory/`, with a `.gitignore` that keeps it out of git. Per URL shape (numeric segments become `:n`, hex/UUIDs become `:id`, query values are stripped), it stores:
 
 - **Transitions**: `click`, `select`, and `hover` controls (excluding controls inside list items/cards/rows and anything resembling email/URLs/long numbers), with `tried`, `changed`, `ok` (confirmed when `session close --status done` / `do --close` finishes), and target page shapes (`to`). Up to `200` pages/host and `30` transitions/page.
 - **Candidate lessons (`lessons`)**: Short non-PII lessons (`<= 140` chars, up to `15`/page) passed with `lesson` (`browser_do` or `browser_session` close) (not `note`). **They are offered to neither Jev nor the host.** List them with `browser_playbook(action: "memory", host)`; when the user approves one with `browser_playbook(action: "approve", url, lesson)`, it becomes a site-profile `fact` (the profile is created if there is none; a draft profile must be approved first). Reject one with `browser_playbook(action: "memory", clear: true, url, lesson)`.
@@ -246,7 +246,7 @@ nights = "Number of nights"
 - **Auto-matching**: When `browser_do` starts without `playbook`, approved site profiles and playbooks matching the start URL host (or resolved local `file://` path) supply `domainFacts`, optional `allowed_domains`, and `viewport`. A matching playbook is auto-selected only when all required `{param}` placeholders are provided (or none are required) and either a single candidate fits or its title/steps match the `goal`. `draft` entries are never auto-matched or run without `allow_draft`. Relative local `start_url` values resolve against the directory holding `.wiz-browser/` (or `$WIZ_BROWSER_HOME`).
 - **Unreadable files**: a playbook or site profile with broken TOML is not applied, its `allowed_domains` included. The file and line are reported in `broken_files` of `browser_do` replies and the `browser_playbook` list, and by `wiz-browser doctor`. The run is not stopped.
 - **Save, log distillation & recording**: `browser_playbook(action: "save", id, from_session: true)` distills the current session; `from_log` distills a recording or finished run JSONL log into a secret-redacted `draft` (marking `<redacted>` / `unsupported` as `[person]`, stripping query secrets). `record` (blocking, optional `save`) and `record_start` / `record_stop` (non-blocking) record a human demonstration in a `headed: true` browser.
-- **Approve & migrate**: `browser_playbook(action: "approve", id)` transitions a playbook or site profile (`kind: "site"`) from `draft` to `approved` after user confirmation. `browser_playbook(action: "migrate")` converts legacy 0.x `services/` folders into `playbooks/`.
+- **Approve**: `browser_playbook(action: "approve", id)` transitions a playbook or site profile (`kind: "site"`) from `draft` to `approved` after user confirmation.
 - **Regression checks**: `browser_verify(playbook)` evaluates all `checks` (DOM and `visual:`), compares against the previous results (`~/.wiz-browser/playbooks-state/<id>.json` for a user playbook, `.wiz-browser/playbooks-state/<id>.json`, kept out of git, for a project playbook) using the TOML `digest`, and classifies each check as `PASS`, `NEW FAIL`, `STILL FAILING`, `RECOVERED`, `INCONCLUSIVE`, or `CHANGED`.
 
 ## Page regions

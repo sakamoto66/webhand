@@ -420,7 +420,7 @@ async function commandStart(args: string[], io: IO): Promise<number> {
     { dataset: values.dataset, config: values.config, explicitAuth, io, watch: false, sessionId: sid },
   );
 
-  const hasItems = forwarded.some((arg) => /^--items(=|$)/.test(arg));
+  const hasItems = forwarded.some((arg) => /^--checklist(=|$)/.test(arg));
   const code = await startWatched(
     [
       "do",
@@ -432,7 +432,7 @@ async function commandStart(args: string[], io: IO): Promise<number> {
       harPath,
       ...(hasItems
         ? []
-        : ["--items", JSON.stringify([{ id: "goal", what: task.intent, done_when: "The goal is achieved." }])]),
+        : ["--checklist", JSON.stringify([{ id: "goal", what: task.intent, done_when: "The goal is achieved." }])]),
       ...forwarded,
     ],
     io,

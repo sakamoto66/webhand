@@ -17,14 +17,12 @@ import {
   approveSite,
   brokenPlaybooks,
   type DistillSummary,
-  detectLegacyServices,
   distillFromHistory,
   distillFromLog,
   listPlaybooks,
   listSites,
   loadPlaybook,
   loadSite,
-  migrateLegacyServices,
   notFoundMessage,
   type Playbook,
   type PlaybookSpec,
@@ -77,7 +75,6 @@ function handleList(): PlaybookResult {
   const memory = new SiteMemory(undefined, memoryUseEnabled());
   const allPlaybooks = listPlaybooks();
   const allSites = listSites();
-  const legacy = detectLegacyServices();
   const broken = brokenPlaybooks();
   return {
     action: "list",
@@ -105,12 +102,6 @@ function handleList(): PlaybookResult {
     })),
     memory: { hosts: memory.hosts() },
     ...(broken.length ? { broken_files: broken } : {}),
-    ...(legacy.length
-      ? {
-          legacy_services: legacy,
-          note: "Legacy 0.x services/ detected (unused in 1.0). Run `playbook migrate` to convert into playbooks/.",
-        }
-      : {}),
   };
 }
 
@@ -695,24 +686,6 @@ export async function stopAllActiveRecordings(): Promise<boolean> {
   return true;
 }
 
-function handleMigrate(input: PlaybookInput): PlaybookResult {
-  const migrated = migrateLegacyServices({
-    scope: input.scope,
-    dryRun: input.dry_run,
-    keepApproved: input.keep_approved,
-  });
-  const note = !migrated.sources.length
-    ? "No legacy 0.x services/ directories found."
-    : migrated.dry_run
-      ? `Dry run: ${migrated.created.length} file(s) would be created, ${migrated.skipped.length} skipped.`
-      : `Migrated ${migrated.created.length} file(s) (${migrated.skipped.length} skipped). Review generated TOMLs and remove old services/ when ready.`;
-  return {
-    action: "migrate",
-    migrated,
-    note,
-  };
-}
-
 const PLAYBOOK_HANDLERS: Record<PlaybookAction, (input: PlaybookInput) => PlaybookResult | Promise<PlaybookResult>> = {
   list: handleList,
   get: handleGet,
@@ -721,7 +694,6 @@ const PLAYBOOK_HANDLERS: Record<PlaybookAction, (input: PlaybookInput) => Playbo
   record: handleRecord,
   record_start: handleRecordStart,
   record_stop: handleRecordStop,
-  migrate: handleMigrate,
   memory: handleMemory,
 };
 

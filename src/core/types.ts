@@ -113,14 +113,7 @@ export class Decision {
 
 export interface Plan {
   goal: string;
-  /** Deprecated persisted playbook/session data; normalized to checklist items on load. */
-  steps?: Step[];
   values: Value[];
-  /** Deprecated persisted-session fields; migrated into checklist items when loading old sessions. */
-  expects?: string[];
-  compare?: string | null;
-  collect?: string | null;
-  more?: string | null;
   /** Files Claude allows the run to upload: label and absolute path. Jev chooses a label, never a path. */
   files?: Value[];
   notes?: string[];
@@ -216,13 +209,6 @@ export interface ExemptionSuggestion {
   id: string;
   choice: "EXEMPT" | "REQUIRED" | "UNKNOWN";
   confidence: number;
-}
-
-interface Step {
-  actor?: string;
-  instruction: string;
-  hints?: string[];
-  done_when?: string | null;
 }
 
 export interface Value {
