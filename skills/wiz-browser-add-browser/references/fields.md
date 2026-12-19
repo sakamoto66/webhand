@@ -48,6 +48,6 @@ Either `url` (with optional `headers`), for a CDP address that already exists, i
 { "type": "remote", "url": "${CDP_URL}", "headers": { "Authorization": "Bearer ${CDP_TOKEN}" } }
 ```
 
-Or `session`, for an API that makes a browser per session: `create` (`url`, `method` default `POST`, `headers`, `body`), `url_from` (reply field with the CDP URL), `id_from` (reply field with the session id), `delete` (`url` with `{session_id}`, `method` default `DELETE`). See `cloudflare.md`.
+Or `session`, for an API that makes a browser per session: `create` (`url`, `method` default `POST`, `headers`, `body`), `url_from` (reply field with the CDP URL), `id_from` (reply field with the session id), `delete` (`url` with `{session_id}`, `method` default `DELETE`, `headers`). `create` and `delete` send the entry's `headers` unless they set their own. See `cloudflare.md`.
 
-`compat`, `dedupe_targets` (not with `headers`) and `startup_ms` apply to `url`.
+`compat` and `dedupe_targets` (not with `headers`) need `url`. `startup_ms` works with `url` and `session`.
