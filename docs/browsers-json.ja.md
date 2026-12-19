@@ -8,7 +8,7 @@ wiz-browser で使うブラウザを定義するファイルの仕様です。�
 
 | 順 | 場所 |
 | --- | --- |
-| 1 | 内蔵の定義（`chrome`・`chrome:windows`・`headless-shell`） |
+| 1 | 内蔵（定義の `chrome`・`headless-shell` と、コードで起動する `chrome:windows`） |
 | 2 | ユーザー: `~/.wiz-browser/browsers.json`（`WIZ_BROWSER_HOME` を設定した場合はその下） |
 | 3 | プロジェクト: 作業ディレクトリから上にたどって最初に見つかる `.wiz-browser/` の `browsers.json`（ホームディレクトリより下だけを探す） |
 
@@ -37,7 +37,7 @@ wiz-browser で使うブラウザを定義するファイルの仕様です。�
 | `browsers` | オブジェクト | いいえ | 名前と定義の組 |
 
 - 名前は英数字で始め、英数字と `_` `.` `:` `-` を使えます。`auto` は使えません。
-- ここにないキー、型の誤り、空の文字列はエラーです。
+- ここにないキー、型の誤り、空の文字列（`args` などの配列や `env` などのオブジェクトの中身を除く）はエラーです。
 - 使うブラウザの指定順は、`browser_do(browser)`、`WIZ_BROWSER_ENGINE`、`default`、`auto` です。
 
 ## 型
@@ -53,7 +53,7 @@ wiz-browser で使うブラウザを定義するファイルの仕様です。�
 | `ref` | `chrome`・`chrome:windows`・`headless-shell` | **はい** | 元にする内蔵 |
 | 次の節の各キー | | いいえ | 内蔵の同じキーを置き換える。`args` と `env` は追加 |
 
-`chrome:windows` は定義ではなくコードで起動するため、変えられるのは `command`・`args`・`env` だけです。
+`chrome:windows` は定義ではなくコードで起動するため、書けるのは `command`・`args`・`env` だけです。`download_dir` は使えません（Windows の Chrome は Linux のパスに保存できません）。
 
 エントリの名前は自由です。内蔵と同じ名前にすれば、その内蔵の設定を置き換えます（その場合も `ref` が必要で、なければ普通の `local` です）。`chrome` を元にした定義の保存プロファイルは、Chrome のものと同じです（`~/.wiz-browser/state/profiles`）。
 
@@ -70,17 +70,17 @@ wiz-browser はコマンドを起動し、MCP サーバーの子プロセスが�
 | `stop` | `{command, args}` | いいえ | | セッション終了時に実行する（コンテナの削除など）。`command` は必須。30秒で打ち切り、失敗は無視 |
 | `profile` | `{args}` | いいえ | | 保存プロファイルのフォルダ（`{profile}`）の渡し方。ないと `profile` は指定できない |
 | `headed` | `{args}` | いいえ | | ウィンドウを表示させる引数。ないと `headed` は指定できない。常に表示するブラウザは `[]` |
-| `headless` | `{args}` | いいえ | | `headed` を指定しない実行で足す引数 |
-| `startup_ms` | 正の整数 | いいえ | `15000` | 起動を待つ時間。`WIZ_BROWSER_STARTUP_MS` の方が長ければそちら |
+| `headless` | `{args}` | いいえ | | `headed` を指定しない実行で足す引数（`{headed_args}` の位置に入る） |
+| `startup_ms` | 正の整数 | いいえ | `15000` | 起動を待つ時間。`WIZ_BROWSER_STARTUP_MS`（未設定なら 15000）より短くはならない |
 | `compat` | 真偽値 | いいえ | `false` | 実際の入力やレイアウトがないエンジンなら `true` |
 | `dedupe_targets` | 真偽値 | いいえ | `false` | `Target.attachedToTarget` を重複して送るなら `true` |
-| `allowed_domains` | 真偽値 | いいえ | `false` | CDP の `Fetch` が文書リクエストをすべて止められるなら `true`。`doctor --browser` がリダイレクトと `window.open` で確かめる |
+| `allowed_domains` | 真偽値 | いいえ | `false` | CDP の `Fetch` が文書リクエストをすべて止められるなら `true`。`ref` がなければ `doctor --browser` がリダイレクトと `window.open` で確かめる |
 
 `command`・`args`・`url`・`stop` では、`{port}` が割り当てた空きポート、`{id}` がセッションごとの名前になります。コマンドは前面で動き続ける必要があります（終了するとセッションも終わります）。`{data_dir}` は保存プロファイルのフォルダー（指定がなければ、セッション終了時に削除する一時フォルダー）、`{width}` と `{height}` はページの大きさ、`{height+87}` はブラウザの枠 87px を足した高さです。`command` の `{headless-shell}` は、このマシンで見つかった headless shell です。
 
 #### ファイル、ダウンロード、HAR
 
-`files`・`download_dir`・`har` はどの `local` でも使えます（宣言するキーはありません）。できるかどうかはブラウザしだいで、`doctor --browser` が3つを試し、できないものを WARN にします。できないブラウザで使うと、アップロードは `uncertain` で止まり、ダウンロードはエラーを出さずに欠けます。HAR に記録するのは http(s) と WebSocket の通信だけです。
+`files`・`download_dir`・`har` はどの `local` でも指定できます（宣言するキーはありません）。できるかどうかはブラウザしだいで、`ref` のない `local` では `doctor --browser` が3つを試し、できないものを WARN にします。できないブラウザで使うと、アップロードは `uncertain` で止まり、ダウンロードはエラーを出さずに欠けます。HAR に記録するのは http(s) と WebSocket の通信だけです。
 
 アップロードするファイルは、ブラウザにパスで渡します。コンテナのブラウザは作業ディレクトリを同じパスにマウントしてください（`-v {cwd}:{cwd}:ro`。`{cwd}` は `command`・`args`・`url`・`stop` で使えます）。このマウントは、アップロードしない実行でも有効です。
 
@@ -113,7 +113,7 @@ wiz-browser はコマンドを起動し、MCP サーバーの子プロセスが�
 | `headers` | 文字列のオブジェクト | `{}` | 接続に付けるヘッダー |
 | `session` | オブジェクト | | セッションごとにブラウザを作る API |
 | `env` | 文字列のオブジェクト | `{}` | `${VAR}` の展開に使う値 |
-| `startup_ms` | 正の整数 | `15000` | 起動を待つ時間 |
+| `startup_ms` | 正の整数 | `15000` | `local` と同じ |
 | `compat` | 真偽値 | `false` | `local` と同じ。`url` のときだけ |
 | `dedupe_targets` | 真偽値 | `false` | `local` と同じ。`url` のときだけで、`headers` とは併用できない |
 
@@ -138,14 +138,17 @@ wiz-browser はコマンドを起動し、MCP サーバーの子プロセスが�
 ## `${VAR}` の展開
 
 - `${VAR}` は環境変数の値、`${VAR:-既定値}` は未設定なら既定値になります。空の値は未設定と同じです。
-- 展開するのは、`env` の値、`ref` を持つ定義の `command`・`args`、`local` の `command`・`args`・`profile.args`・`headed.args`・`url`・`stop`、`remote` の `url`・`headers`・`session` の `url` と `headers` です。
+- 展開するのは、`env` の値、`local` の `command`・`args`・`profile.args`・`headed.args`・`headless.args`・`url`・`stop`（`chrome:windows` を元にした定義は `command`・`args`）、`remote` の `url`・`headers`・`session` の `url` と `headers` です。
 - エントリの `env` は、同じエントリのほかの値の展開にも使えます。`env` の値同士は参照できません。
 - 未設定で既定値もないと、変数名を示して失敗します（`stop` と `delete` は黙って省きます）。
 - 展開はブラウザの起動時と接続時に行います。セッション状態には展開前の定義を保存します。
 
 ## `local`（`ref` なし）と `remote` の制限
 
-窓と保存プロファイルはありません（`local` は `headed`・`profile` を書けば使えます）。`remote` は `files`・`download_dir`・`har` も使えません。`auth` は使えます。`allowed_domains` を使う実行ができるのは、`allowed_domains: true` を書いた `local` だけです。
+- 窓と保存プロファイル: `local` は `headed`・`profile` を書けば使えます。`remote` にはありません。
+- `files`・`download_dir`: `remote` では使えません。`har` は使えます。
+- `auth`: どちらでも使えます。
+- `allowed_domains` を使う実行: `ref` のない `local` は `allowed_domains: true` を書いたものだけができます。`remote` はできません。内蔵と、`ref` でそれを元にした定義はできます。
 
 ## 確認
 

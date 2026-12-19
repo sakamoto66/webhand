@@ -17,7 +17,6 @@ After adding `wiz-browser` as an MCP server and exporting `TYPESAFE_API_KEY` (se
 ```bash
 npx -y wiz-browser@latest doctor           # checks Node.js >= 22, Chrome/WSL, headless-shell, TYPESAFE_API_KEY, workspace
 npx -y wiz-browser@latest doctor --vision  # optional: verifies Jev Vision box API with a 320x320 test image
-npx -y wiz-browser@latest playbook list    # lists saved playbooks and remembered site hosts
 ```
 
 If `doctor` prints `[FAIL]`, follow its `fix:` line before starting a run. (Install globally with `npm i -g wiz-browser` to drop the `npx -y wiz-browser@latest` prefix.)
@@ -121,7 +120,7 @@ flowchart LR
 | Mode | Persistence | Engines | Best for |
 | --- | --- | --- | --- |
 | Default (neither `profile` nor `auth`) | Deleted on `browser_session(action: "close")` / `close: true` | All | Public sites, clean-state tests |
-| `profile: NAME` | Persistent wiz-browser Chrome profile | Chrome (`chrome`, `chrome:windows`) only | Daily signed-in workflows (`browser_session(action: "profile_login", name, url)`) |
+| `profile: NAME` | Persistent wiz-browser profile | Chrome (`chrome`, `chrome:windows`) and `local` browsers that define `profile` | Daily signed-in workflows (`browser_session(action: "profile_login", name, url)`) |
 | `auth: NAME` | Snapshot of cookies & localStorage (`browser_session(action: "auth_save", name)`) | All (including `headless-shell`) | Headless runs (cannot combine with `profile`) |
 
 > **Privacy reminder:** Pages viewed while signed in (and viewport JPEGs on visual fallback, `visual_target`, `mode: "visual"`, or `visual:` checks) are sent to Jev (TypeSafe API). wiz-browser never connects to your everyday Chrome profile, and you always enter credentials directly in Chrome.

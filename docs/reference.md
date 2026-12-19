@@ -39,15 +39,15 @@ flowchart LR
 | Status | Meaning | Next action by host agent |
 | --- | --- | --- |
 | `done` | Jev reported the goal reached (`GOAL_REPORTED`) | Verify actual page (`text` / `browser_read` / `browser_verify`), then close (`close: true` or `browser_session` close) or continue with `note` |
-| `needs_plan` | A new session has no `items` and no ordered steps: the page, its fields, and the item format are in `plan_request` | Write `items` (`id`, `what`, `done_when`, `requires?`, `kind?`, `actor?`, `type?`) and call `browser_do` again with the same session |
+| `needs_plan` | A new session has no `checklist`: the page, its fields, and the item format are in `plan_request` | Write `checklist` (`id`, `what`, `done_when`, `requires?`, `kind?`, `actor?`, `type?`) and call `browser_do` again with the same session |
 | `needs_value` | An input field needs text and no provided value fits | Supply `values: { "Label": "Val" }` (asking the user if unknown) and call `browser_do` |
 | `needs_human` | Sign-in, 2FA, CAPTCHA, or `[person]` step requires the user in `headed: true` Chrome | Ask user to complete the step in Chrome, then call `browser_do` with `human_done: true` |
 | `escalate` | Jev escalated an unrequested irreversible action or unexpected page | Read `needs.why`, confirm with user if needed, and continue with `browser_do` with `note` (and optional `values` / `url`) |
 | `stuck` | 3 non-wait actions without page change, scroll/click/hover loop, repeated `NOT_VISIBLE` with unseen frames/canvases, or non-idempotent click repeat | Pass `note` or perform one surgical `browser_act(..., resume: true)` |
 | `blocked` | No valid action forward | Revise via `note` / `restart` / `url` or close with `browser_session(action: "close", status: "blocked")` |
 | `read_only` | `mode: "read_only"` refused a non-GET submit, upload, button outside a form, or unapproved visual click | Read without acting, ask user before approving `allow_controls`, or close |
-| `uncertain` | Mutation outcome unclear (`MutationUncertain`, exit code `4`) | **Never retry automatically**; inspect page via `browser_read`, close as `abandoned`, and report |
-| `budget` | Attempt budget (`30` executed actions / `60` decisions) reached (exit code `5`) | Call `restart: true` (up to `3` attempts) or close with `browser_session(action: "close", status: "budget")` |
+| `uncertain` | Mutation outcome unclear (`MutationUncertain`) | **Never retry automatically**; inspect page via `browser_read`, close as `abandoned`, and report |
+| `budget` | Attempt budget (`30` executed actions / `60` decisions) reached | Call `restart: true` (up to `3` attempts) or close with `browser_session(action: "close", status: "budget")` |
 | `jev_failed` | Jev returned no usable decision (nothing executed) | Retry `browser_do`, continue with `note`, or use `browser_act` |
 | `error` | Runtime error before outcome | Inspect error message and close session |
 
@@ -67,7 +67,7 @@ When Jev chooses again a click that sent an HTTP request (any method other than 
 | Option | Description |
 | --- | --- |
 | Default (neither `profile` nor `auth`) | A temporary profile, starts logged out and deleted on `browser_session` close / `close: true` |
-| `profile` | A persistent Chrome profile dedicated to wiz-browser (`chrome` / `chrome:windows` only) |
+| `profile` | A persistent profile dedicated to wiz-browser (`chrome`, `chrome:windows`, and `local` browsers that define `profile`) |
 | `auth` | A new session seeded with saved cookies and localStorage from `~/.wiz-browser/state/auth/NAME.json` (works on any engine) |
 
 ```text
@@ -83,14 +83,14 @@ browser_session(action: "auth_list")
 browser_session(action: "auth_delete", name: "work")
 ```
 
-- wiz-browser never connects to your everyday Chrome profile (Chrome 136+ also refuses remote debugging on the default profile). Saved Chrome profiles live in `~/.wiz-browser/state/profiles/` on Linux and `%LOCALAPPDATA%\wiz-browser\profiles\` on Windows.
+- wiz-browser never connects to your everyday Chrome profile (Chrome 136+ also refuses remote debugging on the default profile). Saved Chrome profiles live in `~/.wiz-browser/state/profiles/` on Linux and `%LOCALAPPDATA%\wiz-browser\profiles\` on Windows. Browsers defined in `browsers.json` keep theirs in `~/.wiz-browser/state/browser-profiles/<browser>/`.
 - `auth` cannot be combined with `profile` on the same session. Auth files (`mode 0600`) act as credentials: never print, paste, or commit them.
 - **Several sessions at once**: pass `session: "NAME"` (`1–40` characters matching `[A-Za-z0-9_-]`, default `"default"`). Each session keeps its own browser process, lock (`state/session[-ID].lock`), state (`state/session[-ID].json`), and remembered tab (`state/tab[-ID]`). Only one command runs on a given session ID at a time.
 - **Pages viewed while signed in (and viewport JPEGs for Vision) are sent to Jev (TypeSafe API).** Inform the user before using `profile` or `auth`.
 
 ## Using Windows Chrome from WSL
 
-Use `WIZ_BROWSER_ENGINE=chrome:windows` to launch Windows `chrome.exe` from WSL. The default (`auto`) uses `headless-shell` or Linux `chrome`.
+Use `WIZ_BROWSER_ENGINE=chrome:windows` (or `browser_do(browser: "chrome:windows")`) to launch Windows `chrome.exe` from WSL. The default (`auto`) uses `headless-shell` or Linux `chrome`.
 
 Windows Chrome listens for debugging on Windows `127.0.0.1`, so WSL networking must be set to mirrored:
 
@@ -104,11 +104,11 @@ Then restart WSL by running `wsl --shutdown` in PowerShell. Local file URLs are 
 
 ## Headless shell
 
-`WIZ_BROWSER_ENGINE=headless-shell` (or `auto` when installed and neither `headed: true` nor `profile` is passed) runs the session on `chrome-headless-shell`, Chromium's windowless build. It is the same Chromium engine as Chrome (real layout, multiple tabs, page stays between commands) without needing a daemon, using roughly half the memory of `chrome --headless=new` (~240–260 MB vs ~350–470 MB).
+`WIZ_BROWSER_ENGINE=headless-shell` (or `auto` when installed and neither `headed: true` nor `profile` is passed) runs the session on `chrome-headless-shell`, Chromium's windowless build. It is the same Chromium engine as Chrome (real layout, multiple tabs, page stays between commands), using roughly half the memory of `chrome --headless=new` (~240–260 MB vs ~350–470 MB).
 
 - **Discovery**: Searches `WIZ_BROWSER_HEADLESS_SHELL`, `PATH`, or Playwright's cache (`~/.cache/ms-playwright` / `PLAYWRIGHT_BROWSERS_PATH`).
 - **Viewport**: The universal default viewport across engines is **`1280x720`** (configurable via `WIZ_BROWSER_VIEWPORT=WIDTHxHEIGHT` or a Playbook's `viewport`, valid range `200..8192`). Chrome adds `87px` of height for browser UI (`--window-size=1280,807`), whereas `headless-shell` has no UI (`1280,720`), keeping the observed page area identical.
-- **Limits**: No visible window and no saved Chrome profile (`headed: true`, `[person]` steps, `playbook record`, and `profile` are refused). Use `auth` when headless runs need sign-in.
+- **Limits**: No visible window and no saved Chrome profile (`headed: true`, `[person]` steps, recording, and `profile` are refused). Use `auth` when headless runs need sign-in.
 
 ## Other browsers
 
@@ -116,12 +116,11 @@ Lightpanda, Obscura, Docker images, Cloudflare Browser Run and others are define
 
 ## Allowed domains
 
-Playbook / site-profile `allowed_domains` (opt-in) and `browser_do(allow_domains)` restrict where document navigations may go (normal `domains` only enables auto-matching). Each entry matches the host and its subdomains (and exact port if specified). Outside hosts are refused on initial URLs, `note` / `--url` navigation, and redirect hops (including SSO/IdP hops, so list all sign-in hosts). Only `Document` requests are checked in normal mode; scripts, images, and fetch/XHR continue normally.
+Playbook / site-profile `allowed_domains` (opt-in) and `browser_do(allow_domains)` restrict where document navigations may go (normal `domains` only enables auto-matching). Each entry matches the host and its subdomains (and exact port if specified). Outside hosts are refused on initial URLs, `note` / `url` navigation, and redirect hops (including SSO/IdP hops, so list all sign-in hosts). Only `Document` requests are checked in normal mode; scripts, images, and fetch/XHR continue normally.
 
 | Engine | What is blocked |
 | --- | --- |
-| A `local` browser with `allowed_domains: true` | Every document request and redirect hop from start until close |
-| `chrome`, `chrome:windows`, `headless-shell` | Every document request in every tab and frame (including redirects) while a wiz-browser command is running; background navigations between commands are not blocked |
+| `chrome`, `chrome:windows`, `headless-shell`, definitions based on them with `ref`, and `local` browsers with `allowed_domains: true` | Every document request and redirect hop from start until close |
 | Other `local` and `remote` browsers | Refused at startup |
 
 This is a safety guard, not a network firewall; use a proxy or firewall where hard network isolation is required.
@@ -140,13 +139,15 @@ Browser operations are **7 MCP tools**, served by `wiz-browser mcp`. The CLI has
 | `browser_playbook` | `list`, `get`, `save` (`from_session` / `from_log` / `kind: "site"`), `approve`, `record` / `record_start` / `record_stop`, `migrate`, `memory` (`clear`) |
 | `browser_session` | `close` (`status`), `list`, `profile_login\|profile_list\|profile_delete`, `auth_save\|auth_list\|auth_delete` |
 
-- Prefix any step in `steps` with `[person] ` to mark a human-executed step (requires `headed: true`).
-- `checklist` replaces ordered steps with an unordered checklist. Code judges `done_when` when it is a `check` expectation (`field:`, `url:`, `text:`, …); Jev judges the others and picks the next item when more than one is ready. `requires` is an AND of ids, and an array entry is an OR. `actor: "human"` and `actor: "host"` items stop for the person or the host agent. `type: "event"` items stay done across attempts; `type: "state"` items are judged again on every page.
-- Every new session without `items` returns `needs_plan` with the observed page, fields, and checklist format. Existing sessions without a checklist are also paused for planning. Ordered `steps`, separate `expect`, and `list_mode` are no longer accepted; use checklist items (`kind: "compare"` / `"collect"`) and `done_when` predicates instead.
+- Prefix any step in a playbook's `steps` with `[person] ` to mark a human-executed step (requires `headed: true`).
+- `checklist` is an unordered checklist. Code judges `done_when` when it is a `check` expectation (`field:`, `url:`, `text:`, …); Jev judges the others and picks the next item when more than one is ready. `requires` is an AND of ids, and an array entry is an OR. `actor: "human"` and `actor: "host"` items stop for the person or the host agent. `type: "event"` items stay done across attempts; `type: "state"` items are judged again on every page.
+- Every new session without `checklist` returns `needs_plan` with the observed page, fields, and checklist format. Existing sessions without a checklist are also paused for planning. Ordered `steps`, separate `expect`, and `list_mode` are no longer accepted; use checklist items (`kind: "compare"` / `"collect"`) and `done_when` predicates instead.
 - `actor: "human"` items stop for the person. Resume with `human_done: true`; `actor: "host"` and `kind: "read"` items return `escalate`, then report completed IDs in `completed_items` after host-side work.
-- `har: true` (or `WIZ_BROWSER_HAR=1`) on `browser_do` (Chrome or `headless-shell` only) runs a detached CDP HAR 1.2 recorder across commands and writes the HAR file atomically (mode `0600`) when `browser_session(action: "close")` / `close: true` runs (defaulting to `<log>.har` beside the log when `WIZ_BROWSER_HAR=1` or `har: true`). HAR files contain cookies, query strings, and payloads: never commit or share them.
+- `har: true` (or `WIZ_BROWSER_HAR=1`) on `browser_do` records a HAR on the session's own connection, with any browser, and writes `<log>.har` beside the log (mode `0600`) when the session closes. Only http(s) and WebSocket requests are recorded, and a browser that dies leaves none for that connection. HAR files contain cookies, query strings, and payloads: never commit or share them.
 
 ### Exit codes
+
+The shipped CLI (`mcp`, `doctor`) returns `0`, `1`, and `2`. Codes from `3` up are internal to browser operations and are not part of MCP replies (the research runners return them).
 
 | Code | Name | Meaning |
 | --- | --- | --- |
@@ -164,7 +165,7 @@ Browser operations are **7 MCP tools**, served by `wiz-browser mcp`. The CLI has
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `TYPESAFE_API_KEY` | *(required for `browser_do` / `read visual` / `browser_act(visual_target)` / `verify visual:` / `doctor --vision`)* | Jev (TypeSafe API) key. Read only from the environment, never from `.env` |
+| `TYPESAFE_API_KEY` | *(required for `browser_do`, `visual` mode of `browser_read`, `visual_target`, `visual:` checks, and `doctor --vision`)* | Jev (TypeSafe API) key. Read only from the environment, never from `.env` |
 | `TYPESAFE_MODEL` | `jev-1.16.0` | Model name sent to the TypeSafe API |
 | `WIZ_BROWSER_HOME` | `~/.wiz-browser` | User data root (`playbooks/`, `playbooks-state/`, `memory/`, `runs/`, `state/`) |
 | `WIZ_BROWSER_LOG` | `~/.wiz-browser/runs/<stamp>/<name>.jsonl` | Override the JSONL run log file path (default creates a timestamped folder under `runs/`) |
@@ -177,7 +178,8 @@ Browser operations are **7 MCP tools**, served by `wiz-browser mcp`. The CLI has
 | `WIZ_BROWSER_PLAN_KNOWLEDGE` | `1` | Set `0` to leave `site_knowledge` out of the `needs_plan` and stop replies to the host; Jev keeps its facts |
 | `WIZ_BROWSER_REVIEW` | `1` | Set `0` to leave `review` out of the close reply |
 | `WIZ_BROWSER_SCREENSHOTS` | *(off)* | Set `1` (or pass `screenshots: true`) to save PNG screenshots alongside the run log (`<log>-screenshots/`, not sent to Jev) |
-| `WIZ_BROWSER_HAR` | *(off)* | Set `1` (or pass `har: true`) to record a CDP HAR 1.2 file beside the run log (`<log>.har`, local Chrome engines only; never share/commit) |
+| `WIZ_BROWSER_HAR` | *(off)* | Set `1` (or pass `har: true`) to record a HAR beside the run log (`<log>.har`; never share/commit) |
+| `WIZ_BROWSER_STARTUP_MS` | `15000` | How long to wait for the browser to start (ms) |
 | `WIZ_BROWSER_HEADLESS_SHELL` | *(auto-detect)* | Explicit path to the `chrome-headless-shell` binary |
 
 ## Experience memory: Site Memory & Playbooks
@@ -187,8 +189,8 @@ Browser operations are **7 MCP tools**, served by `wiz-browser mcp`. The CLI has
 wiz-browser stores automatic experience in `~/.wiz-browser/memory/<host>.json` (mode `0600`; migrates `~/.wiz-browser/knowledge/` on first use). A local page (`file://`, loopback, private IP) opened inside a project (an existing `.wiz-browser/`, else the git root) is stored in that project's `.wiz-browser/memory/`, with a `.gitignore` that keeps it out of git. Per URL shape (numeric segments become `:n`, hex/UUIDs become `:id`, query values are stripped), it stores:
 
 - **Transitions**: `click`, `select`, and `hover` controls (excluding controls inside list items/cards/rows and anything resembling email/URLs/long numbers), with `tried`, `changed`, `ok` (confirmed when `session close --status done` / `do --close` finishes), and target page shapes (`to`). Up to `200` pages/host and `30` transitions/page.
-- **Candidate lessons (`lessons`)**: Short non-PII lessons (`<= 140` chars, up to `15`/page) passed with `lesson` (`browser_do` or `browser_session` close) (not `note`). **They are offered to neither Jev nor the host.** List them with `playbook memory HOST`; when the user approves one with `playbook approve --url URL --lesson TEXT`, it becomes a site-profile `fact` (the profile is created if there is none; a draft profile must be approved first). Reject one with `playbook memory --clear --url URL --lesson TEXT`. Over MCP, pass `url` and `lesson` to `browser_playbook` `approve` / `memory`.
-- **What the host reads (`site_knowledge`)**: a `needs_plan` reply carries the approved facts for the current page. A stop reply carries the facts again, including those of the page it stopped on. The operations Site Memory recorded as having worked are shown to neither Jev nor the host. Trust the page first, then facts. A new MCP session returns `needs_plan` even when an approved playbook matches, with its steps as `suggested_items`; a CLI playbook run still runs the steps as they are.
+- **Candidate lessons (`lessons`)**: Short non-PII lessons (`<= 140` chars, up to `15`/page) passed with `lesson` (`browser_do` or `browser_session` close) (not `note`). **They are offered to neither Jev nor the host.** List them with `browser_playbook(action: "memory", host)`; when the user approves one with `browser_playbook(action: "approve", url, lesson)`, it becomes a site-profile `fact` (the profile is created if there is none; a draft profile must be approved first). Reject one with `browser_playbook(action: "memory", clear: true, url, lesson)`.
+- **What the host reads (`site_knowledge`)**: a `needs_plan` reply carries the approved facts for the current page. A stop reply carries the facts again, including those of the page it stopped on. The operations Site Memory recorded as having worked are shown to neither Jev nor the host. Trust the page first, then facts. A new session returns `needs_plan` even when an approved playbook matches, with its steps as `suggested_items`.
 - **Review (`review`)**: the reply to `session close` (and to `close: true`) hands over the material for shared experience: after a success the steps taken (propose a draft playbook and `facts`), after a failure the steps tried and those of an approved playbook or an earlier successful run on the site (compare them and record cause and countermeasure as a lesson). Nothing is written; saving and approving wait for the user's agreement, and the user commits. `WIZ_BROWSER_REVIEW=0` leaves it out.
 - **Visual landmarks**: Normalized bounding boxes (`landmarks`, up to `15`/page) recorded when Vision fallback or `browser_act(visual_target)` succeeds.
 
@@ -242,7 +244,7 @@ nights = "Number of nights"
 ```
 
 - **Auto-matching**: When `browser_do` starts without `playbook`, approved site profiles and playbooks matching the start URL host (or resolved local `file://` path) supply `domainFacts`, optional `allowed_domains`, and `viewport`. A matching playbook is auto-selected only when all required `{param}` placeholders are provided (or none are required) and either a single candidate fits or its title/steps match the `goal`. `draft` entries are never auto-matched or run without `allow_draft`. Relative local `start_url` values resolve against the directory holding `.wiz-browser/` (or `$WIZ_BROWSER_HOME`).
-- **Save, log distillation & recording**: `browser_playbook(action: "save", id, from_session: true)` distills the current session; `from_log` distills a recording or finished run JSONL log into a secret-redacted `draft` (marking `<redacted>` / `unsupported` as `[person]`, stripping query secrets). `record` (blocking, optional `save`) and `record_start` / `record_stop` (MCP persistent mode, non-blocking) record a human demonstration in `headed: true` Chrome.
+- **Save, log distillation & recording**: `browser_playbook(action: "save", id, from_session: true)` distills the current session; `from_log` distills a recording or finished run JSONL log into a secret-redacted `draft` (marking `<redacted>` / `unsupported` as `[person]`, stripping query secrets). `record` (blocking, optional `save`) and `record_start` / `record_stop` (non-blocking) record a human demonstration in a `headed: true` browser.
 - **Approve & migrate**: `browser_playbook(action: "approve", id)` transitions a playbook or site profile (`kind: "site"`) from `draft` to `approved` after user confirmation. `browser_playbook(action: "migrate")` converts legacy 0.x `services/` folders into `playbooks/`.
 - **Regression checks**: `browser_verify(playbook)` evaluates all `checks` (DOM and `visual:`), compares against the previous results (`~/.wiz-browser/playbooks-state/<id>.json` for a user playbook, `.wiz-browser/playbooks-state/<id>.json`, kept out of git, for a project playbook) using the TOML `digest`, and classifies each check as `PASS`, `NEW FAIL`, `STILL FAILING`, `RECOVERED`, `INCONCLUSIVE`, or `CHANGED`.
 
@@ -268,13 +270,13 @@ Pass `read_kinds` on `browser_read` to attach a whole-page read layer (up to `12
 ## Comparing & collecting in long lists
 
 - **`kind: "compare"` (with `kind_args.criterion`)**: Scrolls from the top in viewport steps (`120px` overlap, up to `100` scrolls or `2s` idle at bottom), asking Jev per screen for the best item (`KEEP` / `NONE`), then scrolls back to the winning item and sets Jev's subgoal to acting on it.
-- **`kind: "collect"` (with `kind_args.criterion`)**: Scans rows/cards/list items across screens (up to `100` scrolls, keeping up to `100` matched items), asking Jev in batches of `40` (`MATCH` / `NO`). If no `steps` were provided, `browser_do` returns immediately with `collected.items`.
+- **`kind: "collect"` (with `kind_args.criterion`)**: Scans rows/cards/list items across screens (up to `100` scrolls, keeping up to `100` matched items), asking Jev in batches of `40` (`MATCH` / `NO`). The collected rows come back as `collected` in the `browser_do` reply.
 - **`kind_args.more`**: Presses the named pagination/load-more button up to `10` times per scan when reaching the list end or bottom (never retried on `uncertain`, enforced against `read_only`).
 
 ## Tabs
 
 - When multiple tabs are open, observations show `TABS: N open, this is tab K` and offer `TAB_n` controls. Jev can switch tabs, or the agent can run `browser_act(action: "tab", tab: N)` / `browser_inspect(what: "tabs", tab_action: "list"|"switch"|"new"|"close"`.
-- Observations wait up to `5s` for newly triggered tabs to load; on Chrome / `headless-shell`, a `30s` connection stall closes blank unloaded tabs and logs `stuck_tabs_closed`.
+- Observations wait up to `5s` for newly triggered tabs to load; on a browser that answers `Target.closeTarget`, a `30s` connection stall closes blank unloaded tabs and logs `stuck_tabs_closed`.
 - Tab selection persists across calls in `state/tab[-ID]`. Tab titles are page text and treated as untrusted data.
 
 ## Logs
@@ -289,9 +291,13 @@ Logs are written as append-only JSONL under `~/.wiz-browser/runs/<stamp>-<hex>/`
 | `step` / `step_result` | Executed action, region, typed value label & `text_chars` (never value text), `decided_by`, confidence, `page_changed` |
 | `into_view` / `not_visible` / `stale` / `decision_dropped` | Scroll-into-view, missing targets, stale refusals (with `changed` part names), dropped decisions |
 | `vision_fallback` | `attempt`, `visible`, `confidence`, `found` from Jev Vision fallback |
-| `self_verify` / `tactical_recovery` | Self-verification (`expect`), `recover` outcome |
+| `self_verify` / `tactical_recovery` | Self-verification and recovery outcomes |
+| `needs_plan` / `needs_value` / `checklist_scan` / `item_verdicts` / `pick_item` | Waiting for a plan, a missing value, judging and picking checklist items |
+| `value_guard` / `scan_guard` / `decline` / `dead_end` | Refusals based on values or scan results, declining, recovery from a dead end |
+| `record_start` / `record_end` | Start and end of a recording |
+| `stuck_tabs_closed` / `page_closed` | Tabs that never loaded and were closed, a page that closed itself |
 | `read_only_refused` / `repeat_refused` | Actions blocked by `read_only` or non-idempotent repeat click guard |
-| `window_ignored` | Blocked popup URLs on single-tab engines |
+| `window_ignored` | Popup URLs ignored by a browser that cannot open a new window |
 | `compare_round` / `compare_end` / `collect_round` / `collect_end` / `more` | List scan progress and pagination presses |
 | `drilldown_link` / `drilldown_fields` / `drilldown_end` | List-to-detail scan decisions and summary |
 | `screenshot` / `screenshot_failed` | Only with `WIZ_BROWSER_SCREENSHOTS=1`, `screenshots: true`: PNG file in `<log>-screenshots/` and masked URL |
@@ -302,4 +308,4 @@ Logs are written as append-only JSONL under `~/.wiz-browser/runs/<stamp>-<hex>/`
 ## Upload and download
 
 - **Upload**: Specify permitted local files with `browser_do(files)` or `browser_act(action: "upload", target, file)`. Paths must reside inside the current working directory and common secret filenames (`.env*`, `id_rsa`, `*.pem`, `*.key`, `credentials`, `secrets*.json`) are refused. Jev only sees the `LABEL`, never the path.
-- **Download**: Specify `browser_do(download_dir)` (local Linux Chrome or `headless-shell` only; not `chrome:windows`). Existing filenames receive ` (1)`. `browser_act` waits up to `1.5s` for a download to start; retrieve saved files via `inspect downloads`.
+- **Download**: Specify `browser_do(download_dir)` (browsers on this machine only; not `remote` or `chrome:windows`, and whether a `local` browser really saves is up to it). Existing filenames receive ` (1)`. `browser_act` waits up to `1.5s` for a download to start; retrieve saved files via `inspect downloads`.

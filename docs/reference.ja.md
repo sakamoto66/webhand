@@ -39,15 +39,15 @@ flowchart LR
 | `status` | 意味 | ホストエージェントの次の動き |
 | --- | --- | --- |
 | `done` | Jev が完了を報告（`GOAL_REPORTED`） | 実画面（`text` / `browser_read` / `browser_verify`）を確認し、完了なら閉じる（`close: true` または `browser_session` の close）、不足があれば `note` で続行 |
-| `needs_plan` | 新規セッションに `items` も順序つき `steps` もない。画面・入力欄・項目の書式は `plan_request` に入る | `items`（`id`, `what`, `done_when`, `requires?`, `kind?`, `actor?`, `type?`）を書いて、同じセッションで `browser_do` を呼び直す |
+| `needs_plan` | 新規セッションに `checklist` がない。画面・入力欄・項目の書式は `plan_request` に入る | `checklist`（`id`, `what`, `done_when`, `requires?`, `kind?`, `actor?`, `type?`）を書いて、同じセッションで `browser_do` を呼び直す |
 | `needs_value` | 入力欄に合う値がない | `values: { "ラベル": "値" }` を渡して `browser_do` を続行（不明ならユーザーへ確認） |
 | `needs_human` | ログイン・2FA・CAPTCHA・`[person]` ステップで人が `headed: true` Chrome に入る必要がある | ユーザーに入力を依頼し、完了後に `browser_do(human_done: true)`で再開 |
 | `escalate` | Jev が未依頼の取り消せない操作や想定外画面をエスカレーション | `needs.why` を読み、必要ならユーザーに確認して `browser_do` with `note`（任意で `values` / `url`）で続行 |
 | `stuck` | 画面無変化の 3 連続、スクロール／クリック／ホバーのループ、見えない領域がある画面での 2 連続 `NOT_VISIBLE`、または副作用クリックの重複拒否 | `note` を渡すか、`browser_act(..., resume: true)` で 1 手だけ介入 |
 | `blocked` | 前に進める操作がない | `note` / `restart` / `url` で見直すか、`browser_session(action: "close", status: "blocked")` で終了 |
 | `read_only` | `mode: "read_only"` が GET 以外の送信・添付・フォーム外ボタン・未承認視覚クリックを拒否 | 操作せず読み取りを返すか、ユーザー承認を得て `allow_controls` を指定 |
-| `uncertain` | 変更結果が不明（`MutationUncertain`、終了コード `4`） | **自動リトライ厳禁**。`browser_read` で実画面を確認し、`browser_session(action: "close", status: "abandoned")` で閉じて報告 |
-| `budget` | 1 試行の上限（実行 `30` 操作 / 判断 `60` 回）に到達（終了コード `5`） | `restart: true`（最大 `3` 試行）または `browser_session(action: "close", status: "budget")` |
+| `uncertain` | 変更結果が不明（`MutationUncertain`） | **自動リトライ厳禁**。`browser_read` で実画面を確認し、`browser_session(action: "close", status: "abandoned")` で閉じて報告 |
+| `budget` | 1 試行の上限（実行 `30` 操作 / 判断 `60` 回）に到達 | `restart: true`（最大 `3` 試行）または `browser_session(action: "close", status: "budget")` |
 | `jev_failed` | Jev から有効な判断が返らなかった（何も実行されていない） | `browser_do` 再実行、`note`、または `browser_act` |
 | `error` | 実行時エラー | エラー内容を確認してセッションを終了 |
 
@@ -67,7 +67,7 @@ flowchart LR
 | 指定 | 説明 |
 | --- | --- |
 | 既定（`profile`・`auth` なし） | 一時プロファイル。未ログインで始まり `browser_session` close / `close: true` で削除 |
-| `profile` | wiz-browser 専用の永続 Chrome プロファイル（`chrome` / `chrome:windows` のみ） |
+| `profile` | wiz-browser 専用の永続プロファイル（`chrome`・`chrome:windows` と、`profile` を定義した `local` ブラウザ） |
 | `auth` | `~/.wiz-browser/state/auth/NAME.json` の Cookie と localStorage を使って新セッションを開始（全エンジン対応） |
 
 ```text
@@ -83,14 +83,14 @@ browser_session(action: "auth_list")
 browser_session(action: "auth_delete", name: "work")
 ```
 
-- wiz-browser は普段使いの Chrome プロファイルには接続しません（Chrome 136 以降は既定プロファイルへのデバッグ接続自体も拒否されます）。保存プロファイルは Linux では `~/.wiz-browser/state/profiles/`、Windows では `%LOCALAPPDATA%\wiz-browser\profiles\` に置かれます。
+- wiz-browser は普段使いの Chrome プロファイルには接続しません（Chrome 136 以降は既定プロファイルへのデバッグ接続自体も拒否されます）。保存プロファイルは Linux では `~/.wiz-browser/state/profiles/`、Windows では `%LOCALAPPDATA%\wiz-browser\profiles\` に置かれます。`browsers.json` で定義したブラウザの分は `~/.wiz-browser/state/browser-profiles/<ブラウザ名>/` です。
 - `auth` と `profile` は同じセッションで併用できません。`auth` ファイル（権限 `0600`）は認証情報そのものなので、表示・貼り付け・コミットを禁止します。
 - **複数セッションの同時実行**: `session: "NAME"`（英数字・`-`・`_` の 1〜40 文字、既定 `"default"`）を指定します。各セッションは個別のプロセス・ロック（`state/session[-ID].lock`）・状態（`state/session[-ID].json`）・記憶タブ（`state/tab[-ID]`）を持ち、同一 ID への同時実行は排他されます。
 - **ログイン状態で開いたページ（および Vision 時の viewport JPEG）は Jev（TypeSafe API）に送られます。** `profile` または `auth` を使う前にユーザーへ知らせてください。
 
 ## WSL で Windows 側の Chrome を使う
 
-WSL から Windows 側の `chrome.exe` を起動するには `WIZ_BROWSER_ENGINE=chrome:windows`（または `--chrome windows`、`WIZ_BROWSER_ENGINE=chrome:windows`）を使います。既定（`auto`）は `headless-shell` または Linux `chrome` を使います。
+WSL から Windows 側の `chrome.exe` を起動するには `WIZ_BROWSER_ENGINE=chrome:windows`（または `browser_do(browser: "chrome:windows")`）を使います。既定（`auto`）は `headless-shell` または Linux `chrome` を使います。
 
 Windows Chrome は Windows 側の `127.0.0.1` でデバッグ待機するため、WSL のネットワークをミラー化する必要があります：
 
@@ -104,11 +104,11 @@ networkingMode=mirrored
 
 ## ヘッドレスシェル
 
-`WIZ_BROWSER_ENGINE=headless-shell`（または `headed: true` と `profile` が未指定で導入済みの場合の `auto`）は、UI なしの Chromium ビルド `chrome-headless-shell` を使います。Chrome と同じエンジン（実レイアウト・複数タブ・コマンド間の状態維持）のため常駐デーモン不要で、メモリ消費は `chrome --headless=new` の約半分（約 240〜260 MB 対 約 350〜470 MB）です。
+`WIZ_BROWSER_ENGINE=headless-shell`（または `headed: true` と `profile` が未指定で導入済みの場合の `auto`）は、UI なしの Chromium ビルド `chrome-headless-shell` を使います。Chrome と同じエンジン（実レイアウト・複数タブ・コマンド間の状態維持）で、メモリ消費は `chrome --headless=new` の約半分（約 240〜260 MB 対 約 350〜470 MB）です。
 
 - **探索順**: `WIZ_BROWSER_HEADLESS_SHELL`、`PATH`、Playwright キャッシュ（`~/.cache/ms-playwright` / `PLAYWRIGHT_BROWSERS_PATH`）。
 - **ビューポート**: 全エンジン共通の既定ビューポートは **`1280x720`**（`WIZ_BROWSER_VIEWPORT=WIDTHxHEIGHT` または Playbook の `viewport` で変更可能、範囲 `200..8192`）です。Chrome はブラウザ UI 分 `87px` を足した `--window-size=1280,807` で起動し、UI のない `headless-shell` は `1280,720` で起動して表示領域を一致させます。
-- **制約**: ウィンドウ表示と保存プロファイルは使えません（`headed: true`、`[person]`、`playbook record`、`profile` は拒否）。ログインが必要なら `auth` を使います。
+- **制約**: ウィンドウ表示と保存プロファイルは使えません（`headed: true`、`[person]`、録画、`profile` は拒否）。ログインが必要なら `auth` を使います。
 
 ## ほかのブラウザ
 
@@ -116,12 +116,11 @@ Lightpanda・Obscura・Docker イメージ・Cloudflare Browser Run などは `b
 
 ## 許可ドメイン
 
-Playbook / サイトプロファイルの `allowed_domains`（任意・明示指定時のみ）と `browser_do(allow_domains)`はドキュメント遷移の宛先ホストを制限します（通常の `domains` は自動マッチ専用で、遷移を遮断しません）。指定ホストとそのサブドメイン（ポート指定時はポートも一致）が許可され、範囲外は開始 URL・`note` / `--url` 遷移・リダイレクト（SSO / IdP 含むためログイン経由先もすべて列挙）で拒否されます。通常モードで検査するのは `Document` リクエストのみで、スクリプトや画像・fetch/XHR は通ります。
+Playbook / サイトプロファイルの `allowed_domains`（任意・明示指定時のみ）と `browser_do(allow_domains)`はドキュメント遷移の宛先ホストを制限します（通常の `domains` は自動マッチ専用で、遷移を遮断しません）。指定ホストとそのサブドメイン（ポート指定時はポートも一致）が許可され、範囲外は開始 URL・`note` / `url` による遷移・リダイレクト（SSO / IdP 含むためログイン経由先もすべて列挙）で拒否されます。通常モードで検査するのは `Document` リクエストのみで、スクリプトや画像・fetch/XHR は通ります。
 
 | エンジン | 遮断される範囲 |
 | --- | --- |
-| `allowed_domains: true` を持つ `local` ブラウザ | 開始から終了まで、すべてのドキュメントリクエストとリダイレクト |
-| `chrome`・`chrome:windows`・`headless-shell` | コマンド実行中の全タブ・全フレームのドキュメント要求とリダイレクト（コマンド間の自動遷移は非対象） |
+| `chrome`・`chrome:windows`・`headless-shell`、`ref` でそれを元にした定義、`allowed_domains: true` を持つ `local` | 開始から終了まで、すべてのドキュメント要求とリダイレクト |
 | その他の `local`・`remote` ブラウザ | 起動時に拒否 |
 
 これは安全ガードでありネットワークファイアウォールではないため、厳格な通信遮断にはプロキシやファイアウォールを併用してください。
@@ -137,16 +136,18 @@ Playbook / サイトプロファイルの `allowed_domains`（任意・明示指
 | `browser_act` | 単発の DOM または `visual_target` 操作（`navigate` / `click` / `fill` / `select` / `scroll` / `press` / `wait` / `upload` / `tab`、任意 `resume: true`） |
 | `browser_verify` | 決定的 DOM 検証（`text:` / `no-text:` / `field:` / `checked:` / `count:` / `url:` / `title:`）、Jev Vision `visual:` 検証、Playbook 回帰差分 |
 | `browser_inspect` | `tabs`（`tab_action`）、`console`、`network`、`downloads` |
-| `browser_playbook` | `list` / `get` / `save`（`from_session`・`from_log`・`kind: "site"`）/ `approve` / `record`・`record_start`・`record_stop` / `migrate` / `memory`（`clear`）、および CLI 専用 `run <id> [--input FILE]` |
+| `browser_playbook` | `list` / `get` / `save`（`from_session`・`from_log`・`kind: "site"`）/ `approve` / `record`・`record_start`・`record_stop` / `migrate` / `memory`（`clear`） |
 | `browser_session` | `close`（`status`）/ `list` / `profile_login\|profile_list\|profile_delete` / `auth_save\|auth_list\|auth_delete` |
 
-- `steps` の先頭に `[person] ` を付けると人の操作ステップになります（`headed: true` 必須）。
-- `checklist` は順序つき `steps` を順序なしのチェックリストに置き換えます。`done_when` が `check` の書式（`field:`・`url:`・`text:` など）ならコードが判定し、それ以外の文は Jev が判定します。着手可の項目が複数あるときは Jev が次に進める項目を選びます。`requires` は ID の AND で、配列の要素は OR です。`actor: "human"` と `actor: "host"` の項目は、人またはホストエージェントのために停止します。`type: "event"` は試行をまたいで済みのまま、`type: "state"` は毎ページ判定し直します。
-- 新規セッションで `items` がない場合は必ず `needs_plan` を返し、観測した画面・入力欄・項目の書式を返します。チェックリストのない既存セッションも同様に計画待ちになります。順序つき `steps`、独立した `expect`、`list_mode` は廃止しました。`kind: "compare"` / `"collect"` と `done_when` をチェックリスト項目に指定してください。
+- Playbook の `steps` の先頭に `[person] ` を付けると人の操作ステップになります（`headed: true` 必須）。
+- `checklist` は順序なしのチェックリストです。`done_when` が `check` の書式（`field:`・`url:`・`text:` など）ならコードが判定し、それ以外の文は Jev が判定します。着手可の項目が複数あるときは Jev が次に進める項目を選びます。`requires` は ID の AND で、配列の要素は OR です。`actor: "human"` と `actor: "host"` の項目は、人またはホストエージェントのために停止します。`type: "event"` は試行をまたいで済みのまま、`type: "state"` は毎ページ判定し直します。
+- 新規セッションで `checklist` がない場合は必ず `needs_plan` を返し、観測した画面・入力欄・項目の書式を返します。チェックリストのない既存セッションも同様に計画待ちになります。順序つき `steps`、独立した `expect`、`list_mode` は廃止しました。`kind: "compare"` / `"collect"` と `done_when` をチェックリスト項目に指定してください。
 - `actor: "human"` は人の操作後に `human_done: true` で再開します。`actor: "host"` と `kind: "read"` は `escalate` でホストに返り、作業後は `completed_items` に完了 ID を渡します。
-- `browser_do(har: true)`（または `WIZ_BROWSER_HAR=1` / MCP `har: true`、Chrome または `headless-shell` のみ）はセッション全体を監視する独立 CDP HAR 1.2 レコーダーを起動し、`browser_session(action: "close")` / `close: true` 時に権限 `0600` で原子的保存します（`WIZ_BROWSER_HAR=1`・`har: true` 時はログ横の `<log>.har` に保存）。HAR には Cookie・クエリ・本文が含まれるため共有・コミット厳禁です。
+- `browser_do(har: true)`（または `WIZ_BROWSER_HAR=1`）は、どのブラウザでもセッションの接続上で HAR を記録し、セッションを閉じるときにログ横の `<log>.har` へ権限 `0600` で保存します。記録するのは http(s) と WebSocket の通信だけで、ブラウザが異常終了するとその接続の分は残りません。HAR には Cookie・クエリ・本文が含まれるため共有・コミット厳禁です。
 
 ### 終了コード
+
+配布する CLI（`mcp`・`doctor`）が返すのは `0`・`1`・`2` です。`3` 以降はブラウザ操作の内部コードで、MCP の応答には含まれません（研究用ランナーが返します）。
 
 | コード | 名称 | 意味 |
 | --- | --- | --- |
@@ -164,7 +165,7 @@ Playbook / サイトプロファイルの `allowed_domains`（任意・明示指
 
 | 変数 | 既定値 | 用途 |
 | --- | --- | --- |
-| `TYPESAFE_API_KEY` | *(do / read visual / act --visual / verify visual: / doctor --vision で必須)* | Jev（TypeSafe API）のキー。環境変数のみから読み、`.env` からは読まない |
+| `TYPESAFE_API_KEY` | *(`browser_do`、`browser_read` の `visual`、`visual_target`、`visual:` 検証、`doctor --vision` で必須)* | Jev（TypeSafe API）のキー。環境変数のみから読み、`.env` からは読まない |
 | `TYPESAFE_MODEL` | `jev-1.16.0` | TypeSafe API に送るモデル名 |
 | `WIZ_BROWSER_HOME` | `~/.wiz-browser` | ユーザーデータ保存先（`playbooks/`, `playbooks-state/`, `memory/`, `runs/`, `state/`） |
 | `WIZ_BROWSER_LOG` | `~/.wiz-browser/runs/<stamp>/<name>.jsonl` | 実行ログ（JSONL）の出力先ファイルパスを上書き（既定は `runs/` 配下に実行ごとのフォルダを作成） |
@@ -177,7 +178,8 @@ Playbook / サイトプロファイルの `allowed_domains`（任意・明示指
 | `WIZ_BROWSER_PLAN_KNOWLEDGE` | `1` | `0` で `needs_plan` と停止の返答（ホストへ）から `site_knowledge` を外す。Jev の facts はそのまま |
 | `WIZ_BROWSER_REVIEW` | `1` | `0` で close の返答の `review` を省略 |
 | `WIZ_BROWSER_SCREENSHOTS` | *(無効)* | `1`（または `screenshots: true`）で実行ログ横に PNG スクリーンショットを保存（`<log>-screenshots/`、Jev には送らない） |
-| `WIZ_BROWSER_HAR` | *(無効)* | `1`（または `har: true`）で実行ログ横に CDP HAR 1.2 を記録（`<log>.har`、ローカル Chrome 系のみ。共有・コミット厳禁） |
+| `WIZ_BROWSER_HAR` | *(無効)* | `1`（または `har: true`）で実行ログ横に HAR を記録（`<log>.har`。共有・コミット厳禁） |
+| `WIZ_BROWSER_STARTUP_MS` | `15000` | ブラウザの起動を待つ時間（ms） |
 | `WIZ_BROWSER_HEADLESS_SHELL` | *(自動検出)* | `chrome-headless-shell` バイナリの明示パス |
 
 ## 経験メモリ: Site Memory と Playbook
@@ -187,8 +189,8 @@ Playbook / サイトプロファイルの `allowed_domains`（任意・明示指
 wiz-browser は自動学習した操作経験を `~/.wiz-browser/memory/<host>.json`（`0600`。初回利用時に旧 `~/.wiz-browser/knowledge/` から自動移行）に保存します。ローカルのページ（`file://`、loopback、プライベート IP）は、プロジェクト（既存の `.wiz-browser/`、なければ git ルート）の中で開いたときはその `.wiz-browser/memory/` に保存し、`.gitignore` を置いて Git の対象外にします。パス上の数値は `:n`、UUID/16 進 ID は `:id`、クエリ値は除去してページ形状ごとに管理します：
 
 - **遷移（`transitions`）**: `click`・`select`・`hover` の操作対象（一覧行・カード内の項目やメール／URL／長大数値を含むラベルは除外）と `tried`・`changed`・`ok`（`session close --status done` / `do --close` で確定）・遷移先形状（`to`）。1 ホストあたり `200` ページ・1 ページあたり `30` 遷移まで。
-- **教訓の候補（`lessons`）**: `lesson`（`browser_do` または `browser_session` の close） で渡す非 PII の短い教訓（140 文字以内、1 ページ `15` 件まで。`note` は記録しません）。**Jev にもホストにも提示しません。** `playbook memory HOST` で確認し、ユーザーが `playbook approve --url URL --lesson TEXT` で承認すると Site Profile の `facts` になります（プロファイルがなければ作成。下書きのプロファイルがある場合は先にその承認が必要）。却下は `playbook memory --clear --url URL --lesson TEXT`。MCP では `browser_playbook` の `approve` / `memory` に `url` と `lesson` を渡します。
-- **ホストが読む知識（`site_knowledge`）**: `needs_plan` の返答には、今のページの承認済み facts が入ります。停止の返答にも、止まったページの分を含めて facts が入ります。Site Memory が「うまくいった」と記録した操作は、Jev にもホストにも渡しません。信じる順は、今のページ、facts です。MCP の新規セッションは、承認済みの手順書が一致しても `needs_plan` を返し、手順は `suggested_items`（下書き）になります。CLI の手順書の実行は、手順をそのまま実行します。
+- **教訓の候補（`lessons`）**: `lesson`（`browser_do` または `browser_session` の close） で渡す非 PII の短い教訓（140 文字以内、1 ページ `15` 件まで。`note` は記録しません）。**Jev にもホストにも提示しません。** `browser_playbook(action: "memory", host)` で確認し、ユーザーが `browser_playbook(action: "approve", url, lesson)` で承認すると Site Profile の `facts` になります（プロファイルがなければ作成。下書きのプロファイルがある場合は先にその承認が必要）。却下は `browser_playbook(action: "memory", clear: true, url, lesson)` です。
+- **ホストが読む知識（`site_knowledge`）**: `needs_plan` の返答には、今のページの承認済み facts が入ります。停止の返答にも、止まったページの分を含めて facts が入ります。Site Memory が「うまくいった」と記録した操作は、Jev にもホストにも渡しません。信じる順は、今のページ、facts です。新規セッションは、承認済みの手順書が一致しても `needs_plan` を返し、手順は `suggested_items`（下書き）になります。
 - **振り返り（`review`）**: `session close`（と `close: true`）の返答が、共有する経験の材料を返します。成功なら実行した手順（手順書と `facts` の下書きを提案する）、失敗なら実行した手順と、承認済みの手順書か同じサイトの成功ログの手順（比べて原因と対策を lesson にする）。何も書き込まず、保存と承認はユーザーの同意の後、コミットはユーザーが行います。`WIZ_BROWSER_REVIEW=0` で省略します。
 - **視覚ランドマーク（`landmarks`）**: Vision フォールバックまたは `browser_act(visual_target)` 成功時に記録される正規化矩形（1 ページ `15` 件まで）。
 
@@ -242,7 +244,7 @@ nights = "Number of nights"
 ```
 
 - **自動マッチ**: `playbook` 未指定で `browser_do` を始めると、開始 URL のホスト名または解決済みローカル `file://` パスに一致する `approved` サイトプロファイル／Playbook から `domainFacts`・任意の `allowed_domains`・`viewport` が適用されます。手順 Playbook の自動選択は、必須の `{param}` プレースホルダーが揃っている（または不要な）候補のうち、1 件のみかタイトル／手順が `goal` と一致する場合にだけ行われます。`draft` は `allow_draft` なしでは自動適用・実行されません。相対パスの `start_url` は `.wiz-browser/` の親ディレクトリ（または `$WIZ_BROWSER_HOME`）基準で解決されます。
-- **保存・ログ蒸留・録画**: `browser_playbook(action: "save", id, from_session: true)` は実行中セッションから、`from_log` は録画ログまたは終了済み実行 JSONL ログから値マスク済み `draft` を生成します（`<redacted>`・`unsupported` は `[person]` 化、クエリ値除去）。`playbook record`（CLI、任意 `--save`）と `record_start` / `record_stop`（MCP 常駐モード、非ブロッキング）は `headed: true` Chrome で人の実演を録画します。
+- **保存・ログ蒸留・録画**: `browser_playbook(action: "save", id, from_session: true)` は実行中セッションから、`from_log` は録画ログまたは終了済み実行 JSONL ログから値マスク済み `draft` を生成します（`<redacted>`・`unsupported` は `[person]` 化、クエリ値除去）。`record`（終了まで待つ。任意で `save`）と `record_start` / `record_stop`（待たない）は、`headed: true` のブラウザで人の実演を録画します。
 - **承認と移行**: `browser_playbook(action: "approve", id)` はユーザー確認後に Playbook またはサイトプロファイル（`kind: "site"`）を `draft` から `approved` へ変更します。`browser_playbook(action: "migrate")` は旧 0.x `services/` を `playbooks/` へ変換します。
 - **回帰検証**: `browser_verify(playbook)` は全 `checks`（DOM および `visual:`）を検証し、TOML の `digest` と前回の結果（ユーザー側の Playbook は `~/.wiz-browser/playbooks-state/<id>.json`、プロジェクトの Playbook は `.wiz-browser/playbooks-state/<id>.json`。後者は Git の対象外）を突き合わせて `PASS`・`NEW FAIL`・`STILL FAILING`・`RECOVERED`・`INCONCLUSIVE`・`CHANGED` を返します。
 
@@ -265,13 +267,13 @@ nav#2
 ## 長い一覧の比較・収集
 
 - **`kind: "compare"`（`kind_args.criterion`）**: 先頭から 1 画面ずつ（`120px` 重ね・最大 `100` スクロール・最下部 `2` 秒待機）スクロールしながら Jev に最良項目（`KEEP` / `NONE`）を選ばせ、完了後に該当項目へ戻って操作します。
-- **`kind: "collect"`（`kind_args.criterion`）**: 画面内の行・カード・リスト項目を最大 `100` スクロール・最大 `100` 件まで走査し、40 件単位で Jev に条件一致（`MATCH` / `NO`）を判定させます。`steps` がない場合は収集後に `collected.items` を返して停止します。
+- **`kind: "collect"`（`kind_args.criterion`）**: 画面内の行・カード・リスト項目を最大 `100` スクロール・最大 `100` 件まで走査し、40 件単位で Jev に条件一致（`MATCH` / `NO`）を判定させます。収集結果は `browser_do` の応答の `collected` に入ります。
 - **`kind_args.more`**: リスト末尾や最下部で指定コントロールを最大 `10` 回まで押して追加読み込みを行います（`uncertain` 時はリトライせず、`read_only` 規則に従います）。
 
 ## タブ
 
 - 複数タブが開いていると観測に `TABS: N open, this is tab K` と `TAB_n` が現れます。`browser_act(action: "tab", tab: N)` または `browser_inspect(what: "tabs", tab_action: "list"|"switch"|"new"|"close"` で一覧・切替・作成・終了ができます。
-- 観測は新規タブの読み込みを最大 `5` 秒待ち、Chrome / `headless-shell` で接続が `30` 秒詰まった場合は未ロードの空白タブを閉じて `stuck_tabs_closed` を記録します。現在のタブは `state/tab[-ID]` に保持されます。タブのタイトルは信頼しないデータとして扱います。
+- 観測は新規タブの読み込みを最大 `5` 秒待ち、接続が `30` 秒詰まった場合は未ロードの空白タブを閉じて（`Target.closeTarget` に応じるブラウザ） `stuck_tabs_closed` を記録します。現在のタブは `state/tab[-ID]` に保持されます。タブのタイトルは信頼しないデータとして扱います。
 
 ## ログ
 
@@ -285,9 +287,13 @@ nav#2
 | `step` / `step_result` | 実行操作、領域、入力値のラベルと `text_chars`（入力本文なし）、`decided_by`、確信度、`page_changed` |
 | `into_view` / `not_visible` / `stale` / `decision_dropped` | 要素へのスクロール、見つからない選択、鮮度切れ拒否（`changed` 箇所）、再取得による破棄 |
 | `vision_fallback` | Jev Vision フォールバックの `attempt`・`visible`・`confidence`・`found` |
-| `self_verify` / `tactical_recovery` | `expect` 自己検証、`recover` 回復結果 |
+| `self_verify` / `tactical_recovery` | 自己検証と回復の結果 |
+| `needs_plan` / `needs_value` / `checklist_scan` / `item_verdicts` / `pick_item` | 計画待ち、値の不足、チェックリスト項目の判定と選択 |
+| `value_guard` / `scan_guard` / `decline` / `dead_end` | 入力値や走査結果による拒否、辞退、行き止まりからの復帰 |
+| `record_start` / `record_end` | 録画の開始と終了 |
+| `stuck_tabs_closed` / `page_closed` | 読み込まれないタブの終了、ページが自分で閉じた記録 |
 | `read_only_refused` / `repeat_refused` | `read_only` または副作用クリック重複ガードによる拒否 |
-| `window_ignored` | 単一タブエンジンで無視されたポップアップ URL |
+| `window_ignored` | 新しいウィンドウを開けないブラウザで無視されたポップアップ URL |
 | `compare_round` / `compare_end` / `collect_round` / `collect_end` / `more` | 一覧走査の経過とページ送り操作 |
 | `drilldown_link` / `drilldown_fields` / `drilldown_end` | 一覧→詳細巡回の判定とサマリ |
 | `screenshot` / `screenshot_failed` | `WIZ_BROWSER_SCREENSHOTS=1`・`screenshots: true` 時のみ `<log>-screenshots/` への PNG 保存とマスク済み URL |
@@ -298,4 +304,4 @@ nav#2
 ## アップロードとダウンロード
 
 - **アップロード**: `browser_do(files)`または `browser_act(action: "upload", target, file)` で指定します。カレントディレクトリ配下のファイルのみ許可され、秘密情報らしいファイル名（`.env*`・`id_rsa`・`*.pem`・`*.key`・`credentials`・`secrets*.json`）は拒否されます。Jev に渡るのは `LABEL` のみでパスは渡りません。
-- **ダウンロード**: `browser_do(download_dir)`（Linux Chrome / `headless-shell` のみ、`chrome:windows` 不可）で保存し、同名ファイルには ` (1)` を付けます。`browser_act` は開始まで最大 `1.5` 秒待機し、`inspect downloads` で保存ファイルを取得できます。
+- **ダウンロード**: `browser_do(download_dir)`（手元で動くブラウザのみ。`remote` と `chrome:windows` は不可。`local` で実際に保存できるかはブラウザしだい）で保存し、同名ファイルには ` (1)` を付けます。`browser_act` は開始まで最大 `1.5` 秒待機し、`inspect downloads` で保存ファイルを取得できます。

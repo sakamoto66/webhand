@@ -35,9 +35,8 @@
 
 `session close`（または `finish` / `do --close`）に到達しない研究の実行は、ブラウザを残しません。
 
-- `research/batch.ts` は、実行の acpx プロセスが終わった後、残ったセッションのブラウザ（と HAR レコーダー）を停止します。
+- `research/batch.ts` は、実行の acpx プロセスが終わった後、残ったセッションのブラウザを停止します。
 - 研究のコマンドが開くブラウザ（`do`、`start`）にはすべて見張り（`research/session-reaper.ts`）が付き、セッションと実行ログが30分間更新されず、実行中のコマンドもなければブラウザを停止します（`WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS` はテストで上限を短くするためのもので、batch の実行には渡りません）。セッションの記録と実行ログは残ります。
-- HAR レコーダーには停止前に flush（SIGTERM）を依頼します。HAR の出力先は run ごとに一意なため、遅延した保存が別の実行のファイルを上書きすることはありません。正準名の `network.har` は評価／終了時に最新の一意ファイルから複製します。
 - 30分を超えて放置され、見張りがブラウザを止めた後の `session close` / `finish` は、`verify()` がページに届かないので `verified=false` になります。
 
 ## タスクの一括実行
@@ -94,8 +93,8 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 
 - 許可リスト方式で、ライセンスキー・トークン・呼び出し元のセッション印は渡しません。
 - ホストの認証方式（ログインか API キーか）は AI ツール側に一任し、wiz-browser は制御・検査・記録しないので、`*_API_KEY` は渡します（`TYPESAFE_API_KEY`、`CLAUDE_CONFIG_DIR`、`ANTIGRAVITY_APP_DATA_DIR`、`PI_CODING_AGENT_DIR`、`HTTP(S)_PROXY`、`NO_PROXY`、`SSL_CERT_*`、`NODE_EXTRA_CA_CERTS`、システム変数は渡します）。
-- それ以外は渡さないので、`CODEX_HOME`・`OPENCODE_*`・`GEMINI_CLI_HOME`・`npm_config_*`・`CLOUDFLARE_*`（browser-run エンジン）は実行に届きません。
-- 呼び出し側の `WIZ_BROWSER_*` で引き継ぐのは `SCREENSHOTS`・`HAR`・`ENGINE`・`OBSCURA*`・`CLOAKBROWSER_*`・`STARTUP_MS` だけです。
+- それ以外は渡さないので、`CODEX_HOME`・`OPENCODE_*`・`GEMINI_CLI_HOME`・`npm_config_*`・`CLOUDFLARE_*`（`browsers.json` の定義が使う変数）は実行に届きません。
+- 呼び出し側の `WIZ_BROWSER_*` で引き継ぐのは `SCREENSHOTS`・`HAR`・`ENGINE`・`CLOAKBROWSER_*`・`STARTUP_MS`・`PLAN_KNOWLEDGE`・`MEMORY_SITE` だけです。
 
 ログ:
 

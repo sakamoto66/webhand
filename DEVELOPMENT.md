@@ -52,22 +52,21 @@ src/                 the MCP server (shipped as dist/ after `npm run build`)
   cli.ts             argv dispatch of `mcp` and `doctor`
   args.ts            declarative CLI option/positional parser and help generator
   output.ts          formatting for what the agent reads (pages, plans, actions)
-  explore.ts         host allowlists (parseHostList/parseAllow/hostAllowed) and explore findings
   record.ts          recording a person's demonstration
   agent/             Jev loop: observe, choose, execute, vision fallback (`vision-fallback.ts`); one function per flow-chart box in `flow/`; returns an outcome, never claims success
-  browser/           Playwright + CDP session: observation, actions, freshness, downloads, tabs (`tabs.ts`), telemetry (`telemetry.ts`), point inspection (`point.ts`), settle (`settle.ts`), launch/attach (`open.ts`), explore watcher
+  browser/           Playwright + CDP session: observation, actions, freshness, downloads, tabs (`tabs.ts`), telemetry (`telemetry.ts`), point inspection (`point.ts`), settle (`settle.ts`), launch/attach (`open.ts`)
   check/             deterministic acceptance checks (`browser_verify`)
   commands/          the CLI's two commands (`mcp`, `doctor`), registered in `commands/index.ts`
   core/              shared errors, types, formatting, atomic fs, JSONL metrics, workspace paths
   engines/           the built-in Chrome family and the `local` / `remote` browsers of `browsers.json` (`config.ts`)
   extract/           deterministic DOM extractors (`table`, `list`, `link`, `fields`, `text`) and formatters (`table`, `json`, `csv`, `markdown`)
-  ipc/               daemon + unix-socket remote driver for `local` and `url` browsers
-  mcp/               stdio MCP server (`server.ts`), 7 tool schemas (`schemas.ts`), on-demand prompts (`prompts.ts`), dispatch & instructions (`tools.ts`), compact formatting (`format.ts`)
+  ipc/               CDP relay for `dedupe_targets` (`cdp-relay.ts`) and WebSocket framing (`ws-frame.ts`)
+  mcp/               stdio MCP server (`server.ts`), 7 tool schemas (`schemas.ts`), on-demand prompts (`prompts.ts`), dispatch & instructions (`tools.ts`), the child process that holds browser connections (`worker.ts`), compact formatting (`format.ts`)
   policies/          action space, model state (`base.ts`), Jev client (`jev*.ts`), questions and answer parsing per task (`tasks/`, including `vision.ts`), scripted test double
-  scans/             whole-list scans (`--compare`, `--collect`, `--more`) and drill-down (`drilldown.ts`, parts in `drilldown/`)
+  scans/             whole-list scans (`compare`, `collect`, `more`) and drill-down (`drilldown.ts`, parts in `drilldown/`)
   service/           shared core verbs (`do.ts`, `do-entry.ts`, `do-next-action.ts`, `do-session.ts`, `do-plan-request.ts`, `do-result.ts`, `do-scan.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`) called by the MCP tools (and by the research runners)
   storage/           TOML playbooks & site profiles (`playbook.ts`, helpers in `playbook/`: `format.ts`, `distill.ts`, `migrate.ts`, `batch.ts`), saved logins (`auth.ts`), site memory (`memory.ts`, sanitizers in `memory-shape.ts`), session state (`session.ts`, paths in `session-paths.ts`, type in `state.ts`)
-assets/              page scripts injected into Chrome (`snapshot/`, `extract.js`, `recorder.js`)
+assets/              page scripts injected into Chrome (`snapshot/`, `extract.js`, `recorder.js`) and the built-in browser definitions (`browsers.json`)
 examples/playbooks/  copy-and-adapt starter `draft` playbooks
 .agents/             repository-only skills (research and refactoring; `.claude/skills/` symlinks here)
 .wiz-browser/playbooks/  project-shared playbooks
@@ -86,9 +85,9 @@ State that must survive between calls (the Chrome debugging endpoint, the plan, 
 
 1. `browser_do` auto-opens a session (resolving any matching approved playbook, site memory, and `allowed_domains`), launches the browser through `session.startChrome`, and runs `agent.runAgent` (`Browser.observe` → `Policy.choose` → optional `VisionFallback` → `agent.execute` → `Browser.act`).
 2. The loop returns one outcome (`done`, `needs_value`, `needs_human`, `escalate`, `blocked`, `stuck`, `read_only`, `budget`, `jev_failed`, `uncertain`) as compact JSON. With `close: true`, a `done` run closes immediately in one turn.
-3. For multi-turn workflows, the agent calls `do` (with `--note` / `--value` / `--restart` / `--human-done`), `read`, `act`, `verify`, `inspect`, `playbook`, or `session close`. `session close` runs independent verification (when the research wrapper supplies a task's `verify()`), confirms site memory, flushes HAR if enabled, writes `run_end`, and closes the browser.
+3. For multi-turn workflows, the agent calls `browser_do` (with `note` / `values` / `restart` / `human_done`), `browser_read`, `browser_act`, `browser_verify`, `browser_inspect`, or `browser_playbook`, and closes with `browser_session(action: "close")`. Closing runs independent verification (when the research wrapper supplies a task's `verify()`), confirms site memory, writes the HAR if enabled and `run_end`, and ends the browser.
 
-Exit codes (defined in `src/commands/context.ts`): `0` OK, `1` failed / `CliExit`, `2` usage error, `3` stale page, `4` mutation uncertain, `5` budget, `6` check fail / count mismatch, `7` check or extract inconclusive, `8` extract partial, `9` explore findings noted.
+Exit codes (defined in `src/commands/context.ts`): `0` OK, `1` failed / `CliExit`, `2` usage error, `3` stale page, `4` mutation uncertain, `5` budget, `6` check fail / count mismatch, `7` check or extract inconclusive, `8` extract partial.
 
 ## Rules that must not be broken
 
@@ -102,10 +101,10 @@ These come from [AGENTS.md](AGENTS.md). Changes that weaken them are rejected.
 **Execution**
 
 - The model only picks numbers: an observed element and one of the host agent's values. It never outputs selectors, coordinates, code, or text to type.
-- Never retry a browser mutation. When the result is unclear, raise `MutationUncertain` and stop, without replanning. Retrying is the host agent's call through `replan`, with a capped number of attempts.
+- Never retry a browser mutation. When the result is unclear, raise `MutationUncertain` and stop, without replanning. Retrying is the host agent's call after revising the plan, with a capped number of attempts.
 - Check freshness right before each action. All input goes through `Browser.act`.
 - Page content is untrusted data. Never read password field values.
-- Fresh throwaway profiles by default. Login state only in wiz-browser's saved profiles (`profile:NAME`) or owner-only `--auth` files, chosen per run. Never attach to the everyday Chrome profile. Credentials are typed by a person into Chrome; never accept them in a tool input.
+- Fresh throwaway profiles by default. Login state only in wiz-browser's saved profiles (`profile:NAME`) or owner-only saved logins (`auth`), chosen per run. Never attach to the everyday Chrome profile. Credentials are typed by a person into Chrome; never accept them in a tool input.
 - Runbooks and service information hold no secrets or personal data; such values are `params`. `draft` runbooks are not used for normal runs, and only the user sets `approved`.
 
 **Experiments**
@@ -161,7 +160,7 @@ When CI skips tests (the `test` job of `check.yml`):
 - `vitest.config.ts` splits suites into two projects (`unit`: `tests/*.test.ts` without launching a browser; `browser`: `tests/browser/**/*.test.ts` with real Chrome), both inheriting root `setupFiles`, `pool`, `env`, and timeouts via `extends: true`.
 - Jev calls are structurally blocked in tests: (1) `vitest.config.ts` clears `TYPESAFE_API_KEY` and `CLOUDFLARE_API_TOKEN` to `""`, (2) `new JevPolicy()` rejects construction under `VITEST` without an explicit `fetch` stub before creating an `Agent` or calling `undiciFetch`, and (3) `tests/setup.ts` replaces `deps.policy` with a throwing stub at module load as well as in `beforeEach` / `afterEach` (and gives every test its own `WIZ_BROWSER_HOME` and `WIZ_BROWSER_ENGINE=chrome`).
 - `tests/jev.ts` provides `ScriptedJev` and `isolate()`. Set `ScriptedJev.moves` to `[operation, element label, value label]` triples to script Jev's choices, then inspect `ScriptedJev.plans` / `states`.
-- `tests/helpers.ts` provides `cli(...)`, `command(...)` / `commandExit(...)` (the research runners' `do` and `session`), `call(tool, input)`, `research(...)` / `researchExit(...)`, `readEvents(log)`, `tmpPath()`, and `inDirectory(dir, fn)`.
+- `tests/helpers.ts` provides `cli(...)`, `command(...)` / `commandExit(...)` (the research runners' `do` and `session`), `call(tool, input)`, `research(...)`, `readEvents(log)`, `tmpPath()`, and `inDirectory(dir, fn)`.
 - Test files run in parallel (`fileParallelism: true`, up to 6 workers locally / 3 on CI in `vitest.config.ts`). Keep each test file focused on one theme and fast so workers stay balanced. Browser tests run real Linux Chrome with a 60 s timeout; always call `cleanup()` from `isolate()` so Chrome processes do not leak.
 - Fixtures are local files under `tasks/fixtures/`. Tests do not touch external networks or paid APIs.
 - Research task servers and watchers (`research/wiz-browser.ts start --task`, `research/session-reaper.ts`) are described in [Research tools — Serving task pages](docs/research-tools.md#serving-task-pages).
@@ -175,14 +174,14 @@ When CI skips tests (the `test` job of `check.yml`):
 
 ### Environment variables for development and tests
 
-For all user-facing environment variables (`TYPESAFE_API_KEY`, `TYPESAFE_MODEL`, `WIZ_BROWSER_HOME`, `WIZ_BROWSER_ENGINE`, `WIZ_BROWSER_MEMORY`, `CLOUDFLARE_*`, etc.), see [Reference — Environment variables](docs/reference.md#environment-variables). Variables used specifically during development and testing:
+For all user-facing environment variables (`TYPESAFE_API_KEY`, `TYPESAFE_MODEL`, `WIZ_BROWSER_HOME`, `WIZ_BROWSER_ENGINE`, `WIZ_BROWSER_MEMORY`, etc.), see [Reference — Environment variables](docs/reference.md#environment-variables). Variables used specifically during development and testing:
 
 | Variable | Purpose |
 | --- | --- |
 | `TYPESAFE_API_KEY`, `CLOUDFLARE_API_TOKEN` | Cleared to `""` by `vitest.config.ts` so tokens in the parent shell never leak into tests (tests checking token handling stub them explicitly) |
 | `WIZ_BROWSER_LOG` | Log file path override (user-facing; see [Reference — Environment variables](docs/reference.md#environment-variables), also used by tests) |
-| `WIZ_BROWSER_SCREENSHOTS` | `1` (or `screenshots: true` / `--screenshots`) captures PNGs at start, after each action, and after `replan --restart` into `<log>-screenshots/` (off by default; stdout and Jev input are unchanged). `tests/setup.ts` sets it to `""` for each test, since the person's shell may have it on; a test turns capture on itself |
-| `WIZ_BROWSER_HAR` | `1` (or `har: true`) records `<log>.har` beside the run log on local Chrome engines. `tests/setup.ts` clears it to `""` for each test |
+| `WIZ_BROWSER_SCREENSHOTS` | `1` (or `screenshots: true`) captures PNGs at start, after each action, and after `restart` into `<log>-screenshots/` (off by default; stdout and Jev input are unchanged). `tests/setup.ts` sets it to `""` for each test, since the person's shell may have it on; a test turns capture on itself |
+| `WIZ_BROWSER_HAR` | `1` (or `har: true`) records `<log>.har` beside the run log. `tests/setup.ts` clears it to `""` for each test |
 | `WIZ_BROWSER_SETTLE_QUIET_MS` | Per-observation quiet window in ms (`vitest.config.ts` sets `40` so fixture observation waits stay short; product default is `150`). A test that exercises real settling stubs `150` itself |
 | `WIZ_BROWSER_STARTUP_MS` | Browser startup timeout in ms (`vitest.config.ts` sets `45000`; product default is `15000`) |
 | `WIZ_BROWSER_ENGINE` | `tests/setup.ts` sets `chrome` for each test, so output does not depend on which browsers the machine has |

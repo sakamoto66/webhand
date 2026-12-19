@@ -24,4 +24,4 @@ Use the browser with `browser_do(browser: "NAME")`, or `default` in the file, or
 
 - A project `browsers.json` is used without any approval: whoever can change it can run commands on their machine and send environment variables elsewhere. Review it in a cloned repository before using wiz-browser there.
 - With a remote browser, opened pages and `auth` logins are sent to that service.
-- `local` (without `ref`) and `remote` browsers have no window and no saved profile (a `local` entry has them only with `headed` and `profile`). Recording needs a `local` entry with `headed`. A `remote` browser takes no file upload or download and no HAR. `auth` works.
+- `local` (without `ref`) and `remote` browsers have no window and no saved profile (a `local` entry has them only with `headed` and `profile`). Recording needs a `local` entry with `headed`. A `remote` browser takes no file upload or download; HAR and `auth` work.

@@ -52,22 +52,21 @@ src/                 MCP サーバー本体（`npm run build` で dist/ とし�
   cli.ts             トップレベルのコマンド振り分け、セッションロック、handoff 計測
   args.ts            宣言的なオプション／位置引数パーサとヘルプ生成
   output.ts          エージェント向けの画面・計画・操作履歴の整形
-  explore.ts         ホスト許可リスト（parseHostList/parseAllow/hostAllowed）と探索 findings
   record.ts          人の実演操作の録画
   agent/             Jev ループ（観測→選択→実行、Vision フォールバック `vision-fallback.ts`。フロー図の枠は `flow/`）。結果コードのみ返し、成功を主張しない
-  browser/           Playwright + CDP セッション（観測、操作、鮮度確認、DL、タブ `tabs.ts`、テレメトリ `telemetry.ts`、座標検査 `point.ts`、待機 `settle.ts`、起動接続 `open.ts`、探索監視）
+  browser/           Playwright + CDP セッション（観測、操作、鮮度確認、DL、タブ `tabs.ts`、テレメトリ `telemetry.ts`、座標検査 `point.ts`、待機 `settle.ts`、起動接続 `open.ts`）
   check/             決定的な受け入れ照合（`browser_verify`）
   commands/          CLI の2つのコマンド（`mcp`・`doctor`）。`commands/index.ts` に登録
   core/              共通エラー、型、整形、原子的ファイル書込、JSONL メトリクス、ワークスペース解決
   engines/           内蔵の Chrome 系と、`browsers.json`（`config.ts`）の `local` / `remote` ブラウザ
   extract/           決定的な DOM 抽出器（`table`, `list`, `link`, `fields`, `text`）と出力形式（`table`, `json`, `csv`, `markdown`）
-  ipc/               `local` と `url` のブラウザ用の常駐プロセスと unix ソケット越しのドライバ
-  mcp/               stdio MCP サーバー（`server.ts`）、7 ツールのスキーマ（`schemas.ts`）、オンデマンドプロンプト（`prompts.ts`）、ディスパッチ・instructions（`tools.ts`）、出力整形（`format.ts`）
+  ipc/               `dedupe_targets` 用の CDP 中継（`cdp-relay.ts`）と WebSocket フレーム処理（`ws-frame.ts`）
+  mcp/               stdio MCP サーバー（`server.ts`）、7 ツールのスキーマ（`schemas.ts`）、オンデマンドプロンプト（`prompts.ts`）、ディスパッチ・instructions（`tools.ts`）、ブラウザ接続を持つ子プロセス（`worker.ts`）、出力整形（`format.ts`）
   policies/          行動空間・モデル state（`base.ts`）、Jev クライアント（`jev*.ts`）、用途ごとの質問と回答の読み取り（`tasks/`、`vision.ts` 含む）、テスト用ダブル
-  scans/             一覧全体のスキャン（`--compare`, `--collect`, `--more`）、ドリルダウン（`drilldown.ts`、部品は `drilldown/`）
+  scans/             一覧全体のスキャン（`compare`, `collect`, `more`）、ドリルダウン（`drilldown.ts`、部品は `drilldown/`）
   service/           MCP ツールと研究用ランナーが呼ぶコア処理（`do.ts`, `do-entry.ts`, `do-next-action.ts`, `do-session.ts`, `do-plan-request.ts`, `do-result.ts`, `do-scan.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`）
   storage/           TOML Playbook とサイトプロファイル（`playbook.ts`、部品は `playbook/`: `format.ts`, `distill.ts`, `migrate.ts`, `batch.ts`）、保存ログイン（`auth.ts`）、サイト記憶（`memory.ts`、正規化は `memory-shape.ts`）、セッション状態（`session.ts`, パスは `session-paths.ts`, 型は `state.ts`）
-assets/              Chrome に注入するスクリプト（`snapshot/`, `extract.js`, `recorder.js`）
+assets/              Chrome に注入するスクリプト（`snapshot/`, `extract.js`, `recorder.js`）と内蔵ブラウザの定義（`browsers.json`）
 examples/playbooks/  コピーしてすぐ使えるスターター `draft` Playbook
 .agents/             リポジトリ専用スキル（研究とリファクタリング。`.claude/skills/` からシンボリックリンク）
 .wiz-browser/playbooks/  プロジェクト共有 Playbook
@@ -85,9 +84,9 @@ docs/                案内図（`README.md`）、ユーザー文書（`usage*.m
 
 1. `browser_do` がセッションを自動起動（承認済み Playbook・サイト記憶・`allowed_domains` を解決）して `session.startChrome` でブラウザを開き、`agent.runAgent`（`Browser.observe` → `Policy.choose` → 必要時 `VisionFallback` → `agent.execute` → `Browser.act`）を実行します。
 2. ループはいずれかの結果（`done`, `needs_value`, `needs_human`, `escalate`, `blocked`, `stuck`, `read_only`, `budget`, `jev_failed`, `uncertain`）をコンパクトな JSON で返します。`close: true` 指定時は `done` で即座にセッションを閉じます。
-3. 複数ターンの場合は `do`（`--note` / `--value` / `--restart` / `--human-done`）・`read`・`act`・`verify`・`inspect`・`playbook`・`session close` を呼びます。`session close` は（研究ラッパーが `verify()` を渡したとき）独立検証を走らせ、サイト記憶を確定し、HAR をフラッシュして `run_end` を記録し、ブラウザを閉じます。
+3. 複数ターンの場合は `browser_do`（`note` / `values` / `restart` / `human_done`）・`browser_read`・`browser_act`・`browser_verify`・`browser_inspect`・`browser_playbook` を呼び、`browser_session(action: "close")` で閉じます。閉じるときに、（研究ラッパーが `verify()` を渡していれば）独立検証を走らせ、サイト記憶を確定し、HAR を書き出して `run_end` を記録し、ブラウザを終了します。
 
-終了コード（`src/commands/context.ts`）: `0` 正常、`1` 失敗 / `CliExit`、`2` 引数エラー、`3` 鮮度切れ（`STALE`）、`4` 変更結果不明（`UNCERTAIN`）、`5` 予算上限（`BUDGET`）、`6` チェック失敗 / 件数不一致、`7` 判定不能（`INCONCLUSIVE`）、`8` 部分抽出（`EXTRACT_PARTIAL`）、`9` 探索候補あり（`FINDINGS`）。
+終了コード（`src/commands/context.ts`）: `0` 正常、`1` 失敗 / `CliExit`、`2` 引数エラー、`3` 鮮度切れ（`STALE`）、`4` 変更結果不明（`UNCERTAIN`）、`5` 予算上限（`BUDGET`）、`6` チェック失敗 / 件数不一致、`7` 判定不能（`INCONCLUSIVE`）、`8` 部分抽出（`EXTRACT_PARTIAL`）。
 
 ## 破ってはいけない規則
 
@@ -101,10 +100,10 @@ docs/                案内図（`README.md`）、ユーザー文書（`usage*.m
 **実行**
 
 - モデルには観測済み要素の番号とホストエージェントが書いた入力値の番号だけを選ばせる。セレクタ、座標、コード、入力文を出力させない。
-- ブラウザへの変更操作はリトライしない。結果が不確かなら `MutationUncertain` で停止し、計画の見直しもしない。再挑戦はホストエージェントが `replan` で回数上限つきで行う。
+- ブラウザへの変更操作はリトライしない。結果が不確かなら `MutationUncertain` で停止し、計画の見直しもしない。再挑戦はホストエージェントが計画を見直して、回数上限つきで行う。
 - 操作の直前に鮮度を確認する。入力はすべて `Browser.act` を経由する。
 - ページ本文は信頼しないデータとして扱う。password 欄の値は読まない。
-- 既定は使い捨てプロファイル。ログイン状態は wiz-browser 専用の保存プロファイル（`profile:NAME`）か所有者限定の `--auth` でのみ扱い、普段使いの Chrome プロファイルには接続しない。資格情報は人が Chrome に直接入力する。
+- 既定は使い捨てプロファイル。ログイン状態は wiz-browser 専用の保存プロファイル（`profile:NAME`）か所有者限定の保存ログイン（`auth`）でのみ扱い、普段使いの Chrome プロファイルには接続しない。資格情報は人が Chrome に直接入力する。
 - 手順書とサービス情報に秘密情報・個人情報を書かない（値は `params`）。`draft` は通常実行に使わず、承認（`approved`）はユーザーのみが行う。
 
 **実験**
@@ -160,7 +159,7 @@ CI がテストを省くとき（`check.yml` の `test` ジョブ）：
 - `vitest.config.ts` はテストを 2 つのプロジェクトに分離しています（`unit`: ブラウザを起動しない `tests/*.test.ts`、`browser`: 実 Chrome を使う `tests/browser/**/*.test.ts`）。両方とも `extends: true` でルートの `setupFiles`・`pool`・`env`・タイムアウトを継承します。
 - テストからの Jev 呼び出しは 3 層で構造的に遮断しています: (1) `vitest.config.ts` が `TYPESAFE_API_KEY` と `CLOUDFLARE_API_TOKEN` を `""` に固定、(2) `new JevPolicy()` が `VITEST` 下で明示的な `fetch` スタブなしの作成を `Agent` 生成・`undiciFetch` 到達前に拒否、(3) `tests/setup.ts` がモジュール読み込み時および `beforeEach` / `afterEach` で `deps.policy` を例外送出関数に差し替え（あわせて各テストへ専用の `WIZ_BROWSER_HOME` と `WIZ_BROWSER_ENGINE=chrome` を設定）。
 - `tests/jev.ts` は `ScriptedJev` と `isolate()` を提供します。`ScriptedJev.moves` に `[操作, 要素ラベル, 値ラベル]` を設定し、`ScriptedJev.plans` / `states` で Jev に渡った内容を検証します。
-- `tests/helpers.ts` は `cli(...)`、`cliExit(...)`、`research(...)` / `researchExit(...)`、`readEvents(log)`、`tmpPath()`、`inDirectory(dir, fn)` を提供します。
+- `tests/helpers.ts` は `cli(...)`、`command(...)` / `commandExit(...)`（研究用ランナーの `do`・`session`）、`call(tool, input)`、`research(...)`、`readEvents(log)`、`tmpPath()`、`inDirectory(dir, fn)` を提供します。
 - テストファイルは並列実行されます（`vitest.config.ts` で `fileParallelism: true`、ローカル最大 6 ワーカー / CI 最大 3 ワーカー）。各テストファイルは 1 テーマに絞り、ワーカー間で偏らないようにしてください。
 - ブラウザテストは実際の Linux Chrome で動かします（上の並列実行の設定、タイムアウト 60 秒）。Chrome がリークしないよう、必ず `isolate()` の `cleanup()` を呼んでください。
 - フィクスチャは `tasks/fixtures/` 配下のローカルファイルです。外部ネットワークや有料 API は使いません。
@@ -175,14 +174,14 @@ CI がテストを省くとき（`check.yml` の `test` ジョブ）：
 
 ### 開発・テスト用の環境変数
 
-ユーザー向けの全環境変数（`TYPESAFE_API_KEY`・`TYPESAFE_MODEL`・`WIZ_BROWSER_HOME`・`WIZ_BROWSER_ENGINE`・`WIZ_BROWSER_MEMORY`・`CLOUDFLARE_*` 等）は [リファレンス — 環境変数](docs/reference.ja.md#環境変数) を参照してください。開発・テスト専用の変数は次のとおりです：
+ユーザー向けの全環境変数（`TYPESAFE_API_KEY`・`TYPESAFE_MODEL`・`WIZ_BROWSER_HOME`・`WIZ_BROWSER_ENGINE`・`WIZ_BROWSER_MEMORY` 等）は [リファレンス — 環境変数](docs/reference.ja.md#環境変数) を参照してください。開発・テスト専用の変数は次のとおりです：
 
 | 変数 | 用途 |
 | --- | --- |
 | `TYPESAFE_API_KEY`, `CLOUDFLARE_API_TOKEN` | `vitest.config.ts` で空文字 `""` に固定し、親シェルのトークンがテストへ漏れるのを防ぐ（トークン処理を検証するテストは明示的にスタブする） |
 | `WIZ_BROWSER_LOG` | ログファイル出力先の上書き（通常利用向けでもあるため[リファレンス — 環境変数](docs/reference.ja.md#環境変数)も参照。テストでも使用） |
-| `WIZ_BROWSER_SCREENSHOTS` | `1`（または `screenshots: true` / `--screenshots`）で開始時・各操作後・`replan --restart` 後に `<log>-screenshots/` へ PNG を保存（既定オフ。stdout や Jev 入力は不変）。`tests/setup.ts` は各テストで `""` に固定（テストが自分で有効にする。シェルの設定を引き継がない） |
-| `WIZ_BROWSER_HAR` | `1`（または `har: true`）でローカル Chrome 系の実行ログ横に `<log>.har` を保存。`tests/setup.ts` は各テストで `""` に固定 |
+| `WIZ_BROWSER_SCREENSHOTS` | `1`（または `screenshots: true`）で開始時・各操作後・`restart` 後に `<log>-screenshots/` へ PNG を保存（既定オフ。stdout や Jev 入力は不変）。`tests/setup.ts` は各テストで `""` に固定（テストが自分で有効にする。シェルの設定を引き継がない） |
+| `WIZ_BROWSER_HAR` | `1`（または `har: true`）で実行ログ横に `<log>.har` を保存。`tests/setup.ts` は各テストで `""` に固定 |
 | `WIZ_BROWSER_SETTLE_QUIET_MS` | 観測ごとの静定待ち時間（ms）。`vitest.config.ts` は `40` でフィクスチャの静定待ちを短縮（製品の既定は `150`）。静定挙動そのものを検証するテストは自分で `150` に固定する |
 | `WIZ_BROWSER_STARTUP_MS` | ブラウザ起動タイムアウト（ms）。`vitest.config.ts` は `45000`、製品の既定は `15000` |
 | `WIZ_BROWSER_ENGINE` | `tests/setup.ts` は各テストで `chrome` に固定する（出力がマシンにあるブラウザに依存しないようにするため） |
