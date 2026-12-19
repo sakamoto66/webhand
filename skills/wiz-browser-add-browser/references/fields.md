@@ -8,9 +8,9 @@ A project entry replaces the user's entry of the same name whole. An entry named
 
 `${VAR}` and `${VAR:-default}` are filled from the environment plus the entry's `env`, when the browser is started or reached.
 
-## `local` with `ref`: a built-in, changed, with that built-in's features
+## `local` with `ref`: a built-in, changed
 
-`ref` is `chrome`, `chrome:windows` or `headless-shell`, the built-in to start from. `command` (executable), `args` and `env` change it, all optional; the other `local` keys are errors here. wiz-browser manages the launch, profiles and HAR. The entry can have any name; one that changes a built-in in place needs `ref` too.
+`ref` is `chrome`, `chrome:windows` or `headless-shell`, the built-in to start from. The keys you write replace the built-in's, all optional; `args` and `env` are added to its own. `chrome:windows` takes only `command`, `args` and `env`. The entry can have any name; one that changes a built-in in place needs `ref` too.
 
 ```json
 { "type": "local", "ref": "chrome", "command": "chromium", "args": ["--lang=ja"] }
@@ -20,11 +20,12 @@ A project entry replaces the user's entry of the same name whole. An entry named
 
 | Key | Meaning |
 | --- | --- |
-| `command`, `args`, `env` | What to run. `{port}` is the port to serve on, `{id}` a name unique to the session |
+| `command`, `args`, `env` | What to run. `{port}` is the port to serve on, `{id}` a name unique to the session, `{data_dir}` the saved profile's folder or a temporary one removed with the session, `{width}` / `{height}` / `{height+87}` the page or window size |
 | `url` | CDP address, default `http://127.0.0.1:{port}` |
 | `stop` | `{command, args}` run when the session ends, such as removing a container |
 | `profile` | `{args}` passing a saved profile's folder `{profile}`, such as `["--user-data-dir={profile}"]`. Used only when the run asks for `profile` |
 | `headed` | `{args}` that make it show a window. Used only when the run asks for `headed`. A person can sign in to a profile only with both |
+| `headless` | `{args}` added when the run does not ask for `headed` |
 | `startup_ms` | Longer wait for a slow start (image pull, first download) |
 | `compat` | `true` for an engine without real input or layout |
 | `dedupe_targets` | `true` if it repeats `Target.attachedToTarget` |

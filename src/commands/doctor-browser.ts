@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Driver } from "../browser/driver.ts";
 import { type BrowserDef, browserEnv, expand, expandAll, type LocalDef, loadBrowsers } from "../engines/config.ts";
+import { shellProbe } from "../engines/headless-shell.ts";
 import { engineFor } from "../engines/index.ts";
 import { isFile, which } from "../engines/process.ts";
 import { resolveEngine } from "../service/runtime.ts";
@@ -41,6 +42,7 @@ function problem(def: BrowserDef): string | null {
     const asked = def.ref ? [] : [...(def.profile?.args ?? []), ...(def.headed?.args ?? [])];
     filled([def.command, ...(def.args ?? []), ...asked]);
     if (!def.command) return null;
+    if (def.command === "{headless-shell}") return shellProbe.binary() ? null : "chrome-headless-shell was not found";
     const command = expand(def.command, env);
     return isFile(command) || which(command) ? null : `${command} was not found`;
   } catch (error) {

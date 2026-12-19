@@ -44,18 +44,18 @@ wiz-browser で使うブラウザを定義するファイルの仕様です。�
 
 すべての定義に `type`（`local`・`remote`）が必須です。`local` は `ref` の有無で動きが変わります。
 
-### `local` + `ref`: 内蔵ブラウザを元にした設定
+### `ref` を付けた `local`: 内蔵を元にした設定
 
-起動、プロファイル、HAR は wiz-browser が管理します。内蔵の Chrome と同じ機能が使えます。次の節のキー（`url`・`stop` など）は書けません。
+`chrome` と `headless-shell` は、wiz-browser に同梱された `local` の定義です（[`assets/browsers.json`](../assets/browsers.json)）。`ref` はその定義を元にします。書いたキーは元のキーを置き換え、`args` と `env` は元の内容に追加します。
 
-| キー | 型 | 必須 | 内容 |
+| キー | 型 | 必須 | 意味 |
 | --- | --- | --- | --- |
-| `ref` | `chrome`・`chrome:windows`・`headless-shell` | **はい** | 元にする内蔵ブラウザ |
-| `command` | 文字列 | いいえ | 実行ファイル。`PATH` 上の名前かパス。省略すると内蔵の実行ファイル |
-| `args` | 文字列の配列 | いいえ | 追加の引数 |
-| `env` | 文字列のオブジェクト | いいえ | Chrome に足す環境変数 |
+| `ref` | `chrome`・`chrome:windows`・`headless-shell` | **はい** | 元にする内蔵 |
+| 次の節の各キー | | いいえ | 内蔵の同じキーを置き換える。`args` と `env` は追加 |
 
-エントリの名前は自由です。内蔵と同じ名前にすれば、その内蔵の設定を置き換えます（その場合も `ref` が必要で、なければ普通の `local` です）。機能は `ref` の内蔵と同じです（`chrome:windows` は `download_dir` が使えず、`headless-shell` は画面表示と保存プロファイルがありません）。
+`chrome:windows` は定義ではなくコードで起動するため、変えられるのは `command`・`args`・`env` だけです。
+
+エントリの名前は自由です。内蔵と同じ名前にすれば、その内蔵の設定を置き換えます（その場合も `ref` が必要で、なければ普通の `local` です）。`chrome` を元にした定義の保存プロファイルは、Chrome のものと同じです（`~/.wiz-browser/state/profiles`）。
 
 ### `local`: CDP を提供するコマンド（`ref` なし）
 
@@ -70,12 +70,13 @@ wiz-browser はコマンドを起動し、MCP サーバーの子プロセスが�
 | `stop` | `{command, args}` | いいえ | | セッション終了時に実行する（コンテナの削除など）。`command` は必須。30秒で打ち切り、失敗は無視 |
 | `profile` | `{args}` | いいえ | | 保存プロファイルのフォルダ（`{profile}`）の渡し方。ないと `profile` は指定できない |
 | `headed` | `{args}` | いいえ | | ウィンドウを表示させる引数。ないと `headed` は指定できない。常に表示するブラウザは `[]` |
+| `headless` | `{args}` | いいえ | | `headed` を指定しない実行で足す引数 |
 | `startup_ms` | 正の整数 | いいえ | `15000` | 起動を待つ時間。`WIZ_BROWSER_STARTUP_MS` の方が長ければそちら |
 | `compat` | 真偽値 | いいえ | `false` | 実際の入力やレイアウトがないエンジンなら `true` |
 | `dedupe_targets` | 真偽値 | いいえ | `false` | `Target.attachedToTarget` を重複して送るなら `true` |
 | `allowed_domains` | 真偽値 | いいえ | `false` | CDP の `Fetch` が文書リクエストをすべて止められるなら `true`。`doctor --browser` がリダイレクトと `window.open` で確かめる |
 
-`command`・`args`・`url`・`stop` では、`{port}` が割り当てた空きポート、`{id}` がセッションごとの名前になります。コマンドは前面で動き続ける必要があります（終了するとセッションも終わります）。
+`command`・`args`・`url`・`stop` では、`{port}` が割り当てた空きポート、`{id}` がセッションごとの名前になります。コマンドは前面で動き続ける必要があります（終了するとセッションも終わります）。`{data_dir}` は保存プロファイルのフォルダー（指定がなければ、セッション終了時に削除する一時フォルダー）、`{width}` と `{height}` はページの大きさ、`{height+87}` はブラウザの枠 87px を足した高さです。`command` の `{headless-shell}` は、このマシンで見つかった headless shell です。
 
 #### ファイル、ダウンロード、HAR
 

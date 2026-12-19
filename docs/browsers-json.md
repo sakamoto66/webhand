@@ -46,16 +46,16 @@ Every definition needs `type`: `local` or `remote`. A `local` one behaves differ
 
 ### `local` with `ref`: a built-in, changed
 
-wiz-browser manages the launch, profiles and HAR, so everything built-in Chrome does works. The keys of the next section (`url`, `stop` and so on) are errors here.
+`chrome` and `headless-shell` are `local` definitions shipped with wiz-browser ([`assets/browsers.json`](../assets/browsers.json)). `ref` starts from one: the keys you write replace its keys, and your `args` and `env` are added to its own.
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `ref` | `chrome`, `chrome:windows` or `headless-shell` | **yes** | The built-in to start from |
-| `command` | string | no | Executable, a name on `PATH` or a path. Default: the built-in one |
-| `args` | string array | no | Extra arguments |
-| `env` | object of strings | no | Environment added for Chrome |
+| Any key of the next section | | no | Replaces that key of the built-in. `args` and `env` are added |
 
-The entry can have any name. One named like a built-in replaces that built-in (it needs `ref` too, or it is an ordinary `local`). The features are those of the built-in `ref` names (`chrome:windows` has no `download_dir`, `headless-shell` no window or saved profile).
+`chrome:windows` is launched by code, not by a definition: only `command`, `args` and `env` can change it.
+
+The entry can have any name. One named like a built-in replaces that built-in (it needs `ref` too, or it is an ordinary `local`). Saved profiles of a definition based on `chrome` are Chrome's own (`~/.wiz-browser/state/profiles`).
 
 ### `local`: a command that serves CDP (no `ref`)
 
@@ -70,12 +70,13 @@ wiz-browser runs the command, and a child process of the MCP server holds the co
 | `stop` | `{command, args}` | no | | Run when the session ends, such as removing a container. `command` is required. Cut off after 30 s; failures are ignored |
 | `profile` | `{args}` | no | | How it is given a saved profile's folder (`{profile}`). Without it, `profile` cannot be used |
 | `headed` | `{args}` | no | | Arguments that make it show a window. Without it, `headed` cannot be used. `[]` for a browser that always shows one |
+| `headless` | `{args}` | no | | Arguments added when `headed` is not asked for |
 | `startup_ms` | positive integer | no | `15000` | How long to wait for the start. `WIZ_BROWSER_STARTUP_MS` wins when longer |
 | `compat` | boolean | no | `false` | `true` for an engine without real input or layout |
 | `dedupe_targets` | boolean | no | `false` | `true` if it repeats `Target.attachedToTarget` |
 | `allowed_domains` | boolean | no | `false` | `true` only if its CDP `Fetch` pauses every document request. `doctor --browser` tries it with a redirect and `window.open` |
 
-In `command`, `args`, `url` and `stop`, `{port}` is the free port it was given and `{id}` a name unique to the session. The command must stay in the foreground: when it exits, the session ends.
+In `command`, `args`, `url` and `stop`, `{port}` is the free port it was given, `{id}` a name unique to the session, `{data_dir}` the saved profile's folder or else a temporary folder removed when the session ends, `{width}` and `{height}` the page size, and `{height+87}` the height with 87 px of browser UI. A `command` of `{headless-shell}` is the headless shell found on this machine. The command must stay in the foreground: when it exits, the session ends.
 
 #### Files, downloads and HAR
 

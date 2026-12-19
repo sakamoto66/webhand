@@ -2,7 +2,7 @@
 
 [English](engines.md) | 日本語
 
-wiz-browser が内蔵するのは Chrome 系だけです。それ以外のブラウザは、MCP のサーバー一覧と同じ形の `browsers.json` で定義します。
+wiz-browser が内蔵するのは Chrome 系だけです。`chrome` と `headless-shell` は [`assets/browsers.json`](../assets/browsers.json) の `local` の定義で、`chrome:windows` はコードで持ちます。それ以外のブラウザは、MCP のサーバー一覧と同じ形の `browsers.json` で定義します。
 
 ## 内蔵
 
