@@ -19,9 +19,13 @@ interface Command {
   args?: string[];
 }
 
-/** Chrome as wiz-browser launches it, with another executable, more arguments or more environment. */
+/** The built-ins a definition can be based on. */
+const REFS = ["chrome", "chrome:windows", "headless-shell"] as const;
+
+/** A built-in (`ref`) as wiz-browser launches it, with another executable, more arguments or more environment. */
 export interface ChromeDef {
-  type: "chrome";
+  type: "local";
+  ref: (typeof REFS)[number];
   command?: string;
   args?: string[];
   env?: Record<string, string>;
@@ -30,6 +34,7 @@ export interface ChromeDef {
 /** A command that serves CDP, held for the session by a daemon. */
 export interface LocalDef extends Command {
   type: "local";
+  ref?: never;
   env?: Record<string, string>;
   /** Where it answers; {port} is the free port it was given. Default: the Chrome-style http://127.0.0.1:{port}. */
   url?: string;
@@ -127,8 +132,13 @@ const command = { "command!": text, args: texts };
 const request = { method: text, "url!": text, headers: table };
 const shared = { "type!": text, env: table };
 
+const reference: Check = (value, where) => {
+  if (!REFS.some((name) => name === value)) fail(where, `one of ${REFS.map(quote).join(", ")}`);
+};
+/** `local` with `ref`: wiz-browser launches it, so the keys for attaching to a command do not apply. */
+const BASED: Check = shape({ ...shared, ref: reference, command: text, args: texts });
+
 const TYPES: Record<BrowserDef["type"], Check> = {
-  chrome: shape({ ...shared, command: text, args: texts }),
   local: shape({
     ...shared,
     ...command,
@@ -157,8 +167,9 @@ const TYPES: Record<BrowserDef["type"], Check> = {
 
 function checkDef(value: unknown, where: string): BrowserDef {
   const type = isObject(value) ? value.type : undefined;
-  if (typeof type !== "string" || !Object.hasOwn(TYPES, type)) fail(`${where}.type`, '"chrome", "local" or "remote"');
-  TYPES[type as BrowserDef["type"]](value, where);
+  if (typeof type !== "string" || !Object.hasOwn(TYPES, type)) fail(`${where}.type`, '"local" or "remote"');
+  const based = type === "local" && (value as { ref?: unknown }).ref !== undefined;
+  (based ? BASED : TYPES[type as BrowserDef["type"]])(value, where);
   const def = value as BrowserDef;
   if (def.type === "remote") {
     if (Boolean(def.url) === Boolean(def.session)) throw new SessionError(`${where} needs either url or session`);

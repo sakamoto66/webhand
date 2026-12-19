@@ -26,9 +26,9 @@ Then ask your coding agent, for example "add Lightpanda to wiz-browser". The ski
 
 - `~/.wiz-browser/browsers.json` for you, `.wiz-browser/browsers.json` for a project. A project entry replaces yours of the same name whole, and either replaces a built-in of that name.
 - Which browser a run uses: `browser_do(browser)`, then `WIZ_BROWSER_ENGINE`, then `default`, then `auto`.
-- Three types: `chrome` (another Chrome build), `local` (a command that serves CDP, including `docker run`), `remote` (a CDP address, or an API that makes a browser per session). Every key is in [fields](../skills/wiz-browser-add-browser/references/fields.md).
+- Two types: `local` (started on this machine: a command that serves CDP, including `docker run`, or with `"ref": "chrome"` and the like, a built-in with changes), `remote` (a CDP address, or an API that makes a browser per session). Every key is in the [`browsers.json` specification](browsers-json.md).
 - `${VAR}` and `${VAR:-default}` are filled when the browser is started or reached. The session state keeps the unfilled definition.
-- `local` and `remote` browsers have no window or saved profile, and refuse `files`, `download_dir`, `har` and explore mode. `auth` works. Only a `local` entry with `allowed_domains: true` can run with allowed domains.
+- `local` (without `ref`) and `remote` browsers have no window or saved profile, and refuse `files`, `download_dir`, `har` and explore mode. `auth` works. Only a `local` entry with `allowed_domains: true` can run with allowed domains.
 
 > A project `browsers.json` is used without approval. Whoever can change it can run commands on your machine and send your environment variables elsewhere. Review it in a repository you cloned.
 

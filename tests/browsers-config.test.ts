@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { home } from "../src/core/workspace.ts";
+import { commandOf } from "../src/engines/chrome.ts";
 import { expand, loadBrowsers } from "../src/engines/config.ts";
 import { browserNames, chooseEngine, engineFor } from "../src/engines/index.ts";
 import { resolveEngine } from "../src/service/runtime.ts";
@@ -24,7 +25,7 @@ test("a project entry replaces the user's entry of the same name, and either rep
   write(home(), { default: "a", browsers: { a: local("user-a"), b: local("user-b") } });
   write(join(cwd, ".wiz-browser"), {
     default: "b",
-    browsers: { a: local("project-a"), chrome: { type: "chrome", command: "chromium" } },
+    browsers: { a: local("project-a"), chrome: { type: "local", ref: "chrome", command: "chromium" } },
   });
   const loaded = loadBrowsers();
   expect(loaded.fallback).toBe("b");
@@ -46,7 +47,7 @@ test("the browser is the one asked for, then WIZ_BROWSER_ENGINE, then default, t
 });
 
 test("auto uses a headless shell that is only defined in the file", () => {
-  write(home(), { browsers: { "headless-shell": { type: "chrome", command: "/opt/shell" } } });
+  write(home(), { browsers: { "headless-shell": { type: "local", ref: "headless-shell", command: "/opt/shell" } } });
   expect(chooseEngine("auto", { headed: false, profile: null })).toBe("headless-shell");
   expect(chooseEngine("auto", { headed: true, profile: null })).toBe("chrome");
 });
@@ -89,4 +90,36 @@ test("a browser without allowed_domains refuses to attach a session that has the
   await expect(engineFor("far").attach({ allowed_domains: ["a.test"] }, null)).rejects.toThrow(
     /cannot enforce allowed_domains/,
   );
+});
+
+test("ref takes no key for attaching to a command, and there is no chrome type", () => {
+  write(home(), { browsers: { a: { type: "local", ref: "chrome", url: "http://127.0.0.1:1" } } });
+  expect(() => loadBrowsers()).toThrow('has an unknown key "url"');
+  write(home(), { browsers: { a: { type: "local", ref: "edge" } } });
+  expect(() => loadBrowsers()).toThrow('.ref must be one of "chrome", "chrome:windows", "headless-shell"');
+  write(home(), { browsers: { a: { type: "chrome" } } });
+  expect(() => loadBrowsers()).toThrow('.type must be "local" or "remote"');
+});
+
+test("ref gives a definition of any name the features of that built-in", () => {
+  write(home(), {
+    browsers: {
+      edge: { type: "local", ref: "chrome" },
+      win: { type: "local", ref: "chrome:windows" },
+      small: { type: "local", ref: "headless-shell" },
+      chrome: local("not-chrome"),
+    },
+  });
+  expect(engineFor("edge").capabilities).toEqual(engineFor("headless-shell").capabilities);
+  expect(engineFor("edge").id).toBe("edge");
+  expect(engineFor("win")).toMatchObject({ id: "win", windows: true, capabilities: { explore: false } });
+  expect(engineFor("small")).toMatchObject({ id: "small", capabilities: { localFiles: true } });
+  // Without ref it is an ordinary command, whatever its name.
+  expect(engineFor("chrome").capabilities.localFiles).toBe(false);
+});
+
+test("the command of a definition with ref is filled from the environment", () => {
+  vi.stubEnv("WIZ_TEST_CHROME", process.execPath);
+  expect(commandOf({ type: "local", ref: "chrome", command: "${WIZ_TEST_CHROME}" })).toBe(process.execPath);
+  expect(commandOf({ type: "local", ref: "chrome" })).toBeNull();
 });

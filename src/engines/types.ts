@@ -33,6 +33,8 @@ export interface Engine {
   /** How output names it ("Lightpanda", "linux Chrome", "windows Chrome"). */
   label: string;
   capabilities: EngineCapabilities;
+  /** Chrome on the Windows side of WSL, which cannot save to Linux paths. */
+  windows?: true;
   start(options: StartOptions): Promise<State>;
   stop(state: State): Promise<void>;
   /**
