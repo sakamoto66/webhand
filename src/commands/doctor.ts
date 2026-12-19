@@ -9,6 +9,7 @@ import { packageVersion } from "../core/fs.ts";
 import { PolicyError } from "../core/types.ts";
 import { checkWindowsChrome, probes as chromeProbes, listProfiles } from "../engines/chrome.ts";
 import { shellProbe } from "../engines/headless-shell.ts";
+import { defaultChromeEngine } from "../engines/index.ts";
 import { which } from "../engines/process.ts";
 import * as auth from "../storage/auth.ts";
 import { SiteMemory } from "../storage/memory.ts";
@@ -16,7 +17,6 @@ import { brokenPlaybooks, detectLegacyServices, listPlaybooks, listSites } from 
 import * as session from "../storage/session.ts";
 import { deps, FAILED, OK, print } from "./context.ts";
 import { checkBrowsers, checkLiveBrowser, type DoctorCheck } from "./doctor-browser.ts";
-import { chromeEngineOption } from "./options.ts";
 import type { CommandDef } from "./types.ts";
 
 const MIN_NODE_MAJOR = 22;
@@ -125,7 +125,7 @@ function checkChrome(engine: string): { check: DoctorCheck; resolved: string | n
           name: "chrome",
           status: "FAIL",
           detail: `Cannot use the Windows Chrome: ${reason}`,
-          fix: "Use --engine chrome, or enable mirrored networking on WSL for Windows Chrome.",
+          fix: "Enable mirrored networking on WSL, or unset WIZ_BROWSER_ENGINE to use the Linux Chrome.",
         },
       };
     }
@@ -139,7 +139,7 @@ function checkChrome(engine: string): { check: DoctorCheck; resolved: string | n
         name: "chrome",
         status: "FAIL",
         detail: "chrome.exe was not found on Windows",
-        fix: "Install Google Chrome on Windows or pass --engine chrome.",
+        fix: "Install Google Chrome on Windows, or unset WIZ_BROWSER_ENGINE to use the Linux Chrome.",
       },
     };
   }
@@ -150,7 +150,7 @@ function checkChrome(engine: string): { check: DoctorCheck; resolved: string | n
   }
 
   const fix = chromeProbes.onWsl()
-    ? "Install google-chrome in WSL, or use --engine chrome:windows with networkingMode=mirrored in %USERPROFILE%\\.wslconfig."
+    ? "Install google-chrome in WSL, or set WIZ_BROWSER_ENGINE=chrome:windows with networkingMode=mirrored in %USERPROFILE%\\.wslconfig."
     : "Install Google Chrome so `google-chrome` is available on PATH.";
   return { resolved: null, check: { name: "chrome", status: "FAIL", detail: "google-chrome was not found", fix } };
 }
@@ -215,8 +215,8 @@ async function checkVision(): Promise<DoctorCheck> {
   }
 }
 
-async function runDoctor(engine = "chrome", vision = false): Promise<DoctorReport> {
-  const chrome = checkChrome(engine);
+async function runDoctor(vision = false): Promise<DoctorReport> {
+  const chrome = checkChrome(defaultChromeEngine()); // WIZ_BROWSER_ENGINE picks which Chrome is looked for.
   const checks: DoctorCheck[] = [
     checkNode(),
     chrome.check,
@@ -263,7 +263,6 @@ export const doctorCommand: CommandDef = {
   spec: () => ({
     help: "Check Node.js, Chrome, browsers.json, TYPESAFE_API_KEY, playbooks; --browser NAME tries a browser",
     options: [
-      chromeEngineOption(),
       {
         name: "browser",
         type: "string",
@@ -279,9 +278,7 @@ export const doctorCommand: CommandDef = {
     ],
   }),
   async run(args: Args) {
-    const report = args.browser
-      ? await runBrowserCheck(args.browser)
-      : await runDoctor(args.engine ?? "chrome", Boolean(args.vision));
+    const report = args.browser ? await runBrowserCheck(args.browser) : await runDoctor(Boolean(args.vision));
     if (args.json) {
       print(JSON.stringify(report, null, 2));
     } else {

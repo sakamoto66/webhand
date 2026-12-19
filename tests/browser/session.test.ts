@@ -2,14 +2,7 @@
 
 import { mkdirSync } from "node:fs";
 import { expect, test, vi } from "vitest";
-import {
-  browserUrl,
-  CHROME_ENGINE_CHOICES,
-  checkWindowsChrome,
-  listProfiles,
-  probes,
-  profileDir,
-} from "../../src/engines/chrome.ts";
+import { browserUrl, checkWindowsChrome, listProfiles, probes, profileDir } from "../../src/engines/chrome.ts";
 import { builtinDefs } from "../../src/engines/config.ts";
 import { shellProbe } from "../../src/engines/headless-shell.ts";
 import { browserNames, chooseEngine, engineFor } from "../../src/engines/index.ts";
@@ -115,7 +108,6 @@ test("a built-in reads as which Chrome it is", () => {
 });
 
 test("only the Chrome family is built in", () => {
-  expect(CHROME_ENGINE_CHOICES).toEqual(["chrome", "chrome:windows"]);
   expect(browserNames()).toEqual(["auto", "chrome", "chrome:windows", "headless-shell"]);
 });
 

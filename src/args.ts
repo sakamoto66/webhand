@@ -14,7 +14,7 @@ export class UsageError extends Error {
 // biome-ignore lint/suspicious/noExplicitAny: parsed arguments, keyed by option name with dashes as underscores.
 export type Args = Record<string, any>;
 
-export interface OptionSpec {
+interface OptionSpec {
   name: string;
   type: "string" | "boolean" | "int" | "float";
   multiple?: boolean;

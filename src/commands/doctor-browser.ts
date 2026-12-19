@@ -12,7 +12,7 @@ import { type BrowserDef, browserEnv, expand, expandAll, type LocalDef, loadBrow
 import { shellProbe } from "../engines/headless-shell.ts";
 import { engineFor } from "../engines/index.ts";
 import { isFile, which } from "../engines/process.ts";
-import { probes as chromeProbes } from "../engines/windows-host.ts";
+import { checkWindowsSide, probes as chromeProbes } from "../engines/windows-host.ts";
 import { resolveEngine } from "../service/runtime.ts";
 import * as session from "../storage/session.ts";
 import { deps } from "./context.ts";
@@ -161,6 +161,9 @@ export async function checkLiveBrowser(asked: string): Promise<DoctorCheck[]> {
   let dir: string | null = null;
   const state = await step("start", async () => {
     const engine = resolveEngine({ browser: asked });
+    // A start on the Windows side would only say that the browser did not start.
+    const unreachable = engineFor(engine).windows ? checkWindowsSide() : null;
+    if (unreachable) throw new Error(unreachable);
     if (declared(loadBrowsers().entries.get(engine)?.def)) {
       dir = mkdtempSync(join(process.cwd(), ".wiz-browser-doctor-"));
     }
