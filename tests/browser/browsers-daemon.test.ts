@@ -51,7 +51,7 @@ test("a local command is started on its port, driven, stopped, and its stop comm
 
 test("doctor --browser starts, clicks and stops the browser without an API key", async () => {
   vi.stubEnv("TYPESAFE_API_KEY", "");
-  const ran = await cli("doctor", "--browser", "headless-shell", "--json");
+  const ran = await cli("doctor", "--browser", "chrome", "--json");
   const report = JSON.parse(ran.out);
   expect(report.checks.map((check: { name: string; status: string }) => `${check.name}:${check.status}`)).toEqual([
     "browsers:INFO",
