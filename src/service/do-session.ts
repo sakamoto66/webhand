@@ -135,7 +135,7 @@ function assertEngineCapabilities(input: DoInput, engine: string, effectiveAllow
       "`files` and `download_dir` need a local Chrome (browser chrome, chrome:windows, or headless-shell)",
     );
   }
-  if (input.download_dir && engineDef.id === "chrome:windows") {
+  if (input.download_dir && engineDef.windows) {
     throw new CliExit(
       "`download_dir` needs Linux Chrome (browser chrome or headless-shell): the Windows Chrome cannot save to its paths",
     );

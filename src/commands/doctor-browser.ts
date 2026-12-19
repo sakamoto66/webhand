@@ -51,7 +51,8 @@ export function checkBrowsers(): DoctorCheck {
     const listed = [...entries].map(([name, { def, source }]) => {
       const found = problem(def);
       if (found) problems.push(`${name}: ${found}`);
-      return `${name} (${def.type}, ${source})`;
+      const kind = def.type === "local" && def.ref ? `local, ref ${def.ref}` : def.type;
+      return `${name} (${kind}, ${source})`;
     });
     const detail = `${listed.join("; ")}${fallback ? `; default ${fallback}` : ""}`;
     return problems.length

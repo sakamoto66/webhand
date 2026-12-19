@@ -4,7 +4,7 @@ import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { SessionError } from "../core/errors.ts";
-import { attachLocal, executableOf, launchChrome, launchExtras } from "./chrome.ts";
+import { attachLocal, commandOf, launchChrome, launchExtras } from "./chrome.ts";
 import type { ChromeDef } from "./config.ts";
 import { isFile, stopLocal, which } from "./process.ts";
 import { type Engine, rejectWindowAndProfile } from "./types.ts";
@@ -35,23 +35,23 @@ export const shellProbe = {
   },
 };
 
-function headless(def: ChromeDef | null): Engine {
+function headless(id: string, def: ChromeDef | null): Engine {
   return {
-    id: "headless-shell",
-    label: "Chrome headless shell",
+    id,
+    label: id === "headless-shell" ? "Chrome headless shell" : id,
     capabilities: { localFiles: true, har: true, explore: true, allowedDomains: true },
     async start(options) {
       // No window to sign in in, and a profile made by Chrome may be newer than this build.
       rejectWindowAndProfile("The headless shell", options);
-      const executable = def?.command ? executableOf(def.command) : shellProbe.binary();
+      const executable = commandOf(def) ?? shellProbe.binary();
       if (!executable) throw new SessionError("chrome-headless-shell was not found (set WIZ_BROWSER_HEADLESS_SHELL)");
       const state = await launchChrome(executable, { ...options, ...launchExtras(def), chrome: "linux", shell: true });
-      return def ? { ...state, browser: def } : state;
+      return def ? { ...state, engine: id, browser: def } : state;
     },
     stop: stopLocal,
     attach: attachLocal,
   };
 }
 
-export const headlessShell = headless(null);
+export const headlessShell = headless("headless-shell", null);
 export const headlessShellFrom = headless;

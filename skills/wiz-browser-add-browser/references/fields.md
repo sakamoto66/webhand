@@ -4,16 +4,16 @@
 { "default": "NAME", "browsers": { "NAME": { "type": "local", "command": "..." } } }
 ```
 
-A project entry replaces the user's entry of the same name whole. An entry named `chrome`, `chrome:windows` or `headless-shell` replaces the built-in. Unknown keys are errors.
+A project entry replaces the user's entry of the same name whole. An entry named like a built-in (`chrome`, `chrome:windows`, `headless-shell`) replaces it. Unknown keys are errors.
 
 `${VAR}` and `${VAR:-default}` are filled from the environment plus the entry's `env`, when the browser is started or reached.
 
-## `chrome`: another Chrome build, fully featured
+## `local` with `ref`: a built-in, changed, fully featured
 
-`command` (executable), `args`, `env`. wiz-browser still manages the launch, profiles and HAR.
+`ref` is `chrome`, `chrome:windows` or `headless-shell`, the built-in to start from. `command` (executable), `args` and `env` change it, all optional; the other `local` keys are errors here. wiz-browser manages the launch, profiles and HAR. The entry can have any name; one that changes a built-in in place needs `ref` too.
 
 ```json
-{ "type": "chrome", "command": "chromium", "args": ["--lang=ja"] }
+{ "type": "local", "ref": "chrome", "command": "chromium", "args": ["--lang=ja"] }
 ```
 
 ## `local`: a command that serves CDP

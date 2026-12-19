@@ -1,0 +1,127 @@
+# `browsers.json` 仕様
+
+[English](browsers-json.md) | 日本語
+
+wiz-browser で使うブラウザを定義するファイルの仕様です。概要と追加の手順は[ブラウザ](engines.ja.md)を参照してください。
+
+## ファイルの場所
+
+| 順 | 場所 |
+| --- | --- |
+| 1 | 内蔵の定義（`chrome`・`chrome:windows`・`headless-shell`） |
+| 2 | ユーザー: `~/.wiz-browser/browsers.json`（`WIZ_BROWSER_HOME` を設定した場合はその下） |
+| 3 | プロジェクト: 作業ディレクトリから上にたどって最初に見つかる `.wiz-browser/` の `browsers.json`（ホームディレクトリより下だけを探す） |
+
+- 後のものが優先します。同名のエントリは丸ごと置き換わり、キー単位では混ざりません。
+- ファイルは呼び出しのたびに読みます。編集に再起動は要りません。起動済みのセッションは、起動時の定義を使い続けます。
+- プロジェクトのファイルは承認なしで使われます。コマンドを実行でき、環境変数を外部へ送れるので、clone したリポジトリでは内容を確認してください。
+
+## 全体の形
+
+```json
+{
+  "default": "lightpanda",
+  "browsers": {
+    "lightpanda": {
+      "type": "local",
+      "command": "lightpanda",
+      "args": ["serve", "--host", "127.0.0.1", "--port", "{port}"]
+    }
+  }
+}
+```
+
+| キー | 型 | 必須 | 内容 |
+| --- | --- | --- | --- |
+| `default` | 文字列 | いいえ | 指定がないときのブラウザ名。`auto` も書ける。プロジェクト側がユーザー側より優先 |
+| `browsers` | オブジェクト | いいえ | 名前と定義の組 |
+
+- 名前は英数字で始め、英数字と `_` `.` `:` `-` を使えます。`auto` は使えません。
+- ここにないキー、型の誤り、空の文字列はエラーです。
+- 使うブラウザの指定順は、`browser_do(browser)`、`WIZ_BROWSER_ENGINE`、`default`、`auto` です。
+
+## 型
+
+すべての定義に `type`（`local`・`remote`）が必須です。`local` は `ref` の有無で動きが変わります。
+
+### `local` + `ref`: 内蔵ブラウザを元にした設定
+
+起動、プロファイル、HAR は wiz-browser が管理します。内蔵の Chrome と同じ機能が使えます。次の節のキー（`url`・`stop` など）は書けません。
+
+| キー | 型 | 必須 | 内容 |
+| --- | --- | --- | --- |
+| `ref` | `chrome`・`chrome:windows`・`headless-shell` | **はい** | 元にする内蔵ブラウザ |
+| `command` | 文字列 | いいえ | 実行ファイル。`PATH` 上の名前かパス。省略すると内蔵の実行ファイル |
+| `args` | 文字列の配列 | いいえ | 追加の引数 |
+| `env` | 文字列のオブジェクト | いいえ | Chrome に足す環境変数 |
+
+エントリの名前は自由です。内蔵と同じ名前にすれば、その内蔵の設定を置き換えます（その場合も `ref` が必要で、なければ普通の `local` です）。機能は `ref` の内蔵と同じです（`chrome:windows` は `download_dir` と explore が使えず、`headless-shell` は画面表示と保存プロファイルがありません）。
+
+### `local`: CDP を提供するコマンド（`ref` なし）
+
+wiz-browser の常駐プロセスがコマンドを起動し、セッションの間、接続を保持します。
+
+| キー | 型 | 必須 | 既定 | 内容 |
+| --- | --- | --- | --- | --- |
+| `command` | 文字列 | **はい** | | 実行するコマンド |
+| `args` | 文字列の配列 | いいえ | `[]` | 引数 |
+| `env` | 文字列のオブジェクト | いいえ | `{}` | コマンドに足す環境変数 |
+| `url` | 文字列 | いいえ | `http://127.0.0.1:{port}` | CDP のアドレス |
+| `stop` | `{command, args}` | いいえ | | セッション終了時に実行する（コンテナの削除など）。`command` は必須。30秒で打ち切り、失敗は無視 |
+| `startup_ms` | 正の整数 | いいえ | `15000` | 起動を待つ時間。`WIZ_BROWSER_STARTUP_MS` の方が長ければそちら |
+| `compat` | 真偽値 | いいえ | `false` | 実際の入力やレイアウトがないエンジンなら `true` |
+| `dedupe_targets` | 真偽値 | いいえ | `false` | `Target.attachedToTarget` を重複して送るなら `true` |
+| `allowed_domains` | 真偽値 | いいえ | `false` | CDP の `Fetch` が文書リクエストをすべて止められるなら `true` |
+
+`command`・`args`・`url`・`stop` では、`{port}` が割り当てた空きポート、`{id}` がセッションごとの名前になります。コマンドは前面で動き続ける必要があります（終了するとセッションも終わります）。
+
+### `remote`: 別の場所のブラウザ
+
+`url` か `session` の**どちらか一方**が必須です。
+
+| キー | 型 | 既定 | 内容 |
+| --- | --- | --- | --- |
+| `url` | 文字列 | | 既にある CDP のアドレス |
+| `headers` | 文字列のオブジェクト | `{}` | 接続に付けるヘッダー |
+| `session` | オブジェクト | | セッションごとにブラウザを作る API |
+| `env` | 文字列のオブジェクト | `{}` | `${VAR}` の展開に使う値 |
+| `startup_ms` | 正の整数 | `15000` | 起動を待つ時間 |
+| `compat` | 真偽値 | `false` | `local` と同じ。`url` のときだけ |
+| `dedupe_targets` | 真偽値 | `false` | `local` と同じ。`url` のときだけで、`headers` とは併用できない |
+
+`session` の中身:
+
+| キー | 必須 | 内容 |
+| --- | --- | --- |
+| `create.url` | **はい** | ブラウザを作るリクエストの URL |
+| `create.method` | いいえ | 既定は `POST` |
+| `create.headers` | いいえ | 省略するとエントリの `headers` |
+| `create.body` | いいえ | JSON として送る。`${VAR}` は展開しない |
+| `url_from` | **はい** | 応答の最上位で CDP の URL が入るフィールド名 |
+| `id_from` | いいえ | 応答の最上位でセッション ID が入るフィールド名 |
+| `delete.url` | `delete` を書くなら**はい** | 終了のリクエストの URL。`{session_id}` が ID になる |
+| `delete.method` | いいえ | 既定は `DELETE` |
+| `delete.headers` | いいえ | 省略するとエントリの `headers` |
+
+作ったブラウザへの接続には、エントリの `headers` を使います。`delete` は5秒で打ち切り、失敗は無視します。
+
+`url` と `url_from` が指す値は、`http`・`https`・`ws`・`wss` のいずれかです。
+
+## `${VAR}` の展開
+
+- `${VAR}` は環境変数の値、`${VAR:-既定値}` は未設定なら既定値になります。空の値は未設定と同じです。
+- 展開するのは、`env` の値、`ref` を持つ定義の `command`・`args`、`local` の `command`・`args`・`url`・`stop`、`remote` の `url`・`headers`・`session` の `url` と `headers` です。
+- エントリの `env` は、同じエントリのほかの値の展開にも使えます。`env` の値同士は参照できません。
+- 未設定で既定値もないと、変数名を示して失敗します（`stop` と `delete` は黙って省きます）。
+- 展開はブラウザの起動時と接続時に行います。セッション状態には展開前の定義を保存します。
+
+## `local`（`ref` なし）と `remote` の制限
+
+窓と保存プロファイルはなく、`files`・`download_dir`・`har`・explore は使えません。`auth` は使えます。`allowed_domains` を使う実行ができるのは、`allowed_domains: true` を書いた `local` だけです。
+
+## 確認
+
+```bash
+wiz-browser doctor                    # ファイルの構文とキー、未定義の変数、見つからないコマンド
+wiz-browser doctor --browser NAME     # 実際に起動して操作し、停止する
+```

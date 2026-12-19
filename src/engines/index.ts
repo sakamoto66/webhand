@@ -20,9 +20,9 @@ export function browserNames(): string[] {
 }
 
 function build(name: string, def: BrowserDef): Engine {
-  if (def.type === "local") return localEngine(name, def);
   if (def.type === "remote") return remoteEngine(name, def);
-  return name === headlessShell.id ? headlessShellFrom(def) : chromeFrom(name, def);
+  if (!def.ref) return localEngine(name, def);
+  return def.ref === headlessShell.id ? headlessShellFrom(name, def) : chromeFrom(name, def);
 }
 
 /** A session saved with allowed_domains is not attached by an engine that cannot enforce them. */
