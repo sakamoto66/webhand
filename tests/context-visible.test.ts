@@ -7,7 +7,7 @@ import { type Action, Decision, type Page, type Plan, type Policy } from "../src
 import * as engines from "../src/engines/index.ts";
 import { type Fetch, JevPolicy } from "../src/policies/jev.ts";
 import * as session from "../src/storage/session.ts";
-import { cli, readEvents, tmpPath } from "./helpers.ts";
+import { command, readEvents, tmpPath } from "./helpers.ts";
 
 afterEach(() => {
   session.use();
@@ -247,20 +247,20 @@ test("do --note on the same URL records state.page.url in plan.whole_urls, while
 
   // 1. Same-URL note (no --url, no --restart) adds state.page.url to plan.whole_urls.
   const sameId = seedSession("same", "http://local/items");
-  const sameRes = await cli("do", "--id", sameId, "--note", "chose wrong item in view");
+  const sameRes = await command("do", "--id", sameId, "--note", "chose wrong item in view");
   expect(sameRes.code).toBe(OK);
   session.use(sameId);
   expect(session.load()?.plan.whole_urls).toEqual(["http://local/items"]);
 
   // 2. --restart and --url navigate away, so they do not add state.page.url to plan.whole_urls.
   const restartId = seedSession("restart", "http://local/items");
-  const restartRes = await cli("do", "--id", restartId, "--note", "start over", "--restart");
+  const restartRes = await command("do", "--id", restartId, "--note", "start over", "--restart");
   expect(restartRes.code).toBe(OK);
   session.use(restartId);
   expect(session.load()?.plan.whole_urls).toBeUndefined();
 
   const urlId = seedSession("navurl", "http://local/items");
-  const urlRes = await cli("do", "--id", urlId, "--note", "other route", "--url", "http://local/other");
+  const urlRes = await command("do", "--id", urlId, "--note", "other route", "--url", "http://local/other");
   expect(urlRes.code).toBe(OK);
   session.use(urlId);
   expect(session.load()?.plan.whole_urls).toBeUndefined();

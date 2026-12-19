@@ -14,7 +14,6 @@ import {
   fillParams,
   listPlaybooks,
   listSites,
-  loadBatchInputRows,
   loadCheckRecord,
   loadPlaybook,
   loadSite,
@@ -459,19 +458,6 @@ test("fillParams, validatePlaybookId, check records, and CSV/JSON batch loading"
     checked,
   );
   expect(loadCheckRecord(checked)?.results["text:OK"]).toBe("PASS");
-
-  const dir = tmpPath();
-  mkdirSync(dir, { recursive: true });
-  const csvFile = join(dir, "rows.csv");
-  writeFileSync(csvFile, 'city,note\nKyoto,"2 nights, breakfast"\nTokyo,1 night\n');
-  expect(loadBatchInputRows(csvFile)).toEqual([
-    { city: "Kyoto", note: "2 nights, breakfast" },
-    { city: "Tokyo", note: "1 night" },
-  ]);
-
-  const jsonFile = join(dir, "rows.json");
-  writeFileSync(jsonFile, JSON.stringify([{ city: "Osaka", nights: 3 }]));
-  expect(loadBatchInputRows(jsonFile)).toEqual([{ city: "Osaka", nights: "3" }]);
 });
 
 test("scope user refuses local pages (file, path, local address), scope project takes them", () => {

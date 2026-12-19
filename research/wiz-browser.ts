@@ -1,10 +1,10 @@
 /**
  * The wiz-browser CLI with research tasks. Not shipped: run it from the research repository's root as
- * `node research/wiz-browser.ts COMMAND ...` in place of `wiz-browser COMMAND ...`.
+ * `node research/wiz-browser.ts COMMAND ...`: `do`, `session`, `finish`, `tasks` and `mcp`.
  *
  * `start --task NAME` takes the GOAL and start URL from tasks/NAME.ts and labels the run with it.
  * `finish` then runs the task's verify() on the final page. `tasks` lists available task names
- * without reading task sources. Every other command is passed through.
+ * without reading task sources.
  *
  * WIZ_BROWSER_TASK names the task of a `do`/`start`/`mcp` without `--task`, preserving the caller's `--goal`/`goal` and
  * `--url`/`url` and hiding `verified` from host tool responses: a batch runs its host as an ordinary user of `wiz-browser`.
@@ -15,13 +15,14 @@ import { pathToFileURL } from "node:url";
 import { Checklist } from "../src/agent/checklist.ts";
 import { UsageError } from "../src/args.ts";
 import type { Browser } from "../src/browser/index.ts";
-import { type IO, main } from "../src/cli.ts";
+import type { IO } from "../src/cli.ts";
 import { CliExit, type Hooks, OK } from "../src/commands/context.ts";
 import { WizBrowserError } from "../src/core/errors.ts";
 import type { Item } from "../src/core/types.ts";
 import { runMcpStdioServer } from "../src/mcp/server.ts";
 import type { McpToolHooks } from "../src/mcp/tools.ts";
 import * as session from "../src/storage/session.ts";
+import { runCommand } from "./cli/run.ts";
 import { spawnWatcher, startWatched } from "./session-reaper.ts";
 import { listTasks, loadTask, TaskError } from "./tasks.ts";
 import { acquireResearchWeb, type ResearchWebLease, releaseResearchWeb } from "./web.ts";
@@ -406,7 +407,7 @@ async function runFinish(argv: string[], io: IO | undefined): Promise<number> {
       }
     : {};
   try {
-    return await main(["session", "close", ...args], io, hooks);
+    return await runCommand(["session", "close", ...args], io, hooks);
   } finally {
     // Invalid close arguments leave the session active; only release after close actually ended it.
     if (researchWeb && !session.load()) await releaseResearchWeb(process.cwd(), researchWeb.pid);

@@ -222,7 +222,7 @@ export interface ReadResult {
   exit_code?: number;
 }
 
-export type ActKind = "navigate" | "click" | "fill" | "select" | "scroll" | "press" | "wait" | "upload" | "tab";
+type ActKind = "navigate" | "click" | "fill" | "select" | "scroll" | "press" | "wait" | "upload" | "tab";
 
 export interface ActInput {
   session?: string;

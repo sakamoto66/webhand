@@ -1,21 +1,19 @@
-/** Verifies starter Playbooks, site profiles, sample CSV, and repo `.wiz-browser/playbooks/` parse cleanly and follow safety rules. */
+/** Verifies starter Playbooks, site profiles, and repo `.wiz-browser/playbooks/` parse cleanly and follow safety rules. */
 
 import { cpSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import {
   detectLegacyServices,
-  fillParams,
   listPlaybooks,
   listSites,
-  loadBatchInputRows,
   loadPlaybook,
   loadSite,
   userPlaybooksDir,
 } from "../src/storage/playbook.ts";
 import { ROOT } from "./helpers.ts";
 
-test("starter playbooks, site profiles, and sample CSV under examples/playbooks/ are valid, draft-only, and domain-scoped", () => {
+test("starter playbooks and site profiles under examples/playbooks/ are valid, draft-only, and domain-scoped", () => {
   const examplesDir = join(ROOT, "examples", "playbooks");
   const userDir = userPlaybooksDir();
   mkdirSync(userDir, { recursive: true });
@@ -42,13 +40,6 @@ test("starter playbooks, site profiles, and sample CSV under examples/playbooks/
   expect(internal?.domains).toEqual(["portal.example.internal", "sso.example.internal"]);
   expect(internal?.allowed_domains).toEqual(["portal.example.internal", "sso.example.internal"]);
   expect(internal?.steps[0]).toMatch(/^\[person\]/);
-
-  const rows = loadBatchInputRows(join(examplesDir, "hotel-planisphere", "guests.sample.csv"));
-  expect(rows.length).toBeGreaterThanOrEqual(2);
-  for (const row of rows) {
-    const filled = hotel?.steps.map((s) => fillParams(s, row)) ?? [];
-    expect(filled.join(" ")).not.toContain("{");
-  }
 });
 
 test("repository .wiz-browser/playbooks/ contains migrated sites and playbooks with no legacy services/", () => {

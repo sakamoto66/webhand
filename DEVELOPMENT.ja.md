@@ -4,7 +4,7 @@
 
 wiz-browser 自体に変更を加える人向けのガイドです。インストールと使い方は [README.ja.md](README.ja.md) と [docs/usage.ja.md](docs/usage.ja.md)、完全な CLI・ファイル仕様は [docs/reference.ja.md](docs/reference.ja.md)を参照してください。
 
-wiz-browser は、npm で配布するコーディングエージェント向け MCP サーバー＆CLI であると同時に、研究基盤でもあります。「人がサービスに慣れるように、使い方を覚えてから操作するほど成功する」という仮説を検証し、成功は独立検証（`verify()`）のみで判定し、失敗実行も除外しません。下の規則の多くは、コードの保守だけでなく実験の妥当性を守るためのものです。
+wiz-browser は、npm で配布するコーディングエージェント向け MCP サーバー であると同時に、研究基盤でもあります。「人がサービスに慣れるように、使い方を覚えてから操作するほど成功する」という仮説を検証し、成功は独立検証（`verify()`）のみで判定し、失敗実行も除外しません。下の規則の多くは、コードの保守だけでなく実験の妥当性を守るためのものです。
 
 ## セットアップ
 
@@ -47,7 +47,7 @@ pi mcp add wiz-browser -- wiz-browser mcp                # Pi
 ## リポジトリ構成
 
 ```text
-src/                 CLI 本体（`npm run build` で dist/ として配布）
+src/                 MCP サーバー本体（`npm run build` で dist/ として配布）
   bin.ts             エントリポイント。CliExit / UsageError を終了コードに変換
   cli.ts             トップレベルのコマンド振り分け、セッションロック、handoff 計測
   args.ts            宣言的なオプション／位置引数パーサとヘルプ生成
@@ -56,8 +56,8 @@ src/                 CLI 本体（`npm run build` で dist/ として配布）
   record.ts          人の実演操作の録画
   agent/             Jev ループ（観測→選択→実行、Vision フォールバック `vision-fallback.ts`。フロー図の枠は `flow/`）。結果コードのみ返し、成功を主張しない
   browser/           Playwright + CDP セッション（観測、操作、鮮度確認、DL、タブ `tabs.ts`、テレメトリ `telemetry.ts`、座標検査 `point.ts`、待機 `settle.ts`、起動接続 `open.ts`、探索監視）
-  check/             決定的な受け入れ照合（`wiz-browser verify`）
-  commands/          各 CLI コマンド定義（`mcp`, `do`, `read`, `act`, `verify`, `inspect`, `playbook`, `session`, `doctor`）。`commands/index.ts` に登録
+  check/             決定的な受け入れ照合（`browser_verify`）
+  commands/          CLI の2つのコマンド（`mcp`・`doctor`）。`commands/index.ts` に登録
   core/              共通エラー、型、整形、原子的ファイル書込、JSONL メトリクス、ワークスペース解決
   engines/           ブラウザエンジン（`chrome`, `chrome:windows`, `headless-shell`, `lightpanda`, `obscura`, `cloudflare:*`, `docker:*`・`docker-args.ts`）
   extract/           決定的な DOM 抽出器（`table`, `list`, `link`, `fields`, `text`）と出力形式（`table`, `json`, `csv`, `markdown`）
@@ -66,7 +66,7 @@ src/                 CLI 本体（`npm run build` で dist/ として配布）
   mcp/               stdio MCP サーバー（`server.ts`）、7 ツールのスキーマ（`schemas.ts`）、オンデマンドプロンプト（`prompts.ts`）、ディスパッチ・instructions（`tools.ts`）、出力整形（`format.ts`）
   policies/          行動空間・モデル state（`base.ts`）、Jev クライアント（`jev*.ts`）、用途ごとの質問と回答の読み取り（`tasks/`、`vision.ts` 含む）、テスト用ダブル
   scans/             一覧全体のスキャン（`--compare`, `--collect`, `--more`）、ドリルダウン（`drilldown.ts`、部品は `drilldown/`）
-  service/           MCP・CLI 共通のコア処理（`do.ts`, `do-entry.ts`, `do-next-action.ts`, `do-session.ts`, `do-plan-request.ts`, `do-result.ts`, `do-scan.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`）
+  service/           MCP ツールと研究用ランナーが呼ぶコア処理（`do.ts`, `do-entry.ts`, `do-next-action.ts`, `do-session.ts`, `do-plan-request.ts`, `do-result.ts`, `do-scan.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`）
   storage/           TOML Playbook とサイトプロファイル（`playbook.ts`、部品は `playbook/`: `format.ts`, `distill.ts`, `migrate.ts`, `batch.ts`）、保存ログイン（`auth.ts`）、サイト記憶（`memory.ts`、正規化は `memory-shape.ts`）、セッション状態（`session.ts`, パスは `session-paths.ts`, 型は `state.ts`）
 assets/              Chrome に注入するスクリプト（`snapshot/`, `extract.js`, `recorder.js`）
 examples/playbooks/  コピーしてすぐ使えるスターター `draft` Playbook
@@ -82,10 +82,10 @@ docs/                案内図（`README.md`）、ユーザー文書（`usage*.m
 
 ## 実行の流れ
 
-各 CLI 呼び出しは 1 回ごとに終わる短いプロセスです。コマンド間で保つ状態（Chrome のデバッグ接続先、計画、操作履歴、試行回数、現在のタブ。`--id` ごとに独立）はユーザーフォルダの `state/` に保存します。
+コマンド間で保つ状態（Chrome のデバッグ接続先、計画、操作履歴、試行回数、現在のタブ。`--id` ごとに独立）はユーザーフォルダの `state/` に保存します。
 
-1. `browser_do` / `wiz-browser do` がセッションを自動起動（承認済み Playbook・サイト記憶・`allowed_domains` を解決）して `session.startChrome` でブラウザを開き、`agent.runAgent`（`Browser.observe` → `Policy.choose` → 必要時 `VisionFallback` → `agent.execute` → `Browser.act`）を実行します。
-2. ループはいずれかの結果（`done`, `needs_value`, `needs_human`, `escalate`, `blocked`, `stuck`, `read_only`, `budget`, `jev_failed`, `uncertain`）をコンパクトな JSON で返します。`close: true` / `--close` 指定時は `done` で即座にセッションを閉じます。
+1. `browser_do` がセッションを自動起動（承認済み Playbook・サイト記憶・`allowed_domains` を解決）して `session.startChrome` でブラウザを開き、`agent.runAgent`（`Browser.observe` → `Policy.choose` → 必要時 `VisionFallback` → `agent.execute` → `Browser.act`）を実行します。
+2. ループはいずれかの結果（`done`, `needs_value`, `needs_human`, `escalate`, `blocked`, `stuck`, `read_only`, `budget`, `jev_failed`, `uncertain`）をコンパクトな JSON で返します。`close: true` 指定時は `done` で即座にセッションを閉じます。
 3. 複数ターンの場合は `do`（`--note` / `--value` / `--restart` / `--human-done`）・`read`・`act`・`verify`・`inspect`・`playbook`・`session close` を呼びます。`session close` は（研究ラッパーが `verify()` を渡したとき）独立検証を走らせ、サイト記憶を確定し、HAR をフラッシュして `run_end` を記録し、ブラウザを閉じます。
 
 終了コード（`src/commands/context.ts`）: `0` 正常、`1` 失敗 / `CliExit`、`2` 引数エラー、`3` 鮮度切れ（`STALE`）、`4` 変更結果不明（`UNCERTAIN`）、`5` 予算上限（`BUDGET`）、`6` チェック失敗 / 件数不一致、`7` 判定不能（`INCONCLUSIVE`）、`8` 部分抽出（`EXTRACT_PARTIAL`）、`9` 探索候補あり（`FINDINGS`）。
@@ -97,7 +97,7 @@ docs/                案内図（`README.md`）、ユーザー文書（`usage*.m
 **役割**
 
 - GOAL と手順の計画、入力値、完了確認、計画の見直し、最終判断はホストエージェント、GOAL までの操作選択は Jev が担う。どちらか一方に集約する設計へ戻さない。
-- 計画側は作業中のコーディングエージェント（Claude Code・Antigravity・Codex 等）が MCP/CLI 経由で担う。wiz-browser 自身のコードは、各社 SDK や `claude -p`・`codex exec`・`agy -p` を直接呼ばない。例外は研究検証だけで、`research/batch.ts` がホストエージェントを `acpx` 経由で起動してよい（ホストの認証方式は AI ツール側に一任し、wiz-browser は制御・検査・記録しない）。配布する CLI・MCP サーバーは使わない。
+- 計画側は作業中のコーディングエージェント（Claude Code・Antigravity・Codex 等）が MCP 経由で担う。wiz-browser 自身のコードは、各社 SDK や `claude -p`・`codex exec`・`agy -p` を直接呼ばない。例外は研究検証だけで、`research/batch.ts` がホストエージェントを `acpx` 経由で起動してよい（ホストの認証方式は AI ツール側に一任し、wiz-browser は制御・検査・記録しない）。配布する CLI・MCP サーバーは使わない。
 
 **実行**
 
@@ -125,7 +125,7 @@ docs/                案内図（`README.md`）、ユーザー文書（`usage*.m
 
 ### 追加するとき
 
-- **CLI コマンド・オプション**: `src/commands/` に `CommandDef` を定義して `src/commands/index.ts` に登録し、`tests/`（実 Chrome が必要な場合は `tests/browser/`）にテストを追加したうえで、`src/mcp/` のスキーマ・instructions と `docs/reference.md`・`docs/reference.ja.md`・`docs/usage.md`・`docs/usage.ja.md` を更新します。
+- **ツールの入力**: `src/service/` の型と `src/mcp/schemas.ts` のスキーマに追加し、`tests/`（実 Chrome が必要な場合は `tests/browser/`）でテストして、`docs/reference.md`・`docs/reference.ja.md`・`docs/usage.md`・`docs/usage.ja.md` を更新する。
 - **研究タスク**: `tasks/<name>.ts` を作り、`GOAL`・`startUrl(root)`・`{ success, evidence }` を返す `verify(browser)`・`SCRIPT`（`npm run smoke` 用）を export します。フィクスチャは `tasks/fixtures/` へ置き、Node 22.18+ の型ストリッピングで動く構文のみ使います。実行は `/wiz-browser-research NAME`（`.agents/skills/wiz-browser-research`、`.claude/skills/` へシンボリックリンク）。バッチのホストには `wiz-browser` MCP サーバーだけを接続し、タスクの GOAL と開始 URL を書いた普通の依頼を渡すので、測るのは標準の MCP 体験そのものです。`tasks/` と `research/` は npm 配布物に含めません。
 - **研究の実行**: タスクの一括実行（`npm run batch`）、進捗の表示（`npm run progress`）、直近の batch の OK/NG（`npm run batches`）は研究を動かす人向けです。使い方は [研究ツール](docs/research-tools.ja.md) にあります。
 - **プロジェクトの Playbook・サイトプロファイル**: `.wiz-browser/playbooks/`（`<site>/_site.toml` または `<site>/<name>.toml`。スターター例は `examples/playbooks/`）に置きます。初期状態は `status = "draft"` とし、承認はユーザーのみが行います。

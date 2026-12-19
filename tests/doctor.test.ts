@@ -160,5 +160,5 @@ test("doctor warns when legacy 0.x services/ folder exists without failing ready
   const warn = report.checks.find((c) => c.name === "legacy_services");
   expect(warn?.status).toBe("WARN");
   expect(warn?.detail).toContain("legacy-demo");
-  expect(warn?.fix).toContain("wiz-browser playbook migrate");
+  expect(warn?.fix).toContain('browser_playbook(action: "migrate")');
 });

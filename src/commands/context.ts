@@ -67,19 +67,10 @@ export interface Context {
 let context: Context = { out: [], err: () => {}, log: null, hooks: {} };
 
 export function print(text = ""): void {
-  context.out.push(`${named(text)}\n`);
+  context.out.push(`${text}\n`);
 }
 
-/** Commands carry the session's --id, so a second session is not mixed up with the first. */
-function named(text: string): string {
-  const id = session.id();
-  if (id === session.DEFAULT_ID) return text;
-  return text
-    .replace(/\b(finish|run) (?=--(?:status|human-done|value)\b)/g, `$1 --id ${id} `)
-    .replace(/\bwiz-browser (start|run|replan|finish|act|observe)\b(?! --)/g, `wiz-browser $1 --id ${id}`);
-}
-
-/** The context of the command running now. Replaced for each call of main, and for captured(). */
+/** The context of the command running now. Replaced for each call of main. */
 export function getContext(): Context {
   return context;
 }

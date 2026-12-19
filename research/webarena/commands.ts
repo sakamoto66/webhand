@@ -5,13 +5,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { freemem, totalmem } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { UsageError } from "../../src/args.ts";
-import { type IO, main } from "../../src/cli.ts";
+import type { IO } from "../../src/cli.ts";
 import { CliExit, type Hooks, OK } from "../../src/commands/context.ts";
 import { stamp } from "../../src/core/format.ts";
 import { writeFileAtomic } from "../../src/core/fs.ts";
 import { logOnce } from "../../src/core/metrics.ts";
 import * as workspace from "../../src/core/workspace.ts";
 import * as session from "../../src/storage/session.ts";
+import { runCommand } from "../cli/run.ts";
 import { spawnWatcher, startWatched } from "../session-reaper.ts";
 import { preAuthenticate } from "./auth.ts";
 import { inspectSiteConfigs, loadConfig, resolveAutoLoginTargets, type WebArenaConfig } from "./config.ts";
@@ -494,12 +495,12 @@ async function commandFinish(args: string[], io: IO): Promise<number> {
     if (hasWaOptions) {
       throw new CliExit("Current session was not started with `research/webarena.ts do --task-id`");
     }
-    return main(["session", "close", ...rest], io);
+    return runCommand(["session", "close", ...rest], io);
   }
 
   // Allow abandoning an interrupted WebArena session cleanly without requiring a FinalAgentResponse.
   if (statusOption(rest) === "abandoned" && !hasWaOptions) {
-    const code = await main(["session", "close", ...rest], io);
+    const code = await runCommand(["session", "close", ...rest], io);
     if (code === OK && meta.trace_file_name) {
       materializeHar(meta.task_dir, meta.trace_file_name);
     }
@@ -514,7 +515,7 @@ async function commandFinish(args: string[], io: IO): Promise<number> {
     errorDetails: values["error-details"],
   });
 
-  const code = await main(["session", "close", ...rest], io);
+  const code = await runCommand(["session", "close", ...rest], io);
   if (code !== OK) return code;
 
   // The recorder flushed to this run's unique HAR file; put the newest per-run HAR under the canonical name eval expects.
@@ -767,7 +768,7 @@ export const COMMANDS: Record<string, (args: string[], io: IO) => Promise<number
   start: commandStart,
   finish: commandFinish,
   session: async (args: string[], io: IO) =>
-    args[0] === "close" ? commandFinish(args.slice(1), io) : main(["session", ...args], io),
+    args[0] === "close" ? commandFinish(args.slice(1), io) : runCommand(["session", ...args], io),
   eval: commandEval,
   "reset-bookmarks": commandResetBookmarks,
   "reset-site": commandResetSite,

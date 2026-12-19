@@ -163,12 +163,12 @@ export function spawnWatcher(launched: State, sid?: string): void {
 }
 
 /**
- * main() for a research command that may open a browser (`start`, `query`): leaves a watcher as soon as the browser is
+ * runCommand() for a research command that may open a browser: leaves a watcher as soon as the browser is
  * up, so one is there even when the command is killed during `--run`. Nothing is printed.
  */
 export async function startWatched(argv: string[], io: IO | undefined, hooks: Hooks = {}): Promise<number> {
-  const { main } = await import("../src/cli.ts");
-  return main(argv, io, {
+  const { runCommand } = await import("./cli/run.ts");
+  return runCommand(argv, io, {
     ...hooks,
     beforeStart: async (launched, sid) => {
       spawnWatcher(launched, sid);

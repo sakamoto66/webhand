@@ -1,5 +1,5 @@
 /**
- * `browser_session` / `wiz-browser session`: session lifecycle, saved profiles, and saved logins (`auth`).
+ * `browser_session`: session lifecycle, saved profiles, and saved logins (`auth`).
  */
 
 import { existsSync } from "node:fs";

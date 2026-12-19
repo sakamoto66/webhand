@@ -1,5 +1,5 @@
 /**
- * `browser_inspect` / `wiz-browser inspect`: inspect and manage tabs, console, network, findings, and downloads.
+ * `browser_inspect`: inspect and manage tabs, console, network, findings, and downloads.
  */
 
 import { Browser } from "../browser/index.ts";

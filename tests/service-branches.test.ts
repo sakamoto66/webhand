@@ -3,11 +3,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { parseKv } from "../research/cli/kv.ts";
 import { createResearchMcpHooks } from "../research/wiz-browser.ts";
 import { Browser } from "../src/browser/index.ts";
 import { TabManager } from "../src/browser/tabs.ts";
 import { CHECK_INCONCLUSIVE, CliExit, deps, OK, STALE, UNCERTAIN } from "../src/commands/context.ts";
-import { parseKv } from "../src/commands/kv.ts";
 import { sleep } from "../src/core/format.ts";
 import { safeUrl } from "../src/core/metrics.ts";
 import { Decision, MutationUncertain, type Page, type Plan, StalePage } from "../src/core/types.ts";
@@ -35,7 +35,7 @@ import { SiteMemory } from "../src/storage/memory.ts";
 import { savePlaybook, saveSite } from "../src/storage/playbook.ts";
 import * as session from "../src/storage/session.ts";
 import { tabPathFor } from "../src/storage/session-paths.ts";
-import { cli, cliExit, tmpPath } from "./helpers.ts";
+import { call, cli, command, tmpPath } from "./helpers.ts";
 
 function seedFakeSession(id = "default", overrides: Record<string, unknown> = {}) {
   const dir = tmpPath();
@@ -246,11 +246,10 @@ test("executeRead, executeVerify, executeInspect, executePlaybook, and executeSe
   );
   await expect(executeSession({ action: "auth_save" })).rejects.toThrow("`name` is required");
 
-  // CLI help & playbook run empty rows
+  // CLI help
   const helpRes = await cli("--help");
   expect(helpRes.code).toBe(OK);
   expect(helpRes.out).toContain("mcp");
-  expect(await cliExit("playbook", "run")).toContain("Playbook id is required");
 
   // textBlocks & JevPolicy.scoreNoul & CLI option-parsing branches
   expect(textBlocks({ text: "Heading\n\nParagraph 1\n\nParagraph 2" }).length).toBeGreaterThanOrEqual(1);
@@ -264,7 +263,7 @@ test("executeRead, executeVerify, executeInspect, executePlaybook, and executeSe
   // Exercise CLI flag conversion branches on `do` and `read`
   seedFakeSession("flags");
   mockAttach({ observe: async () => session.load()?.page, fresh: async () => true });
-  const doFlags = await cli(
+  const doFlags = await command(
     "do",
     "--id",
     "flags",
@@ -284,7 +283,7 @@ test("executeRead, executeVerify, executeInspect, executePlaybook, and executeSe
   );
   expect(doFlags.code).toBe(OK);
 
-  const readFlags = await cli("read", "elements", "--id", "flags", "--all", "--read", "text");
+  const readFlags = await call(executeRead, { session: "flags", mode: "elements", read_kinds: ["text"], all: true });
   expect(readFlags.code).toBe(OK);
 });
 
@@ -738,24 +737,18 @@ test("executePlaybook handles site CRUD, from_log, migrate, and recording lifecy
   vi.spyOn(process, "cwd").mockReturnValue(cwd);
 
   // Save & approve site profile via CLI + service
-  const cliSite = await cli(
-    "playbook",
-    "save",
-    "portal",
-    "--kind",
-    "site",
-    "--url",
-    "https://portal.test/",
-    "--description",
-    "Internal portal",
-    "--page",
-    "https://portal.test/home=Home page",
-    "--login-required",
-    "--login-url",
-    "https://portal.test/login",
-    "--fact",
-    "SSO redirects once",
-  );
+  const cliSite = await call(executePlaybook, {
+    action: "save",
+    id: "portal",
+    start_url: "https://portal.test/",
+    base_url: "https://portal.test/",
+    url: "https://portal.test/",
+    facts: ["SSO redirects once"],
+    pages: [{ url: "https://portal.test/home", purpose: "Home page" }],
+    login: { required: true, url: "https://portal.test/login" },
+    kind: "site",
+    description: "Internal portal",
+  });
   expect(cliSite.code).toBe(OK);
   const siteJson = JSON.parse(cliSite.out);
   expect(siteJson.site.site).toBe("portal");
@@ -824,7 +817,7 @@ test("executePlaybook handles site CRUD, from_log, migrate, and recording lifecy
   writeFileSync(join(legacyDir, "service.toml"), 'service = "oldsvc"\nbase_url = "https://old.test/"\n');
   const listedWithLegacy = await executePlaybook({ action: "list" });
   expect(listedWithLegacy.legacy_services).toHaveLength(1);
-  const migCli = await cli("playbook", "migrate", "--dry-run");
+  const migCli = await call(executePlaybook, { action: "migrate", dry_run: true });
   expect(migCli.code).toBe(OK);
   expect(JSON.parse(migCli.out).migrated.created).toHaveLength(1);
 

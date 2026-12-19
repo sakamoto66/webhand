@@ -6,7 +6,6 @@ import type { CommandDef } from "./types.ts";
 
 export const mcpCommand: CommandDef = {
   name: "mcp",
-  session: "none",
   spec: () => ({
     help: "Start the MCP stdio server for coding agents (Claude Code, Antigravity, Codex)",
     options: [],

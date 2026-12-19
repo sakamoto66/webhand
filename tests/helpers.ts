@@ -3,9 +3,11 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { vi } from "vitest";
+import { runCommand } from "../research/cli/run.ts";
 import { run } from "../research/wiz-browser.ts";
 import { type IO, main } from "../src/cli.ts";
-import { CliExit } from "../src/commands/context.ts";
+import { CliExit, getContext, OK, setContext } from "../src/commands/context.ts";
+import { compactJson } from "../src/mcp/format.ts";
 
 export const ROOT = process.cwd();
 
@@ -39,8 +41,21 @@ async function stopMessage(runner: Runner, argv: string[]): Promise<string> {
 /** Runs the shipped CLI and returns its exit code and stdout. */
 export const cli = (...argv: string[]) => capture(main, argv);
 
-/** Runs the shipped CLI and returns the message it stopped with. */
-export const cliExit = (...argv: string[]) => stopMessage(main, argv);
+/** Runs `do` or `session` as the research runners do. */
+export const command = (...argv: string[]) => capture(runCommand, argv);
+
+/** Runs `do` or `session` and returns the message it stopped with. */
+export const commandExit = (...argv: string[]) => stopMessage(runCommand, argv);
+
+/** Calls a service function as one MCP tool call does, and gives its reply as JSON text with its exit code. */
+export async function call<T extends object>(
+  tool: (input: T) => Promise<object>,
+  input: T,
+): Promise<{ code: number; out: string }> {
+  setContext({ ...getContext(), out: [], log: null, hooks: {} });
+  const result = (await tool(input)) as { exit_code?: number };
+  return { code: result.exit_code ?? OK, out: compactJson(result) };
+}
 
 /** Runs the research wrapper (research/wiz-browser.ts), which adds --task to do and verify() to session close. */
 export const research = (...argv: string[]) => capture(run, argv);

@@ -14,7 +14,6 @@ import { fileURLToPath } from "node:url";
 import { PlaybookError } from "../core/errors.ts";
 import { writeFileAtomic } from "../core/fs.ts";
 import { home, projectRoot, projectWriteRoot } from "../core/workspace.ts";
-import { loadBatchInputRows } from "./playbook/batch.ts";
 import { type DistillSummary, distillFromHistory, distillFromLog } from "./playbook/distill.ts";
 import {
   assertScopeAllowsLocations,
@@ -51,7 +50,6 @@ export {
   distillFromLog,
   fillParams,
   type LegacyServicesLocation,
-  loadBatchInputRows,
   type MigrateResult,
   migrateLegacyServices,
   type Playbook,

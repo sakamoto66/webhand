@@ -1,6 +1,6 @@
 /** Tiny helper to parse repeatable `KEY=VALUE` CLI flags into a plain object. */
 
-import { CliExit } from "./context.ts";
+import { CliExit } from "../../src/commands/context.ts";
 
 export function parseKv(items: string[] | undefined, flagName: string): Record<string, string> | undefined {
   if (!items?.length) return undefined;
