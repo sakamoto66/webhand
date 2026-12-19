@@ -15,6 +15,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { closeBrowserViaCdp } from "../browser/connect.ts";
 import { DEFAULT_VIEWPORT, type Viewport } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import { quote, sleepAbortable } from "../core/format.ts";
@@ -160,6 +161,12 @@ function addressOf(def: LocalDef, instance: Instance): Address {
 
 /** Lets the browser write its profile out before it is killed. A browser that is gone already is not an error. */
 async function closeBrowser(address: Address, pid: number): Promise<void> {
+  // Plain CDP still answers while a tab never loads, where a fresh Playwright connection would time out
+  // and leave a Windows-side browser running past the session's end.
+  if (await closeBrowserViaCdp(address).catch(() => false)) {
+    await exited(pid, 10_000).catch(() => {});
+    return;
+  }
   try {
     const browser = await chromium.connectOverCDP(address.url, { timeout: 5000 });
     const cdp = await browser.newBrowserCDPSession();

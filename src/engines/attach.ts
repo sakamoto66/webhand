@@ -1,6 +1,6 @@
 /** Connecting to a browser that serves CDP: a `local` command, or a `remote` entry's address. */
 
-import { chromium } from "playwright-core";
+import { connectCdp } from "../browser/connect.ts";
 import { Browser, type PageClosedInfo, type ViewChoice } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import { sleep } from "../core/format.ts";
@@ -36,7 +36,8 @@ export async function untilServing(
     const remaining = Math.ceil(deadline - performance.now());
     try {
       const timeout = Math.min(5000, Math.max(500, remaining));
-      const browser = await chromium.connectOverCDP(address.url, { headers: address.headers, timeout });
+      // A tab that never loads blocks a plain connection: let connectCdp close it and connect once more.
+      const browser = await connectCdp({ url: address.url, headers: address.headers, timeout }, () => {});
       await browser.close();
       return;
     } catch {
