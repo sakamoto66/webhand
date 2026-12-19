@@ -8,6 +8,7 @@ import { home } from "../src/core/workspace.ts";
 import { commandOf } from "../src/engines/chrome.ts";
 import { expand, loadBrowsers } from "../src/engines/config.ts";
 import { browserNames, chooseEngine, engineFor } from "../src/engines/index.ts";
+import { localCommand } from "../src/engines/local.ts";
 import { resolveEngine } from "../src/service/runtime.ts";
 import * as session from "../src/storage/session.ts";
 import { tmpPath } from "./helpers.ts";
@@ -122,4 +123,35 @@ test("the command of a definition with ref is filled from the environment", () =
   vi.stubEnv("WIZ_TEST_CHROME", process.execPath);
   expect(commandOf({ type: "local", ref: "chrome", command: "${WIZ_TEST_CHROME}" })).toBe(process.execPath);
   expect(commandOf({ type: "local", ref: "chrome" })).toBeNull();
+});
+
+test("profile and window arguments go where they are marked, else at the end, and only when asked", () => {
+  const def = {
+    type: "local" as const,
+    command: "docker",
+    args: ["run", "{profile_args}", "image"],
+    profile: { args: ["-v", "{profile}:/data"] },
+    headed: { args: ["--headed"] },
+  };
+  const instance = { port: 1, id: "x" };
+  expect(localCommand(def, instance).args).toEqual(["run", "image"]);
+  expect(localCommand(def, instance, { folder: "/p", headed: true }).args).toEqual([
+    "run",
+    "-v",
+    "/p:/data",
+    "image",
+    "--headed",
+  ]);
+});
+
+test("profile and headed belong to a local command only", () => {
+  for (const def of [
+    { type: "local", ref: "chrome", profile: { args: [] } },
+    { type: "remote", url: "ws://127.0.0.1:1", headed: { args: [] } },
+  ]) {
+    write(home(), { browsers: { a: def } });
+    expect(() => loadBrowsers()).toThrow("has an unknown key");
+  }
+  write(home(), { browsers: { a: { ...local("x"), profile: {} } } });
+  expect(() => loadBrowsers()).toThrow("profile.args is required");
 });

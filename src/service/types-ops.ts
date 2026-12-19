@@ -164,6 +164,8 @@ export interface SessionInput {
   unconfirmed?: boolean;
   name?: string;
   url?: string;
+  /** The browser whose saved profiles the `profile_*` actions work on. Default: as `browser_do` would choose. */
+  browser?: string;
   chrome?: string;
 }
 

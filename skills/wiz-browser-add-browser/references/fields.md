@@ -23,10 +23,14 @@ A project entry replaces the user's entry of the same name whole. An entry named
 | `command`, `args`, `env` | What to run. `{port}` is the port to serve on, `{id}` a name unique to the session |
 | `url` | CDP address, default `http://127.0.0.1:{port}` |
 | `stop` | `{command, args}` run when the session ends, such as removing a container |
+| `profile` | `{args}` passing a saved profile's folder `{profile}`, such as `["--user-data-dir={profile}"]`. Used only when the run asks for `profile` |
+| `headed` | `{args}` that make it show a window. Used only when the run asks for `headed`. A person can sign in to a profile only with both |
 | `startup_ms` | Longer wait for a slow start (image pull, first download) |
 | `compat` | `true` for an engine without real input or layout |
 | `dedupe_targets` | `true` if it repeats `Target.attachedToTarget` |
 | `allowed_domains` | `true` only if its CDP `Fetch` pauses every document request, redirects included |
+
+`profile.args` and `headed.args` go where an `args` element `{profile_args}` or `{headed_args}` stands, else at the end. Add them only when the browser documents such options.
 
 A Docker image (keep it in the foreground, bind to `127.0.0.1`, and remove it in `stop`):
 

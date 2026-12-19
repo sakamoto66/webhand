@@ -68,12 +68,33 @@ A wiz-browser daemon runs the command and holds the connection for the session.
 | `env` | object of strings | no | `{}` | Environment added for the command |
 | `url` | string | no | `http://127.0.0.1:{port}` | CDP address |
 | `stop` | `{command, args}` | no | | Run when the session ends, such as removing a container. `command` is required. Cut off after 30 s; failures are ignored |
+| `profile` | `{args}` | no | | How it is given a saved profile's folder (`{profile}`). Without it, `profile` cannot be used |
+| `headed` | `{args}` | no | | Arguments that make it show a window. Without it, `headed` cannot be used. `[]` for a browser that always shows one |
 | `startup_ms` | positive integer | no | `15000` | How long to wait for the start. `WIZ_BROWSER_STARTUP_MS` wins when longer |
 | `compat` | boolean | no | `false` | `true` for an engine without real input or layout |
 | `dedupe_targets` | boolean | no | `false` | `true` if it repeats `Target.attachedToTarget` |
 | `allowed_domains` | boolean | no | `false` | `true` only if its CDP `Fetch` pauses every document request |
 
 In `command`, `args`, `url` and `stop`, `{port}` is the free port it was given and `{id}` a name unique to the session. The command must stay in the foreground: when it exits, the session ends.
+
+#### Saved profiles and windows
+
+```json
+{
+  "type": "local",
+  "command": "docker",
+  "args": ["run", "--rm", "--name", "wiz-{id}", "-p", "127.0.0.1:{port}:9222", "{profile_args}", "IMAGE"],
+  "profile": { "args": ["-v", "{profile}:/data"] },
+  "stop": { "command": "docker", "args": ["rm", "-f", "wiz-{id}"] }
+}
+```
+
+- Each run chooses. A run without `profile` does not get `profile.args`, and one without `headed` does not get `headed.args`.
+- An `args` element `{profile_args}` or `{headed_args}` marks where they go; otherwise they are added at the end (for `docker run`, mark a place before the image).
+- The folder is `~/.wiz-browser/state/browser-profiles/<browser>/<profile>`, separate for each browser, and kept after the run. Before stopping, the browser is asked over CDP to quit so that it writes the profile out.
+- `profile_login`, `profile_list` and `profile_delete` of `browser_session` take `browser`. A person can sign in only with both `headed` and `profile`.
+- Pages signed in with a saved profile are sent to Jev (TypeSafe).
+- Whether anything is kept depends on the browser. Recording (`record` of `browser_playbook`) is not available.
 
 ### `remote`: a browser elsewhere
 
@@ -110,14 +131,14 @@ Connections to the browser the API made use the entry's `headers`. `delete` is c
 ## `${VAR}` expansion
 
 - `${VAR}` is the environment variable; `${VAR:-default}` falls back when it is unset. An empty value counts as unset.
-- Expanded in: `env` values; `command` and `args` with `ref`; `command`, `args`, `url` and `stop` of `local`; `url`, `headers` and the `session` `url` and `headers` of `remote`.
+- Expanded in: `env` values; `command` and `args` with `ref`; `command`, `args`, `profile.args`, `headed.args`, `url` and `stop` of `local`; `url`, `headers` and the `session` `url` and `headers` of `remote`.
 - An entry's `env` is also used to expand the entry's other values. `env` values cannot refer to each other.
 - Unset with no default fails, naming the variable (`stop` and `delete` are skipped silently).
 - Expansion happens when a browser is started or reached. Session state keeps the unexpanded definition.
 
 ## Limits of `local` (without `ref`) and `remote`
 
-No window and no saved profile, and no `files`, `download_dir`, `har` or explore. `auth` works. Only a `local` entry with `allowed_domains: true` can run with `allowed_domains`.
+No window and no saved profile (a `local` entry has them when it defines `headed` and `profile`), and no `files`, `download_dir`, `har` or explore. `auth` works. Only a `local` entry with `allowed_domains: true` can run with `allowed_domains`.
 
 ## Check
 

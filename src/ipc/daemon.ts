@@ -19,7 +19,8 @@ import { failure, lines, type Method, type Reply, type Request } from "./remote.
 const STARTUP_MS = 15_000;
 
 /** The command to run with its port and name, or the definition of an address that already serves CDP. */
-export type Launch = { def: LocalDef; port: number; id: string } | { def: RemoteDef };
+export type Launch =
+  { def: LocalDef; port: number; id: string; folder?: string; headed?: boolean } | { def: RemoteDef };
 
 interface Endpoint {
   url: string;
@@ -34,6 +35,7 @@ async function attach(
   compat: boolean,
   viewport: { width: number; height: number },
   startupMs: number,
+  headed: boolean,
 ): Promise<Browser> {
   const deadline = performance.now() + startupMs;
   for (;;) {
@@ -48,7 +50,7 @@ async function attach(
         trackWindows: true, // Some of these open no second window for target=_blank or window.open: the log should say so
         compat,
       });
-      await browser.setViewport(viewport.width, viewport.height);
+      if (!headed) await browser.setViewport(viewport.width, viewport.height); // A window keeps its own size.
       return browser;
     } catch (error) {
       if (target.child && target.child.exitCode !== null) throw error;
@@ -61,7 +63,7 @@ async function attach(
 // biome-ignore lint/suspicious/noExplicitAny: RPC parameters are untyped JSON forwarded to Browser methods.
 type RpcHandler = (browser: Browser, params: any[]) => Promise<unknown> | unknown;
 
-const HANDLERS: Record<Method, RpcHandler> = {
+const HANDLERS: Record<Exclude<Method, "closeBrowser">, RpcHandler> = {
   version: (b) => b.version,
   observe: (b) => b.observe(),
   fresh: (b, [page, action]) => b.fresh(page, action),
@@ -112,7 +114,7 @@ async function run(
   let relay: CdpRelay | null = null;
   let endpoint: Endpoint | null = null;
   if (def.type === "local" && "port" in launch) {
-    const { command, args, env, url } = localCommand(def, launch);
+    const { command, args, env, url } = localCommand(def, launch, launch);
     child = spawn(command, args, { stdio: "ignore", env });
     child.on("error", () => process.exit(1));
     child.on("exit", () => process.exit(1));
@@ -130,7 +132,8 @@ async function run(
     : { port: (launch as { port: number }).port, child: child as ChildProcess };
   let browser: Browser;
   try {
-    browser = await attach(target, def.compat ?? false, viewport, startupMs);
+    const headed = "headed" in launch && Boolean(launch.headed);
+    browser = await attach(target, def.compat ?? false, viewport, startupMs, headed);
   } catch (error) {
     await relay?.close();
     child?.removeAllListeners("exit");
@@ -155,9 +158,25 @@ async function run(
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
 
+  /** Asks the browser to quit, so that it writes its profile out, and waits for the command to end. */
+  const closeBrowser = async () => {
+    stopping = true;
+    child?.removeAllListeners("exit");
+    const ended = new Promise<void>((resolve) => (child ? child.once("exit", () => resolve()) : resolve()));
+    const cdp = await browser.browser.newBrowserCDPSession();
+    await cdp.send("Browser.close").catch(() => {});
+    await Promise.race([ended, sleep(5000)]);
+  };
+
   async function handle(request: Request): Promise<Reply> {
     try {
-      const handler = Object.hasOwn(HANDLERS, request.method) ? HANDLERS[request.method as Method] : null;
+      if (request.method === "closeBrowser") {
+        await closeBrowser();
+        return { id: request.id, result: null };
+      }
+      const handler = Object.hasOwn(HANDLERS, request.method)
+        ? HANDLERS[request.method as keyof typeof HANDLERS]
+        : null;
       if (!handler) throw new Error(`Unknown method ${request.method}`);
       browser.view = request.view;
       return { id: request.id, result: await handler(browser, request.params) };

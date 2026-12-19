@@ -68,12 +68,33 @@ wiz-browser の常駐プロセスがコマンドを起動し、セッション�
 | `env` | 文字列のオブジェクト | いいえ | `{}` | コマンドに足す環境変数 |
 | `url` | 文字列 | いいえ | `http://127.0.0.1:{port}` | CDP のアドレス |
 | `stop` | `{command, args}` | いいえ | | セッション終了時に実行する（コンテナの削除など）。`command` は必須。30秒で打ち切り、失敗は無視 |
+| `profile` | `{args}` | いいえ | | 保存プロファイルのフォルダ（`{profile}`）の渡し方。ないと `profile` は指定できない |
+| `headed` | `{args}` | いいえ | | ウィンドウを表示させる引数。ないと `headed` は指定できない。常に表示するブラウザは `[]` |
 | `startup_ms` | 正の整数 | いいえ | `15000` | 起動を待つ時間。`WIZ_BROWSER_STARTUP_MS` の方が長ければそちら |
 | `compat` | 真偽値 | いいえ | `false` | 実際の入力やレイアウトがないエンジンなら `true` |
 | `dedupe_targets` | 真偽値 | いいえ | `false` | `Target.attachedToTarget` を重複して送るなら `true` |
 | `allowed_domains` | 真偽値 | いいえ | `false` | CDP の `Fetch` が文書リクエストをすべて止められるなら `true` |
 
 `command`・`args`・`url`・`stop` では、`{port}` が割り当てた空きポート、`{id}` がセッションごとの名前になります。コマンドは前面で動き続ける必要があります（終了するとセッションも終わります）。
+
+#### 保存プロファイルとウィンドウ
+
+```json
+{
+  "type": "local",
+  "command": "docker",
+  "args": ["run", "--rm", "--name", "wiz-{id}", "-p", "127.0.0.1:{port}:9222", "{profile_args}", "IMAGE"],
+  "profile": { "args": ["-v", "{profile}:/data"] },
+  "stop": { "command": "docker", "args": ["rm", "-f", "wiz-{id}"] }
+}
+```
+
+- 使うかどうかは実行ごとに指定します。`profile` を指定しない実行では `profile.args` を、`headed` でない実行では `headed.args` を足しません。
+- `args` に `{profile_args}`・`{headed_args}` という要素を置くと、そこに差し込みます。なければ末尾に足します（`docker run` はイメージ名より前に置いてください）。
+- フォルダは `~/.wiz-browser/state/browser-profiles/<ブラウザ名>/<プロファイル名>` で、ブラウザごとに分かれ、停止後も残ります。停止の前にブラウザを CDP で終了させ、保存内容を書き出させます。
+- `browser_session` の `profile_login`・`profile_list`・`profile_delete` は、`browser` でブラウザを指定できます。人がログインするには `headed` と `profile` の両方が必要です。
+- 保存プロファイルでログインしたページは Jev（TypeSafe）に送られます。
+- 保存できるかはブラウザ側の対応次第です。操作の記録（`browser_playbook` の `record`）は使えません。
 
 ### `remote`: 別の場所のブラウザ
 
@@ -110,14 +131,14 @@ wiz-browser の常駐プロセスがコマンドを起動し、セッション�
 ## `${VAR}` の展開
 
 - `${VAR}` は環境変数の値、`${VAR:-既定値}` は未設定なら既定値になります。空の値は未設定と同じです。
-- 展開するのは、`env` の値、`ref` を持つ定義の `command`・`args`、`local` の `command`・`args`・`url`・`stop`、`remote` の `url`・`headers`・`session` の `url` と `headers` です。
+- 展開するのは、`env` の値、`ref` を持つ定義の `command`・`args`、`local` の `command`・`args`・`profile.args`・`headed.args`・`url`・`stop`、`remote` の `url`・`headers`・`session` の `url` と `headers` です。
 - エントリの `env` は、同じエントリのほかの値の展開にも使えます。`env` の値同士は参照できません。
 - 未設定で既定値もないと、変数名を示して失敗します（`stop` と `delete` は黙って省きます）。
 - 展開はブラウザの起動時と接続時に行います。セッション状態には展開前の定義を保存します。
 
 ## `local`（`ref` なし）と `remote` の制限
 
-窓と保存プロファイルはなく、`files`・`download_dir`・`har`・explore は使えません。`auth` は使えます。`allowed_domains` を使う実行ができるのは、`allowed_domains: true` を書いた `local` だけです。
+窓と保存プロファイルはなく（`local` は `headed`・`profile` を書けば使えます）、`files`・`download_dir`・`har`・explore は使えません。`auth` は使えます。`allowed_domains` を使う実行ができるのは、`allowed_domains: true` を書いた `local` だけです。
 
 ## 確認
 

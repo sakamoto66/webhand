@@ -3,13 +3,17 @@
  */
 
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import * as agent from "../agent/index.ts";
 import { Browser } from "../browser/index.ts";
 import { parseExpectation } from "../check/index.ts";
 import { CliExit, deps, type Hooks } from "../commands/context.ts";
+import { quote } from "../core/format.ts";
 import { Recorder, safeUrl } from "../core/metrics.ts";
 import type { Item } from "../core/types.ts";
-import { listProfiles, profileDir, resolveChromeHost } from "../engines/chrome.ts";
+import { PROFILE_NAME, profileNames } from "../engines/chrome.ts";
+import { attachDaemon } from "../engines/daemon-session.ts";
+import { engineFor } from "../engines/index.ts";
 import { stopHarRecorder } from "../har/session.ts";
 import * as authStore from "../storage/auth.ts";
 import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
@@ -351,9 +355,20 @@ export async function closeOpenSessionsForShutdown(
   return { waitedForInProgressClose, abortedInFlight };
 }
 
+/** The saved profiles of the browser asked for, else of the one a profile session would run on. */
+function profilesRoot(input: SessionInput): string {
+  const name = input.browser ?? resolveEngine({ chrome: input.chrome, headed: true, profile: input.name ?? "-" });
+  const root = engineFor(name).profilesRoot?.();
+  if (root) return root;
+  if (input.browser) throw new CliExit(`Browser ${name} has no saved profile.`);
+  return engineFor("chrome").profilesRoot?.() as string;
+}
+
 function handleProfileDelete(input: SessionInput): SessionResult {
   if (!input.name) throw new CliExit('`name` is required for action="profile_delete".');
-  const folder = profileDir(resolveChromeHost(input.chrome ?? "auto"), input.name);
+  const root = profilesRoot(input);
+  if (!PROFILE_NAME.test(input.name)) throw new CliExit(`Invalid profile name: ${quote(input.name)}`);
+  const folder = join(root, input.name);
   if (!existsSync(folder)) throw new CliExit(`Profile not found: ${input.name}`);
   session.deleteProfile(folder);
   return { action: "profile_delete", note: `Deleted profile "${input.name}".` };
@@ -372,13 +387,15 @@ async function handleProfileLogin(input: SessionInput): Promise<SessionResult> {
     chromeState = await deps.startChrome({
       headed: true,
       profile: input.name,
-      engine: resolveEngine({ chrome: input.chrome, headed: true, profile: input.name }),
+      engine: resolveEngine({ browser: input.browser, chrome: input.chrome, headed: true, profile: input.name }),
       signal: controller.signal,
     });
     if (aborted) throw new CliExit("Profile login aborted by MCP shutdown");
     if (input.url) {
       const { Browser: LocalBrowser } = await import("../browser/index.ts");
-      const b = await LocalBrowser.open(input.url, { port: chromeState.port, rememberTab: false });
+      const b = chromeState.socket
+        ? await attachDaemon(chromeState, input.url)
+        : await LocalBrowser.open(input.url, { port: chromeState.port, rememberTab: false });
       await b.close().catch(() => {});
     }
     const deadline = Date.now() + 15 * 60_000;
@@ -422,10 +439,7 @@ const SESSION_HANDLERS: Record<
 > = {
   list: () => handleList(),
   close: handleClose,
-  profile_list: (input) => ({
-    action: "profile_list",
-    profiles: listProfiles(resolveChromeHost(input.chrome ?? "auto")),
-  }),
+  profile_list: (input) => ({ action: "profile_list", profiles: profileNames(profilesRoot(input)) }),
   profile_delete: handleProfileDelete,
   profile_login: handleProfileLogin,
   auth_list: () => ({ action: "auth_list", auths: authStore.names() }),

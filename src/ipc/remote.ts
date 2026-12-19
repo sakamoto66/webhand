@@ -65,6 +65,7 @@ const METHODS = [
   "openTab",
   "listTabs",
   "closeTab",
+  "closeBrowser",
 ] as const;
 
 export type Method = (typeof METHODS)[number];
@@ -271,6 +272,11 @@ export class RemoteBrowser implements Driver {
 
   closeTab(index?: number): Promise<boolean> {
     return this.call("closeTab", index);
+  }
+
+  /** Has the daemon's browser quit, writing its profile out. The session is over after this. */
+  async closeBrowser(): Promise<void> {
+    await this.call("closeBrowser");
   }
 
   /** Ends this connection only. The daemon, its browser and the page stay until the session is stopped. */
