@@ -30,6 +30,8 @@ export interface Driver extends Reader, RowReader {
   sentRequest(): Promise<boolean>;
   storageState(): Promise<StorageState>;
   restore(state: StorageState, url: string): Promise<string[]>;
+  /** A further tab, which becomes the one observed and acted on. */
+  openTab(url?: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -57,6 +59,7 @@ const METHODS = [
   "storageState",
   "restore",
   "guardDocuments",
+  "openTab",
 ] as const;
 
 export type Method = (typeof METHODS)[number];
@@ -251,6 +254,10 @@ export class RemoteBrowser implements Driver {
   /** Has the daemon refuse document requests outside these hosts, from now until the session stops. */
   async guardDocuments(allow: string[]): Promise<void> {
     await this.call("guardDocuments", allow);
+  }
+
+  async openTab(url?: string): Promise<void> {
+    await this.call("openTab", url);
   }
 
   /** Ends this connection only. The daemon, its browser and the page stay until the session is stopped. */

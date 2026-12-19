@@ -60,7 +60,34 @@ test("doctor --browser starts, clicks and stops the browser without an API key",
     "observe:OK",
     "click:OK",
     "screenshot:OK",
+    "second tab:OK",
+    "window.open:OK",
     "stop:OK",
+  ]);
+  expect(ran.code).toBe(OK);
+}, 60_000);
+
+test("doctor --browser checks tabs through the daemon too", async () => {
+  const binary = shellProbe.binary() ?? "google-chrome";
+  mkdirSync(home(), { recursive: true });
+  writeFileSync(
+    join(home(), "browsers.json"),
+    JSON.stringify({
+      browsers: {
+        mine: {
+          type: "local",
+          command: binary,
+          args: ["--headless=new", "--remote-debugging-port={port}", `--user-data-dir=${tmpPath()}/p`, "about:blank"],
+          startup_ms: 30_000,
+        },
+      },
+    }),
+  );
+  const ran = await cli("doctor", "--browser", "mine", "--json");
+  const checks: { name: string; status: string }[] = JSON.parse(ran.out).checks;
+  expect(checks.filter((check) => ["second tab", "window.open"].includes(check.name))).toEqual([
+    expect.objectContaining({ name: "second tab", status: "OK" }),
+    expect.objectContaining({ name: "window.open", status: "OK" }),
   ]);
   expect(ran.code).toBe(OK);
 }, 60_000);

@@ -36,7 +36,7 @@ npx skills add sakamoto66/wiz-browser
 
 ```bash
 wiz-browser doctor                    # ファイルの構文とキー、未定義の変数、見つからないコマンド
-wiz-browser doctor --browser NAME     # 起動し、空のページのボタンをクリックして停止する（Jev は呼ばない）
+wiz-browser doctor --browser NAME     # 起動し、ボタンのクリック、2つ目のタブ、window.open を試して停止する（Jev は呼ばない）
 ```
 
 ## 1.0 のエンジン名からの移行

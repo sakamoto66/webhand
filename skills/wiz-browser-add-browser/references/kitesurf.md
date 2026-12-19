@@ -1,6 +1,6 @@
 # Kitesurf (Docker)
 
-[Kitesurf](https://github.com/cloudflare/kitesurf) is not Chromium. It does not expose elements inside iframes. For the hosted one, see `cloudflare.md`.
+[Kitesurf](https://github.com/cloudflare/kitesurf) is not Chromium. It does not expose elements inside iframes, and `window.open` gives no tab to switch to. For the hosted one, see `cloudflare.md`.
 
 On Linux (host networking, so pages on the host's `127.0.0.1` can be reached):
 

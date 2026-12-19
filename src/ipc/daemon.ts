@@ -93,6 +93,10 @@ const HANDLERS: Record<Method, RpcHandler> = {
     await b.guardDocuments(allow);
     return null;
   },
+  openTab: async (b, [url]) => {
+    await b.openTab(url ?? undefined);
+    return null;
+  },
 };
 
 async function run(
