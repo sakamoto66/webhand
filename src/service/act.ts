@@ -6,11 +6,11 @@
 import * as agent from "../agent/index.ts";
 import * as readonly from "../agent/readonly.ts";
 import { hostActRefusal } from "../agent/value-guard.ts";
+import type { Driver } from "../browser/driver.ts";
 import { Browser } from "../browser/index.ts";
 import { CliExit, OK, STALE, UNCERTAIN } from "../commands/context.ts";
 import { Recorder } from "../core/metrics.ts";
 import { type Action, Decision, MutationUncertain, type Page, StalePage } from "../core/types.ts";
-import type { Driver } from "../ipc/remote.ts";
 import { actionSpace, resolve as resolveDomAction } from "../policies/base.ts";
 import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
 import * as session from "../storage/session.ts";

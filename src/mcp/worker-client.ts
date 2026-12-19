@@ -1,0 +1,107 @@
+/** The MCP server's side of its session process (worker.ts). */
+
+import { type ChildProcess, fork } from "node:child_process";
+import { sleep } from "../core/format.ts";
+import * as session from "../storage/session.ts";
+
+/** What to run as the session process: worker.ts, or an entry that calls its runWorker with hooks of its own. */
+export interface WorkerSpec {
+  script: string;
+  args?: string[];
+}
+
+export type WorkerRequest = { id: number; name: string; args: Record<string, unknown> } | { shutdown: true };
+export type WorkerReply = { id: number; result: unknown } | { id: number; error: string };
+
+/** How long the process may take to close its sessions: a HAR to write, a verify() to run. */
+const CLOSE_MS = 30_000;
+
+interface Waiting {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+}
+
+/** A dead process could not stop its browsers: the saved state of each session says what to stop. */
+async function cleanUp(sessions: Set<string>): Promise<void> {
+  for (const sid of sessions) {
+    const state = session.load(sid);
+    if (!state) continue;
+    await session.stopChrome(state).catch(() => {});
+    session.clear(sid);
+  }
+  sessions.clear();
+}
+
+export function sessionWorker(spec: WorkerSpec) {
+  let child: ChildProcess | null = null;
+  let closing = false;
+  let cleaning: Promise<void> = Promise.resolve();
+  let nextId = 1;
+  const pending = new Map<number, Waiting>();
+  const sessions = new Set<string>();
+
+  function lost(how: string): void {
+    const waiting = [...pending.values()];
+    pending.clear();
+    cleaning = cleanUp(sessions)
+      .catch(() => {})
+      .then(() => {
+        const message = `The session's browser process died (${how}). The session is closed; start a new one`;
+        for (const call of waiting) call.reject(new Error(message));
+      });
+  }
+
+  function running(): ChildProcess {
+    if (child) return child;
+    // Its stdout goes to our stderr: our stdout is the MCP stream.
+    const started = fork(spec.script, spec.args ?? [], { stdio: ["ignore", 2, 2, "ipc"] });
+    started.on("message", (reply: WorkerReply) => {
+      const waiting = pending.get(reply.id);
+      pending.delete(reply.id);
+      if ("error" in reply) waiting?.reject(new Error(reply.error));
+      else waiting?.resolve(reply.result);
+    });
+    const ended = (how: string) => {
+      if (child !== started) return;
+      child = null;
+      // An exit of its own after being told to end has closed its sessions.
+      if (!closing || pending.size > 0) lost(how);
+    };
+    started.on("exit", (code, signal) => ended(signal ?? `exit ${code}`));
+    started.on("error", (error) => ended(error.message));
+    child = started;
+    return started;
+  }
+
+  return {
+    async call(name: string, args: Record<string, unknown>): Promise<unknown> {
+      if (closing) throw new Error("MCP server is shutting down");
+      await cleaning;
+      sessions.add(typeof args.session === "string" ? args.session : session.id());
+      return await new Promise((resolve, reject) => {
+        const id = nextId++;
+        pending.set(id, { resolve, reject });
+        running().send({ id, name, args } satisfies WorkerRequest, (error) => {
+          if (!error) return;
+          pending.delete(id);
+          reject(error);
+        });
+      });
+    },
+    /** Has the process close its sessions and end. */
+    async close(): Promise<void> {
+      closing = true;
+      const ended = child;
+      if (ended) {
+        const exit = new Promise<void>((resolve) => ended.once("exit", () => resolve()));
+        ended.send({ shutdown: true } satisfies WorkerRequest, () => {});
+        await Promise.race([exit, sleep(CLOSE_MS)]);
+        if (ended.exitCode === null && ended.signalCode === null) {
+          ended.kill("SIGKILL");
+          await exit;
+        }
+      }
+      await cleaning;
+    },
+  };
+}

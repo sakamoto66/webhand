@@ -1,8 +1,8 @@
 /** What an engine is: how it starts, stops, attaches, and what capabilities it supports. */
 
+import type { Driver } from "../browser/driver.ts";
 import type { PageClosedInfo, ViewChoice, Viewport } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
-import type { Driver } from "../ipc/remote.ts";
 import type { State } from "../storage/state.ts";
 import type { LocalDef } from "./config.ts";
 
@@ -41,8 +41,8 @@ export interface Engine {
   capabilities: EngineCapabilities;
   /** Chrome on the Windows side of WSL, which cannot save to Linux paths. */
   windows?: true;
-  /** Held by a daemon: it has no debugging port, so playbook recording cannot attach to it. */
-  daemon?: true;
+  /** Its state has no debugging port, so playbook recording cannot attach to it. */
+  unrecordable?: true;
   /** The folder of its saved profiles. Absent: it has none. */
   profilesRoot?(): string;
   /** How the HAR recorder reaches the browser. Absent: by the state's debugging port. */

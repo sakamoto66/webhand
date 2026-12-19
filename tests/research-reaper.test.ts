@@ -23,11 +23,6 @@ afterEach(() => {
 describe("research session reaper", () => {
   test.each([
     ["a local browser", (folder: string) => ({ profile: folder }), (folder: string) => `--user-data-dir=${folder}`],
-    [
-      "a daemon engine",
-      (folder: string) => ({ profile: folder, socket: join(folder, "rpc.sock") }),
-      (folder: string) => join(folder, "rpc.sock"),
-    ],
   ])("stops %s only when its command line names the session", async (_kind, stateOf, argumentOf) => {
     const folder = tmpPath();
     // Another process now has the pid; its folder name only starts like the session's.
@@ -40,6 +35,24 @@ describe("research session reaper", () => {
     await reapSession({ ...stateOf(folder), pid: own });
     await processGone(own);
     expect(existsSync(folder)).toBe(false);
+  });
+
+  test("stops a local browser only when its command names the port the session gave it", async () => {
+    const stateOf = (pid: number) => ({
+      pid,
+      profile: "",
+      saved_profile: null,
+      engine: "mine",
+      browser: { type: "local", command: "x" },
+      instance: { port: 4567, id: "a" },
+    });
+    const other = await standIn("--port=45678");
+    await reapSession(stateOf(other));
+    expect(processAlive(other)).toBe(true);
+
+    const own = await standIn("--port=4567");
+    await reapSession(stateOf(own));
+    await processGone(own);
   });
 
   test("asks the HAR recorder to flush with SIGTERM before stopping the browser", async () => {

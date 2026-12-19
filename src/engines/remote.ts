@@ -1,20 +1,18 @@
 /**
- * A browser that runs somewhere else. With `url`, a daemon holds the CDP connection for the session, because some
- * servers drop their pages when it ends. With `session`, an HTTP API makes a browser for the session and ends it,
- * and each command connects to it directly. Nothing runs locally in that case, so the state has no pid and no folder.
+ * A browser that runs somewhere else, at a `url`, or made for each session by an HTTP API (`session`) that also ends
+ * it. Nothing runs locally, so the state has no pid and no folder.
  */
 
 import { Browser, DEFAULT_VIEWPORT } from "../browser/index.ts";
 import { SessionError } from "../core/errors.ts";
 import type { State } from "../storage/state.ts";
+import { attachServed, untilServing } from "./attach.ts";
 import { browserEnv, expand, expandAll, type RemoteDef } from "./config.ts";
-import { attachDaemon, startDaemonSession } from "./daemon-session.ts";
 import { validateEndpointUrl } from "./endpoint.ts";
-import { stopLocal } from "./process.ts";
 import { type Engine, rejectWindowAndProfile, type StartOptions } from "./types.ts";
 
 /** The address and headers of a `url` definition. */
-export function remoteEndpoint(def: RemoteDef, label: string): { url: string; headers: Record<string, string> } {
+function remoteEndpoint(def: RemoteDef, label: string): { url: string; headers: Record<string, string> } {
   const env = browserEnv(def);
   return { url: validateEndpointUrl(expand(def.url ?? "", env), label), headers: expandAll(def.headers, env) };
 }
@@ -93,22 +91,7 @@ export function remoteEngine(name: string, def: RemoteDef): Engine {
       const viewport = options.viewport ?? DEFAULT_VIEWPORT;
       const startupMs = Math.max(options.startupMs, def.startup_ms ?? 0);
       const { session } = def;
-      if (!session) {
-        remoteEndpoint(def, name); // Fail here, with a message, on a missing variable or a bad address.
-        const state = await startDaemonSession({
-          engine: name,
-          label: name,
-          launch: { def },
-          viewport,
-          startupMs,
-          signal: options.signal,
-        });
-        return { ...state, browser: def };
-      }
-      const timeout = AbortSignal.timeout(startupMs);
-      const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
-      const made = await createSession(name, { ...def, session }, signal, () => Boolean(options.signal?.aborted));
-      return {
+      const state = {
         profile: "",
         saved_profile: null,
         chrome: "linux",
@@ -116,16 +99,31 @@ export function remoteEngine(name: string, def: RemoteDef): Engine {
         browser: def,
         headed: false,
         viewport: { width: viewport.width, height: viewport.height },
-        session_id: made.id,
-        cdp: made.url,
       };
+      if (!session) {
+        await untilServing(name, remoteEndpoint(def, name), { startupMs, signal: options.signal });
+        return state;
+      }
+      const timeout = AbortSignal.timeout(startupMs);
+      const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
+      const made = await createSession(name, { ...def, session }, signal, () => Boolean(options.signal?.aborted));
+      return { ...state, session_id: made.id, cdp: made.url };
     },
     async stop(state: State): Promise<void> {
-      if (state.socket) await stopLocal(state);
-      else await deleteSession(def, state.session_id);
+      if (def.session) await deleteSession(def, state.session_id);
     },
-    async attach(state, url, view, _onStuckTabsClosed, _onPageClosed, sessionId) {
-      if (state.socket) return attachDaemon(state, url, view);
+    async attach(state, url, view, _onStuckTabsClosed, onPageClosed, sessionId) {
+      if (!def.session) {
+        return attachServed(
+          {
+            address: remoteEndpoint(def, name),
+            compat: def.compat ?? false,
+            dedupe: def.dedupe_targets ?? false,
+            sameHost: false,
+          },
+          { state, url, view, onPageClosed, sessionId },
+        );
+      }
       const connect = headers(def);
       return await Browser.open(url, {
         endpoint: { url: state.cdp, headers: connect },

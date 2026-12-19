@@ -282,7 +282,7 @@ export class Browser {
   }
 
   /**
-   * allowed_domains for a browser a daemon holds. A later call replaces the hosts. The browser as a whole is guarded,
+   * allowed_domains for a browser a definition serves. A later call replaces the hosts. The browser as a whole is guarded,
    * which reaches the windows a page opens, and so is the tab the run is on: some browsers accept the first and
    * block nothing with it (Obscura 0.2.8).
    */
@@ -316,10 +316,6 @@ export class Browser {
 
   takeFindings(): Finding[] {
     return this.explorer.take();
-  }
-
-  allowDownloads(dir: string): void {
-    this.downloads.saveInto(dir, this.context);
   }
 
   takeDownloads(): { name: string; bytes: number }[] {

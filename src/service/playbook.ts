@@ -398,9 +398,9 @@ function prepareRecordingTarget(input: PlaybookInput): {
   if (!input.id || !input.url) throw new CliExit('`id` and `url` are required for action="record".');
   const id = validatePlaybookId(input.id);
   const engine = resolveEngine({ chrome: input.chrome, headed: true, profile: input.profile ?? null });
-  if (engineFor(engine).daemon) {
+  if (engineFor(engine).unrecordable) {
     throw new CliExit(
-      `Recording needs Chrome: browser ${engine} is held by a daemon. Use chrome or an entry with ref.`,
+      `Recording needs Chrome: browser ${engine} is not one wiz-browser launches. Use chrome or an entry with ref.`,
     );
   }
   const chromeHost = resolveChromeHost(engine);

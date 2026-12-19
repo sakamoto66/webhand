@@ -58,7 +58,8 @@ export async function openAttachedBrowser(
       await guardDocuments(await browser.newBrowserCDPSession(), () => allow); // Before any page opens.
     }
     await explorer.watch(browser, context, tabs.openTabs(context), options.explore ?? null);
-    const page = await selectRunTab(context, tabs, Boolean(url));
+    const none = options.newTabIfNone && tabs.openTabs(context).length === 0;
+    const page = none ? await context.newPage() : await selectRunTab(context, tabs, Boolean(url));
     cdp = await context.newCDPSession(page);
     if (options.viewport) await setViewport(cdp, options.viewport.width, options.viewport.height);
     watchContext(context);

@@ -59,7 +59,7 @@ The entry can have any name. One named like a built-in replaces that built-in (i
 
 ### `local`: a command that serves CDP (no `ref`)
 
-A wiz-browser daemon runs the command and holds the connection for the session.
+wiz-browser runs the command, and a child process of the MCP server holds the connection for the session.
 
 | Key | Type | Required | Default | Meaning |
 | --- | --- | --- | --- | --- |

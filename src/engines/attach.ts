@@ -1,0 +1,90 @@
+/** Connecting to a browser that serves CDP: a `local` command, or a `remote` entry's address. */
+
+import { chromium } from "playwright-core";
+import { Browser, type PageClosedInfo, type ViewChoice } from "../browser/index.ts";
+import { SessionError } from "../core/errors.ts";
+import { sleep } from "../core/format.ts";
+import { startCdpRelay } from "../ipc/cdp-relay.ts";
+import type { State } from "../storage/state.ts";
+
+export interface Address {
+  url: string;
+  headers: Record<string, string>;
+}
+
+export interface Served {
+  address: Address;
+  compat: boolean;
+  /** Drop repeated Target.attachedToTarget events through a localhost relay. */
+  dedupe: boolean;
+  /** The browser reads this machine's files. */
+  sameHost: boolean;
+}
+
+/**
+ * Waits until the address accepts a CDP connection, then ends that connection: the session's own comes later, and no
+ * page exists yet for a browser to drop. No message here carries the address or a header: they may hold a key.
+ */
+export async function untilServing(
+  label: string,
+  address: Address,
+  options: { startupMs: number; signal?: AbortSignal; dead?: () => boolean },
+): Promise<void> {
+  const deadline = performance.now() + options.startupMs;
+  for (;;) {
+    if (options.signal?.aborted) throw new SessionError(`${label} startup aborted`);
+    const remaining = Math.ceil(deadline - performance.now());
+    try {
+      const timeout = Math.min(5000, Math.max(500, remaining));
+      const browser = await chromium.connectOverCDP(address.url, { headers: address.headers, timeout });
+      await browser.close();
+      return;
+    } catch {
+      if (options.dead?.() || performance.now() > deadline) throw new SessionError(`${label} did not start`);
+      await sleep(100);
+    }
+  }
+}
+
+export interface AttachOptions {
+  state: State;
+  url: string | null;
+  view?: ViewChoice | null;
+  onPageClosed?: (info: PageClosedInfo) => void;
+  sessionId?: string;
+}
+
+export async function attachServed(served: Served, options: AttachOptions): Promise<Browser> {
+  const { state, url } = options;
+  const relay = served.dedupe ? await startCdpRelay(served.address.url) : null;
+  let browser: Browser | null = null;
+  try {
+    browser = await Browser.open(null, {
+      endpoint: relay ? { ...served.address, url: relay.url } : served.address,
+      view: options.view ?? null,
+      sessionId: options.sessionId,
+      onPageClosed: options.onPageClosed,
+      trackWindows: true, // Some of these open no second window for target=_blank or window.open: the log should say so
+      compat: served.compat,
+      sameHost: served.sameHost,
+      newTabIfNone: true,
+      downloadDir: state.download_dir ?? null,
+      viewport: state.headed ? null : (state.viewport ?? null), // A window keeps its own size.
+    });
+    // The tab's session and the browser-wide one: some browsers accept the second and block nothing with it.
+    if (state.allowed_domains?.length) await browser.guardDocuments(state.allowed_domains);
+    if (url) await browser.goto(url);
+  } catch (error) {
+    await browser?.close().catch(() => {});
+    await relay?.close();
+    throw error;
+  }
+  if (relay) {
+    const close = browser.close.bind(browser);
+    browser.close = async () => {
+      await close();
+      await relay.close();
+    };
+  }
+  return browser;
+}

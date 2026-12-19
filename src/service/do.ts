@@ -9,10 +9,10 @@
 
 import * as agent from "../agent/index.ts";
 import * as readonly from "../agent/readonly.ts";
+import type { Driver } from "../browser/driver.ts";
 import type { Hooks } from "../commands/context.ts";
 import type { Recorder } from "../core/metrics.ts";
 import type { Page, Policy } from "../core/types.ts";
-import type { Driver } from "../ipc/remote.ts";
 import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
 import { resolvePlaybookUrl } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";

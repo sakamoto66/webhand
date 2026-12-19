@@ -2,7 +2,7 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
     "src/bin.ts",
-    "src/ipc/daemon.ts",
+    "src/mcp/worker.ts",
     "src/har/daemon.ts",
     "research/wiz-browser.ts",
     "research/webarena-wiz-browser.ts",

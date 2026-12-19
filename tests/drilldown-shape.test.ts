@@ -1,9 +1,9 @@
 /** Which rows of a drilldown list reuse Jev's answer about the detail link, and how often it is asked. No browser. */
 
 import { expect, test } from "vitest";
+import type { Driver } from "../src/browser/driver.ts";
 import type { Recorder } from "../src/core/metrics.ts";
 import type { Page } from "../src/core/types.ts";
-import type { Driver } from "../src/ipc/remote.ts";
 import { drilldownScan, type LinkChooser, type LinkView } from "../src/scans/drilldown.ts";
 
 const LIST = "https://shop.example/list";

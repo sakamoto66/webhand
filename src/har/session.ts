@@ -5,8 +5,8 @@
 import { connect } from "node:net";
 import { exited } from "../engines/process.ts";
 import type { HarTarget } from "../engines/types.ts";
-import { lines } from "../ipc/remote.ts";
 import { killSidecar, resolveSidecarScript, startSidecar } from "../ipc/sidecar.ts";
+import { lines } from "./lines.ts";
 
 /** Session state stored when --har is active. */
 export interface HarState {

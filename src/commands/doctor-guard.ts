@@ -5,7 +5,7 @@
 
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Driver } from "../ipc/remote.ts";
+import type { Driver } from "../browser/driver.ts";
 
 const OPENER = "wiz-browser open outside";
 /** How long a request the browser was not stopped from sending may take to arrive. */

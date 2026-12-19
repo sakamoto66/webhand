@@ -26,7 +26,7 @@
 - `draft` の Playbook を通常実行に使わない。`approved` にするのはユーザーの承認後のみ。
 - 資格情報は人が Chrome に直接入力する。ホストエージェントは受け取らず、MCP にも渡さない。
 - `.env`、`runs/`、`state/`（保存プロファイルを含む）はコミットしない。テストから有料 API を呼ばない。
-- ブラウザは Chrome 系だけを内蔵し、ほかは `browsers.json`（`~/.wiz-browser/` とプロジェクトの `.wiz-browser/`）で定義する。特定のブラウザ専用のコードを `src/` に足さない。定義の `${VAR}` の展開値は state、ログ、daemon の引数に書かない。配布スキル `skills/wiz-browser-add-browser` の定義テンプレートは形式の変更に合わせて直す。
+- ブラウザは Chrome 系だけを内蔵し、ほかは `browsers.json`（`~/.wiz-browser/` とプロジェクトの `.wiz-browser/`）で定義する。特定のブラウザ専用のコードを `src/` に足さない。ブラウザへの接続は MCP サーバーの子プロセス（`src/mcp/worker.ts`）が持つ。サーバー側で持たない（ライブラリの内部エラーがサーバーごと落とすため）。定義の `${VAR}` の展開値は state、ログ、子プロセスの引数に書かない。配布スキル `skills/wiz-browser-add-browser` の定義テンプレートは形式の変更に合わせて直す。
 - Playbook はプロジェクト（`.wiz-browser/playbooks/<id>.toml`）とユーザー（`~/.wiz-browser/playbooks/<id>.toml`）に置く。サイト自動記憶（`~/.wiz-browser/memory/`）、ログイン状態、実行記録はユーザー側にだけ置く。例外はローカルのページ（`file://`、loopback、プライベート IP）のサイト自動記憶で、プロジェクトの `.wiz-browser/memory/` に置き、Git に載せない。Jev の API キーは環境変数（`TYPESAFE_API_KEY`）からだけ読み、`.env` などのファイルから読まない。
 - `tasks/`（独立検証）と `research/`（`do`・`session` の引数層と `--task` 付きのラッパー、smoke）は研究用リポジトリにだけ置き、npm の配布物に含めない。配布物に `--task` を戻さない。`do`・`session` などのブラウザ操作の CLI コマンドを配布物に戻さない。研究の実行は `/wiz-browser-research NAME` で行う。
 

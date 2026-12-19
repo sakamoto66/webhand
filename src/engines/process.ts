@@ -90,6 +90,7 @@ export async function reachable(port: number): Promise<boolean> {
 
 /** SIGTERM to a detached child's process group, then SIGKILL if it is still there after graceMs. */
 export async function terminateProcessGroup(pid: number, graceMs = 2000): Promise<void> {
+  if (!(pid > 1)) return; // kill(-0) and kill(-1) would end this process's own group, or everything.
   try {
     process.kill(-pid, "SIGTERM");
   } catch {
@@ -122,7 +123,7 @@ async function closeOverCdp(port: number): Promise<boolean> {
   }
 }
 
-/** Ends a browser process of this machine (Chrome, the headless shell, or an engine's daemon) and its temporary folder. */
+/** Ends a browser process of this machine (Chrome or the headless shell) and its temporary folder. */
 export async function stopLocal(state: State): Promise<void> {
   // A saved profile closes over CDP too, so Chrome writes its cookies before it exits.
   if ((state.chrome === "windows" || state.saved_profile) && state.port) {

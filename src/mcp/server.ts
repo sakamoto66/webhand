@@ -1,6 +1,7 @@
 /**
  * wiz-browser MCP stdio server (`wiz-browser mcp`).
- * Keeps browser sessions alive in-process across tool calls and cleans up throwaway browsers on exit.
+ * Keeps browser sessions alive across tool calls, in a session process (worker.ts) when one is given, and cleans up
+ * throwaway browsers on exit.
  */
 
 import { readFileSync } from "node:fs";
@@ -13,16 +14,12 @@ import {
   ListPromptsRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { sleep } from "../core/format.ts";
-import {
-  abortInteractiveOps,
-  closeOpenSessionsForShutdown,
-  enablePersistentMode,
-  stopAllActiveRecordings,
-} from "../service/index.ts";
+import { enablePersistentMode } from "../service/index.ts";
 import { compactJson } from "./format.ts";
 import { getMcpPrompt, MCP_PROMPTS } from "./prompts.ts";
+import { shutdownSessions } from "./shutdown.ts";
 import { dispatchMcpTool, isCloseToolCall, MCP_TOOLS, type McpToolHooks, SERVER_INSTRUCTIONS } from "./tools.ts";
+import { sessionWorker, type WorkerSpec } from "./worker-client.ts";
 
 function packageVersion(): string {
   try {
@@ -45,6 +42,8 @@ export function createMcpServer(options?: {
   /** Tools removed from the advertised list and rejected when called (research runs only). */
   disabledTools?: ReadonlySet<string>;
   instructions?: string;
+  /** Runs the tool calls in a process of their own; toolHooks are then that process's. */
+  worker?: ReturnType<typeof sessionWorker>;
 }): Server {
   const server = new Server(
     { name: "wiz-browser", version: packageVersion() },
@@ -89,14 +88,17 @@ export function createMcpServer(options?: {
     let run!: Promise<{ isError?: boolean; content: Array<{ type: string; text: string }> }>;
     run = (async () => {
       try {
-        const result = await dispatchMcpTool(name, args, options?.toolHooks, {
-          isAbortingShutdown: options?.isAbortingShutdown,
-          onPrepared: (preparedArgs) => {
-            isClose = isCloseToolCall(name, preparedArgs);
-            if (isClose) closeSet?.add(run);
-            else closeSet?.delete(run);
-          },
-        });
+        const worker = options?.worker;
+        const result = worker
+          ? await worker.call(name, args)
+          : await dispatchMcpTool(name, args, options?.toolHooks, {
+              isAbortingShutdown: options?.isAbortingShutdown,
+              onPrepared: (preparedArgs) => {
+                isClose = isCloseToolCall(name, preparedArgs);
+                if (isClose) closeSet?.add(run);
+                else closeSet?.delete(run);
+              },
+            });
         return {
           content: [{ type: "text", text: compactJson(result) }],
         };
@@ -127,6 +129,8 @@ export async function runMcpStdioServer(options?: {
   stdout?: Writable;
   disabledTools?: ReadonlySet<string>;
   instructions?: string;
+  /** Run the sessions in a child process (what the shipped server does). Absent: in this process (tests). */
+  worker?: WorkerSpec;
 }): Promise<void> {
   enablePersistentMode(true);
   const stdin = options?.stdin ?? process.stdin;
@@ -136,7 +140,9 @@ export async function runMcpStdioServer(options?: {
   inFlightClosesFor.set(inFlight, inFlightCloses);
   let shuttingDown = false;
   let abortingShutdown = false;
+  const worker = options?.worker ? sessionWorker(options.worker) : undefined;
   const server = createMcpServer({
+    worker,
     toolHooks: options?.toolHooks,
     inFlight,
     isShuttingDown: () => shuttingDown,
@@ -177,23 +183,15 @@ export async function runMcpStdioServer(options?: {
       // sent shortly after stdin closes does not kill the fallback close mid-flight.
       shutdownPromise = (async () => {
         try {
-          if (inFlight.size > 0) {
-            await Promise.race([Promise.allSettled([...inFlight]), sleep(500)]);
+          const abort = () => {
+            abortingShutdown = true;
+          };
+          if (worker) {
+            abort();
+            await worker.close().catch(() => {});
+          } else {
+            await shutdownSessions({ inFlight, inFlightCloses, abort, toolHooks: options?.toolHooks });
           }
-          abortingShutdown = true;
-          abortInteractiveOps();
-          const [, fallbackReport] = await Promise.all([
-            stopAllActiveRecordings().catch(() => false),
-            closeOpenSessionsForShutdown(options?.toolHooks?.onCloseFallback).catch(() => ({
-              waitedForInProgressClose: false,
-              abortedInFlight: false,
-            })),
-          ]);
-          if (inFlight.size > 0) {
-            const waitMs = fallbackReport.waitedForInProgressClose || inFlightCloses.size > 0 ? 2000 : 500;
-            await Promise.race([Promise.allSettled([...inFlight]), sleep(waitMs)]);
-          }
-          await Promise.resolve(options?.toolHooks?.onShutdown?.()).catch(() => {});
           await server.close().catch(() => {});
         } finally {
           cleanupSignalListeners();

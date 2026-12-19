@@ -12,7 +12,6 @@ import { quote } from "../core/format.ts";
 import { Recorder, safeUrl } from "../core/metrics.ts";
 import type { Item } from "../core/types.ts";
 import { PROFILE_NAME, profileNames } from "../engines/chrome.ts";
-import { attachDaemon } from "../engines/daemon-session.ts";
 import { engineFor } from "../engines/index.ts";
 import { stopHarRecorder } from "../har/session.ts";
 import * as authStore from "../storage/auth.ts";
@@ -392,10 +391,7 @@ async function handleProfileLogin(input: SessionInput): Promise<SessionResult> {
     });
     if (aborted) throw new CliExit("Profile login aborted by MCP shutdown");
     if (input.url) {
-      const { Browser: LocalBrowser } = await import("../browser/index.ts");
-      const b = chromeState.socket
-        ? await attachDaemon(chromeState, input.url)
-        : await LocalBrowser.open(input.url, { port: chromeState.port, rememberTab: false });
+      const b = await engineFor(chromeState.engine, chromeState.browser ?? null).attach(chromeState, input.url);
       await b.close().catch(() => {});
     }
     const deadline = Date.now() + 15 * 60_000;

@@ -3,9 +3,9 @@
  * Playbook regression tracking (`NEW FAIL`, `STILL FAILING`, `RECOVERED`).
  */
 
+import type { Driver } from "../browser/driver.ts";
 import * as check from "../check/index.ts";
 import { CHECK_FAIL, CHECK_INCONCLUSIVE, CliExit, OK } from "../commands/context.ts";
-import type { Driver } from "../ipc/remote.ts";
 import { fillParams, loadCheckRecord, type Playbook, saveCheckRecord } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
 import {

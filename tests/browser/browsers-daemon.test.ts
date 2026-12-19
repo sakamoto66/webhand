@@ -1,5 +1,5 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: ${VAR} is browsers.json syntax.
-/** `local` and `url` browsers through the real daemon, with a headless Chrome standing in for the command. */
+/** `local` and `url` browsers through real connections, with a headless Chrome standing in for the command. */
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
@@ -7,14 +7,22 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
+import type { Driver as RemoteBrowser } from "../../src/browser/driver.ts";
 import { Browser } from "../../src/browser/index.ts";
 import { OK } from "../../src/commands/context.ts";
 import { checkDomainGuard } from "../../src/commands/doctor-guard.ts";
 import { home } from "../../src/core/workspace.ts";
 import { shellProbe } from "../../src/engines/headless-shell.ts";
 import { engineFor } from "../../src/engines/index.ts";
-import type { RemoteBrowser } from "../../src/ipc/remote.ts";
-import { executeInspect, executePlaybook, executeSession, type InspectInput } from "../../src/service/index.ts";
+import {
+  closeAllPersistentSessions,
+  enablePersistentMode,
+  executeInspect,
+  executePlaybook,
+  executeSession,
+  type InspectInput,
+} from "../../src/service/index.ts";
+import { liveDriverFor } from "../../src/service/runtime.ts";
 import * as session from "../../src/storage/session.ts";
 import { cli, processGone, tmpPath } from "../helpers.ts";
 
@@ -57,6 +65,7 @@ test("a local command is started on its port, driven, stopped, and its stop comm
 }, 60_000);
 
 test("doctor --browser starts, clicks and stops the browser without an API key", async () => {
+  vi.spyOn(process, "cwd").mockReturnValue(tmpPath()); // Not the checkout's own .wiz-browser.
   vi.stubEnv("TYPESAFE_API_KEY", "");
   const ran = await cli("doctor", "--browser", "chrome", "--json");
   const report = JSON.parse(ran.out);
@@ -74,7 +83,7 @@ test("doctor --browser starts, clicks and stops the browser without an API key",
   expect(ran.code).toBe(OK);
 }, 60_000);
 
-test("doctor --browser checks tabs through the daemon too", async () => {
+test("doctor --browser checks tabs on a local browser too", async () => {
   const binary = shellProbe.binary() ?? "google-chrome";
   mkdirSync(home(), { recursive: true });
   writeFileSync(
@@ -99,7 +108,7 @@ test("doctor --browser checks tabs through the daemon too", async () => {
   expect(ran.code).toBe(OK);
 }, 60_000);
 
-test("browser_inspect manages the tabs of a daemon browser, within allowed_domains", async () => {
+test("browser_inspect manages the tabs of a local browser, within allowed_domains", async () => {
   const server = createServer((request, response) => {
     response.writeHead(200, { "content-type": "text/html" }).end(`<title>${request.url?.slice(1)}</title><p>ok</p>`);
   });
@@ -129,21 +138,23 @@ test("browser_inspect manages the tabs of a daemon browser, within allowed_domai
     return result.tabs?.map((tab) => `${tab.active ? "*" : ""}${tab.title}`);
   };
   try {
-    const driver = await engineFor(state.engine, state.browser).attach(state, at("first"));
-    await driver.close();
+    enablePersistentMode(true); // As the MCP server holds it: one connection, so the tabs keep their order.
+    await tabs({});
+    const held = liveDriverFor(session.id()) as RemoteBrowser;
+    await held.goto(at("first"));
 
     expect(await tabs({ tab_action: "new", url: at("second") })).toEqual(["first", "*second"]);
     expect(await tabs({ tab_action: "switch", tab_index: 1 })).toEqual(["*first", "second"]);
     expect(await tabs({ tab_action: "switch", tab_index: 2 })).toEqual(["first", "*second"]);
     // The guard follows the run to the tab it is on.
-    const guarded = await engineFor(state.engine, state.browser).attach(state, null);
-    await expect((guarded as RemoteBrowser).goto(at("outside", "localhost"))).rejects.toThrow();
-    await guarded.close();
+    await expect(held.goto(at("outside", "localhost"))).rejects.toThrow();
     expect(await tabs({ tab_action: "close", tab_index: 2 })).toEqual(["*first"]);
     await expect(tabs({ tab_action: "new", url: at("outside", "localhost") })).rejects.toThrow();
     await expect(tabs({ tab_action: "close", tab_index: 9 })).rejects.toThrow("Cannot close tab");
   } finally {
-    await session.stopChrome(state);
+    await closeAllPersistentSessions();
+    enablePersistentMode(false);
+    await session.stopChrome(state).catch(() => {});
     server.close();
   }
 }, 60_000);
@@ -216,7 +227,7 @@ test("a local browser keeps a saved profile, and shows a window, only as its def
     expect(await login).toMatchObject({ action: "profile_login" });
 
     vi.stubEnv("WIZ_BROWSER_ENGINE", "mine");
-    await expect(executePlaybook({ action: "record", id: "a/b", url })).rejects.toThrow("held by a daemon");
+    await expect(executePlaybook({ action: "record", id: "a/b", url })).rejects.toThrow("not one wiz-browser launches");
 
     const shown = await session.startChrome({ engine: "mine", headed: true });
     expect(shown.headed).toBe(true);
@@ -226,7 +237,7 @@ test("a local browser keeps a saved profile, and shows a window, only as its def
   }
 }, 120_000);
 
-test("doctor --browser tries what allowed_domains: true promises, and a daemon browser blocks window.open", async () => {
+test("doctor --browser tries what allowed_domains: true promises, and a local browser blocks window.open", async () => {
   const binary = shellProbe.binary() ?? "google-chrome";
   mkdirSync(home(), { recursive: true });
   writeFileSync(
