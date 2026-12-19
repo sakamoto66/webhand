@@ -14,7 +14,7 @@ import type { Hooks } from "../commands/context.ts";
 import type { Recorder } from "../core/metrics.ts";
 import type { Page, Policy } from "../core/types.ts";
 import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
-import { resolvePlaybookUrl } from "../storage/playbook.ts";
+import { brokenPlaybooks, resolvePlaybookUrl } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
 import { firstCall, laterCall, type Prepared } from "./do-entry.ts";
 import { decideNextAction, type NextAction } from "./do-next-action.ts";
@@ -318,7 +318,9 @@ export async function executeDo(input: DoInput, hooksOverride?: Hooks, parentSig
       let handled: CallHandled = { next: "start" };
       while ("next" in handled)
         handled = await (callHandlers[handled.next] as CallHandlers[typeof handled.next])(ctx, handled as never);
-      return handled;
+      // A broken playbook is otherwise silent: the run goes on without its steps, facts and allowed_domains.
+      const broken = brokenPlaybooks();
+      return broken.length ? { ...handled, broken_files: broken } : handled;
     },
     parentSignal,
   );
