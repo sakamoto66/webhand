@@ -20,7 +20,7 @@ wiz-browser has the Chrome family built in: `chrome`, `chrome:windows` and `head
 npx skills add sakamoto66/wiz-browser
 ```
 
-Then ask your coding agent, for example "add Lightpanda to wiz-browser". The skill's [templates](../skills/wiz-browser-add-browser/references/) cover Lightpanda, Obscura, Kitesurf, CloakBrowser, any Docker image, a CDP address and Cloudflare Browser Run. You can also write the file yourself.
+Then ask your coding agent, for example "add Lightpanda to wiz-browser". The skill's [templates](../skills/wiz-browser-setup/references/) cover Lightpanda, Obscura, Kitesurf, CloakBrowser, any Docker image, a CDP address and Cloudflare Browser Run. The same skill switches or removes a browser and diagnoses a failing setup with `doctor`. You can also write the file yourself.
 
 ## The file
 
