@@ -515,7 +515,9 @@ export class Browser {
     this.closing = true;
     this.cancelPendingPageCloses();
     if (!this.browser) return;
-    if (this.attached) await this.cdp?.detach().catch(() => {});
+    // Closing the connection ends its sessions. While one intercepts requests, detaching it first makes Lightpanda 1.1.0
+    // nightly answer out of turn, and Playwright ends the process on that.
+    if (this.attached && !this.guarded) await this.cdp?.detach().catch(() => {});
     await this.browser.close().catch(() => {});
   }
 }
