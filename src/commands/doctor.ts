@@ -258,9 +258,14 @@ export const doctorCommand: CommandDef = {
       {
         name: "browser",
         type: "string",
-        help: "Start this browser (built-in or from browsers.json), click, and stop it",
+        help: "Start this browser (built-in or from browsers.json), try what it can do, and stop it",
       },
-      { name: "vision", type: "boolean", default: false, help: "Send a 1x1 test image to verify Jev Vision box API" },
+      {
+        name: "vision",
+        type: "boolean",
+        default: false,
+        help: "Send a 320x320 test image to verify Jev Vision box API",
+      },
       { name: "json", type: "boolean", default: false, help: "Output diagnostics as JSON" },
     ],
   }),
@@ -276,7 +281,9 @@ export const doctorCommand: CommandDef = {
         print(`  [${c.status.padEnd(4)}] ${c.name}: ${c.detail}`);
         if (c.fix) print(`         fix: ${c.fix}`);
       }
-      print(report.ready ? "READY" : "NOT READY");
+      const warnings = report.checks.filter((c) => c.status === "WARN").length;
+      const noted = warnings ? ` (${warnings} warning${warnings > 1 ? "s" : ""})` : "";
+      print(`${report.ready ? "READY" : "NOT READY"}${noted}`);
     }
     return report.ready ? OK : FAILED;
   },

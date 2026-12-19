@@ -1,5 +1,5 @@
 /**
- * The `files`, `download_dir` and `har` checks of `wiz-browser doctor --browser NAME`: a `local` browser is always
+ * The `upload files`, `download files` and `har` checks of `wiz-browser doctor --browser NAME`: a `local` browser is always
  * allowed these, so this has it try each, in a folder under the working directory, where uploads come from.
  */
 
@@ -59,10 +59,10 @@ export async function checkDownload(driver: Driver, dir: string): Promise<string
   await driver.act(action, page);
   const saved = join(dir, "download.txt");
   if (!(await until(async () => existsSync(saved) && readFileSync(saved, "utf8") === CONTENT))) {
-    throw new Error("no downloaded file arrived");
+    throw new Error(`the file was not saved within ${WAIT_MS / 1000} seconds`);
   }
   await driver.takeDownloads?.();
-  return "a download arrived";
+  return "the downloaded file was saved";
 }
 
 /**

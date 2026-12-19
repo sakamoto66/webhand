@@ -276,7 +276,7 @@ test("the allowed_domains check fails a browser that does not block, and only wa
   }
 }, 60_000);
 
-test("doctor --browser tries files, download_dir and har on a local browser", async () => {
+test("doctor --browser tries upload, download and har on a local browser", async () => {
   const binary = shellProbe.binary() ?? "google-chrome";
   mkdirSync(home(), { recursive: true });
   writeFileSync(
@@ -294,7 +294,7 @@ test("doctor --browser tries files, download_dir and har on a local browser", as
   );
   const ran = await cli("doctor", "--browser", "mine", "--json");
   const checks: { name: string; status: string }[] = JSON.parse(ran.out).checks;
-  for (const name of ["files", "download_dir", "har"]) {
+  for (const name of ["upload files", "download files", "har"]) {
     expect(checks.find((check) => check.name === name)).toMatchObject({ status: "OK" });
   }
   expect(readdirSync(process.cwd()).filter((entry) => entry.startsWith(".wiz-browser-doctor-"))).toEqual([]);
