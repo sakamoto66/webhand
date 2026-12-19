@@ -84,13 +84,13 @@ export const MCP_TOOLS: Tool[] = [
         allow_draft: { type: "boolean", description: "Allow running a draft playbook for a user-requested trial." },
         mode: {
           type: "string",
-          enum: ["normal", "read_only", "explore"],
+          enum: ["normal", "read_only"],
           description: "Safety posture (default: normal).",
         },
         allow_domains: {
           type: "array",
           items: { type: "string" },
-          description: "Allowed hostnames (required for explore mode).",
+          description: "Hostnames the run may load pages from.",
         },
         allow_controls: {
           type: "array",
@@ -110,7 +110,6 @@ export const MCP_TOOLS: Tool[] = [
         headed: { type: "boolean", description: "Show the Chrome window (required for human login/CAPTCHA)." },
         browser: { type: "string", description: "Browser name (built-in or from browsers.json)." },
         download_dir: { type: "string", description: "Save downloads here." },
-        max_total_actions: { type: "number", description: "Explore mode action budget." },
         screenshots: { type: "boolean", description: "Save step PNG screenshots beside log (not sent to Jev)." },
         har: {
           type: "boolean",
@@ -222,14 +221,13 @@ export const MCP_TOOLS: Tool[] = [
   },
   {
     name: "browser_inspect",
-    description:
-      "Inspect or manage browser tabs, console messages/errors, network requests/failures, explore findings, or downloads.",
+    description: "Inspect or manage browser tabs, console messages/errors, network requests/failures, or downloads.",
     inputSchema: {
       type: "object",
       required: ["what"],
       properties: {
         session: { type: "string" },
-        what: { type: "string", enum: ["tabs", "console", "network", "findings", "downloads"] },
+        what: { type: "string", enum: ["tabs", "console", "network", "downloads"] },
         tab_action: { type: "string", enum: ["list", "switch", "new", "close"] },
         tab_index: { type: "integer" },
         url: { type: "string" },

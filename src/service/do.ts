@@ -24,11 +24,9 @@ import { runChecklistScan } from "./do-scan.ts";
 import { refreshFacts, siteKnowledge } from "./knowledge.ts";
 import {
   attachDriver,
-  exploreActionsLeft,
   getHooks,
   isSessionClosing,
   jevDiagnostic,
-  recordFindings,
   runSessionOp,
   saveActiveSession,
   throwIfOpAborted,
@@ -59,16 +57,12 @@ interface AttemptDeps {
 /** Runs Jev's loop on the plan. */
 async function runJevLoop(state: session.State, deps: AttemptDeps): Promise<agent.AgentResult> {
   const { driver, policy, recorder, signal, memory, captureShots } = deps;
-  const exploreLeft = exploreActionsLeft(state);
   return await agent.runAgent(
     driver,
     policy,
     state.plan,
     recorder,
-    new agent.Budget(
-      exploreLeft !== null ? Math.min(state.max_actions, exploreLeft) : state.max_actions,
-      state.max_decisions,
-    ),
+    new agent.Budget(state.max_actions, state.max_decisions),
     {
       history: state.history,
       page: state.page,
@@ -95,7 +89,6 @@ async function noteLoopResult(state: session.State, res: agent.AgentResult, deps
   state.page = res.page;
   if (res.pending_items?.length) state.pending_checklist_items = res.pending_items;
   state.ran = true;
-  recordFindings(state, driver, recorder);
   if (agent.CHECKED_OUTCOMES.includes(res.outcome)) {
     await agent.checkPage(driver, recorder, "escalation", state.plan.attempt ?? 1, state.page.url);
     throwIfOpAborted(signal);

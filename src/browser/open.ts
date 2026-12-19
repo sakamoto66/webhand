@@ -8,7 +8,6 @@ import {
   type Page as PlaywrightPage,
 } from "playwright-core";
 import { connectCdp } from "./connect.ts";
-import type { ExploreWatcher } from "./explore-watcher.ts";
 import { startHar } from "./har.ts";
 import { guardDocuments } from "./request-guard.ts";
 import type { TabManager } from "./tabs.ts";
@@ -36,7 +35,6 @@ export async function openAttachedBrowser(
   url: string | null,
   options: OpenOptions,
   tabs: TabManager,
-  explorer: ExploreWatcher,
   watchContext: (context: BrowserContext) => void,
   setViewport: (cdp: CDPSession, w: number, h: number) => Promise<void>,
   attached: boolean,
@@ -53,7 +51,7 @@ export async function openAttachedBrowser(
     const context = browser.contexts()[0] ?? (await browser.newContext());
     await tabs.findPlaceholder(context);
     if (options.har) await startHar(context, options.har); // Before anything is asked for.
-    if (!options.explore && options.allowedDomains?.length) {
+    if (options.allowedDomains?.length) {
       const allow = options.allowedDomains;
       await guardDocuments(await browser.newBrowserCDPSession(), () => allow); // Before any page opens.
     }
@@ -62,10 +60,8 @@ export async function openAttachedBrowser(
     cdp = await context.newCDPSession(page);
     if (options.viewport) await setViewport(cdp, options.viewport.width, options.viewport.height);
     watchContext(context);
-    await tabs.rememberTab(context, page, attached, keepsTab);
-    // After the tab's sessions: Lightpanda ends the process for one made after the browser-wide guard.
-    await explorer.watch(browser, context, tabs.openTabs(context), options.explore ?? null);
     if (url) await page.goto(url, { waitUntil: "load" });
+    await tabs.rememberTab(context, page, attached, keepsTab);
     return { browser, context, page, cdp };
   } catch (error) {
     if (attached) await cdp?.detach().catch(() => {});

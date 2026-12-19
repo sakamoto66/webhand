@@ -44,7 +44,6 @@ export function applyItemEdits(items: Item[], edits: NonNullable<DoInput["checkl
 }
 
 const DEFAULT_MAX_ATTEMPTS = 3;
-const DEFAULT_EXPLORE_MAX_TOTAL = 30;
 
 function valuesFromRecord(record?: Record<string, string>): Value[] {
   if (!record) return [];
@@ -124,11 +123,6 @@ const NO_FILES = "`files` needs a browser on this machine: a remote browser cann
 
 function assertEngineCapabilities(input: DoInput, engine: string, effectiveAllowed: string[]): void {
   const engineDef = engineFor(engine);
-  if (input.mode === "explore" && !engineDef.capabilities.explore) {
-    throw new CliExit(
-      'mode "explore" needs Linux Chrome (browser chrome or headless-shell) or a `local` entry with allowed_domains: true',
-    );
-  }
   if (input.files && Object.keys(input.files).length > 0 && !engineDef.capabilities.files) {
     throw new CliExit(NO_FILES);
   }
@@ -157,13 +151,6 @@ export async function openNewSession(
   signal?: AbortSignal,
 ): Promise<session.State> {
   if (input.auth && input.profile) throw new CliExit("Cannot use both `auth` and `profile` on the same session.");
-  if (input.mode === "explore" && input.profile) {
-    throw new CliExit("Explore mode refuses saved profiles; use a throwaway session or test-account `auth`.");
-  }
-  if (input.mode === "explore" && !input.allow_domains?.length) {
-    throw new CliExit("Explore mode requires `allow_domains`.");
-  }
-
   const { startUrl, goal, items, values, facts, mode } = resolveSessionSpec(input, matchedPb, domainFacts);
   if (items.length) {
     const problems = validateItems(items);
@@ -277,14 +264,6 @@ export async function openNewSession(
       download_dir: input.download_dir ? resolve(input.download_dir) : null,
       allowed_domains: effectiveAllowed.length ? effectiveAllowed : null,
       read_only: mode === "read_only" ? { allow: input.allow_controls ?? [] } : null,
-      explore:
-        mode === "explore"
-          ? {
-              allow: input.allow_domains ?? [],
-              max_total: input.max_total_actions ?? DEFAULT_EXPLORE_MAX_TOTAL,
-              findings: [],
-            }
-          : null,
       page: null,
     };
 

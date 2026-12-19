@@ -79,24 +79,13 @@ Verify expectations against the live page without trusting `status: "done"` alon
 
 ---
 
-### Inspect tabs, console, network, downloads & exploratory testing (`browser_inspect`)
+### Inspect tabs, console, network, downloads (`browser_inspect`)
 
 Manage and inspect runtime signals in the active session:
 
 - `tabs`: List, switch, open, or close tabs (`tab_action: "list"|"switch"|"new"|"close"`, `tab_index`, `url`).
 - `console` / `network`: Inspect bounded ring buffers of console errors/messages or HTTP responses/failures (`filter: "500"`).
 - `downloads`: List files saved during the session when started with `download_dir`.
-- `findings`: Collect anomaly candidates (`console_error`, `pageerror`, `http_5xx`, `request_failed`, `dead_end`, `out_of_scope`) from an exploratory session.
-
-To hunt for bugs in a **test environment only**:
-
-```text
-browser_do(mode: "explore", allow_domains: ["localhost"], url: "http://localhost:3000/checkout",
-  goal: "Try invalid coupon codes and boundary quantities")
-browser_inspect(what: "findings")
-```
-
-`mode: "explore"` refuses `profile` (only throwaway sessions or test-account `auth` are permitted), aborts requests outside `allow_domains` (including redirects), and logs anomaly candidates without claiming verdicts — reproduce each candidate in a fresh session to confirm.
 
 ---
 
@@ -133,7 +122,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | Default (neither `profile` nor `auth`) | Deleted on `browser_session(action: "close")` / `close: true` | All | Public sites, clean-state tests |
 | `profile: NAME` | Persistent wiz-browser Chrome profile | Chrome (`chrome`, `chrome:windows`) only | Daily signed-in workflows (`browser_session(action: "profile_login", name, url)`) |
-| `auth: NAME` | Snapshot of cookies & localStorage (`browser_session(action: "auth_save", name)`) | All (including `headless-shell`) | Headless runs, `mode: "explore"` with a test account (cannot combine with `profile`) |
+| `auth: NAME` | Snapshot of cookies & localStorage (`browser_session(action: "auth_save", name)`) | All (including `headless-shell`) | Headless runs (cannot combine with `profile`) |
 
 > **Privacy reminder:** Pages viewed while signed in (and viewport JPEGs on visual fallback, `visual_target`, `mode: "visual"`, or `visual:` checks) are sent to Jev (TypeSafe API). wiz-browser never connects to your everyday Chrome profile, and you always enter credentials directly in Chrome.
 

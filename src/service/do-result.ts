@@ -62,7 +62,6 @@ export function buildDoResult(
     ...(agentResult.checklist ? { checklist: agentResult.checklist } : {}),
     ...(state.playbook ? { matched_playbook: state.playbook } : {}),
     ...(state.site ? { matched_site: state.site } : {}),
-    ...(state.explore ? { signals_count: state.explore.findings?.length ?? 0 } : {}),
     log: state.log,
     ...sessionArtifacts(state),
     exit_code:

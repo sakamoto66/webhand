@@ -32,7 +32,7 @@ flowchart LR
 | --- | --- |
 | ホストエージェント | ゴールと手順ヒントの計画、`values` / `files` の提供、実サービス変更の事前確認、`browser_read` / `verify` での結果検証、`browser_act` / `note` 介入、セッション終了 |
 | Jev（TypeSafe API） | ゴールに向けた観測済み要素番号とホスト提供の値番号の選択、および viewport JPEG に対する Vision `box` / `noul` / `choice` 判定 |
-| ランタイム（`wiz-browser`） | 選択肢を観測済み要素と許可値に限定、操作直前の鮮度確認、`read_only` / `allow_domains` / `explore` 境界の強制、変更リトライ禁止、研究ラッパー時の `verify()` 実行 |
+| ランタイム（`wiz-browser`） | 選択肢を観測済み要素と許可値に限定、操作直前の鮮度確認、`read_only` / `allow_domains` 境界の強制、変更リトライ禁止、研究ラッパー時の `verify()` 実行 |
 
 ### `browser_do` のステータス
 
@@ -47,7 +47,7 @@ flowchart LR
 | `blocked` | 前に進める操作がない | `note` / `restart` / `url` で見直すか、`browser_session(action: "close", status: "blocked")` で終了 |
 | `read_only` | `mode: "read_only"` が GET 以外の送信・添付・フォーム外ボタン・未承認視覚クリックを拒否 | 操作せず読み取りを返すか、ユーザー承認を得て `allow_controls` を指定 |
 | `uncertain` | 変更結果が不明（`MutationUncertain`、終了コード `4`） | **自動リトライ厳禁**。`browser_read` で実画面を確認し、`browser_session(action: "close", status: "abandoned")` で閉じて報告 |
-| `budget` | 1 試行の上限（実行 `30` 操作 / 判断 `60` 回）または `explore` の `max_total_actions` に到達（終了コード `5`） | `restart: true`（最大 `3` 試行）または `browser_session(action: "close", status: "budget")` |
+| `budget` | 1 試行の上限（実行 `30` 操作 / 判断 `60` 回）に到達（終了コード `5`） | `restart: true`（最大 `3` 試行）または `browser_session(action: "close", status: "budget")` |
 | `jev_failed` | Jev から有効な判断が返らなかった（何も実行されていない） | `browser_do` 再実行、`note`、または `browser_act` |
 | `error` | 実行時エラー | エラー内容を確認してセッションを終了 |
 
@@ -126,10 +126,6 @@ Playbook / サイトプロファイルの `allowed_domains`（任意・明示指
 
 これは安全ガードでありネットワークファイアウォールではないため、厳格な通信遮断にはプロキシやファイアウォールを併用してください。
 
-### `explore` モードの境界
-
-`mode: "explore"` with `allow_domains` and `max_total_actions` は、開始時から `allow_domains` 範囲外の**すべての**リクエスト（スクリプト・画像・fetch/XHR・リダイレクト含む）を遮断し、`browser_inspect(what: "findings")` に `out_of_scope` として記録します。**遮断対象外**: WebSocket 接続、既存 Service Worker / Shared Worker によるリダイレクト、コマンド実行外のバックグラウンド通信。
-
 ## コマンド
 
 ブラウザの操作は **7 つの MCP ツール**で、`wiz-browser mcp` が提供します。CLI は `mcp` と `doctor`（読み取り専用の環境診断: `--engine`・`--vision`・`--json`）だけです。グローバル未導入時は `npx -y wiz-browser@latest` を前に付けます。各ツールの入力は MCP のスキーマに書かれています。
@@ -140,7 +136,7 @@ Playbook / サイトプロファイルの `allowed_domains`（任意・明示指
 | `browser_read` | `summary`、キーワード絞込 `elements`（`query` / `all`）、決定的 DOM 抽出 `extract`、`drilldown`、Jev `visual` Q&A |
 | `browser_act` | 単発の DOM または `visual_target` 操作（`navigate` / `click` / `fill` / `select` / `scroll` / `press` / `wait` / `upload` / `tab`、任意 `resume: true`） |
 | `browser_verify` | 決定的 DOM 検証（`text:` / `no-text:` / `field:` / `checked:` / `count:` / `url:` / `title:`）、Jev Vision `visual:` 検証、Playbook 回帰差分 |
-| `browser_inspect` | `tabs`（`tab_action`）、`console`、`network`、`findings`、`downloads` |
+| `browser_inspect` | `tabs`（`tab_action`）、`console`、`network`、`downloads` |
 | `browser_playbook` | `list` / `get` / `save`（`from_session`・`from_log`・`kind: "site"`）/ `approve` / `record`・`record_start`・`record_stop` / `migrate` / `memory`（`clear`）、および CLI 専用 `run <id> [--input FILE]` |
 | `browser_session` | `close`（`status`）/ `list` / `profile_login\|profile_list\|profile_delete` / `auth_save\|auth_list\|auth_delete` |
 
@@ -154,16 +150,15 @@ Playbook / サイトプロファイルの `allowed_domains`（任意・明示指
 
 | コード | 名称 | 意味 |
 | --- | --- | --- |
-| `0` | `OK` | 成功（`doctor` 準備完了、`verify` 全件 PASS、`extract` COMPLETE、`findings` 0 件） |
+| `0` | `OK` | 成功（`doctor` 準備完了、`verify` 全件 PASS、`extract` COMPLETE） |
 | `1` | `FAILED` | 一般エラーまたは `CliExit`（`doctor` 準備未完） |
 | `2` | `USAGE` | `doctor` の引数エラー（`UsageError`） |
 | `3` | `STALE` | `browser_act` 実行直前にページが変化した（未実行） |
 | `4` | `UNCERTAIN` | ブラウザ変更結果が不明（`MutationUncertain`、リトライ禁止） |
-| `5` | `BUDGET` | 試行予算または `explore` 総操作上限に到達 |
+| `5` | `BUDGET` | 試行予算に到達 |
 | `6` | `CHECK_FAIL` | `verify` に `FAIL` あり、または `expect_count` 不一致 |
 | `7` | `CHECK_INCONCLUSIVE` | `verify` に `INCONCLUSIVE` あり |
 | `8` | `EXTRACT_PARTIAL` | `extract` が `PARTIAL`（列欠落または部分取得） |
-| `9` | `FINDINGS` | `browser_inspect(what: "findings")` で 1 件以上の異常候補を検出 |
 
 ### 環境変数
 
@@ -292,7 +287,6 @@ nav#2
 | `vision_fallback` | Jev Vision フォールバックの `attempt`・`visible`・`confidence`・`found` |
 | `self_verify` / `tactical_recovery` | `expect` 自己検証、`recover` 回復結果 |
 | `read_only_refused` / `repeat_refused` | `read_only` または副作用クリック重複ガードによる拒否 |
-| `finding` | 異常候補シグナル（`console_error`・`pageerror`・`http_5xx`・`request_failed`・`dead_end`・`out_of_scope`） |
 | `window_ignored` | 単一タブエンジンで無視されたポップアップ URL |
 | `compare_round` / `compare_end` / `collect_round` / `collect_end` / `more` | 一覧走査の経過とページ送り操作 |
 | `drilldown_link` / `drilldown_fields` / `drilldown_end` | 一覧→詳細巡回の判定とサマリ |

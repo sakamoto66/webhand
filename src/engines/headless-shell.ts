@@ -39,7 +39,7 @@ function headless(id: string, def: ChromeDef | null): Engine {
   return {
     id,
     label: id === "headless-shell" ? "Chrome headless shell" : id,
-    capabilities: { files: true, downloads: true, explore: true, allowedDomains: true },
+    capabilities: { files: true, downloads: true, allowedDomains: true },
     async start(options) {
       // No window to sign in in, and a profile made by Chrome may be newer than this build.
       rejectWindowAndProfile("The headless shell", options);

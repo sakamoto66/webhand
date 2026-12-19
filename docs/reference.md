@@ -32,7 +32,7 @@ flowchart LR
 | --- | --- |
 | Host coding agent | Plans the goal and steps, provides typed `values` / `files`, confirms real-service mutations with the user, checks results (`browser_read` / `browser_verify`), intervenes (`browser_act` / `note`), and closes sessions |
 | Jev (TypeSafe API) | Picks observed element indices and host-provided value indices toward the goal, and answers Vision `box` / `noul` / `choice` queries on viewport JPEGs |
-| Runtime (`wiz-browser`) | Restricts choices to observed elements and host values, checks freshness immediately before each action, enforces `read_only` / `allow_domains` / `explore` guards, never retries uncertain mutations, and runs research `verify()` hooks |
+| Runtime (`wiz-browser`) | Restricts choices to observed elements and host values, checks freshness immediately before each action, enforces `read_only` / `allow_domains` guards, never retries uncertain mutations, and runs research `verify()` hooks |
 
 ### `browser_do` status outcomes
 
@@ -47,7 +47,7 @@ flowchart LR
 | `blocked` | No valid action forward | Revise via `note` / `restart` / `url` or close with `browser_session(action: "close", status: "blocked")` |
 | `read_only` | `mode: "read_only"` refused a non-GET submit, upload, button outside a form, or unapproved visual click | Read without acting, ask user before approving `allow_controls`, or close |
 | `uncertain` | Mutation outcome unclear (`MutationUncertain`, exit code `4`) | **Never retry automatically**; inspect page via `browser_read`, close as `abandoned`, and report |
-| `budget` | Attempt budget (`30` executed actions / `60` decisions) or `explore` `max_total_actions` reached (exit code `5`) | Call `restart: true` (up to `3` attempts) or close with `browser_session(action: "close", status: "budget")` |
+| `budget` | Attempt budget (`30` executed actions / `60` decisions) reached (exit code `5`) | Call `restart: true` (up to `3` attempts) or close with `browser_session(action: "close", status: "budget")` |
 | `jev_failed` | Jev returned no usable decision (nothing executed) | Retry `browser_do`, continue with `note`, or use `browser_act` |
 | `error` | Runtime error before outcome | Inspect error message and close session |
 
@@ -126,10 +126,6 @@ Playbook / site-profile `allowed_domains` (opt-in) and `browser_do(allow_domains
 
 This is a safety guard, not a network firewall; use a proxy or firewall where hard network isolation is required.
 
-### The `explore` mode boundary
-
-`mode: "explore"` with `allow_domains` and `max_total_actions` refuses **every** request outside `allow_domains` — including scripts, images, fetch/XHR, and redirect hops — from the initial navigation and logs each refusal as `out_of_scope` in `browser_inspect(what: "findings")`. **Not blocked**: WebSocket connections, requests initiated by an already-registered service/shared worker, and requests fired between tool calls.
-
 ## Tools
 
 Browser operations are **7 MCP tools**, served by `wiz-browser mcp`. The CLI has only two commands: `mcp` and `doctor` (read-only environment diagnostic: `--engine`, `--vision`, `--json`). If not installed globally, prefix them with `npx -y wiz-browser@latest`. Each tool's inputs are described in its MCP schema.
@@ -140,7 +136,7 @@ Browser operations are **7 MCP tools**, served by `wiz-browser mcp`. The CLI has
 | `browser_read` | `summary`, keyword-filtered `elements` (`query` / `all`), deterministic DOM `extract`, `drilldown`, or Jev `visual` Q&A |
 | `browser_act` | Single surgical DOM or `visual_target` action (`navigate`, `click`, `fill`, `select`, `scroll`, `press`, `wait`, `upload`, `tab`, optional `resume: true`) |
 | `browser_verify` | Deterministic DOM checks (`text:`, `no-text:`, `field:`, `checked:`, `count:`, `url:`, `title:`), Jev Vision `visual:` checks, and Playbook regression diffs |
-| `browser_inspect` | `tabs` (`tab_action`), `console`, `network`, `findings`, `downloads` |
+| `browser_inspect` | `tabs` (`tab_action`), `console`, `network`, `downloads` |
 | `browser_playbook` | `list`, `get`, `save` (`from_session` / `from_log` / `kind: "site"`), `approve`, `record` / `record_start` / `record_stop`, `migrate`, `memory` (`clear`) |
 | `browser_session` | `close` (`status`), `list`, `profile_login\|profile_list\|profile_delete`, `auth_save\|auth_list\|auth_delete` |
 
@@ -154,16 +150,15 @@ Browser operations are **7 MCP tools**, served by `wiz-browser mcp`. The CLI has
 
 | Code | Name | Meaning |
 | --- | --- | --- |
-| `0` | `OK` | Command succeeded (`doctor` ready, `verify` all PASS, `extract` COMPLETE, `findings` none) |
+| `0` | `OK` | Command succeeded (`doctor` ready, `verify` all PASS, `extract` COMPLETE) |
 | `1` | `FAILED` | Error or `CliExit` (`doctor` not ready) |
 | `2` | `USAGE` | Invalid `doctor` arguments (`UsageError`) |
 | `3` | `STALE` | Page changed before an `browser_act` operation (nothing executed) |
 | `4` | `UNCERTAIN` | Outcome of a browser mutation is unclear (`MutationUncertain`, never retried) |
-| `5` | `BUDGET` | Attempt or `explore` action budget exhausted |
+| `5` | `BUDGET` | Attempt budget exhausted |
 | `6` | `CHECK_FAIL` | `verify` had at least one `FAIL`, or `expect_count` mismatched |
 | `7` | `CHECK_INCONCLUSIVE` | `verify` returned `INCONCLUSIVE` |
 | `8` | `EXTRACT_PARTIAL` | `extract` returned `PARTIAL` (missing columns or incomplete read) |
-| `9` | `FINDINGS` | `browser_inspect(what: "findings")` reported at least one anomaly candidate |
 
 ### Environment variables
 
@@ -296,7 +291,6 @@ Logs are written as append-only JSONL under `~/.wiz-browser/runs/<stamp>-<hex>/`
 | `vision_fallback` | `attempt`, `visible`, `confidence`, `found` from Jev Vision fallback |
 | `self_verify` / `tactical_recovery` | Self-verification (`expect`), `recover` outcome |
 | `read_only_refused` / `repeat_refused` | Actions blocked by `read_only` or non-idempotent repeat click guard |
-| `finding` | Anomaly signals (`console_error`, `pageerror`, `http_5xx`, `request_failed`, `dead_end`, `out_of_scope`) |
 | `window_ignored` | Blocked popup URLs on single-tab engines |
 | `compare_round` / `compare_end` / `collect_round` / `collect_end` / `more` | List scan progress and pagination presses |
 | `drilldown_link` / `drilldown_fields` / `drilldown_end` | List-to-detail scan decisions and summary |

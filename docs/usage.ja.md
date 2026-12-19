@@ -79,24 +79,13 @@ HOTEL PLANISPHERE で来月の第1土曜から2泊、2名で予約して
 
 ---
 
-### タブ・コンソール・ネットワーク・ダウンロード確認と探索テスト（`browser_inspect`）
+### タブ・コンソール・ネットワーク・ダウンロード確認（`browser_inspect`）
 
 アクティブなセッションの内部状態を確認・操作します：
 
 - `tabs`: タブの一覧・切替・新規作成・終了（`tab_action: "list"|"switch"|"new"|"close"`, `tab_index`, `url`）。
 - `console` / `network`: コンソールメッセージ／エラーや HTTP 応答／失敗のリングバッファを確認（`filter: "500"`）。
 - `downloads`: `download_dir` 指定時に保存されたファイル一覧を取得。
-- `findings`: 探索モードで収集された異常候補（`console_error`・`pageerror`・`http_5xx`・`request_failed`・`dead_end`・`out_of_scope`）を取得。
-
-**テスト環境専用**で不具合を探索するときは次のように使います：
-
-```text
-browser_do(mode: "explore", allow_domains: ["localhost"], url: "http://localhost:3000/checkout",
-  goal: "無効なクーポンと境界値の数量を試す")
-browser_inspect(what: "findings")
-```
-
-`mode: "explore"` は `profile` を拒否し（使い捨てセッションまたはテストアカウント用 `auth` のみ許可）、`allow_domains` 外へのリクエストをリダイレクトも含めて遮断します。得られた候補は新しいセッションで再現確認してから報告します。
 
 ---
 
@@ -133,7 +122,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | 既定（`profile`・`auth` なし） | `browser_session(action: "close")` / `close: true` 時に削除 | すべて | 公開サイト、クリーン状態での検証 |
 | `profile: NAME` | 永続（専用フォルダ） | Chrome（`chrome` / `chrome:windows`）のみ | 日常のログイン済み業務画面（`browser_session(action: "profile_login", name, url)`） |
-| `auth: NAME` | `browser_session(action: "auth_save", name)` 時点の Cookie / localStorage | すべて（`headless-shell` 含む） | ヘッドレス実行、`mode: "explore"`（テストアカウント）（`profile` と併用不可） |
+| `auth: NAME` | `browser_session(action: "auth_save", name)` 時点の Cookie / localStorage | すべて（`headless-shell` 含む） | ヘッドレス実行（`profile` と併用不可） |
 
 > **プライバシー上の注意:** ログイン状態で開いたページ（および視覚フォールバック・`visual_target`・`mode: "visual"`・`visual:` 検証時の viewport JPEG）は Jev（TypeSafe API）に送られます。普段使いの Chrome プロファイルには接続せず、資格情報は常に人が Chrome に直接入力します。
 

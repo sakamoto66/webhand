@@ -12,7 +12,7 @@ Documentation map for **wiz-browser 1.0** — organized by audience so you can j
 | English | 日本語 | What it covers |
 | --- | --- | --- |
 | [README](../README.md) | [README.ja.md](../README.ja.md) | 1.0 overview, 7 MCP tools, hybrid DOM + Jev Vision, 2-layer experience memory, quick start, safety |
-| [Usage guide](usage.md) | [利用ガイド](usage.ja.md) | Task-oriented workflows: DOM + Vision, extraction, verification & regression, exploration, playbooks, sessions & logins, troubleshooting |
+| [Usage guide](usage.md) | [利用ガイド](usage.ja.md) | Task-oriented workflows: DOM + Vision, extraction, verification & regression, playbooks, sessions & logins, troubleshooting |
 | [Browsers](engines.md) | [ブラウザ](engines.ja.md) | Built-in Chrome, `browsers.json`, adding a browser with the skill, checking it with `doctor`, moving from 1.0 engine names |
 | [`browsers.json`](browsers-json.md) | [`browsers.json` 仕様](browsers-json.ja.md) | Every key, type and rule of the browser definitions |
 | [Reference](reference.md) | [リファレンス](reference.ja.md) | Complete specification: 7 MCP tools, exit codes (`0–9`), environment variables, Playbook TOML schema, Site Memory, Vision, engines, logs |

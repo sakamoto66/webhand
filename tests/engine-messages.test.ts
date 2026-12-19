@@ -32,10 +32,6 @@ test.each([
     ["--engine", "chrome:windows", "--download-dir", "."],
     "`download_dir` needs Linux Chrome (browser chrome or headless-shell): the Windows Chrome cannot save to its paths",
   ],
-  [
-    ["--engine", "mine", "--mode", "explore", "--allow-domain", "example.test"],
-    'mode "explore" needs Linux Chrome (browser chrome or headless-shell) or a `local` entry with allowed_domains: true',
-  ],
 ])("do %j says which engines to use", async (argv, message) => {
   expect(await runDo(...argv)).toBe(message);
 });

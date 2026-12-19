@@ -40,7 +40,7 @@ export interface VerifyResult {
   exit_code?: number;
 }
 
-export type InspectWhat = "tabs" | "console" | "network" | "findings" | "downloads";
+export type InspectWhat = "tabs" | "console" | "network" | "downloads";
 
 export interface InspectInput {
   session?: string;
@@ -57,7 +57,6 @@ export interface InspectResult {
   tabs?: { index: number; active: boolean; url: string; title: string }[];
   console?: ConsoleEntry[];
   network?: NetworkEntry[];
-  findings?: unknown[];
   downloads?: { name: string; bytes: number }[];
   note?: string;
   exit_code?: number;

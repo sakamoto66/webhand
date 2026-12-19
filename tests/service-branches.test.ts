@@ -110,10 +110,6 @@ test("parseKv validates KEY=VALUE syntax", () => {
 
 test("executeDo validates conflicting flags, draft playbooks, and attempt limits", async () => {
   await expect(executeDo({ url: "https://a.test", goal: "g", auth: "a", profile: "p" })).rejects.toThrow("both");
-  await expect(
-    executeDo({ url: "https://a.test", goal: "g", mode: "explore", profile: "p", allow_domains: ["a.test"] }),
-  ).rejects.toThrow("refuses saved profiles");
-  await expect(executeDo({ url: "https://a.test", goal: "g", mode: "explore" })).rejects.toThrow("allow_domains");
   await expect(executeDo({ goal: "g" })).rejects.toThrow("`url` is required");
   await expect(executeDo({ url: "https://a.test" })).rejects.toThrow("`goal` is required");
   await expect(executeDo({ playbook: "missing/pb" })).rejects.toThrow("Playbook not found");

@@ -9,3 +9,22 @@ export function isLocalHostname(hostname: string): boolean {
     a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254)
   );
 }
+
+/**
+ * Whether a request may go out. A host matches itself and its subdomains; a port in the rule must match. Pages
+ * without a network host (about:blank, data:, blob:) are not a way out.
+ */
+export function hostAllowed(url: string, allow: string[]): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (!["http:", "https:"].includes(parsed.protocol)) return ["about:", "data:", "blob:"].includes(parsed.protocol);
+  return allow.some((rule) => {
+    const [name, port] = rule.split(":");
+    if (port && parsed.port !== port) return false;
+    return parsed.hostname === name || parsed.hostname.endsWith(`.${name}`);
+  });
+}

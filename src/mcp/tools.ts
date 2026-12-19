@@ -27,7 +27,7 @@ export { MCP_TOOLS };
 
 export const SERVER_INSTRUCTIONS = [
   "wiz-browser delegates browser actions to Jev (DOM + Vision fallback); you plan and verify, saving tokens.",
-  "Workflow: browser_do for goals (text in `values`; `close: true` for one-shot); browser_read for extract/elements/visual; browser_act for one DOM/`visual_target` step; browser_verify for DOM/`visual:` checks; browser_inspect for tabs/console/network/findings; browser_playbook for sites/playbooks/recording/memory; browser_session for close/profiles/auth.",
+  "Workflow: browser_do for goals (text in `values`; `close: true` for one-shot); browser_read for extract/elements/visual; browser_act for one DOM/`visual_target` step; browser_verify for DOM/`visual:` checks; browser_inspect for tabs/console/network; browser_playbook for sites/playbooks/recording/memory; browser_session for close/profiles/auth.",
   "Checklist: first call returns `needs_plan`; then add `checklist`; replan via `checklist_edits`; human/host done via `completed_items`.",
   'Recovery & close: when `browser_do` stops (stuck, needs_human, blocked, budget), replan via `checklist_edits`/`values` and call it again. Without `close: true`, always close with `browser_session(action: "close", status: "done"|"blocked"|"abandoned")`; finish independent parts before closing `blocked`.',
   "Safety:",
