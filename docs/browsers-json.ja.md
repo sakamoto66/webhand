@@ -73,7 +73,7 @@ wiz-browser の常駐プロセスがコマンドを起動し、セッション�
 | `startup_ms` | 正の整数 | いいえ | `15000` | 起動を待つ時間。`WIZ_BROWSER_STARTUP_MS` の方が長ければそちら |
 | `compat` | 真偽値 | いいえ | `false` | 実際の入力やレイアウトがないエンジンなら `true` |
 | `dedupe_targets` | 真偽値 | いいえ | `false` | `Target.attachedToTarget` を重複して送るなら `true` |
-| `allowed_domains` | 真偽値 | いいえ | `false` | CDP の `Fetch` が文書リクエストをすべて止められるなら `true` |
+| `allowed_domains` | 真偽値 | いいえ | `false` | CDP の `Fetch` が文書リクエストをすべて止められるなら `true`。`doctor --browser` がリダイレクトと `window.open` で確かめる |
 
 `command`・`args`・`url`・`stop` では、`{port}` が割り当てた空きポート、`{id}` がセッションごとの名前になります。コマンドは前面で動き続ける必要があります（終了するとセッションも終わります）。
 

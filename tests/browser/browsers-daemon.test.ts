@@ -7,7 +7,9 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
+import { Browser } from "../../src/browser/index.ts";
 import { OK } from "../../src/commands/context.ts";
+import { checkDomainGuard } from "../../src/commands/doctor-guard.ts";
 import { home } from "../../src/core/workspace.ts";
 import { shellProbe } from "../../src/engines/headless-shell.ts";
 import { engineFor } from "../../src/engines/index.ts";
@@ -223,3 +225,41 @@ test("a local browser keeps a saved profile, and shows a window, only as its def
     server.close();
   }
 }, 120_000);
+
+test("doctor --browser tries what allowed_domains: true promises, and a daemon browser blocks window.open", async () => {
+  const binary = shellProbe.binary() ?? "google-chrome";
+  mkdirSync(home(), { recursive: true });
+  writeFileSync(
+    join(home(), "browsers.json"),
+    JSON.stringify({
+      browsers: {
+        mine: {
+          type: "local",
+          command: binary,
+          args: ["--headless=new", "--remote-debugging-port={port}", `--user-data-dir=${tmpPath()}/p`, "about:blank"],
+          startup_ms: 30_000,
+          allowed_domains: true,
+        },
+      },
+    }),
+  );
+  const ran = await cli("doctor", "--browser", "mine", "--json");
+  const checks: { name: string; status: string }[] = JSON.parse(ran.out).checks;
+  expect(checks.find((check) => check.name === "allowed_domains")).toMatchObject({ status: "OK" });
+  expect(ran.code).toBe(OK);
+}, 90_000);
+
+test("the allowed_domains check fails a browser that does not block, and only warns when it cannot tell", async () => {
+  const browser = await Browser.open("about:blank");
+  try {
+    browser.guardDocuments = async () => {};
+    expect(await checkDomainGuard(browser)).toMatchObject({
+      status: "FAIL",
+      detail: expect.stringContaining("a redirect and window.open"),
+    });
+    browser.goto = async () => {}; // As from a container: the test server never hears from it.
+    expect(await checkDomainGuard(browser)).toMatchObject({ status: "WARN" });
+  } finally {
+    await browser.close();
+  }
+}, 60_000);

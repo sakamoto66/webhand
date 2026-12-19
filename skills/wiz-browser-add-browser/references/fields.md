@@ -28,7 +28,7 @@ A project entry replaces the user's entry of the same name whole. An entry named
 | `startup_ms` | Longer wait for a slow start (image pull, first download) |
 | `compat` | `true` for an engine without real input or layout |
 | `dedupe_targets` | `true` if it repeats `Target.attachedToTarget` |
-| `allowed_domains` | `true` only if its CDP `Fetch` pauses every document request, redirects included |
+| `allowed_domains` | `true` only if its CDP `Fetch` pauses every document request, redirects included. `doctor --browser` checks it |
 
 `profile.args` and `headed.args` go where an `args` element `{profile_args}` or `{headed_args}` stands, else at the end. Add them only when the browser documents such options.
 
