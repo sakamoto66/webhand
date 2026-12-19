@@ -35,6 +35,9 @@ export interface Driver extends Reader, RowReader {
   listTabs(): Promise<{ index: number; active: boolean; url: string; title: string }[]>;
   /** False when only one tab is open or there is no tab of that number. */
   closeTab(index?: number): Promise<boolean>;
+  goto(url: string): Promise<void>;
+  /** Refuses document requests outside these hosts, for as long as the browser is held. */
+  guardDocuments(allow: string[]): Promise<void>;
   close(): Promise<void>;
 }
 

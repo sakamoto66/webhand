@@ -73,7 +73,7 @@ A wiz-browser daemon runs the command and holds the connection for the session.
 | `startup_ms` | positive integer | no | `15000` | How long to wait for the start. `WIZ_BROWSER_STARTUP_MS` wins when longer |
 | `compat` | boolean | no | `false` | `true` for an engine without real input or layout |
 | `dedupe_targets` | boolean | no | `false` | `true` if it repeats `Target.attachedToTarget` |
-| `allowed_domains` | boolean | no | `false` | `true` only if its CDP `Fetch` pauses every document request |
+| `allowed_domains` | boolean | no | `false` | `true` only if its CDP `Fetch` pauses every document request. `doctor --browser` tries it with a redirect and `window.open` |
 
 In `command`, `args`, `url` and `stop`, `{port}` is the free port it was given and `{id}` a name unique to the session. The command must stay in the foreground: when it exits, the session ends.
 

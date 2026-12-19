@@ -1,6 +1,7 @@
 /**
  * The browser checks of `wiz-browser doctor`: what browsers.json defines, and (--browser NAME) whether that browser
- * can really be started, read, clicked and stopped, and (as warnings) hold a second tab. Jev is never called.
+ * can really be started, read, clicked and stopped, (as warnings) hold a second tab, and enforce allowed_domains when
+ * its definition says so. Jev is never called.
  */
 
 import { type BrowserDef, browserEnv, expand, expandAll, loadBrowsers } from "../engines/config.ts";
@@ -10,6 +11,7 @@ import type { Driver } from "../ipc/remote.ts";
 import { resolveEngine } from "../service/runtime.ts";
 import * as session from "../storage/session.ts";
 import { deps } from "./context.ts";
+import { checkDomainGuard } from "./doctor-guard.ts";
 
 export interface DoctorCheck {
   name: string;
@@ -166,6 +168,14 @@ export async function checkLiveBrowser(asked: string): Promise<DoctorCheck[]> {
       return ["the new window can be switched to", true] as [string, boolean];
     };
     await step("window.open", popup, "WARN");
+    const def = state.browser;
+    if (def?.type === "local" && !def.ref && def.allowed_domains) {
+      try {
+        checks.push({ name: "allowed_domains", ...(await within(TAB_MS * 2, checkDomainGuard(used))) });
+      } catch (error) {
+        checks.push({ name: "allowed_domains", status: "WARN", detail: `not verified: ${message(error)}` });
+      }
+    }
   };
   await tried();
   await step("stop", async () => {

@@ -281,11 +281,21 @@ export class Browser {
     return res.closed;
   }
 
-  /** allowed_domains on an engine without a browser-wide CDP session (Lightpanda): the page is guarded. A later call replaces the hosts. */
+  /**
+   * allowed_domains for a browser a daemon holds. A later call replaces the hosts. The browser as a whole is guarded,
+   * which reaches the windows a page opens, and so is the tab the run is on: some browsers accept the first and
+   * block nothing with it (Obscura 0.2.8).
+   */
   async guardDocuments(allow: string[]): Promise<void> {
     const guarding = this.guarded !== null;
     this.guarded = allow;
-    if (!guarding) await guardDocuments(this.cdp, () => this.guarded ?? []);
+    if (guarding) return;
+    await guardDocuments(this.cdp, () => this.guarded ?? []);
+    try {
+      await guardDocuments(await this.browser.newBrowserCDPSession(), () => this.guarded ?? []);
+    } catch {
+      // No browser-wide session, or no Fetch on it: the tab's guard is what there is.
+    }
   }
 
   /** Gives a tab's session what setViewport and guardDocuments put on the first one. */
