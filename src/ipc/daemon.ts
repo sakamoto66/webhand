@@ -97,6 +97,8 @@ const HANDLERS: Record<Method, RpcHandler> = {
     await b.openTab(url ?? undefined);
     return null;
   },
+  listTabs: (b) => b.listTabs(),
+  closeTab: (b, [index]) => b.closeTab(index ?? undefined),
 };
 
 async function run(
