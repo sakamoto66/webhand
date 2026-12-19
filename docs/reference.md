@@ -100,7 +100,7 @@ Windows Chrome listens for debugging on Windows `127.0.0.1`, so WSL networking m
 networkingMode=mirrored
 ```
 
-Then restart WSL by running `wsl --shutdown` in PowerShell. Local file URLs are opened as `file://wsl.localhost/...`.
+Then restart WSL by running `wsl --shutdown` in PowerShell. Local file URLs are opened as `file://wsl.localhost/...`. Mirroring is not checked at start: without it the start fails, and Chrome may be left running on Windows (`wiz-browser doctor --engine chrome:windows` checks it).
 
 ## Headless shell
 

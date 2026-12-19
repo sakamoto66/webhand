@@ -53,16 +53,6 @@ export function checkWindowsChrome(): string | null {
   return null;
 }
 
-/** Resolves the Chrome host ('linux' or 'windows') for a Chrome engine ID, verifying Windows Chrome prerequisites. */
-export function resolveChromeHost(engine: string): "linux" | "windows" {
-  if (engine === "chrome:windows") {
-    const reason = checkWindowsChrome();
-    if (reason !== null) throw new SessionError(`Cannot use the Windows Chrome: ${reason}`);
-    return "windows";
-  }
-  return "linux";
-}
-
 /** A local file under WSL must be addressed through \\wsl.localhost for the Windows Chrome. */
 export function browserUrl(url: string, chrome: string): string {
   if (chrome !== "windows" || !url.startsWith("file:///")) return url;

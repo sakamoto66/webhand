@@ -6,11 +6,9 @@ import {
   browserUrl,
   CHROME_ENGINE_CHOICES,
   checkWindowsChrome,
-  chromeArgs,
   listProfiles,
   probes,
   profileDir,
-  resolveChromeHost,
 } from "../../src/engines/chrome.ts";
 import { builtinDefs } from "../../src/engines/config.ts";
 import { shellProbe } from "../../src/engines/headless-shell.ts";
@@ -36,28 +34,25 @@ test("chrome:windows requires WSL, chrome.exe, and mirrored networking", () => {
   wsl();
   const mode = vi.spyOn(probes, "networkingMode").mockReturnValue("mirrored");
   expect(checkWindowsChrome()).toBeNull();
-  expect(resolveChromeHost("chrome:windows")).toBe("windows");
   mode.mockReturnValue("nat");
   expect(checkWindowsChrome()).toContain("mirrored");
-  expect(() => resolveChromeHost("chrome:windows")).toThrow(/mirrored/);
 });
 
-test("chrome is always linux, even on WSL", () => {
-  wsl();
-  expect(resolveChromeHost("chrome")).toBe("linux");
-});
-
-test("chrome:windows off WSL fails clearly", () => {
+test("chrome:windows off WSL fails clearly", async () => {
   vi.spyOn(probes, "onWsl").mockReturnValue(false);
-  expect(() => resolveChromeHost("chrome:windows")).toThrow(/not running on WSL/);
+  await expect(session.startChrome({ engine: "chrome:windows" })).rejects.toThrow(/not running on WSL/);
 });
 
-test("headless and profile arguments", () => {
-  const args = chromeArgs("chrome.exe", "C:\\p", { headed: false });
-  expect(args[1]).toBe("--headless=new");
+test("the Windows Chrome is a definition that is given a Windows path", () => {
+  wsl();
+  vi.spyOn(probes, "toWindows").mockReturnValue("C:\\p");
+  const def = builtinDefs()["chrome:windows"];
+  const { args } = localCommand(def, { port: 9, id: "x" }, { dataDir: "/mnt/c/p" });
   expect(args).toContain("--user-data-dir=C:\\p");
-  expect(args).toContain("--remote-debugging-port=0");
-  expect(chromeArgs("chrome", "p", { headed: true })).not.toContain("--headless=new");
+  expect(args).toContain("--remote-debugging-port=9");
+  expect(args).toContain("--headless=new");
+  expect(engineFor("chrome:windows")).toMatchObject({ windows: true, capabilities: { downloads: false } });
+  expect(engineFor("chrome").windows).toBeUndefined();
 });
 
 test("local files go through wsl.localhost", () => {

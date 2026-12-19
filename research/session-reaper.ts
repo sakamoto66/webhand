@@ -43,11 +43,11 @@ const names = (args: string, pattern: string) => new RegExp(`(^|\\s)${pattern}(\
 /** Whether the session's pid is still the process this session started, not another one that got the number. */
 function ownsBrowser(state: State): boolean {
   const args = commandLine(state.pid);
+  // Windows Chrome takes its own port and is given the Windows form of the path; only its last part is the same.
+  if (state.chrome === "windows") return names(args, `--user-data-dir=.*\\\\${escaped(basename(state.profile))}`);
   // A `local` browser's command names the port it was given; a Chrome names its profile folder.
   if (state.instance) return new RegExp(`(^|\\D)${Number(state.instance.port)}(\\D|$)`).test(args);
   if (typeof state.profile !== "string" || !state.profile) return false;
-  // Windows Chrome is given the Windows form of the path; only its last part is the same.
-  if (state.chrome === "windows") return names(args, `--user-data-dir=.*\\\\${escaped(basename(state.profile))}`);
   return names(args, `--user-data-dir=${escaped(state.profile)}`);
 }
 

@@ -8,7 +8,7 @@ import { CliExit, deps } from "../commands/context.ts";
 import { PlaybookError } from "../core/errors.ts";
 import { sleep } from "../core/format.ts";
 import { gitState, Recorder, safeUrl } from "../core/metrics.ts";
-import { browserUrl, resolveChromeHost } from "../engines/chrome.ts";
+import { browserUrl } from "../engines/chrome.ts";
 import { engineFor } from "../engines/index.ts";
 import { memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
 import { inferHostsFromUrls } from "../storage/playbook/format.ts";
@@ -404,7 +404,7 @@ function prepareRecordingTarget(input: PlaybookInput): {
   if (!input.id || !input.url) throw new CliExit('`id` and `url` are required for action="record".');
   const id = validatePlaybookId(input.id);
   const engine = resolveEngine({ chrome: input.chrome, headed: true, profile: input.profile ?? null });
-  const chromeHost = resolveChromeHost(engine);
+  const chromeHost = engineFor(engine).windows ? "windows" : "linux";
   const rawUrl = input.url.trim();
   const resolvedUrl = resolvePlaybookUrl(rawUrl, process.cwd(), {
     mustExist: !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(rawUrl),

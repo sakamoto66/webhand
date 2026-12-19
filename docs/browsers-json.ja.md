@@ -8,7 +8,7 @@ wiz-browser で使うブラウザを定義するファイルの仕様です。�
 
 | 順 | 場所 |
 | --- | --- |
-| 1 | 内蔵（定義の `chrome`・`headless-shell` と、コードで起動する `chrome:windows`） |
+| 1 | 内蔵の定義（`chrome`・`chrome:windows`・`headless-shell`） |
 | 2 | ユーザー: `~/.wiz-browser/browsers.json`（`WIZ_BROWSER_HOME` を設定した場合はその下） |
 | 3 | プロジェクト: 作業ディレクトリから上にたどって最初に見つかる `.wiz-browser/` の `browsers.json`（ホームディレクトリより下だけを探す） |
 
@@ -46,16 +46,14 @@ wiz-browser で使うブラウザを定義するファイルの仕様です。�
 
 ### `ref` を付けた `local`: 内蔵を元にした設定
 
-`chrome` と `headless-shell` は、wiz-browser に同梱された `local` の定義です（[`assets/browsers.json`](../assets/browsers.json)）。`ref` はその定義を元にします。書いたキーは元のキーを置き換え、`args` と `env` は元の内容に追加します。
+`chrome`・`chrome:windows`・`headless-shell` は、wiz-browser に同梱された `local` の定義です（[`assets/browsers.json`](../assets/browsers.json)）。`ref` はその定義を元にします。書いたキーは元のキーを置き換え、`args` と `env` は元の内容に追加します。
 
 | キー | 型 | 必須 | 意味 |
 | --- | --- | --- | --- |
 | `ref` | `chrome`・`chrome:windows`・`headless-shell` | **はい** | 元にする内蔵 |
 | 次の節の各キー | | いいえ | 内蔵の同じキーを置き換える。`args` と `env` は追加 |
 
-`chrome:windows` は定義ではなくコードで起動するため、書けるのは `command`・`args`・`env` だけです。`download_dir` は使えません（Windows の Chrome は Linux のパスに保存できません）。
-
-エントリの名前は自由です。内蔵と同じ名前にすれば、その内蔵の設定を置き換えます（その場合も `ref` が必要で、なければ普通の `local` です）。`chrome` を元にした定義の保存プロファイルは、Chrome のものと同じです（`~/.wiz-browser/state/profiles`）。
+エントリの名前は自由です。内蔵と同じ名前にすれば、その内蔵の設定を置き換えます（その場合も `ref` が必要で、なければ普通の `local` です）。`chrome` を元にした定義の保存プロファイルは、Chrome のものと同じです（`~/.wiz-browser/state/profiles`。`chrome:windows` は `%LOCALAPPDATA%\wiz-browser\profiles`）。
 
 ### `local`: CDP を提供するコマンド（`ref` なし）
 
@@ -76,7 +74,17 @@ wiz-browser はコマンドを起動し、MCP サーバーの子プロセスが�
 | `dedupe_targets` | 真偽値 | いいえ | `false` | `Target.attachedToTarget` を重複して送るなら `true` |
 | `allowed_domains` | 真偽値 | いいえ | `false` | CDP の `Fetch` が文書リクエストをすべて止められるなら `true`。`ref` がなければ `doctor --browser` がリダイレクトと `window.open` で確かめる |
 
-`command`・`args`・`url`・`stop` では、`{port}` が割り当てた空きポート、`{id}` がセッションごとの名前になります。コマンドは前面で動き続ける必要があります（終了するとセッションも終わります）。`{data_dir}` は保存プロファイルのフォルダー（指定がなければ、セッション終了時に削除する一時フォルダー）、`{width}` と `{height}` はページの大きさ、`{height+87}` はブラウザの枠 87px を足した高さです。`command` の `{headless-shell}` は、このマシンで見つかった headless shell です。
+`command`・`args`・`url`・`stop` では、`{port}` が割り当てた空きポート、`{id}` がセッションごとの名前になります。コマンドは前面で動き続ける必要があります（終了するとセッションも終わります）。`{data_dir}` は保存プロファイルのフォルダー（指定がなければ、セッション終了時に削除する一時フォルダー）、`{width}` と `{height}` はページの大きさ、`{height+87}` はブラウザの枠 87px を足した高さです。`command` の `{headless-shell}` は、このマシンで見つかった headless shell、`{windows-chrome}` は Windows 側の `chrome.exe` です。
+
+#### Windows 側のブラウザ（WSL）
+
+`args`（または `profile.args`）に `{windows_data_dir}` を書いた定義は、WSL の Windows 側で動くブラウザとして扱います。内蔵の `chrome:windows` がこの形です。
+
+- `{windows_data_dir}` は、保存プロファイルまたは一時フォルダを Windows 形式のパスで表したものです。フォルダは `%LOCALAPPDATA%\wiz-browser\` の下に作ります。
+- `{port}` は `0` になります。ブラウザがポートを選び、`{windows_data_dir}` の `DevToolsActivePort` に書く必要があります（Chromium 系の動作）。WSL 側で bind したポートは Windows 側で使えないためです。
+- そのポートに接続するには、WSL のネットワークのミラー化が必要です（[設定](reference.ja.md#wsl-で-windows-側の-chrome-を使う)）。起動時には確認しないので、していないと起動に失敗し、Windows 側にブラウザが残ることがあります。
+- アップロードはファイルの内容を渡します。`download_dir` は使えません。停止は CDP で行います。
+- 開始 URL の `file:` は `//wsl.localhost/...` に変換します。
 
 #### ファイル、ダウンロード、HAR
 
@@ -138,7 +146,7 @@ wiz-browser はコマンドを起動し、MCP サーバーの子プロセスが�
 ## `${VAR}` の展開
 
 - `${VAR}` は環境変数の値、`${VAR:-既定値}` は未設定なら既定値になります。空の値は未設定と同じです。
-- 展開するのは、`env` の値、`local` の `command`・`args`・`profile.args`・`headed.args`・`headless.args`・`url`・`stop`（`chrome:windows` を元にした定義は `command`・`args`）、`remote` の `url`・`headers`・`session` の `url` と `headers` です。
+- 展開するのは、`env` の値、`local` の `command`・`args`・`profile.args`・`headed.args`・`headless.args`・`url`・`stop`、`remote` の `url`・`headers`・`session` の `url` と `headers` です。
 - エントリの `env` は、同じエントリのほかの値の展開にも使えます。`env` の値同士は参照できません。
 - 未設定で既定値もないと、変数名を示して失敗します（`stop` と `delete` は黙って省きます）。
 - 展開はブラウザの起動時と接続時に行います。セッション状態には展開前の定義を保存します。

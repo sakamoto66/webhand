@@ -8,7 +8,7 @@ The file that defines the browsers wiz-browser can use. For an overview and how 
 
 | Order | Place |
 | --- | --- |
-| 1 | Built-ins (the definitions `chrome` and `headless-shell`, and `chrome:windows`, launched by code) |
+| 1 | Built-in definitions (`chrome`, `chrome:windows`, `headless-shell`) |
 | 2 | User: `~/.wiz-browser/browsers.json` (under `WIZ_BROWSER_HOME` when set) |
 | 3 | Project: `browsers.json` in the first `.wiz-browser/` found from the working directory upwards (searched below the home directory only) |
 
@@ -46,16 +46,14 @@ Every definition needs `type`: `local` or `remote`. A `local` one behaves differ
 
 ### `local` with `ref`: a built-in, changed
 
-`chrome` and `headless-shell` are `local` definitions shipped with wiz-browser ([`assets/browsers.json`](../assets/browsers.json)). `ref` starts from one: the keys you write replace its keys, and your `args` and `env` are added to its own.
+`chrome`, `chrome:windows` and `headless-shell` are `local` definitions shipped with wiz-browser ([`assets/browsers.json`](../assets/browsers.json)). `ref` starts from one: the keys you write replace its keys, and your `args` and `env` are added to its own.
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `ref` | `chrome`, `chrome:windows` or `headless-shell` | **yes** | The built-in to start from |
 | Any key of the next section | | no | Replaces that key of the built-in. `args` and `env` are added |
 
-`chrome:windows` is launched by code, not by a definition: only `command`, `args` and `env` can be written. It has no `download_dir` (the Windows Chrome cannot save to Linux paths).
-
-The entry can have any name. One named like a built-in replaces that built-in (it needs `ref` too, or it is an ordinary `local`). Saved profiles of a definition based on `chrome` are Chrome's own (`~/.wiz-browser/state/profiles`).
+The entry can have any name. One named like a built-in replaces that built-in (it needs `ref` too, or it is an ordinary `local`). Saved profiles of a definition based on `chrome` are Chrome's own (`~/.wiz-browser/state/profiles`; for `chrome:windows`, `%LOCALAPPDATA%\wiz-browser\profiles`).
 
 ### `local`: a command that serves CDP (no `ref`)
 
@@ -76,7 +74,17 @@ wiz-browser runs the command, and a child process of the MCP server holds the co
 | `dedupe_targets` | boolean | no | `false` | `true` if it repeats `Target.attachedToTarget` |
 | `allowed_domains` | boolean | no | `false` | `true` only if its CDP `Fetch` pauses every document request. Without `ref`, `doctor --browser` tries it with a redirect and `window.open` |
 
-In `command`, `args`, `url` and `stop`, `{port}` is the free port it was given, `{id}` a name unique to the session, `{data_dir}` the saved profile's folder or else a temporary folder removed when the session ends, `{width}` and `{height}` the page size, and `{height+87}` the height with 87 px of browser UI. A `command` of `{headless-shell}` is the headless shell found on this machine. The command must stay in the foreground: when it exits, the session ends.
+In `command`, `args`, `url` and `stop`, `{port}` is the free port it was given, `{id}` a name unique to the session, `{data_dir}` the saved profile's folder or else a temporary folder removed when the session ends, `{width}` and `{height}` the page size, and `{height+87}` the height with 87 px of browser UI. A `command` of `{headless-shell}` is the headless shell found on this machine, and `{windows-chrome}` the `chrome.exe` of the Windows side. The command must stay in the foreground: when it exits, the session ends.
+
+#### A browser on the Windows side (WSL)
+
+A definition with `{windows_data_dir}` in `args` (or `profile.args`) is taken to run on the Windows side of WSL. The built-in `chrome:windows` is one.
+
+- `{windows_data_dir}` is the saved profile's folder, or a temporary one, as Windows names it. The folders are under `%LOCALAPPDATA%\wiz-browser\`.
+- `{port}` is `0`. The browser picks the port and must write it to `DevToolsActivePort` in `{windows_data_dir}` (as Chromium does), because a port bound on the WSL side cannot be used on the Windows side.
+- Reaching that port needs mirrored WSL networking ([setup](reference.md#using-windows-chrome-from-wsl)). It is not checked at start: without it the start fails, and the browser may be left running on Windows.
+- Uploads are given as file contents. There is no `download_dir`. It is stopped over CDP.
+- A `file:` start URL is turned into `//wsl.localhost/...`.
 
 #### Files, downloads and HAR
 
@@ -138,7 +146,7 @@ Connections to the browser the API made use the entry's `headers`. `delete` is c
 ## `${VAR}` expansion
 
 - `${VAR}` is the environment variable; `${VAR:-default}` falls back when it is unset. An empty value counts as unset.
-- Expanded in: `env` values; `command`, `args`, `profile.args`, `headed.args`, `headless.args`, `url` and `stop` of `local` (`command` and `args` for one based on `chrome:windows`); `url`, `headers` and the `session` `url` and `headers` of `remote`.
+- Expanded in: `env` values; `command`, `args`, `profile.args`, `headed.args`, `headless.args`, `url` and `stop` of `local`; `url`, `headers` and the `session` `url` and `headers` of `remote`.
 - An entry's `env` is also used to expand the entry's other values. `env` values cannot refer to each other.
 - Unset with no default fails, naming the variable (`stop` and `delete` are skipped silently).
 - Expansion happens when a browser is started or reached. Session state keeps the unexpanded definition.

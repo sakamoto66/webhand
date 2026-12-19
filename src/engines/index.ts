@@ -5,7 +5,6 @@
 
 import { SessionError } from "../core/errors.ts";
 import type { State } from "../storage/state.ts";
-import { chromeWindows, windowsChromeFrom } from "./chrome.ts";
 import { type BrowserDef, builtinDefs, loadBrowsers } from "./config.ts";
 import { shellProbe } from "./headless-shell.ts";
 import { localEngine } from "./local.ts";
@@ -16,7 +15,7 @@ const defs = builtinDefs();
 const BUILTIN = new Map(
   [
     localEngine("chrome", defs.chrome, "linux Chrome"),
-    chromeWindows,
+    localEngine("chrome:windows", defs["chrome:windows"], "windows Chrome"),
     localEngine("headless-shell", defs["headless-shell"], "Chrome headless shell"),
   ].map((engine) => [engine.id, engine]),
 );
@@ -28,7 +27,7 @@ export function browserNames(): string[] {
 
 function build(name: string, def: BrowserDef): Engine {
   if (def.type === "remote") return remoteEngine(name, def);
-  return def.ref === "chrome:windows" ? windowsChromeFrom(name, def) : localEngine(name, def);
+  return localEngine(name, def);
 }
 
 /** A session saved with allowed_domains is not attached by an engine that cannot enforce them. */
