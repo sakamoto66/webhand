@@ -8,7 +8,7 @@ The file that defines the browsers wiz-browser can use. For an overview and how 
 
 | Order | Place |
 | --- | --- |
-| 1 | Built-in definitions (`chrome`, `chrome:windows`, `headless-shell`) |
+| 1 | Built-ins (the definitions `chrome` and `headless-shell`, and `chrome:windows`, launched by code) |
 | 2 | User: `~/.wiz-browser/browsers.json` (under `WIZ_BROWSER_HOME` when set) |
 | 3 | Project: `browsers.json` in the first `.wiz-browser/` found from the working directory upwards (searched below the home directory only) |
 
@@ -37,7 +37,7 @@ The file that defines the browsers wiz-browser can use. For an overview and how 
 | `browsers` | object | no | Name to definition |
 
 - A name starts with a letter or digit and may contain letters, digits, `_` `.` `:` `-`. `auto` is reserved.
-- Unknown keys, wrong types and empty strings are errors.
+- Unknown keys, wrong types and empty strings are errors (items inside arrays such as `args` and objects such as `env` may be empty).
 - The browser is chosen by `browser_do(browser)`, then `WIZ_BROWSER_ENGINE`, then `default`, then `auto`.
 
 ## Types
@@ -53,7 +53,7 @@ Every definition needs `type`: `local` or `remote`. A `local` one behaves differ
 | `ref` | `chrome`, `chrome:windows` or `headless-shell` | **yes** | The built-in to start from |
 | Any key of the next section | | no | Replaces that key of the built-in. `args` and `env` are added |
 
-`chrome:windows` is launched by code, not by a definition: only `command`, `args` and `env` can change it.
+`chrome:windows` is launched by code, not by a definition: only `command`, `args` and `env` can be written. It has no `download_dir` (the Windows Chrome cannot save to Linux paths).
 
 The entry can have any name. One named like a built-in replaces that built-in (it needs `ref` too, or it is an ordinary `local`). Saved profiles of a definition based on `chrome` are Chrome's own (`~/.wiz-browser/state/profiles`).
 
@@ -70,17 +70,17 @@ wiz-browser runs the command, and a child process of the MCP server holds the co
 | `stop` | `{command, args}` | no | | Run when the session ends, such as removing a container. `command` is required. Cut off after 30 s; failures are ignored |
 | `profile` | `{args}` | no | | How it is given a saved profile's folder (`{profile}`). Without it, `profile` cannot be used |
 | `headed` | `{args}` | no | | Arguments that make it show a window. Without it, `headed` cannot be used. `[]` for a browser that always shows one |
-| `headless` | `{args}` | no | | Arguments added when `headed` is not asked for |
-| `startup_ms` | positive integer | no | `15000` | How long to wait for the start. `WIZ_BROWSER_STARTUP_MS` wins when longer |
+| `headless` | `{args}` | no | | Arguments added when `headed` is not asked for (they go where `{headed_args}` stands) |
+| `startup_ms` | positive integer | no | `15000` | How long to wait for the start. Never shorter than `WIZ_BROWSER_STARTUP_MS` (15000 when unset) |
 | `compat` | boolean | no | `false` | `true` for an engine without real input or layout |
 | `dedupe_targets` | boolean | no | `false` | `true` if it repeats `Target.attachedToTarget` |
-| `allowed_domains` | boolean | no | `false` | `true` only if its CDP `Fetch` pauses every document request. `doctor --browser` tries it with a redirect and `window.open` |
+| `allowed_domains` | boolean | no | `false` | `true` only if its CDP `Fetch` pauses every document request. Without `ref`, `doctor --browser` tries it with a redirect and `window.open` |
 
 In `command`, `args`, `url` and `stop`, `{port}` is the free port it was given, `{id}` a name unique to the session, `{data_dir}` the saved profile's folder or else a temporary folder removed when the session ends, `{width}` and `{height}` the page size, and `{height+87}` the height with 87 px of browser UI. A `command` of `{headless-shell}` is the headless shell found on this machine. The command must stay in the foreground: when it exits, the session ends.
 
 #### Files, downloads and HAR
 
-Every `local` entry takes `files`, `download_dir` and `har`; there is no key to declare them. Whether it works is up to the browser: `doctor --browser` tries all three and warns about those that fail. On a browser that cannot, an upload stops as `uncertain`, while a download is missing without an error. A HAR records only http(s) and WebSocket requests.
+Every `local` entry takes `files`, `download_dir` and `har`; there is no key to declare them. Whether it works is up to the browser: for a `local` entry without `ref`, `doctor --browser` tries all three and warns about those that fail. On a browser that cannot, an upload stops as `uncertain`, while a download is missing without an error. A HAR records only http(s) and WebSocket requests.
 
 Uploads are given to the browser as paths. A browser in a container mounts the working directory at the same path (`-v {cwd}:{cwd}:ro`; `{cwd}` works in `command`, `args`, `url` and `stop`). The mount is there on runs that upload nothing too.
 
@@ -113,7 +113,7 @@ Exactly **one** of `url` and `session` is required.
 | `headers` | object of strings | `{}` | Headers sent when connecting |
 | `session` | object | | An API that makes a browser per session |
 | `env` | object of strings | `{}` | Values used to expand `${VAR}` |
-| `startup_ms` | positive integer | `15000` | How long to wait for the start |
+| `startup_ms` | positive integer | `15000` | As for `local` |
 | `compat` | boolean | `false` | As for `local`. With `url` only |
 | `dedupe_targets` | boolean | `false` | As for `local`. With `url` only, and not with `headers` |
 
@@ -138,14 +138,17 @@ Connections to the browser the API made use the entry's `headers`. `delete` is c
 ## `${VAR}` expansion
 
 - `${VAR}` is the environment variable; `${VAR:-default}` falls back when it is unset. An empty value counts as unset.
-- Expanded in: `env` values; `command` and `args` with `ref`; `command`, `args`, `profile.args`, `headed.args`, `url` and `stop` of `local`; `url`, `headers` and the `session` `url` and `headers` of `remote`.
+- Expanded in: `env` values; `command`, `args`, `profile.args`, `headed.args`, `headless.args`, `url` and `stop` of `local` (`command` and `args` for one based on `chrome:windows`); `url`, `headers` and the `session` `url` and `headers` of `remote`.
 - An entry's `env` is also used to expand the entry's other values. `env` values cannot refer to each other.
 - Unset with no default fails, naming the variable (`stop` and `delete` are skipped silently).
 - Expansion happens when a browser is started or reached. Session state keeps the unexpanded definition.
 
 ## Limits of `local` (without `ref`) and `remote`
 
-No window and no saved profile (a `local` entry has them when it defines `headed` and `profile`). A `remote` entry also has no `files`, `download_dir` or `har`. `auth` works. Only a `local` entry with `allowed_domains: true` can run with `allowed_domains`.
+- Window and saved profile: a `local` entry has them when it defines `headed` and `profile`. A `remote` one has neither.
+- `files` and `download_dir`: not on `remote`. `har` works.
+- `auth`: works on both.
+- Runs with `allowed_domains`: a `local` entry without `ref` needs `allowed_domains: true`; a `remote` one cannot. The built-ins, and definitions based on them with `ref`, can.
 
 ## Check
 

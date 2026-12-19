@@ -17,7 +17,6 @@
 ```bash
 npx -y wiz-browser@latest doctor           # Node.js >= 22・Chrome/WSL・headless-shell・TYPESAFE_API_KEY・状態を一括診断
 npx -y wiz-browser@latest doctor --vision  # 任意: 320x320 テスト画像で Jev Vision box API の疎通を確認
-npx -y wiz-browser@latest playbook list    # 保存済み Playbook とサイト記憶のあるホスト一覧を表示
 ```
 
 `doctor` で `[FAIL]` が出た場合は、表示された `fix:` の手順どおりに直してから再実行してください（`npm i -g wiz-browser` でグローバル導入すると `npx -y wiz-browser@latest` を省略できます）。
@@ -37,7 +36,7 @@ HOTEL PLANISPHERE で来月の第1土曜から2泊、2名で予約して
 進み方：
 1. **計画と事前確認**: エージェントが Playbook 一覧（`browser_playbook`）を確認し、GOAL・手順ヒント・入力値（`values`）を組み立て、不足している値を質問します。予約・購入・送信・削除など実サービスを変更する操作の前にはユーザーに確認します。
 2. **自動起動と自動マッチ**: `browser_do` は分離された使い捨てセッション（または指定した `profile` / `auth`）を自動で開き、ドメイン・目的に合う承認済み Playbook を自動適用し、Site Memory（`~/.wiz-browser/memory/`）を記録します。
-3. **操作（ハイブリッド DOM + Vision）**: Jev は観測済み要素と渡された `values` の番号だけを使って操作します。DOM で見えない要素（Canvas・アイコンボタン・ラベルなし入力欄）があるときは viewport JPEG から Jev Vision `box` へ自動フォールバックし、ホスト LLM には画像を送りません。パスワード・2FA・CAPTCHA が必要な場面（`needs_human`）では `--headed` の Chrome を人に渡し、入力後に `human_done: true` で再開します。
+3. **操作（ハイブリッド DOM + Vision）**: Jev は観測済み要素と渡された `values` の番号だけを使って操作します。DOM で見えない要素（Canvas・アイコンボタン・ラベルなし入力欄）があるときは viewport JPEG から Jev Vision `box` へ自動フォールバックし、ホスト LLM には画像を送りません。パスワード・2FA・CAPTCHA が必要な場面（`needs_human`）では `headed: true` の Chrome を人に渡し、入力後に `human_done: true` で再開します。
 4. **ワンショットと複数ターン**: 単純な単発タスクは `close: true` を付けると `done` 時に 1 ターンで自動終了します。複数ターンの作業は `note`（または `restart: true` と `note`）で続行し、`status: "stuck"` 時は `browser_act` を 1 回だけ挟んで再開し、最後は必ず `browser_session(action: "close")` で閉じます。
 
 ---
@@ -121,7 +120,7 @@ flowchart LR
 | 方式 | 保持期間 | 対応エンジン | 向いている場面 |
 | --- | --- | --- | --- |
 | 既定（`profile`・`auth` なし） | `browser_session(action: "close")` / `close: true` 時に削除 | すべて | 公開サイト、クリーン状態での検証 |
-| `profile: NAME` | 永続（専用フォルダ） | Chrome（`chrome` / `chrome:windows`）のみ | 日常のログイン済み業務画面（`browser_session(action: "profile_login", name, url)`） |
+| `profile: NAME` | 永続（専用フォルダ） | Chrome（`chrome` / `chrome:windows`）と、`profile` を定義した `local` ブラウザ | 日常のログイン済み業務画面（`browser_session(action: "profile_login", name, url)`） |
 | `auth: NAME` | `browser_session(action: "auth_save", name)` 時点の Cookie / localStorage | すべて（`headless-shell` 含む） | ヘッドレス実行（`profile` と併用不可） |
 
 > **プライバシー上の注意:** ログイン状態で開いたページ（および視覚フォールバック・`visual_target`・`mode: "visual"`・`visual:` 検証時の viewport JPEG）は Jev（TypeSafe API）に送られます。普段使いの Chrome プロファイルには接続せず、資格情報は常に人が Chrome に直接入力します。
