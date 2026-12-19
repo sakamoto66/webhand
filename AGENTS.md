@@ -30,6 +30,12 @@
 - Playbook はプロジェクト（`.wiz-browser/playbooks/<id>.toml`）とユーザー（`~/.wiz-browser/playbooks/<id>.toml`）に置く。サイト自動記憶（`~/.wiz-browser/memory/`）、ログイン状態、実行記録はユーザー側にだけ置く。例外はローカルのページ（`file://`、loopback、プライベート IP）のサイト自動記憶で、プロジェクトの `.wiz-browser/memory/` に置き、Git に載せない。Jev の API キーは環境変数（`TYPESAFE_API_KEY`）からだけ読み、`.env` などのファイルから読まない。
 - `tasks/`（独立検証）と `research/`（`do`・`session` の引数層と `--task` 付きのラッパー、smoke）は研究用リポジトリにだけ置き、npm の配布物に含めない。配布物に `--task` を戻さない。`do`・`session` などのブラウザ操作の CLI コマンドを配布物に戻さない。研究の実行は `/wiz-browser-research NAME` で行う。
 
+## 文書の規則
+
+- 置き場所は読者で決める。利用者向けは `docs/guide/` と `docs/reference/`、設計は `docs/design/`、研究は `docs/research/`。同じ説明は1か所だけに書く。
+- 利用者と開発者向けの文書は日英の組（`name.md` と `name.ja.md`）で、見出しをそろえる。設計と研究の文書は日本語だけ。ファイル名は英語。
+- 設計書には今のコードを書き、経過は書かない。検討メモは、決着したら設計書に移して消す。
+
 ## チェック
 
 `npm run lint`、`npm run typecheck`、`npm run test:unit` / `npm test`（Node 24）

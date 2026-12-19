@@ -1,12 +1,12 @@
 # wiz-browser の研究ツール
 
-[English](research-tools.md) | 日本語
+日本語 | [文書の案内](../README.md)
 
-研究実験を動かす人（batch・ダッシュボード・研究用サーバを使う人）向けの、コマンドを引くための文書です。コードを変えるだけの人は読む必要がありません。コードの変更と配布は [DEVELOPMENT.ja.md](../DEVELOPMENT.ja.md) を参照してください。
+研究実験を動かす人（batch・ダッシュボード・研究用サーバを使う人）向けの、コマンドを引くための文書です。コードを変えるだけの人は読む必要がありません。コードの変更と配布は [DEVELOPMENT.ja.md](../../DEVELOPMENT.ja.md) を参照してください。
 
 ## 概要
 
-`tasks/`（独立検証 `verify()` つきの研究タスクとローカル HTML フィクスチャ）と `research/`（研究専用エントリポイント）は研究用リポジトリにだけ置き、npm の配布物に含めません。配布する CLI/MCP に `--task` を戻しません（[AGENTS.md](../AGENTS.md)）。研究の実行は `/wiz-browser-research NAME` で行います。
+`tasks/`（独立検証 `verify()` つきの研究タスクとローカル HTML フィクスチャ）と `research/`（研究専用エントリポイント）は研究用リポジトリにだけ置き、npm の配布物に含めません。配布する CLI/MCP に `--task` を戻しません（[AGENTS.md](../../AGENTS.md)）。研究の実行は `/wiz-browser-research NAME` で行います。
 
 関連するコマンド:
 
@@ -71,7 +71,7 @@ npm run batch -- [--tasks A,B,webarena/0] [--webarena 0,11] [--model MODEL] --ou
 - バージョンは `research/batch/acpx.ts` の定数 `ACPX_VERSION` で、`npx -y acpx@0.24.0` として実行します。何かを書く前に `npx -y acpx@0.24.0 --version` を実行して `ACPX 0.24.0` を出し、不一致や起動失敗なら停止します。
 - 起動コマンドは `acpx --approve-all --format json --timeout <秒> [--mcp-config <file>] --cwd <dir> <agent> exec "<起動文>"` です（`exec` は保存セッションを作らない1ターンの実行）。
 - 実行は **MCP のみ**（README 標準導入に合わせ、実行用ディレクトリの `.claude/skills` や `.agents/skills` にスキルを置かない）で行います。`tasks/` の実行の起動文は `Use wiz-browser. <GOAL> Start page: <url> Use a new temporary session. I cannot answer questions or sign in while you work.` です。`wiz-browser` MCP サーバはホストごとに `research/wiz-browser.ts mcp`（`WIZ_BROWSER_TASK` でタスク指定）へ固定し、ホストが渡した `goal` と `url` を保持したまま `<task>.jsonl` の記録と終了時 `verify()` を実行し、ホストへのツール応答には `verified` を返しません。`tasks/` と `research/` の読み取りは拒否します（`claude` のみ）。
-- WebArena の実行の起動文も MCP のみの依頼です（`Use wiz-browser. <intent> Start page: <url> ...` と回答の形）。バッチはその JSON を `agent_response.json` に書きます。有効な JSON がない実行には回答ファイルがなく、失敗として採点されます（行の `answered`）。`wiz-browser` MCP サーバは `research/webarena-wiz-browser.ts mcp` に固定し、`WIZ_BROWSER_WEBARENA_TASK` で `browser_do` にサインイン・HAR 出力先・`wiz-browser.jsonl` を取り付けつつ、ホストの `goal` と `url` はそのまま通します。どの実行も `WIZ_BROWSER_HOME` は DIR 下の実行専用です。
+- WebArena の実行の起動文も MCP のみの依頼です（`Use wiz-browser. <intent> Start page: <url> ...` と回答の形。回答は `task_type`・`status`・`retrieved_data` を持つ JSON オブジェクト1つ）。バッチはその JSON を `agent_response.json` に書きます。有効な JSON がない実行には回答ファイルがなく、失敗として採点されます（行の `answered`）。`wiz-browser` MCP サーバは `research/webarena-wiz-browser.ts mcp` に固定し、`WIZ_BROWSER_WEBARENA_TASK` で `browser_do` にサインイン・HAR 出力先・`wiz-browser.jsonl` を取り付けつつ、ホストの `goal` と `url` はそのまま通します。どの実行も `WIZ_BROWSER_HOME` は DIR 下の実行専用です。
 - ホスト別の MCP サーバ固定方法:
   - `claude`・`agy`・`pi`: `acpx --mcp-config <runDir>/.wiz-browser-mcp.json`（`env: []` として秘密鍵を `acpx` ログに出さず、子プロセス環境変数を継承）。
   - `opencode`: `<runDir>/opencode.json` の `mcp.servers.wiz-browser` で固定（`--mcp-config` は併用しない。併用すると二重起動になるため）。
@@ -200,7 +200,7 @@ guard の実装:
 | `pi` | `PI_ACP_PI_COMMAND` で読み込む拡張 |
 | `codex` | `CODEX_CONFIG` の PreToolUse フック。codex は `agent-full-access`（OS サンドボックスなし）で動かすため、拒否は claude の deny より弱く既知の穴があります |
 
-- 研究機で `agy`・`opencode`・`codex` は acpx 経由で実機確認、`pi` はローカルのダミーモデルでのみ確認しています（[docs/research/batch-verification.md](research/batch-verification.md) の §3）。
+- 研究機で `agy`・`opencode`・`codex` は acpx 経由で実機確認、`pi` はローカルのダミーモデルでのみ確認しています（[一括検証の前提](batch-verification.md) の §3）。
 - guard を実装していないホストでガード付きタスクを動かすと、開始時に `WARNING: <agent> cannot enforce the guard` を出します。
 
 `--full` と profile:
@@ -208,7 +208,7 @@ guard の実装:
 - `--full` は claude の同梱スキルを残すだけの意味に縮みました。lean は「同梱スキルを無効にする」だけで、ツールの絞り込みと MCP の厳格化は acpx から渡せないため効きません（`isolation.not_applied` の `tools`・`mcp`）。
 - そのため行と再実行の判定キーの `profile`（`lean` / `full`）は acpx 以前と同じ意味ではないので、新しい `--out` を使い、過去の結果と比べません。
 
-前提と他のエージェント向けの未確認項目は[一括検証の前提](research/batch-verification.md)を参照してください。
+前提と他のエージェント向けの未確認項目は[一括検証の前提](batch-verification.md)を参照してください。
 
 ### WebArena
 

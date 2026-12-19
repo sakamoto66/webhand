@@ -2,9 +2,9 @@
 
 [English](DEVELOPMENT.md) | 日本語
 
-wiz-browser 自体に変更を加える人向けのガイドです。インストールと使い方は [README.ja.md](README.ja.md) と [docs/usage.ja.md](docs/usage.ja.md)、完全な CLI・ファイル仕様は [docs/reference.ja.md](docs/reference.ja.md)を参照してください。
+wiz-browser 自体に変更を加える人向けのガイドです。インストールと使い方は [README.ja.md](README.ja.md) と[利用ガイド](docs/guide/usage.ja.md)、こう作った理由は[設計書](docs/design/architecture.md)を参照してください。
 
-wiz-browser は、npm で配布するコーディングエージェント向け MCP サーバー であると同時に、研究基盤でもあります。「人がサービスに慣れるように、使い方を覚えてから操作するほど成功する」という仮説を検証し、成功は独立検証（`verify()`）のみで判定し、失敗実行も除外しません。下の規則の多くは、コードの保守だけでなく実験の妥当性を守るためのものです。
+wiz-browser は、npm で配布するコーディングエージェント向け MCP サーバーであると同時に、研究基盤でもあります。「人がサービスに慣れるように、使い方を覚えてから操作するほど成功する」という仮説を検証し、成功は独立検証（`verify()`）のみで判定し、失敗実行も除外しません。下の規則の多くは、コードの保守だけでなく実験の妥当性を守るためのものです。
 
 ## セットアップ
 
@@ -49,7 +49,7 @@ pi mcp add wiz-browser -- wiz-browser mcp                # Pi
 ```text
 src/                 MCP サーバー本体（`npm run build` で dist/ として配布）
   bin.ts             エントリポイント。CliExit / UsageError を終了コードに変換
-  cli.ts             トップレベルのコマンド振り分け、セッションロック、handoff 計測
+  cli.ts             `mcp` と `doctor` の振り分け
   args.ts            宣言的なオプション／位置引数パーサとヘルプ生成
   output.ts          エージェント向けの画面・計画・操作履歴の整形
   record.ts          人の実演操作の録画
@@ -65,26 +65,32 @@ src/                 MCP サーバー本体（`npm run build` で dist/ とし�
   policies/          行動空間・モデル state（`base.ts`）、Jev クライアント（`jev*.ts`）、用途ごとの質問と回答の読み取り（`tasks/`、`vision.ts` 含む）、テスト用ダブル
   scans/             一覧全体のスキャン（`compare`, `collect`, `more`）、ドリルダウン（`drilldown.ts`、部品は `drilldown/`）
   service/           MCP ツールと研究用ランナーが呼ぶコア処理（`do.ts`, `do-entry.ts`, `do-next-action.ts`, `do-session.ts`, `do-plan-request.ts`, `do-result.ts`, `do-scan.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`）
-  storage/           TOML Playbook とサイトプロファイル（`playbook.ts`、部品は `playbook/`: `format.ts`, `distill.ts`, `batch.ts`）、保存ログイン（`auth.ts`）、サイト記憶（`memory.ts`、正規化は `memory-shape.ts`）、セッション状態（`session.ts`, パスは `session-paths.ts`, 型は `state.ts`）
+  storage/           TOML Playbook とサイトプロファイル（`playbook.ts`、部品は `playbook/`: `format.ts`, `distill.ts`）、保存ログイン（`auth.ts`）、サイト記憶（`memory.ts`、正規化は `memory-shape.ts`）、セッション状態（`session.ts`, パスは `session-paths.ts`, 型は `state.ts`）
 assets/              Chrome に注入するスクリプト（`snapshot/`, `extract.js`, `recorder.js`）と内蔵ブラウザの定義（`browsers.json`）
 examples/playbooks/  コピーしてすぐ使えるスターター `draft` Playbook
 .agents/             リポジトリ専用スキル（研究とリファクタリング。`.claude/skills/` からシンボリックリンク）
 .wiz-browser/playbooks/  プロジェクト共有 Playbook
-research/            研究専用エントリポイント（`wiz-browser.ts`, `tasks.ts`, `batch.ts`, `batches.ts`, `batch-sessions.ts`, `smoke.ts`, `progress.ts`, `webarena.ts`, `web.ts`, `session-reaper.ts`, `webarena/`, `sites/`）。配布外
+research/            研究専用エントリポイント（`wiz-browser.ts`, `tasks.ts`, `batch.ts`, `batches.ts`, `batch-sessions.ts`, `smoke.ts`, `progress.ts`, `webarena.ts`, `web.ts`, `session-reaper.ts`, `webarena/`, `batch/`, `sites/`）。配布外
 tasks/               独立検証 `verify()` つき研究タスクとローカル HTML フィクスチャ。配布外
 tests/               vitest 単体テスト（`tests/*.test.ts`）、ブラウザテスト（`tests/browser/`）、golden 基準出力（`tests/golden/`）、テストダブル（`tests/jev.ts`）
 scripts/             CI・パッケージ検証・リリースのスクリプト（`check-package.ts`, `coverage-summary.ts`, `release.ts`）
-docs/                案内図（`README.md`）、ユーザー文書（`usage*.md`, `reference*.md`）、
-                     メディア（`media/`）、設計記録（`design/`）、研究記録（`research/`）
+docs/                文書の案内（`README.md`）
+  guide/             利用者向け: 使い方、1.0 からの移行
+  reference/         利用者向け: ツール、Playbook、ブラウザ、設定
+  design/            今の仕組みと、その理由（日本語）
+  research/          実験の動かし方（日本語）
 ```
 
 ## 実行の流れ
 
-コマンド間で保つ状態（Chrome のデバッグ接続先、計画、操作履歴、試行回数、現在のタブ。`--id` ごとに独立）はユーザーフォルダの `state/` に保存します。
+呼び出しをまたいで保つ状態（Chrome のデバッグ接続先、計画、操作履歴、試行回数、現在のタブ。`session` ごとに独立）はユーザーフォルダの `state/` に保存します。
 
-1. `browser_do` がセッションを自動起動（承認済み Playbook・サイト記憶・`allowed_domains` を解決）して `session.startChrome` でブラウザを開き、`agent.runAgent`（`Browser.observe` → `Policy.choose` → 必要時 `VisionFallback` → `agent.execute` → `Browser.act`）を実行します。
-2. ループはいずれかの結果（`done`, `needs_value`, `needs_human`, `escalate`, `blocked`, `stuck`, `read_only`, `budget`, `jev_failed`, `uncertain`）をコンパクトな JSON で返します。`close: true` 指定時は `done` で即座にセッションを閉じます。
-3. 複数ターンの場合は `browser_do`（`note` / `values` / `restart` / `human_done`）・`browser_read`・`browser_act`・`browser_verify`・`browser_inspect`・`browser_playbook` を呼び、`browser_session(action: "close")` で閉じます。閉じるときに、（研究ラッパーが `verify()` を渡していれば）独立検証を走らせ、サイト記憶を確定し、HAR を書き出して `run_end` を記録し、ブラウザを終了します。
+1. 最初の `browser_do` がセッションを開きます。承認済みの Playbook とサイトプロファイルを照合し、`session.startChrome` でブラウザを起動し、ページを開いて `needs_plan` を返します。
+2. 次の `browser_do` がチェックリストを受け取り、`agent.runAgent`（`Browser.observe` → `Policy.choose` → `agent.execute` → `Browser.act`。要素が見つからなければ `VisionFallback`）を実行します。結果は1つの status を持つ短い JSON です。[status](docs/reference/tools.ja.md#ステータス) を参照してください。
+3. ホストは `checklist_edits`・`values`・`restart` で計画を直すか、ほかのツールを使い、`browser_session(action: "close")` で閉じます。`close: true` なら、`done` のときに自動で閉じます。
+4. 閉じるときは、タスクの `verify()`（研究ラッパーだけ）、HAR の書き出し、サイト記憶の確定、`run_end` の記録、ブラウザの終了の順に行います。
+
+ループの図は [planning.md](docs/design/planning.md)、終了の図は [session-lifecycle.md](docs/design/session-lifecycle.md) にあります。
 
 終了コード（`src/commands/context.ts`）: `0` 正常、`1` 失敗 / `CliExit`、`2` 引数エラー、`3` 鮮度切れ（`STALE`）、`4` 変更結果不明（`UNCERTAIN`）、`5` 予算上限（`BUDGET`）、`6` チェック失敗 / 件数不一致、`7` 判定不能（`INCONCLUSIVE`）、`8` 部分抽出（`EXTRACT_PARTIAL`）。
 
@@ -104,7 +110,7 @@ docs/                案内図（`README.md`）、ユーザー文書（`usage*.m
 - 操作の直前に鮮度を確認する。入力はすべて `Browser.act` を経由する。
 - ページ本文は信頼しないデータとして扱う。password 欄の値は読まない。
 - 既定は使い捨てプロファイル。ログイン状態は wiz-browser 専用の保存プロファイル（`profile:NAME`）か所有者限定の保存ログイン（`auth`）でのみ扱い、普段使いの Chrome プロファイルには接続しない。資格情報は人が Chrome に直接入力する。
-- 手順書とサービス情報に秘密情報・個人情報を書かない（値は `params`）。`draft` は通常実行に使わず、承認（`approved`）はユーザーのみが行う。
+- Playbook とサイトプロファイルに秘密情報・個人情報を書かない（値は `params`）。`draft` は通常実行に使わず、承認（`approved`）はユーザーのみが行う。
 
 **実験**
 
@@ -123,9 +129,9 @@ docs/                案内図（`README.md`）、ユーザー文書（`usage*.m
 
 ### 追加するとき
 
-- **ツールの入力**: `src/service/` の型と `src/mcp/schemas.ts` のスキーマに追加し、`tests/`（実 Chrome が必要な場合は `tests/browser/`）でテストして、`docs/reference.md`・`docs/reference.ja.md`・`docs/usage.md`・`docs/usage.ja.md` を更新する。
+- **ツールの入力**: `src/service/` の型と `src/mcp/schemas.ts` のスキーマに追加し、`tests/`（実 Chrome が必要な場合は `tests/browser/`）でテストして、`docs/reference/tools.md` と `tools.ja.md` を更新する。利用ガイドは、使い方が変わるときだけ直す。
 - **研究タスク**: `tasks/<name>.ts` を作り、`GOAL`・`startUrl(root)`・`{ success, evidence }` を返す `verify(browser)`・`SCRIPT`（`npm run smoke` 用）を export します。フィクスチャは `tasks/fixtures/` へ置き、Node 22.18+ の型ストリッピングで動く構文のみ使います。実行は `/wiz-browser-research NAME`（`.agents/skills/wiz-browser-research`、`.claude/skills/` へシンボリックリンク）。バッチのホストには `wiz-browser` MCP サーバーだけを接続し、タスクの GOAL と開始 URL を書いた普通の依頼を渡すので、測るのは標準の MCP 体験そのものです。`tasks/` と `research/` は npm 配布物に含めません。
-- **研究の実行**: タスクの一括実行（`npm run batch`）、進捗の表示（`npm run progress`）、直近の batch の OK/NG（`npm run batches`）は研究を動かす人向けです。使い方は [研究ツール](docs/research-tools.ja.md) にあります。
+- **研究の実行**: タスクの一括実行（`npm run batch`）、進捗の表示（`npm run progress`）、直近の batch の OK/NG（`npm run batches`）は研究を動かす人向けです。使い方は [研究ツール](docs/research/tools.md) にあります。
 - **プロジェクトの Playbook・サイトプロファイル**: `.wiz-browser/playbooks/`（`<site>/_site.toml` または `<site>/<name>.toml`。スターター例は `examples/playbooks/`）に置きます。初期状態は `status = "draft"` とし、承認はユーザーのみが行います。
 - **ポリシー（実験アーム）**: `src/core/types.ts` の `Policy` を実装し、`src/policies/base.ts` の `actionSpace`・`modelState`・`resolve` を再利用して全アームが同じ行動空間と state を見るようにします。
 
@@ -163,7 +169,7 @@ CI がテストを省くとき（`check.yml` の `test` ジョブ）：
 - テストファイルは並列実行されます（`vitest.config.ts` で `fileParallelism: true`、ローカル最大 6 ワーカー / CI 最大 3 ワーカー）。各テストファイルは 1 テーマに絞り、ワーカー間で偏らないようにしてください。
 - ブラウザテストは実際の Linux Chrome で動かします（上の並列実行の設定、タイムアウト 60 秒）。Chrome がリークしないよう、必ず `isolate()` の `cleanup()` を呼んでください。
 - フィクスチャは `tasks/fixtures/` 配下のローカルファイルです。外部ネットワークや有料 API は使いません。
-- 研究の実行で使う研究用サーバ（`research/wiz-browser.ts start --task`）と、`finish` に到達しない実行の見張り（`research/session-reaper.ts`）は、[研究ツール](docs/research-tools.ja.md#タスクページの配信)にあります。
+- 研究の実行で使う研究用サーバ（`research/wiz-browser.ts start --task`）と、`finish` に到達しない実行の見張り（`research/session-reaper.ts`）は、[研究ツール](docs/research/tools.md#タスクページの配信)にあります。
 
 ### golden 出力
 
@@ -174,27 +180,34 @@ CI がテストを省くとき（`check.yml` の `test` ジョブ）：
 
 ### 開発・テスト用の環境変数
 
-ユーザー向けの全環境変数（`TYPESAFE_API_KEY`・`TYPESAFE_MODEL`・`WIZ_BROWSER_HOME`・`WIZ_BROWSER_ENGINE`・`WIZ_BROWSER_MEMORY` 等）は [リファレンス — 環境変数](docs/reference.ja.md#環境変数) を参照してください。開発・テスト専用の変数は次のとおりです：
+ユーザー向けの全環境変数（`TYPESAFE_API_KEY`・`TYPESAFE_MODEL`・`WIZ_BROWSER_HOME`・`WIZ_BROWSER_ENGINE`・`WIZ_BROWSER_MEMORY` 等）は [環境変数](docs/reference/configuration.ja.md#環境変数) を参照してください。開発・テスト専用の変数は次のとおりです：
 
 | 変数 | 用途 |
 | --- | --- |
 | `TYPESAFE_API_KEY`, `CLOUDFLARE_API_TOKEN` | `vitest.config.ts` で空文字 `""` に固定し、親シェルのトークンがテストへ漏れるのを防ぐ（トークン処理を検証するテストは明示的にスタブする） |
-| `WIZ_BROWSER_LOG` | ログファイル出力先の上書き（通常利用向けでもあるため[リファレンス — 環境変数](docs/reference.ja.md#環境変数)も参照。テストでも使用） |
+| `WIZ_BROWSER_LOG` | ログファイル出力先の上書き（通常利用向けでもあるため[環境変数](docs/reference/configuration.ja.md#環境変数)も参照。テストでも使用） |
 | `WIZ_BROWSER_SCREENSHOTS` | `1`（または `screenshots: true`）で開始時・各操作後・`restart` 後に `<log>-screenshots/` へ PNG を保存（既定オフ。stdout や Jev 入力は不変）。`tests/setup.ts` は各テストで `""` に固定（テストが自分で有効にする。シェルの設定を引き継がない） |
 | `WIZ_BROWSER_HAR` | `1`（または `har: true`）で実行ログ横に `<log>.har` を保存。`tests/setup.ts` は各テストで `""` に固定 |
 | `WIZ_BROWSER_SETTLE_QUIET_MS` | 観測ごとの静定待ち時間（ms）。`vitest.config.ts` は `40` でフィクスチャの静定待ちを短縮（製品の既定は `150`）。静定挙動そのものを検証するテストは自分で `150` に固定する |
 | `WIZ_BROWSER_STARTUP_MS` | ブラウザ起動タイムアウト（ms）。`vitest.config.ts` は `45000`、製品の既定は `15000` |
 | `WIZ_BROWSER_ENGINE` | `tests/setup.ts` は各テストで `chrome` に固定する（出力がマシンにあるブラウザに依存しないようにするため） |
 | `WIZ_BROWSER_RESEARCH_WEB` | `vitest.config.ts` は `0` に固定する。既存のブラウザテストは `file:` のフィクスチャを使い続け、研究用サーバのテストだけが明示的に有効にする |
-| `WIZ_BROWSER_RESEARCH_BATCHES` | `tests/setup.ts` は各テストで専用の一時 `batches.db` に固定する（batch の順番待ちのデータベースは[研究ツール](docs/research-tools.ja.md#順番待ち)を参照） |
+| `WIZ_BROWSER_RESEARCH_BATCHES` | `tests/setup.ts` は各テストで専用の一時 `batches.db` に固定する（batch の順番待ちのデータベースは[研究ツール](docs/research/tools.md#順番待ち)を参照） |
 
-研究用の `WIZ_BROWSER_RESEARCH_WEB_IDLE_MS`・`WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS` は [研究ツール](docs/research-tools.ja.md#タスクページの配信)を参照してください。
+研究用の `WIZ_BROWSER_RESEARCH_WEB_IDLE_MS`・`WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS` は [研究ツール](docs/research/tools.md#タスクページの配信)を参照してください。
 
 ## コミットとプルリクエスト
 
 - `main` からブランチを切り、CI を通します。
 - `.env`、`runs/`、`state/`（保存プロファイル・ログイン・バッチ状態を含む）、`.claude/settings.local.json` はコミットしません（`.gitignore` 済み）。
-- 日英ドキュメントは常に同期を保ちます：`README.md` / `README.ja.md`、`docs/usage.md` / `docs/usage.ja.md`、`docs/reference.md` / `docs/reference.ja.md`、`DEVELOPMENT.md` / `DEVELOPMENT.ja.md`、`docs/research-tools.md` / `docs/research-tools.ja.md`。
+
+### 文書
+
+- 文書は読者ごとに置きます。利用者向けは `docs/guide/` と `docs/reference/`、開発者向けは `DEVELOPMENT.md`、仕組みと理由は `docs/design/`、実験の動かし方は `docs/research/` です。同じ説明は1か所だけに書き、ほかからはリンクします。
+- 利用者と開発者向けの文書は、英語（`name.md`）と日本語（`name.ja.md`）の組にし、見出しをそろえます。設計と研究の文書は日本語だけです。
+- ファイル名は英語にします。
+- 設計書には今のコードを書きます。章は、目的、設計、判断と却下した案、測定、制限です。検討メモは、決着したら結果を設計書に移して消します。経過は Git に残ります。
+- `tests/docs.test.ts` が、リンク、ファイル名、日英の組を確かめます。
 
 ## リリース
 

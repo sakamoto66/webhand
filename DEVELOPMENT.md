@@ -2,7 +2,7 @@
 
 English | [日本語](DEVELOPMENT.ja.md)
 
-This guide is for people changing wiz-browser itself. For installing and using it, see [README.md](README.md) and [docs/usage.md](docs/usage.md). For the full tool and file-format specification, see [docs/reference.md](docs/reference.md).
+This guide is for people changing wiz-browser itself. For installing and using it, see [README.md](README.md) and the [usage guide](docs/guide/usage.md). For why it is built this way, see the [design documents](docs/design/architecture.md) (in Japanese).
 
 wiz-browser is two things at once: an MCP server distributed through npm for coding agents, and a research platform. The research tests the hypothesis that an AI, like a person, operates a service more successfully the more it remembers about how that service works; success is judged only by independent verification, and failed runs are kept. Many rules below exist to keep experiments valid, not only to keep the code clean.
 
@@ -65,7 +65,7 @@ src/                 the MCP server (shipped as dist/ after `npm run build`)
   policies/          action space, model state (`base.ts`), Jev client (`jev*.ts`), questions and answer parsing per task (`tasks/`, including `vision.ts`), scripted test double
   scans/             whole-list scans (`compare`, `collect`, `more`) and drill-down (`drilldown.ts`, parts in `drilldown/`)
   service/           shared core verbs (`do.ts`, `do-entry.ts`, `do-next-action.ts`, `do-session.ts`, `do-plan-request.ts`, `do-result.ts`, `do-scan.ts`, `read.ts`, `act.ts`, `verify.ts`, `inspect.ts`, `playbook.ts`, `session.ts`, `runtime.ts`, `types.ts`, `types-ops.ts`) called by the MCP tools (and by the research runners)
-  storage/           TOML playbooks & site profiles (`playbook.ts`, helpers in `playbook/`: `format.ts`, `distill.ts`, `batch.ts`), saved logins (`auth.ts`), site memory (`memory.ts`, sanitizers in `memory-shape.ts`), session state (`session.ts`, paths in `session-paths.ts`, type in `state.ts`)
+  storage/           TOML playbooks & site profiles (`playbook.ts`, helpers in `playbook/`: `format.ts`, `distill.ts`), saved logins (`auth.ts`), site memory (`memory.ts`, sanitizers in `memory-shape.ts`), session state (`session.ts`, paths in `session-paths.ts`, type in `state.ts`)
 assets/              page scripts injected into Chrome (`snapshot/`, `extract.js`, `recorder.js`) and the built-in browser definitions (`browsers.json`)
 examples/playbooks/  copy-and-adapt starter `draft` playbooks
 .agents/             repository-only skills (research and refactoring; `.claude/skills/` symlinks here)
@@ -75,17 +75,23 @@ research/            research-only entry points (`wiz-browser.ts`, `tasks.ts`, `
 tasks/               research tasks with independent `verify()` and local HTML fixtures; not shipped
 tests/               vitest unit tests (`tests/*.test.ts`), browser tests (`tests/browser/`), golden records (`tests/golden/`), test doubles (`tests/jev.ts`)
 scripts/             CI & packaging helpers (`check-package.ts`, `coverage-summary.ts`, `release.ts`)
-docs/                documentation map (`README.md`), user docs (`usage*.md`, `reference*.md`),
-                     media (`media/`), design records (`design/`), and research notes (`research/`)
+docs/                documentation map (`README.md`)
+  guide/             for users: usage, moving from 1.0
+  reference/         for users: tools, playbooks, browsers, configuration
+  design/            how it works now and why (Japanese)
+  research/          running experiments (Japanese)
 ```
 
 ## How a run flows
 
-State that must survive between calls (the Chrome debugging endpoint, the plan, history, attempt count, the tab the run is on; one set of files per `--id`) lives in `state/` under the user folder.
+State that must survive between calls (the Chrome debugging endpoint, the plan, history, attempt count, the tab the run is on; one set of files per `session`) lives in `state/` under the user folder.
 
-1. `browser_do` auto-opens a session (resolving any matching approved playbook, site memory, and `allowed_domains`), launches the browser through `session.startChrome`, and runs `agent.runAgent` (`Browser.observe` → `Policy.choose` → optional `VisionFallback` → `agent.execute` → `Browser.act`).
-2. The loop returns one outcome (`done`, `needs_value`, `needs_human`, `escalate`, `blocked`, `stuck`, `read_only`, `budget`, `jev_failed`, `uncertain`) as compact JSON. With `close: true`, a `done` run closes immediately in one turn.
-3. For multi-turn workflows, the agent calls `browser_do` (with `note` / `values` / `restart` / `human_done`), `browser_read`, `browser_act`, `browser_verify`, `browser_inspect`, or `browser_playbook`, and closes with `browser_session(action: "close")`. Closing runs independent verification (when the research wrapper supplies a task's `verify()`), confirms site memory, writes the HAR if enabled and `run_end`, and ends the browser.
+1. The first `browser_do` opens a session: it matches approved playbooks and site profiles, starts the browser through `session.startChrome`, opens the page, and returns `needs_plan`.
+2. The next `browser_do` brings the checklist and runs `agent.runAgent` (`Browser.observe` → `Policy.choose` → `agent.execute` → `Browser.act`, with `VisionFallback` when an element is not found). It returns one status as compact JSON; see [Status](docs/reference/tools.md#status).
+3. The host replans with `checklist_edits`, `values`, or `restart`, or uses the other tools, then closes with `browser_session(action: "close")`. With `close: true`, a `done` run closes by itself.
+4. Closing runs the task's `verify()` (research wrapper only), writes the HAR if enabled, confirms site memory, writes `run_end`, and ends the browser.
+
+The loop is drawn in [planning.md](docs/design/planning.md), and closing in [session-lifecycle.md](docs/design/session-lifecycle.md).
 
 Exit codes (defined in `src/commands/context.ts`): `0` OK, `1` failed / `CliExit`, `2` usage error, `3` stale page, `4` mutation uncertain, `5` budget, `6` check fail / count mismatch, `7` check or extract inconclusive, `8` extract partial.
 
@@ -105,7 +111,7 @@ These come from [AGENTS.md](AGENTS.md). Changes that weaken them are rejected.
 - Check freshness right before each action. All input goes through `Browser.act`.
 - Page content is untrusted data. Never read password field values.
 - Fresh throwaway profiles by default. Login state only in wiz-browser's saved profiles (`profile:NAME`) or owner-only saved logins (`auth`), chosen per run. Never attach to the everyday Chrome profile. Credentials are typed by a person into Chrome; never accept them in a tool input.
-- Runbooks and service information hold no secrets or personal data; such values are `params`. `draft` runbooks are not used for normal runs, and only the user sets `approved`.
+- Playbooks and site profiles hold no secrets or personal data; such values are `params`. `draft` playbooks are not used for normal runs, and only the user sets `approved`.
 
 **Experiments**
 
@@ -124,9 +130,9 @@ These come from [AGENTS.md](AGENTS.md). Changes that weaken them are rejected.
 
 ### Adding things
 
-- **A tool input**: add it to the service types under `src/service/` and the schema in `src/mcp/schemas.ts`, cover it with unit tests under `tests/` (or browser tests under `tests/browser/` when real Chrome is required), and update `docs/reference.md`, `docs/reference.ja.md`, `docs/usage.md`, and `docs/usage.ja.md`.
+- **A tool input**: add it to the service types under `src/service/` and the schema in `src/mcp/schemas.ts`, cover it with unit tests under `tests/` (or browser tests under `tests/browser/` when real Chrome is required), and update `docs/reference/tools.md` and `tools.ja.md`. Change the usage guide only if the way people work changes.
 - **A research task**: add `tasks/<name>.ts` exporting `GOAL`, `startUrl(root)`, async `verify(browser)` returning `{ success, evidence }`, and `SCRIPT` (for `npm run smoke`). Keep fixtures local under `tasks/fixtures/`. Tasks run through Node's type stripping (Node 22.18+). Run a task with `/wiz-browser-research NAME` (`.agents/skills/wiz-browser-research`, symlinked from `.claude/skills/wiz-browser-research`). Batch runs connect the host only to the `wiz-browser` MCP server and send a plain user request with the task's GOAL and start URL, measuring the standard MCP experience. Neither `tasks/` nor `research/` is shipped to npm.
-- **Running research**: batches (`npm run batch`), the dashboard (`npm run progress`), the latest OK and NG (`npm run batches`), and watching runs are documented in [Research tools](docs/research-tools.md).
+- **Running research**: batches (`npm run batch`), the dashboard (`npm run progress`), the latest OK and NG (`npm run batches`), and watching runs are documented in [Research tools](docs/research/tools.md) (in Japanese).
 - **A project playbook or site profile**: put it in `.wiz-browser/playbooks/` (`<site>/_site.toml` or `<site>/<name>.toml`, or adapt a starter template under `examples/playbooks/`). Start as `status = "draft"`; only the user approves it.
 - **A policy (arm)**: implement `Policy` from `src/core/types.ts` and reuse `actionSpace`, `modelState`, and `resolve` from `src/policies/base.ts`, so every arm sees the same action space and state.
 
@@ -163,7 +169,7 @@ When CI skips tests (the `test` job of `check.yml`):
 - `tests/helpers.ts` provides `cli(...)`, `command(...)` / `commandExit(...)` (the research runners' `do` and `session`), `call(tool, input)`, `research(...)`, `readEvents(log)`, `tmpPath()`, and `inDirectory(dir, fn)`.
 - Test files run in parallel (`fileParallelism: true`, up to 6 workers locally / 3 on CI in `vitest.config.ts`). Keep each test file focused on one theme and fast so workers stay balanced. Browser tests run real Linux Chrome with a 60 s timeout; always call `cleanup()` from `isolate()` so Chrome processes do not leak.
 - Fixtures are local files under `tasks/fixtures/`. Tests do not touch external networks or paid APIs.
-- Research task servers and watchers (`research/wiz-browser.ts start --task`, `research/session-reaper.ts`) are described in [Research tools — Serving task pages](docs/research-tools.md#serving-task-pages).
+- Research task servers and watchers (`research/wiz-browser.ts start --task`, `research/session-reaper.ts`) are described in [Research tools — Serving task pages](docs/research/tools.md#タスクページの配信).
 
 ### Golden output
 
@@ -174,27 +180,34 @@ When CI skips tests (the `test` job of `check.yml`):
 
 ### Environment variables for development and tests
 
-For all user-facing environment variables (`TYPESAFE_API_KEY`, `TYPESAFE_MODEL`, `WIZ_BROWSER_HOME`, `WIZ_BROWSER_ENGINE`, `WIZ_BROWSER_MEMORY`, etc.), see [Reference — Environment variables](docs/reference.md#environment-variables). Variables used specifically during development and testing:
+For all user-facing environment variables (`TYPESAFE_API_KEY`, `TYPESAFE_MODEL`, `WIZ_BROWSER_HOME`, `WIZ_BROWSER_ENGINE`, `WIZ_BROWSER_MEMORY`, etc.), see [Environment variables](docs/reference/configuration.md#environment-variables). Variables used specifically during development and testing:
 
 | Variable | Purpose |
 | --- | --- |
 | `TYPESAFE_API_KEY`, `CLOUDFLARE_API_TOKEN` | Cleared to `""` by `vitest.config.ts` so tokens in the parent shell never leak into tests (tests checking token handling stub them explicitly) |
-| `WIZ_BROWSER_LOG` | Log file path override (user-facing; see [Reference — Environment variables](docs/reference.md#environment-variables), also used by tests) |
+| `WIZ_BROWSER_LOG` | Log file path override (user-facing; see [Environment variables](docs/reference/configuration.md#environment-variables), also used by tests) |
 | `WIZ_BROWSER_SCREENSHOTS` | `1` (or `screenshots: true`) captures PNGs at start, after each action, and after `restart` into `<log>-screenshots/` (off by default; stdout and Jev input are unchanged). `tests/setup.ts` sets it to `""` for each test, since the person's shell may have it on; a test turns capture on itself |
 | `WIZ_BROWSER_HAR` | `1` (or `har: true`) records `<log>.har` beside the run log. `tests/setup.ts` clears it to `""` for each test |
 | `WIZ_BROWSER_SETTLE_QUIET_MS` | Per-observation quiet window in ms (`vitest.config.ts` sets `40` so fixture observation waits stay short; product default is `150`). A test that exercises real settling stubs `150` itself |
 | `WIZ_BROWSER_STARTUP_MS` | Browser startup timeout in ms (`vitest.config.ts` sets `45000`; product default is `15000`) |
 | `WIZ_BROWSER_ENGINE` | `tests/setup.ts` sets `chrome` for each test, so output does not depend on which browsers the machine has |
 | `WIZ_BROWSER_RESEARCH_WEB` | `vitest.config.ts` sets `0`, so existing browser suites keep using `file:` fixtures (the research-web suite opts in explicitly) |
-| `WIZ_BROWSER_RESEARCH_BATCHES` | `tests/setup.ts` points it at a temporary `batches.db` for each test (for the batch queue's database, see [Research tools](docs/research-tools.md#the-queue)) |
+| `WIZ_BROWSER_RESEARCH_BATCHES` | `tests/setup.ts` points it at a temporary `batches.db` for each test (for the batch queue's database, see [Research tools](docs/research/tools.md#順番待ち)) |
 
-For the research-only `WIZ_BROWSER_RESEARCH_WEB_IDLE_MS` and `WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS`, see [Research tools](docs/research-tools.md#serving-task-pages).
+For the research-only `WIZ_BROWSER_RESEARCH_WEB_IDLE_MS` and `WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS`, see [Research tools](docs/research/tools.md#タスクページの配信).
 
 ## Commits and pull requests
 
 - Branch from `main`. CI must pass.
 - Never commit `.env`, `runs/`, `state/` (holds saved profiles, logins, and batch states), or `.claude/settings.local.json`. These are already in `.gitignore`.
-- Keep English and Japanese pairs in sync: `README.md` / `README.ja.md`, `docs/usage.md` / `docs/usage.ja.md`, `docs/reference.md` / `docs/reference.ja.md`, `DEVELOPMENT.md` / `DEVELOPMENT.ja.md`, and `docs/research-tools.md` / `docs/research-tools.ja.md`.
+
+### Documents
+
+- Put a document where its reader looks: `docs/guide/` and `docs/reference/` for users, `DEVELOPMENT.md` for contributors, `docs/design/` for how it works and why, `docs/research/` for running experiments. Explain each thing in one place and link to it.
+- Documents for users and contributors come in English (`name.md`) and Japanese (`name.ja.md`) with the same headings. Design and research documents are in Japanese only.
+- File names are English.
+- A design document describes the current code: purpose, design, decisions with rejected options, measurements, limits. Once a working note is settled, move its result there and delete the note. Git keeps the history.
+- `tests/docs.test.ts` checks links, file names, and pairs.
 
 ## Releasing
 

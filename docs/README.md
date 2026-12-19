@@ -1,53 +1,48 @@
-# wiz-browser Documentation
+# wiz-browser documentation / 文書の案内
 
-Documentation map for **wiz-browser 1.0** — organized by audience so you can jump straight to what you need.
+Documentation for wiz-browser 2.0. Design and research documents are in Japanese only.
+wiz-browser 2.0 の文書です。設計と研究の文書は日本語だけです。
 
-> **Current user documentation** lives in [`README.md`](../README.md), [`usage.md`](usage.md), [`engines.md`](engines.md), [`reference.md`](reference.md), and [`examples/playbooks/`](../examples/playbooks/).
-> Files under [`design/`](design/) and [`research/`](research/) are architectural design records and historical experiment/evaluation notes (in Japanese); for current capabilities, MCP tools, and CLI options, always refer to the user docs and reference.
+## Use it / 使う
 
----
-
-## For users / ユーザー向け
-
-| English | 日本語 | What it covers |
+| English | 日本語 | Contents / 内容 |
 | --- | --- | --- |
-| [README](../README.md) | [README.ja.md](../README.ja.md) | 1.0 overview, 7 MCP tools, hybrid DOM + Jev Vision, 2-layer experience memory, quick start, safety |
-| [Usage guide](usage.md) | [利用ガイド](usage.ja.md) | Task-oriented workflows: DOM + Vision, extraction, verification & regression, playbooks, sessions & logins, troubleshooting |
-| [Browsers](engines.md) | [ブラウザ](engines.ja.md) | Built-in Chrome, `browsers.json`, adding a browser with the skill, checking it with `doctor`, moving from 1.0 engine names |
-| [`browsers.json`](browsers-json.md) | [`browsers.json` 仕様](browsers-json.ja.md) | Every key, type and rule of the browser definitions |
-| [Reference](reference.md) | [リファレンス](reference.ja.md) | Complete specification: 7 MCP tools, exit codes (`0–8`), environment variables, Playbook TOML schema, Site Memory, Vision, engines, logs |
-| [Starter playbooks](../examples/playbooks/) | [スターター Playbook](../examples/playbooks/) | Copy-and-adapt `draft` playbooks (`hotel-planisphere/reserve.toml`, `internal-form/submit.toml`) |
+| [README](../README.md) | [README](../README.ja.md) | Overview, installation, safety / 概要、導入、安全 |
+| [Usage guide](guide/usage.md) | [利用ガイド](guide/usage.ja.md) | Tasks, sign-in, troubleshooting / 仕事別の使い方、ログイン、困ったとき |
+| [Moving from 1.0 to 2.0](guide/migration-v2.md) | [1.0 から 2.0 への移行](guide/migration-v2.ja.md) | What to change / 変えるところ |
 
----
+## Look it up / 調べる
 
-## For contributors / 開発者向け
-
-| English | 日本語 | What it covers |
+| English | 日本語 | Contents / 内容 |
 | --- | --- | --- |
-| [DEVELOPMENT.md](../DEVELOPMENT.md) | [DEVELOPMENT.ja.md](../DEVELOPMENT.ja.md) | Contributor setup, modular codebase layout, tests, golden output, release workflow |
-| [Research tools](research-tools.md) | [研究ツール](research-tools.ja.md) | Running research experiments: batches (`npm run batch`), dashboard, OK/NG of batches, research task server |
-| [AGENTS.md](../AGENTS.md) | — | Non-negotiable execution, safety, and experiment rules for coding agents working in this repo |
+| [Tools](reference/tools.md) | [ツール](reference/tools.ja.md) | The 7 tools, checklist, statuses / 7つのツール、チェックリスト、status |
+| [Playbooks and site memory](reference/playbooks.md) | [Playbook とサイト記憶](reference/playbooks.ja.md) | TOML files, matching, approval / TOML の形式、照合、承認 |
+| [Browsers](reference/browsers.md) | [ブラウザ](reference/browsers.ja.md) | Built-in browsers, `browsers.json`, WSL / 内蔵ブラウザ、`browsers.json`、WSL |
+| [Configuration](reference/configuration.md) | [設定](reference/configuration.ja.md) | Files, sign-in, environment variables, logs / 保存場所、ログイン、環境変数、ログ |
 
----
+[Starter playbooks / Playbook のひな型](../examples/playbooks/)
 
-## Design records / 設計記録 (`docs/design/`)
+## Develop it / 開発する
 
-Architectural design records (exploratory notes and implemented design specs, in Japanese):
+| English | 日本語 | Contents / 内容 |
+| --- | --- | --- |
+| [Developing wiz-browser](../DEVELOPMENT.md) | [wiz-browser の開発](../DEVELOPMENT.ja.md) | Setup, layout, tests, releases / 準備、構成、テスト、リリース |
+| — | [AGENTS.md](../AGENTS.md) | Rules for this repository / このリポジトリの規則 |
 
-| Document | Topic |
+## Design / 設計
+
+| 文書 | 内容 |
 | --- | --- |
-| [design-shared-browser.md](design/design-shared-browser.md) | Exploratory design note on shared browser vs. per-session contexts (unimplemented; referenced by `research/shared.ts`) |
-| [session-close-fallback.md](design/session-close-fallback.md) | MCP-exit fallback close (verify/HAR/memory/run_end), page self-close recording, and per-run HAR paths |
+| [全体の設計](design/architecture.md) | 役割分担、プロセス、守る原則。最初に読む |
+| [計画と実行ループ](design/planning.md) | チェックリスト、分岐、停止条件 |
+| [学習](design/learning.md) | facts、Playbook、Site Memory、承認 |
+| [ブラウザの定義と接続](design/browsers.md) | 定義の型、起動、CDP 接続、移動先の制限 |
+| [セッションの終了](design/session-lifecycle.md) | 閉じる順序、異常時の後始末、HAR |
 
----
+## Research / 研究
 
-## Research & evaluation notes / 研究・評価記録 (`docs/research/`)
-
-Experiment plans, capability models, and benchmark guides (Japanese):
-
-| Document | Topic |
+| 文書 | 内容 |
 | --- | --- |
-| [batch-verification.md](research/batch-verification.md) | Premises for batch runs of research tasks via `acpx`, per-host guards, and open items |
-| [webarena-verified.md](research/webarena-verified.md) | Running WebArena-Verified benchmark tasks with HAR recording and offline grading |
-| [capability-model.md](research/capability-model.md) | Capability layers (A–M), single-variable experiment matrix, and H/M/D experiment record |
-| [benchmark-survey.md](research/benchmark-survey.md) | Survey of browser-agent benchmarks and grading reliability |
+| [研究ツール](research/tools.md) | 一括実行、ダッシュボード、研究用サーバー |
+| [一括検証の前提](research/batch-verification.md) | acpx の使い方、ホストごとのガード、未確認の点 |
+| [WebArena-Verified](research/webarena-verified.md) | ベンチマークの実行と採点 |

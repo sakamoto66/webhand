@@ -1,0 +1,172 @@
+# Playbooks and site memory
+
+English | [日本語](playbooks.ja.md)
+
+What wiz-browser keeps about a site between runs, and who sees it.
+
+## Overview
+
+| What | Where it comes from | Used for |
+| --- | --- | --- |
+| Site profile (`<site>/_site.toml`) | Written as a draft, approved by the user | Facts, login page, pages and hosts shared by everything on the site |
+| Playbook (`<site>/<name>.toml`) | Distilled from a session, a log or a recording, or written by hand; approved by the user | One procedure, with its parameters and checks |
+| Site memory (`memory/*.json`) | Recorded automatically | Vision uses the remembered positions; the rest is for you to read |
+
+Only approved facts and playbooks take part in normal runs. Nothing recorded automatically is offered to Jev or to the host as advice; the one exception is the position of a control, when Vision looks for it.
+
+```mermaid
+flowchart LR
+  SRC["Session, run log<br/>or recording"] -->|"save"| D["draft"]
+  H["Lesson from the host"] --> C["candidate"]
+  D -->|"trial, then the user approves"| A["approved<br/>facts and steps"]
+  C -->|"the user approves"| A
+  A -->|"facts"| JEV["Jev"]
+  A -->|"facts, steps as suggested_items"| HOST["Host agent"]
+```
+
+## Where the files live
+
+| Scope | Folder | Use |
+| --- | --- | --- |
+| Project | The nearest `.wiz-browser/playbooks/` from the working directory up | Shared through Git. Wins over a user file with the same id |
+| User | `~/.wiz-browser/playbooks/` | Personal |
+
+- `browser_playbook(action: "save")` writes to the project unless `scope: "user"` is given.
+- A playbook or profile for a local page (`file://`, a relative path, loopback, a private IP or `.localhost`) can be saved in the project only.
+- Do not write secrets or personal data. Make them `params`.
+- Starter files are in [`examples/playbooks/`](../../examples/playbooks/).
+
+## Site profile file
+
+```toml
+# .wiz-browser/playbooks/hotel-planisphere/_site.toml
+site = "hotel-planisphere"
+title = "Hotel Planisphere"
+status = "draft" # "draft" | "approved"
+domains = ["hotel-example-site.takeyaqa.dev"]
+base_url = "https://hotel-example-site.takeyaqa.dev/ja/"
+facts = ["Check-in date takes YYYY/MM/DD"]
+
+[login]
+required = false
+url = "https://hotel-example-site.takeyaqa.dev/ja/login.html"
+
+[[pages]]
+url = "https://hotel-example-site.takeyaqa.dev/ja/plans.html"
+purpose = "Plan list"
+```
+
+| Key | Meaning |
+| --- | --- |
+| `site` | The id, the same as the folder: letters, digits, `-`, `_` |
+| `title`, `description` | What the site is |
+| `status` | `draft` or `approved` |
+| `domains` | Hosts for automatic matching. They restrict nothing |
+| `allowed_domains` | Hosts the run may load pages from. Optional, and enforced; see [Allowed domains](browsers.md#allowed-domains) |
+| `base_url` | The site's address |
+| `facts` | What is true of the site, one sentence each. Offered to Jev and the host |
+| `viewport` | Page size, such as `"1280x720"` |
+| `[login]` | `required` and `url` |
+| `[[pages]]` | `url` and `purpose` of the main pages |
+
+## Playbook file
+
+```toml
+# .wiz-browser/playbooks/hotel-planisphere/reserve.toml
+id = "hotel-planisphere/reserve"
+title = "Reserve a room on Hotel Planisphere"
+status = "draft" # "draft" | "approved"
+domains = ["hotel-example-site.takeyaqa.dev"]
+# allowed_domains = ["hotel-example-site.takeyaqa.dev"] # optional strict boundary
+start_url = "https://hotel-example-site.takeyaqa.dev/ja/plans.html"
+mode = "normal" # "normal" | "read_only"
+# viewport = "1280x720" # optional per-playbook viewport override
+# focus = ["main"]
+# skip = ["header"]
+facts = [
+  "Check-in date takes YYYY/MM/DD",
+]
+steps = [
+  "Open the selected plan and switch to the new tab",
+  "Fill check-in={checkin}, nights={nights}",
+]
+checks = [
+  "text:予約を完了しました",
+]
+
+[params]
+checkin = "Check-in date (YYYY/MM/DD)"
+nights = "Number of nights"
+```
+
+| Key | Meaning |
+| --- | --- |
+| `id` | `<site>/<name>`, the same as the path |
+| `title` | Also the goal, when `browser_do` is given none |
+| `status`, `domains`, `allowed_domains`, `viewport`, `facts` | As in a site profile |
+| `start_url` | Where it starts. A relative path is resolved from the folder that holds `.wiz-browser/` |
+| `mode` | `normal` or `read_only` |
+| `steps` | The procedure in order. A step that starts with `[person] ` is for a person |
+| `checks` | [Expectations](tools.md#expectations) for `browser_verify(playbook)` |
+| `focus`, `skip` | Regions to read first, and regions to leave out of the page text |
+| `[params]` | Each parameter and what it is. `{name}` in `start_url`, `title`, `steps` and `checks` is replaced |
+
+## Matching
+
+When `browser_do` opens a session without `playbook`:
+
+- Approved profiles and playbooks for the start page's host (or local file) supply `facts`, `allowed_domains` and `viewport`.
+- One playbook is selected when all its parameters were given and its id, title and steps fit the goal best.
+- The selected playbook's steps come back as `suggested_items` in `needs_plan`. The host adjusts them to the page and sends them as the `checklist`; they do not run by themselves.
+- Drafts never match. Try one with `playbook` and `allow_draft: true`.
+
+Facts are looked up again for the current page each time the host is asked for a plan, so facts of a sign-in or payment host are added on the way. `allowed_domains` and `read_only` stay as they were at the start.
+
+A file with broken TOML is left out, `allowed_domains` included, and the run goes on. It is named with the line in `broken_files` of the reply, in `browser_playbook(action: "list")`, and by `wiz-browser doctor`.
+
+## Teaching a playbook
+
+1. **Gather** one source:
+   - the open session: `browser_playbook(action: "save", id, from_session: true)`
+   - a run or recording log, also of a failed run: `save` with `from_log`
+   - a demonstration: `record_start` with `id` and `url`, the person operates the window, then `record_stop`. It saves a draft
+2. **Review the draft.** Typed values become `params`; what could not be recorded becomes a `[person]` step.
+3. **Try it** with `browser_do(playbook, params, allow_draft: true)` and check the result.
+4. **Approve it** with `browser_playbook(action: "approve", id)`, only after the user agreed.
+
+The MCP prompt `teach_playbook` and the `wiz-browser-site` skill (`npx skills add sakamoto66/wiz-browser`) walk an agent through this.
+
+## Regression checks
+
+`browser_verify(playbook)` stores the last result of each check and compares the next run with it. A user playbook's results are in `~/.wiz-browser/playbooks-state/`, a project playbook's in the project's `.wiz-browser/playbooks-state/`, kept out of Git. See [`browser_verify`](tools.md#browser_verify) for the results.
+
+## Candidate lessons
+
+A lesson is one sentence about a site, such as "The date field takes YYYY/MM/DD", passed as `lesson` to `browser_do`, to the close, or to `browser_playbook(action: "memory", url, lesson)`.
+
+- It is kept as a candidate and offered to nobody.
+- The user decides: `browser_playbook(action: "approve", url, lesson)` adds it to the facts of the site's approved profile and creates the profile if there is none. If the profile is still a draft, approve that first.
+- `browser_playbook(action: "memory", clear: true, url, lesson)` rejects it.
+- Up to 140 characters, 15 per kind of page. Anything that looks like an address, a URL or a long number is not kept.
+
+A wrong fact does harm, because nothing on the page may contradict it. Approve only what you know to be true.
+
+## Review after a run
+
+The reply to a close has `review`: the steps taken, and after a failure also the steps of an approved playbook or of an earlier successful run on the same site. The host uses it to propose a playbook, facts or a lesson. wiz-browser writes nothing by itself: you approve, and you commit. `WIZ_BROWSER_REVIEW=0` leaves it out.
+
+## Site memory
+
+For each kind of page (numbers in the path become `:n`, ids `:id`, query values are dropped):
+
+| Kept | Limit | Used by |
+| --- | --- | --- |
+| Operations: what was clicked, selected or hovered, how often the page changed, where it led | 30 per page, 200 pages per site | Nobody; shown by `browser_playbook(action: "memory", host)` |
+| Positions of controls Vision found | 15 per page | Vision, when it looks for a control |
+| Candidate lessons | 15 per page | Nobody until approved |
+
+- Typed text, field values, and labels inside list rows or cards are never recorded.
+- The file is `~/.wiz-browser/memory/<host>.json`. A local page opened inside a project is remembered in that project's `.wiz-browser/memory/`, kept out of Git.
+- A local page is keyed by `WIZ_BROWSER_MEMORY_SITE` if set (then stored for the user), else by its approved site profile, else by host and port.
+- `WIZ_BROWSER_MEMORY=0` turns memory off. `WIZ_BROWSER_MEMORY_USE=0` keeps recording but does not offer the positions.
+- `browser_playbook(action: "memory", clear: true, host)` forgets one site; without `host`, every site.
