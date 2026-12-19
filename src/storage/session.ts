@@ -123,7 +123,7 @@ export async function startChrome(
 }
 
 export async function stopChrome(state: State): Promise<void> {
-  await engineFor(state.engine).stop(state);
+  await engineFor(state.engine, state.browser ?? null).stop(state);
 }
 
 /** For `profile login`: returns when the person closes the window, or until() is true. */

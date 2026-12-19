@@ -4,7 +4,8 @@ import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { SessionError } from "../core/errors.ts";
-import { attachLocal, launchChrome } from "./chrome.ts";
+import { attachLocal, executableOf, launchChrome, launchExtras } from "./chrome.ts";
+import type { ChromeDef } from "./config.ts";
 import { isFile, stopLocal, which } from "./process.ts";
 import { type Engine, rejectWindowAndProfile } from "./types.ts";
 
@@ -34,17 +35,23 @@ export const shellProbe = {
   },
 };
 
-export const headlessShell: Engine = {
-  id: "headless-shell",
-  label: "Chrome headless shell",
-  capabilities: { localFiles: true, har: true, explore: true, allowedDomains: true },
-  async start(options) {
-    // No window to sign in in, and a profile made by Chrome may be newer than this build.
-    rejectWindowAndProfile("The headless shell", options);
-    const executable = shellProbe.binary();
-    if (!executable) throw new SessionError("chrome-headless-shell was not found (set WIZ_BROWSER_HEADLESS_SHELL)");
-    return launchChrome(executable, { ...options, chrome: "linux", shell: true });
-  },
-  stop: stopLocal,
-  attach: attachLocal,
-};
+function headless(def: ChromeDef | null): Engine {
+  return {
+    id: "headless-shell",
+    label: "Chrome headless shell",
+    capabilities: { localFiles: true, har: true, explore: true, allowedDomains: true },
+    async start(options) {
+      // No window to sign in in, and a profile made by Chrome may be newer than this build.
+      rejectWindowAndProfile("The headless shell", options);
+      const executable = def?.command ? executableOf(def.command) : shellProbe.binary();
+      if (!executable) throw new SessionError("chrome-headless-shell was not found (set WIZ_BROWSER_HEADLESS_SHELL)");
+      const state = await launchChrome(executable, { ...options, ...launchExtras(def), chrome: "linux", shell: true });
+      return def ? { ...state, browser: def } : state;
+    },
+    stop: stopLocal,
+    attach: attachLocal,
+  };
+}
+
+export const headlessShell = headless(null);
+export const headlessShellFrom = headless;

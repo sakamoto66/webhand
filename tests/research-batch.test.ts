@@ -856,16 +856,12 @@ describe("research/batch.ts", () => {
     vi.stubEnv("WIZ_BROWSER_SCREENSHOTS", "1");
     vi.stubEnv("WIZ_BROWSER_HAR", "1");
     vi.stubEnv("WIZ_BROWSER_ENGINE", "obscura");
-    vi.stubEnv("WIZ_BROWSER_OBSCURA", "/opt/obscura");
-    vi.stubEnv("WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE", "1");
     const on = fake({ hotel_filter: true });
     await batch(args(tmpPath()), on.deps);
     expect(on.calls[0].env).toMatchObject({
       WIZ_BROWSER_SCREENSHOTS: "1",
       WIZ_BROWSER_HAR: "1",
       WIZ_BROWSER_ENGINE: "obscura",
-      WIZ_BROWSER_OBSCURA: "/opt/obscura",
-      WIZ_BROWSER_OBSCURA_ALLOW_PRIVATE: "1",
     });
   });
 

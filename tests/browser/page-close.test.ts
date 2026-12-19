@@ -225,7 +225,7 @@ test("headless-shell SIGTERM records shutdown without spurious page_closed event
   ScriptedJev.moves = [["DONE", null, null]];
   const res = await executeDo({
     session: "hs-sigterm",
-    engine: "headless-shell",
+    browser: "headless-shell",
     url: "data:text/html,<title>HS</title><p>Ready</p>",
     goal: "Check headless-shell SIGTERM",
   });

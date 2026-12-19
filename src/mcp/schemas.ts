@@ -108,6 +108,7 @@ export const MCP_TOOLS: Tool[] = [
         profile: { type: "string", description: "Saved Chrome profile name (confirm with user first)." },
         auth: { type: "string", description: "Saved login name for new session (confirm with user first)." },
         headed: { type: "boolean", description: "Show the Chrome window (required for human login/CAPTCHA)." },
+        browser: { type: "string", description: "Browser name (built-in or from browsers.json)." },
         download_dir: { type: "string", description: "Save downloads here." },
         max_total_actions: { type: "number", description: "Explore mode action budget." },
         screenshots: { type: "boolean", description: "Save step PNG screenshots beside log (not sent to Jev)." },

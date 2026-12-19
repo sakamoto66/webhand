@@ -11,6 +11,7 @@ import { CHECK_INCONCLUSIVE, CliExit, deps, OK, STALE, UNCERTAIN } from "../src/
 import { sleep } from "../src/core/format.ts";
 import { safeUrl } from "../src/core/metrics.ts";
 import { Decision, MutationUncertain, type Page, type Plan, StalePage } from "../src/core/types.ts";
+import { home } from "../src/core/workspace.ts";
 import * as engines from "../src/engines/index.ts";
 import { JevPolicy } from "../src/policies/jev.ts";
 import { textBlocks } from "../src/scans/text-blocks.ts";
@@ -1326,7 +1327,10 @@ test("executeDo enforces explicit allowed_domains only, safely skips unmet-param
   writeFileSync(join(cwd, "local.html"), "<h1>Local</h1>");
   vi.spyOn(process, "cwd").mockReturnValue(cwd);
 
-  // Bug #1: inferred `domains` does NOT trigger obscura's allowed_domains refusal; explicit `allowed_domains` DOES
+  mkdirSync(home(), { recursive: true });
+  writeFileSync(join(home(), "browsers.json"), JSON.stringify({ browsers: { mine: { type: "local", command: "x" } } }));
+
+  // Bug #1: inferred `domains` does NOT trigger a local browser's allowed_domains refusal; explicit `allowed_domains` DOES
   savePlaybook(
     {
       id: "site/inferred-only",
@@ -1346,7 +1350,7 @@ test("executeDo enforces explicit allowed_domains only, safely skips unmet-param
   deps.startChrome = async () => {
     throw new CliExit("START_REACHED");
   };
-  await expect(executeDo({ playbook: "site/inferred-only", engine: "obscura" })).rejects.toThrow("START_REACHED");
+  await expect(executeDo({ playbook: "site/inferred-only", browser: "mine" })).rejects.toThrow("START_REACHED");
 
   savePlaybook(
     {
@@ -1365,7 +1369,7 @@ test("executeDo enforces explicit allowed_domains only, safely skips unmet-param
     "project",
     cwd,
   );
-  await expect(executeDo({ playbook: "site/explicit-allow", engine: "obscura" })).rejects.toThrow(
+  await expect(executeDo({ playbook: "site/explicit-allow", browser: "mine" })).rejects.toThrow(
     "does not support allowed_domains enforcement",
   );
 

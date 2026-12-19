@@ -1,51 +1,28 @@
-/** Every engine --engine can name, one file each. session.ts starts and stops them through this table. */
+/**
+ * The browsers a session can run on: the Chrome family built in here, and whatever browsers.json defines (see
+ * config.ts). A definition replaces a built-in of the same name. session.ts starts and stops them through engineFor.
+ */
 
 import { SessionError } from "../core/errors.ts";
 import type { State } from "../storage/state.ts";
-import { browserRun } from "./browser-run.ts";
-import { chrome, chromeWindows } from "./chrome.ts";
-import { cloakbrowser } from "./cloakbrowser.ts";
-import { docker } from "./docker.ts";
-import { headlessShell, shellProbe } from "./headless-shell.ts";
-import { kitesurf } from "./kitesurf.ts";
-import { kitesurfDocker } from "./kitesurf-docker.ts";
-import { lightpanda } from "./lightpanda.ts";
-import { obscura } from "./obscura.ts";
+import { chrome, chromeFrom, chromeWindows } from "./chrome.ts";
+import { type BrowserDef, loadBrowsers } from "./config.ts";
+import { headlessShell, headlessShellFrom, shellProbe } from "./headless-shell.ts";
+import { localEngine } from "./local.ts";
+import { remoteEngine } from "./remote.ts";
 import type { Engine } from "./types.ts";
 
-const ALL: Engine[] = [
-  chrome,
-  chromeWindows,
-  headlessShell,
-  lightpanda,
-  obscura,
-  browserRun,
-  kitesurf,
-  cloakbrowser,
-  kitesurfDocker,
-  docker,
-];
-const ENGINES = ALL.map(guardAllowedDomains);
-const BY_ID = new Map(ENGINES.map((engine) => [engine.id, engine]));
+const BUILTIN = new Map([chrome, chromeWindows, headlessShell].map((engine) => [engine.id, engine]));
 
-/** What runs the browser (--engine). auto is the default: see chooseEngine. */
-export const ENGINE_CHOICES = ["auto", ...BY_ID.keys()];
-
-/** "a or b", "a, b or c", or with serial "a, b, or c": the engines with a capability, for a refusal's advice. */
-function engineList(
-  capability: keyof Engine["capabilities"],
-  options: { serial?: boolean; except?: string } = {},
-): string {
-  const ids = ALL.filter((e) => e.capabilities[capability] && e.id !== options.except).map((e) => e.id);
-  const last = ids.pop() as string;
-  if (!ids.length) return last;
-  const comma = options.serial && ids.length > 1 ? "," : "";
-  return `${ids.join(", ")}${comma} or ${last}`;
+/** Every name a session can be asked to run on. */
+export function browserNames(): string[] {
+  return ["auto", ...new Set([...BUILTIN.keys(), ...loadBrowsers().entries.keys()])];
 }
 
-/** What a refusal over allowed_domains tells Claude to do instead. */
-function enforcingAdvice(): string {
-  return `Use --engine ${engineList("allowedDomains")}`;
+function build(name: string, def: BrowserDef): Engine {
+  if (def.type === "local") return localEngine(name, def);
+  if (def.type === "remote") return remoteEngine(name, def);
+  return name === headlessShell.id ? headlessShellFrom(def) : chromeFrom(name, def);
 }
 
 /** A session saved with allowed_domains is not attached by an engine that cannot enforce them. */
@@ -55,34 +32,36 @@ function guardAllowedDomains(engine: Engine): Engine {
     ...engine,
     attach: async (state: State, ...rest) => {
       if (state.allowed_domains?.length) {
-        throw new SessionError(`${engine.label} cannot enforce allowed_domains. ${enforcingAdvice()}`);
+        throw new SessionError(
+          `${engine.label} cannot enforce allowed_domains. Use browser chrome, chrome:windows or headless-shell`,
+        );
       }
       return await engine.attach(state, ...rest);
     },
   };
 }
 
-/** The engine named in the session state; a state without one is Chrome. */
-export function engineFor(id: string | undefined): Engine {
-  const found = BY_ID.get(id ?? "chrome");
-  if (!found) throw new Error(`Unknown engine ${id}`);
-  return found;
-}
-
-/** How a session's browser reads in output: "Lightpanda", "linux Chrome", or "windows Chrome". */
-export function hostName(id: string): string {
-  return engineFor(id).label;
+/**
+ * The engine of this name; no name is Chrome. `saved` is the definition a session was started with (its state's
+ * `browser`), which wins over the files: a session stops as it started. null: it was started on a built-in.
+ */
+export function engineFor(id: string | undefined, saved?: BrowserDef | null): Engine {
+  const name = id ?? "chrome";
+  const def = saved === undefined ? loadBrowsers().entries.get(name)?.def : saved;
+  const engine = def ? build(name, def) : BUILTIN.get(name);
+  if (!engine) throw new SessionError(`Unknown browser ${name}. Available: ${browserNames().join(", ")}`);
+  return guardAllowedDomains(engine);
 }
 
 /**
- * What auto means. A run that needs no window and no saved profile uses the headless shell when one is installed:
- * half the memory, the same results. A window or a profile keeps Linux Chrome. A missing shell falls back to
- * Linux Chrome quietly: that is what the run used before. A named engine is taken as asked.
+ * What auto means. A run that needs no window and no saved profile uses the headless shell when one is installed or
+ * defined: half the memory, the same results. A window or a profile keeps Linux Chrome. A missing shell falls back to
+ * Linux Chrome quietly: that is what the run used before. A named browser is taken as asked.
  */
 export function chooseEngine(engine: string, options: { headed: boolean; profile: string | null }): string {
   if (engine !== "auto") return engine;
   if (options.headed || options.profile) return "chrome";
-  return shellProbe.binary() ? "headless-shell" : "chrome";
+  return loadBrowsers().entries.has("headless-shell") || shellProbe.binary() ? "headless-shell" : "chrome";
 }
 
 /** Default Chrome engine for Chrome-only commands (profile, playbook record, doctor). */

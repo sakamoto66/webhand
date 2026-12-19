@@ -1,6 +1,7 @@
 /** Starting and attaching to a session whose browser a daemon holds (see ipc/daemon.ts). */
 
 import type { ViewChoice, Viewport } from "../browser/index.ts";
+import type { Launch } from "../ipc/daemon.ts";
 import { RemoteBrowser } from "../ipc/remote.ts";
 import { resolveSidecarScript, startSidecar } from "../ipc/sidecar.ts";
 import type { State } from "../storage/state.ts";
@@ -9,25 +10,22 @@ import type { State } from "../storage/state.ts";
 export async function startDaemonSession(options: {
   engine: string;
   label: string;
-  /** What the daemon runs or connects to: [BINARY, PORT] or ["--endpoint", CDP_URL]. */
-  target: string[];
+  /** What the daemon runs or connects to (see ipc/daemon.ts). Unexpanded, so no secret is on its command line. */
+  launch: Launch;
   viewport: Viewport;
   startupMs: number;
-  /** Also tells the daemon how long it may take to attach (an endpoint can be slow to answer). */
-  passStartupMs?: boolean;
-  start?: typeof startSidecar;
   signal?: AbortSignal;
 }): Promise<State> {
   const { engine, viewport, startupMs } = options;
-  const sidecar = await (options.start ?? startSidecar)({
+  const sidecar = await startSidecar({
     script: resolveSidecarScript(import.meta.url, "../ipc/daemon"),
     args: (socket) => [
       socket,
       engine,
-      ...options.target,
+      JSON.stringify(options.launch),
       String(viewport.width),
       String(viewport.height),
-      ...(options.passStartupMs ? [String(startupMs)] : []),
+      String(startupMs),
     ],
     tmpPrefix: "wiz-browser-",
     socketName: "rpc.sock",

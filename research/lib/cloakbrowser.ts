@@ -1,10 +1,12 @@
+/** CloakBrowser in Docker, for research batches: its constants and the wait for a license seat. */
+
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { SessionError } from "../core/errors.ts";
-import { sleepAbortable } from "../core/format.ts";
-import { dockerEngine } from "./docker.ts";
-import { alive } from "./process.ts";
+import { SessionError } from "../../src/core/errors.ts";
+import { sleepAbortable } from "../../src/core/format.ts";
+import { registerBrowser } from "../../src/engines/config.ts";
+import { alive } from "../../src/engines/process.ts";
 
 const SESSION_COUNT_URL = "https://cloakbrowser.dev/api/license/session/count";
 export const CLOAKBROWSER_IMAGE = "cloakhq/cloakbrowser";
@@ -153,26 +155,8 @@ export async function waitForAvailableSeat(signal?: AbortSignal): Promise<boolea
   );
 }
 
-/** CloakBrowser running in Docker (`cloakhq/cloakbrowser cloakserve`) over CDP on port 9222. */
-export const cloakbrowser = dockerEngine({
-  id: "docker:cloakbrowser",
-  label: "CloakBrowser (Docker)",
-  image: CLOAKBROWSER_IMAGE,
-  containerPort: CLOAKBROWSER_PORT,
-  command: ["cloakserve"],
-  gracefulStopSeconds: GRACEFUL_STOP_SECONDS,
-  minStartupMs: MIN_STARTUP_MS,
-  wrapStart: (fn, signal) => cloakbrowserProbes.withStartLock(fn, signal),
-  beforeStart: async (signal) => {
-    await waitForAvailableSeat(signal);
-  },
-  onStartFailure: async (_error, signal) => waitForAvailableSeat(signal),
-  defaultDockerArgs: CLOAKBROWSER_DEFAULT_DOCKER_ARGS,
-  passEnv: ["CLOAKBROWSER_LICENSE_KEY"],
-  endpoint: (port) => `http://127.0.0.1:${port}`,
-  env: {
-    urls: ["WIZ_BROWSER_CLOAKBROWSER_URL"],
-    image: "WIZ_BROWSER_CLOAKBROWSER_IMAGE",
-    args: "WIZ_BROWSER_CLOAKBROWSER_ARGS",
-  },
-});
+/** Makes `docker:cloakbrowser` name the container the batch holds, when it passed its address. */
+export function registerResearchBrowsers(): void {
+  if (!process.env.WIZ_BROWSER_CLOAKBROWSER_URL?.trim()) return;
+  registerBrowser("docker:cloakbrowser", { type: "remote", url: "${WIZ_BROWSER_CLOAKBROWSER_URL}" });
+}
