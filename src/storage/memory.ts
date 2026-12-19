@@ -29,19 +29,10 @@ const MAX_PAGES = 200;
 const MAX_TRANSITIONS = 30;
 const MAX_LESSONS = 15;
 const MAX_LANDMARKS = 15;
-/** An operation that left the page unchanged this many times in a row is no longer offered; at DROP_MISSES it is forgotten. */
-const HIDE_MISSES = 3;
+/** An operation that left the page unchanged this many times in a row is forgotten. */
 const DROP_MISSES = 5;
-/** What worked this long ago is no longer offered (the site has probably changed). */
-const STALE_DAYS = 180;
 
 const today = (): string => new Date().toISOString().slice(0, 10);
-
-function isStale(okAt: string | undefined): boolean {
-  if (!okAt) return false;
-  return Date.now() - Date.parse(okAt) > STALE_DAYS * 86_400_000;
-}
-const MAX_HINTS = 5;
 const RECORDED_KINDS = new Set(["click", "select", "hover"]);
 // Entries in a run's history that are not an operation. After a step, an answer or a NOT_VISIBLE choice means the run was stuck there.
 const DEAD_END = new Set(["answer", "missing"]);
@@ -55,7 +46,7 @@ export class SiteMemory {
   private readonly dir: string;
   private readonly use: boolean;
 
-  /** use: whether hints() offers what is remembered; recording goes on either way. */
+  /** use: whether landmarks() offers what is remembered; recording goes on either way. */
   constructor(dir?: string, use = true) {
     this.dir = dir ?? defaultMemoryDir();
     this.use = use;
@@ -275,29 +266,5 @@ export class SiteMemory {
       }
     }
     return removed;
-  }
-
-  /** What worked before on this kind of page: operations of runs that finished as done, the most often first. */
-  hints(url: unknown): { operation: string; label: string; worked: string; goes_to?: string }[] {
-    const from = pageKey(url);
-    if (!this.use || !from) return [];
-    const page = this.load(from.host).pages[from.shape];
-    if (!page) return [];
-    return Object.values(page.transitions)
-      .filter((t) => (t.ok ?? 0) > 0 && (t.miss ?? 0) < HIDE_MISSES && !isStale(t.ok_at))
-      .sort(
-        (a, b) =>
-          (b.ok ?? 0) - (b.miss ?? 0) - ((a.ok ?? 0) - (a.miss ?? 0)) || b.changed / b.tried - a.changed / a.tried,
-      )
-      .slice(0, MAX_HINTS)
-      .map((t) => {
-        const goes = Object.entries(t.to).sort((a, b) => b[1] - a[1])[0]?.[0];
-        return {
-          operation: t.kind.toUpperCase(),
-          label: t.label,
-          worked: `${t.ok} of ${t.tried} tries`,
-          ...(goes ? { goes_to: goes } : {}),
-        };
-      });
   }
 }

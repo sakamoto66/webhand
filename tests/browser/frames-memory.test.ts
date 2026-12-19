@@ -144,7 +144,7 @@ test("v2: a run remembers what its clicks did for the next run, and never what w
   expect(transitions).toEqual(expect.arrayContaining(["click|Weekly summary on", "click|Save settings"]));
 });
 
-test("v2: a run that finished as done leaves hints, which Jev is not offered", async () => {
+test("v2: a run that finished as done records what worked, which Jev is not offered", async () => {
   const { SiteMemory } = await import("../../src/storage/memory.ts");
   const menu = await loadTask("menu_invoice");
   const dir = join(tmpPath(), "memory");
@@ -161,14 +161,15 @@ test("v2: a run that finished as done leaves hints, which Jev is not offered", a
   recorder.close();
   expect(result.outcome).toBe("GOAL_REPORTED");
   expect((await menu.verify(browser)).success).toBe(true);
-  expect(memory.hints(menu.startUrl(ROOT))).toEqual([]);
+  const site = memory.hosts()[0]?.host as string;
+  const worked = () => memory.describe(site).filter((line) => /, worked [1-9]/.test(line));
+  expect(worked()).toEqual([]);
   // The invoice's Download sits in a list item: its label (a month) is the page's content, so it is not kept.
-  const file = join(dir, `${memory.hosts()[0]?.host}.json`);
+  const file = join(dir, `${site}.json`);
   expect(readFileSync(file, "utf8")).not.toContain("Download March");
   memory.confirm(history);
-  const hints = memory.hints(menu.startUrl(ROOT));
-  expect(hints.map((h) => h.label)).toEqual(["More"]);
-  // They are for the host after a stop: the state Jev is asked about does not carry them.
+  expect(worked().join("\n")).toContain('CLICK "More"');
+  // The record is not guidance: the state Jev is asked about does not carry it.
   const seen: unknown[] = [];
   const spy = {
     name: "spy",

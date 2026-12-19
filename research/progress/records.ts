@@ -349,7 +349,7 @@ export function describe(event: Event): string | null {
       return `extract: ${clip(event.kind, 20)} ${event.count ?? "?"} item(s)`;
     default:
       // Everything else is internal: Jev calls, page outlines and checks, screenshots, handoffs, scan rounds,
-      // known_offered, into_view, more, findings, ignored windows, drilldown details, record and check_run lines.
+      // into_view, more, findings, ignored windows, drilldown details, record and check_run lines.
       return null;
   }
 }

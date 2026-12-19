@@ -41,21 +41,20 @@ test("a checklist request carries the facts, and no record from earlier runs", (
   remember();
   const knowledge = planRequest(state(["Dates are DD/MM/YYYY"])).site_knowledge;
   expect(knowledge?.facts).toEqual(["Dates are DD/MM/YYYY"]);
-  expect(knowledge?.worked).toBeUndefined();
+  expect(JSON.stringify(knowledge)).not.toContain("Place order");
   expect(JSON.stringify(knowledge)).not.toContain("below the terms");
   expect(planRequest(state(["f"])).format.join("\n")).toContain("site_knowledge");
 });
 
-test("after a stop the host also gets what worked before; the opt-outs leave it out", () => {
+test("after a stop the host gets the same facts and no record from earlier runs; the opt-out leaves them out", () => {
   remember();
-  const knowledge = siteKnowledge(state(["f"]), { stopped: true });
-  expect(knowledge?.worked?.map((one) => one.label)).toEqual(["Place order"]);
+  const knowledge = siteKnowledge(state(["f"]));
+  expect(knowledge?.facts).toEqual(["f"]);
   expect(knowledge?.note).toContain("Trust the page first");
-  expect(JSON.stringify(knowledge)).not.toContain("below the terms");
-  vi.stubEnv("WIZ_BROWSER_MEMORY_USE", "0");
-  expect(siteKnowledge(state(["f"]), { stopped: true })?.worked).toBeUndefined();
+  expect(JSON.stringify(knowledge)).not.toContain("Place order");
+  expect(siteKnowledge(state())).toBeUndefined();
   vi.stubEnv("WIZ_BROWSER_PLAN_KNOWLEDGE", "0");
-  expect(siteKnowledge(state(["f"]), { stopped: true })).toBeUndefined();
+  expect(siteKnowledge(state(["f"]))).toBeUndefined();
 });
 
 test("the facts of the page a session is on now are added; the ones it had stay", () => {
