@@ -20,7 +20,7 @@ wiz-browser が内蔵するのは Chrome 系だけです。`chrome`・`chrome:wi
 npx skills add sakamoto66/wiz-browser
 ```
 
-そのうえで、コーディングエージェントに「wiz-browser に Lightpanda を追加して」のように頼みます。スキルの[テンプレート](../skills/wiz-browser-add-browser/references/)に、Lightpanda・Obscura・Kitesurf・CloakBrowser・任意の Docker イメージ・CDP アドレス・Cloudflare Browser Run があります。手で書くこともできます。
+そのうえで、コーディングエージェントに「wiz-browser に Lightpanda を追加して」のように頼みます。スキルの[テンプレート](../skills/wiz-browser-setup/references/)に、Lightpanda・Obscura・Kitesurf・CloakBrowser・任意の Docker イメージ・CDP アドレス・Cloudflare Browser Run があります。切り替え・削除や、起動できないときの `doctor` での切り分けも、同じスキルに頼めます。手で書くこともできます。
 
 ## ファイル
 
