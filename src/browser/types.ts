@@ -36,6 +36,8 @@ export interface OpenOptions {
   sessionId?: string;
   /** Note the pages that ask for a new window. For an engine that opens none (Lightpanda, Obscura), so the log shows it. */
   trackWindows?: boolean;
+  /** The browser reads this machine's files: uploads are given to it as paths instead of as contents. */
+  sameHost?: boolean;
   /** Where Chrome saves files the page downloads. Absolute; made if missing. Local Chrome only. */
   downloadDir?: string | null;
   /** Exploring: refuse requests to hosts outside this list, and note what the pages report going wrong. Local Chrome only. */

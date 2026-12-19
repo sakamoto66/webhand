@@ -45,9 +45,10 @@ export async function openAttachedBrowser(
   const browser = endpoint
     ? await chromium.connectOverCDP(endpoint.url, {
         headers: endpoint.headers,
+        isLocal: options.sameHost ?? false,
         ...(endpoint.timeout !== undefined ? { timeout: endpoint.timeout } : {}),
       })
-    : await connectLocal(options.port as number, options.onStuckTabsClosed);
+    : await connectLocal(options.port as number, options.onStuckTabsClosed, options.sameHost);
   let cdp: CDPSession | undefined;
   try {
     const context = browser.contexts()[0] ?? (await browser.newContext());

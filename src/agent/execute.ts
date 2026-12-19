@@ -118,7 +118,7 @@ export async function execute(
     url: page.url,
     page_changed: null,
   };
-  const downloads = browser.takeDownloads?.() ?? [];
+  const downloads = (await browser.takeDownloads?.()) ?? [];
   if (downloads.length) step.downloads = downloads;
   history.push(step);
   recorder.event("step", logged(step, action, options.values ?? []));

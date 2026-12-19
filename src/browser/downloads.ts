@@ -9,12 +9,19 @@ const DOWNLOAD_START_MS = 1500;
 const DOWNLOAD_DONE_MS = 60_000;
 
 export class DownloadTracker {
-  private readonly dir: string | null;
+  private dir: string | null;
   private downloaded: { name: string; bytes: number }[] = [];
   private readonly saving: Promise<unknown>[] = [];
 
   constructor(downloadDir: string | null) {
     this.dir = downloadDir;
+  }
+
+  /** Starts saving into a folder after the browser was opened. The first folder given stays. */
+  saveInto(dir: string, context: BrowserContext): void {
+    if (this.dir) return;
+    this.dir = dir;
+    this.allow(context);
   }
 
   /** Saves what the pages download into the download directory. Playwright holds a download until it is saved. */

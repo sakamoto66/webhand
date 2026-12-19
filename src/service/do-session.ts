@@ -121,24 +121,26 @@ function resolveSessionSpec(input: DoInput, matchedPb: Playbook | null, domainFa
   return { startUrl, goal, items, values, facts, mode };
 }
 
+const NO_FILES = "`files` needs a browser on this machine: a remote browser cannot read your files";
+
 function assertEngineCapabilities(input: DoInput, engine: string, effectiveAllowed: string[], wantsHar: boolean): void {
   const engineDef = engineFor(engine);
   if (input.mode === "explore" && !engineDef.capabilities.explore) {
     throw new CliExit('mode "explore" needs a local Linux Chrome (browser chrome or headless-shell)');
   }
   if (wantsHar && !engineDef.capabilities.har) {
-    throw new CliExit("`har` needs Chrome or headless-shell (browser chrome, chrome:windows, or headless-shell)");
+    throw new CliExit("`har` needs a browser on this machine, not a remote one");
   }
-  const wantsFiles = Boolean(input.download_dir || (input.files && Object.keys(input.files).length > 0));
-  if (wantsFiles && !engineDef.capabilities.localFiles) {
-    throw new CliExit(
-      "`files` and `download_dir` need a local Chrome (browser chrome, chrome:windows, or headless-shell)",
-    );
+  if (input.files && Object.keys(input.files).length > 0 && !engineDef.capabilities.files) {
+    throw new CliExit(NO_FILES);
   }
   if (input.download_dir && engineDef.windows) {
     throw new CliExit(
       "`download_dir` needs Linux Chrome (browser chrome or headless-shell): the Windows Chrome cannot save to its paths",
     );
+  }
+  if (input.download_dir && !engineDef.capabilities.downloads) {
+    throw new CliExit("`download_dir` needs a browser on this machine, not a remote one");
   }
   if (effectiveAllowed.length > 0 && !engineDef.capabilities.allowedDomains) {
     throw new CliExit(`Browser ${engineDef.label} does not support allowed_domains enforcement.`);
@@ -242,12 +244,13 @@ export async function openNewSession(
     const screenshots = input.screenshots ?? process.env.WIZ_BROWSER_SCREENSHOTS === "1";
 
     if (requestedHar) {
-      if (typeof chromeState.port !== "number") {
+      const target = engineFor(engine, chromeState.browser ?? null).harTarget?.(chromeState) ?? chromeState.port;
+      if (target === undefined) {
         throw new CliExit("`har` recording requires a local Chrome engine with a debugging port.");
       }
       const harPath = typeof requestedHar === "string" ? resolve(requestedHar) : resolve(harPathForLog(log));
       mkdirSync(dirname(harPath), { recursive: true, mode: 0o700 });
-      harState = await startHarRecorder(chromeState.port, harPath);
+      harState = await startHarRecorder(target, harPath);
       throwIfAborted();
     }
     const files = valuesFromRecord(input.files).map((f) => ({ label: f.label, value: validateUploadPath(f.value) }));
@@ -377,6 +380,7 @@ export function applySessionUpdates(state: session.State, input: DoInput): void 
   }
   if (input.values) plan.values = mergeValues(plan.values ?? [], valuesFromRecord(input.values));
   if (input.files) {
+    if (!engineFor(state.engine, state.browser ?? null).capabilities.files) throw new CliExit(NO_FILES);
     const incoming = valuesFromRecord(input.files).map((f) => ({ label: f.label, value: validateUploadPath(f.value) }));
     plan.files = mergeValues(plan.files ?? [], incoming);
   }

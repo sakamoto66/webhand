@@ -4,6 +4,7 @@
 
 import { connect } from "node:net";
 import { exited } from "../engines/process.ts";
+import type { HarTarget } from "../engines/types.ts";
 import { lines } from "../ipc/remote.ts";
 import { killSidecar, resolveSidecarScript, startSidecar } from "../ipc/sidecar.ts";
 
@@ -25,13 +26,13 @@ const STOP_TIMEOUT_MS = 10_000;
 
 /** Spawns the detached CDP HAR recorder sidecar and waits until it is attached and listening. */
 export async function startHarRecorder(
-  port: number,
+  target: HarTarget,
   harPath: string,
   startupMs: number = DEFAULT_STARTUP_MS,
 ): Promise<HarState> {
   const sidecar = await startSidecar({
     script: resolveSidecarScript(import.meta.url, "./daemon"),
-    args: (socket) => [socket, String(port), harPath],
+    args: (socket) => [socket, JSON.stringify(target), harPath],
     tmpPrefix: "wiz-browser-har-",
     socketName: "har.sock",
     startupMs,

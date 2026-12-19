@@ -13,7 +13,8 @@ let cleanup: () => Promise<void>;
 beforeEach(() => {
   ({ cleanup } = isolate());
   mkdirSync(home(), { recursive: true });
-  writeFileSync(join(home(), "browsers.json"), JSON.stringify({ browsers: { mine: { type: "local", command: "x" } } }));
+  const browsers = { mine: { type: "local", command: "x" }, far: { type: "remote", url: "ws://127.0.0.1:1" } };
+  writeFileSync(join(home(), "browsers.json"), JSON.stringify({ browsers }));
   vi.spyOn(probes, "onWsl").mockReturnValue(true);
   vi.spyOn(probes, "windowsChrome").mockReturnValue("chrome.exe");
   vi.spyOn(probes, "networkingMode").mockReturnValue("mirrored");
@@ -26,14 +27,8 @@ afterEach(async () => {
 const runDo = (...argv: string[]) => commandExit("do", "--goal", "g", "--url", "https://example.test/", ...argv);
 
 test.each([
-  [
-    ["--engine", "mine", "--download-dir", "."],
-    "`files` and `download_dir` need a local Chrome (browser chrome, chrome:windows, or headless-shell)",
-  ],
-  [
-    ["--engine", "mine", "--har", "run.har"],
-    "`har` needs Chrome or headless-shell (browser chrome, chrome:windows, or headless-shell)",
-  ],
+  [["--engine", "far", "--download-dir", "."], "`download_dir` needs a browser on this machine, not a remote one"],
+  [["--engine", "far", "--har", "run.har"], "`har` needs a browser on this machine, not a remote one"],
   [
     ["--engine", "chrome:windows", "--download-dir", "."],
     "`download_dir` needs Linux Chrome (browser chrome or headless-shell): the Windows Chrome cannot save to its paths",

@@ -36,6 +36,10 @@ export interface Driver extends Reader, RowReader {
   /** False when only one tab is open or there is no tab of that number. */
   closeTab(index?: number): Promise<boolean>;
   goto(url: string): Promise<void>;
+  /** Files the last act downloaded, once. */
+  takeDownloads?(): { name: string; bytes: number }[] | Promise<{ name: string; bytes: number }[]>;
+  /** Saves downloads into this folder, for as long as the browser is held. */
+  allowDownloads(dir: string): void | Promise<void>;
   /** Refuses document requests outside these hosts, for as long as the browser is held. */
   guardDocuments(allow: string[]): Promise<void>;
   close(): Promise<void>;
@@ -65,6 +69,8 @@ const METHODS = [
   "storageState",
   "restore",
   "guardDocuments",
+  "allowDownloads",
+  "takeDownloads",
   "openTab",
   "listTabs",
   "closeTab",
@@ -263,6 +269,14 @@ export class RemoteBrowser implements Driver {
   /** Has the daemon refuse document requests outside these hosts, from now until the session stops. */
   async guardDocuments(allow: string[]): Promise<void> {
     await this.call("guardDocuments", allow);
+  }
+
+  async allowDownloads(dir: string): Promise<void> {
+    await this.call("allowDownloads", dir);
+  }
+
+  takeDownloads(): Promise<{ name: string; bytes: number }[]> {
+    return this.call("takeDownloads");
   }
 
   async openTab(url?: string): Promise<void> {

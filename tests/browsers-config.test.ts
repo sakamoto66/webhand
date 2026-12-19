@@ -33,8 +33,8 @@ test("a project entry replaces the user's entry of the same name, and either rep
   expect(loaded.entries.get("a")?.def).toMatchObject({ command: "project-a" });
   expect(loaded.entries.get("b")?.def).toMatchObject({ command: "user-b" });
   expect(browserNames()).toEqual(["auto", "chrome", "chrome:windows", "headless-shell", "a", "b"]);
-  expect(engineFor("chrome").capabilities.localFiles).toBe(true);
-  expect(engineFor("a").capabilities.localFiles).toBe(false);
+  expect(engineFor("chrome").capabilities.files).toBe(true);
+  expect(engineFor("a").capabilities.explore).toBe(false);
   expect(() => engineFor("nope")).toThrow(/Unknown browser nope\. Available: auto, chrome, .*, a, b/);
 });
 
@@ -114,9 +114,9 @@ test("ref gives a definition of any name the features of that built-in", () => {
   expect(engineFor("edge").capabilities).toEqual(engineFor("headless-shell").capabilities);
   expect(engineFor("edge").id).toBe("edge");
   expect(engineFor("win")).toMatchObject({ id: "win", windows: true, capabilities: { explore: false } });
-  expect(engineFor("small")).toMatchObject({ id: "small", capabilities: { localFiles: true } });
+  expect(engineFor("small")).toMatchObject({ id: "small", capabilities: { files: true } });
   // Without ref it is an ordinary command, whatever its name.
-  expect(engineFor("chrome").capabilities.localFiles).toBe(false);
+  expect(engineFor("chrome").capabilities.explore).toBe(false);
 });
 
 test("the command of a definition with ref is filled from the environment", () => {
@@ -154,4 +154,12 @@ test("profile and headed belong to a local command only", () => {
   }
   write(home(), { browsers: { a: { ...local("x"), profile: {} } } });
   expect(() => loadBrowsers()).toThrow("profile.args is required");
+});
+
+test("a local browser is allowed uploads, downloads and HAR, a remote one is not, and {cwd} is filled in", () => {
+  const def = { type: "local" as const, command: "x", args: ["-v", "{cwd}:{cwd}:ro"] };
+  write(home(), { browsers: { mine: def, far: { type: "remote", url: "ws://127.0.0.1:1" } } });
+  expect(engineFor("mine").capabilities).toMatchObject({ files: true, downloads: true, har: true });
+  expect(engineFor("far").capabilities).toMatchObject({ files: false, downloads: false, har: false });
+  expect(localCommand(def, { port: 1, id: "a" }).args).toEqual(["-v", `${process.cwd()}:${process.cwd()}:ro`]);
 });

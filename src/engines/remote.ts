@@ -86,7 +86,7 @@ export function remoteEngine(name: string, def: RemoteDef): Engine {
   return {
     id: name,
     label: name,
-    capabilities: { localFiles: false, har: false, explore: false, allowedDomains: false },
+    capabilities: { files: false, downloads: false, har: false, explore: false, allowedDomains: false },
     async start(options: StartOptions): Promise<State> {
       rejectWindowAndProfile(name, options);
       if (options.signal?.aborted) throw new SessionError(`${name} startup aborted`);

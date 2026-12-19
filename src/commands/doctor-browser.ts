@@ -1,16 +1,21 @@
 /**
  * The browser checks of `wiz-browser doctor`: what browsers.json defines, and (--browser NAME) whether that browser
  * can really be started, read, clicked and stopped, (as warnings) hold a second tab, and enforce allowed_domains when
- * its definition says so. Jev is never called.
+ * its definition says so. A browser with a command of its own is also tried (as warnings) for uploads, downloads and
+ * HAR. Jev is never called.
  */
 
-import { type BrowserDef, browserEnv, expand, expandAll, loadBrowsers } from "../engines/config.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { type BrowserDef, browserEnv, expand, expandAll, type LocalDef, loadBrowsers } from "../engines/config.ts";
 import { engineFor } from "../engines/index.ts";
 import { isFile, which } from "../engines/process.ts";
+import type { HarTarget } from "../engines/types.ts";
 import type { Driver } from "../ipc/remote.ts";
 import { resolveEngine } from "../service/runtime.ts";
 import * as session from "../storage/session.ts";
 import { deps } from "./context.ts";
+import { checkDownload, checkHar, checkUpload } from "./doctor-features.ts";
 import { checkDomainGuard } from "./doctor-guard.ts";
 
 export interface DoctorCheck {
@@ -64,6 +69,11 @@ export function checkBrowsers(): DoctorCheck {
   } catch (error) {
     return { name: "browsers", status: "FAIL", detail: message(error), fix: "Fix browsers.json." };
   }
+}
+
+/** A definition of its own command, whose abilities are tried. */
+function declared(def: BrowserDef | null | undefined): LocalDef | null {
+  return def?.type === "local" && !def.ref ? def : null;
 }
 
 const BUTTON = "wiz-browser check";
@@ -133,15 +143,40 @@ export async function checkLiveBrowser(asked: string): Promise<DoctorCheck[]> {
     }
   }
 
+  // Uploads must come from under the working directory, so the checks work there.
+  let dir: string | null = null;
   const state = await step("start", async () => {
     const engine = resolveEngine({ browser: asked });
+    if (declared(loadBrowsers().entries.get(engine)?.def)) {
+      dir = mkdtempSync(join(process.cwd(), ".wiz-browser-doctor-"));
+    }
     const started = await deps.startChrome({ engine });
     const where = started.cdp ? " (a remote browser: this check connects to it)" : "";
     return [`${engine} started${where}`, started];
   });
-  if (!state) return checks;
+  if (!state) {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    return checks;
+  }
 
   let driver: Driver | null = null;
+  /** Uploads, downloads and HAR: a browser that cannot do one still does everything else, so these only warn. */
+  async function checkAbilities(used: Driver, target: HarTarget, folder: string): Promise<void> {
+    const upload = async () => [await within(TAB_MS * 2, checkUpload(used, folder)), true] as [string, boolean];
+    await step("files", upload, "WARN");
+    const download = async () => {
+      await used.allowDownloads(folder);
+      return [await within(TAB_MS * 2, checkDownload(used, folder)), true] as [string, boolean];
+    };
+    await step("download_dir", download, "WARN");
+    const har = async () => {
+      const found = await within(TAB_MS * 2, checkHar(used, target, folder));
+      if (!found) throw new Error("not verified: the browser cannot reach a test server on this machine");
+      return [found, true] as [string, boolean];
+    };
+    await step("har", har, "WARN");
+  }
+
   const tried = async () => {
     driver = await step("connect", async () => {
       const connected = await engineFor(state.engine, state.browser ?? null).attach(state, "about:blank");
@@ -168,8 +203,9 @@ export async function checkLiveBrowser(asked: string): Promise<DoctorCheck[]> {
       return ["the new window can be switched to", true] as [string, boolean];
     };
     await step("window.open", popup, "WARN");
-    const def = state.browser;
-    if (def?.type === "local" && !def.ref && def.allowed_domains) {
+    const def = declared(state.browser);
+    if (def && dir) await checkAbilities(used, engineFor(state.engine, def).harTarget?.(state) as HarTarget, dir);
+    if (def?.allowed_domains) {
       try {
         checks.push({ name: "allowed_domains", ...(await within(TAB_MS * 2, checkDomainGuard(used))) });
       } catch (error) {
@@ -183,5 +219,6 @@ export async function checkLiveBrowser(asked: string): Promise<DoctorCheck[]> {
     await session.stopChrome(state);
     return ["stopped", true];
   });
+  if (dir) rmSync(dir, { recursive: true, force: true });
   return checks;
 }

@@ -30,12 +30,15 @@ export function parseBrowser(raw?: string): { name: string; version: string } | 
   return { name: raw.slice(0, slash), version: raw.slice(slash + 1) };
 }
 
-export async function fetchVersion(port: number): Promise<VersionInfo> {
+/** `at` is a debugging port, an http address, or the WebSocket address itself. */
+export async function fetchVersion(at: number | string): Promise<VersionInfo> {
+  if (typeof at === "string" && at.startsWith("ws")) return { webSocketDebuggerUrl: at };
+  const base = typeof at === "number" ? `http://127.0.0.1:${at}` : at.replace(/\/$/, "");
   const deadline = performance.now() + VERSION_TIMEOUT_MS;
   let lastError: unknown;
   while (performance.now() < deadline) {
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1500) });
+      const response = await fetch(`${base}/json/version`, { signal: AbortSignal.timeout(1500) });
       if (response.ok) {
         const info = (await response.json()) as VersionInfo;
         if (info.webSocketDebuggerUrl) return info;
@@ -45,7 +48,7 @@ export async function fetchVersion(port: number): Promise<VersionInfo> {
     }
     await sleep(50);
   }
-  throw lastError ?? new Error(`Chrome debugging port ${port} did not return webSocketDebuggerUrl`);
+  throw lastError ?? new Error(`The browser did not return webSocketDebuggerUrl`);
 }
 
 export async function connectCdp(

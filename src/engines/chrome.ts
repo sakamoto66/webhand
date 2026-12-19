@@ -184,7 +184,7 @@ function linuxChrome(id: string, def: ChromeDef | null): Engine {
     id,
     label: id === "chrome" ? "linux Chrome" : id,
     profilesRoot: () => chromeProfilesRoot("linux"),
-    capabilities: { localFiles: true, har: true, explore: true, allowedDomains: true },
+    capabilities: { files: true, downloads: true, har: true, explore: true, allowedDomains: true },
     async start(options) {
       const executable = commandOf(def) ?? which("google-chrome");
       if (!executable) throw new SessionError("google-chrome was not found");
@@ -202,7 +202,7 @@ function windowsChrome(id: string, def: ChromeDef | null): Engine {
     label: id === "chrome:windows" ? "windows Chrome" : id,
     windows: true,
     profilesRoot: () => chromeProfilesRoot(resolveChromeHost("chrome:windows")),
-    capabilities: { localFiles: true, har: true, explore: false, allowedDomains: true },
+    capabilities: { files: true, downloads: false, har: true, explore: false, allowedDomains: true },
     async start(options) {
       resolveChromeHost("chrome:windows");
       const executable = commandOf(def) ?? probes.windowsChrome();

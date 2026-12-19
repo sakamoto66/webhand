@@ -1,10 +1,12 @@
 /**
  * Detached CDP sidecar that records HTTP traffic across a wiz-browser session into a HAR 1.2 file.
- * Started by startHarRecorder() as `node har/daemon.ts SOCKET PORT HAR_PATH`.
+ * Started by startHarRecorder() as `node har/daemon.ts SOCKET TARGET HAR_PATH`.
  */
 
 import { chmodSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
+import { localCommand } from "../engines/local.ts";
+import type { HarTarget } from "../engines/types.ts";
 import { lines } from "../ipc/remote.ts";
 import { type CdpSender, connectCdp, fetchVersion, parseBrowser } from "./cdp-client.ts";
 import { HarCollector, writeHarAtomic } from "./collector.ts";
@@ -12,8 +14,14 @@ import { createHarEventHandler } from "./events.ts";
 
 const FLUSH_TIMEOUT_MS = 3000;
 
-async function run(socketPath: string, port: number, harPath: string): Promise<void> {
-  const version = await fetchVersion(port);
+/** The browser's debugging port, or the address its definition gives, variables filled in here. */
+function addressOf(target: HarTarget): number | string {
+  if (typeof target === "number") return target;
+  return localCommand(target.def, target).url ?? target.port;
+}
+
+async function run(socketPath: string, target: HarTarget, harPath: string): Promise<void> {
+  const version = await fetchVersion(addressOf(target));
   const collector = new HarCollector({ browser: parseBrowser(version.Browser) });
   const server = createServer();
   let stopping = false;
@@ -78,6 +86,6 @@ async function run(socketPath: string, port: number, harPath: string): Promise<v
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const [socketPath, portArg, harPath] = process.argv.slice(2);
-  run(socketPath, Number.parseInt(portArg, 10), harPath).catch(() => process.exit(1));
+  const [socketPath, targetArg, harPath] = process.argv.slice(2);
+  run(socketPath, JSON.parse(targetArg) as HarTarget, harPath).catch(() => process.exit(1));
 }

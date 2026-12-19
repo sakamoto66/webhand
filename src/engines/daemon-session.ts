@@ -49,6 +49,7 @@ export async function attachDaemon(state: State, url: string | null, view?: View
   const remote = await RemoteBrowser.connect(state.socket, view ?? null);
   try {
     if (state.allowed_domains?.length) await remote.guardDocuments(state.allowed_domains);
+    if (state.download_dir) await remote.allowDownloads(state.download_dir);
     if (url) await remote.goto(url);
   } catch (error) {
     await remote.close();
