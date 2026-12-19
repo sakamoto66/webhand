@@ -12,4 +12,4 @@ Install [Lightpanda](https://lightpanda.io) so `lightpanda` is on `PATH`.
 }
 ```
 
-Limits: `file:` URLs cannot be opened (serve pages over HTTP); one tab only; downloads and HAR do not work; no upload inside a frame; layout and screenshots are simulated, so Vision fallback and `visual:` checks are unreliable.
+Limits: `file:` URLs cannot be opened (serve pages over HTTP); one tab only; downloads do not work; no upload inside a frame; layout and screenshots are simulated, so Vision fallback and `visual:` checks are unreliable.

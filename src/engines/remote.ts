@@ -84,7 +84,7 @@ export function remoteEngine(name: string, def: RemoteDef): Engine {
   return {
     id: name,
     label: name,
-    capabilities: { files: false, downloads: false, har: false, explore: false, allowedDomains: false },
+    capabilities: { files: false, downloads: false, explore: false, allowedDomains: false },
     async start(options: StartOptions): Promise<State> {
       rejectWindowAndProfile(name, options);
       if (options.signal?.aborted) throw new SessionError(`${name} startup aborted`);
@@ -129,6 +129,7 @@ export function remoteEngine(name: string, def: RemoteDef): Engine {
         endpoint: { url: state.cdp, headers: connect },
         view,
         viewport: state.viewport ?? null,
+        har: state.har?.path ?? null,
         sessionId,
       });
     },

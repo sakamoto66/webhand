@@ -55,84 +55,12 @@ describe("research session reaper", () => {
     await processGone(own);
   });
 
-  test("asks the HAR recorder to flush with SIGTERM before stopping the browser", async () => {
+  test("keeps a saved profile's folder", async () => {
     const profile = tmpPath();
-    const dir = tmpPath();
-    const marker = join(dir, "flushed.txt");
-    const ready = join(dir, "ready.txt");
-    const script = join(dir, "recorder.mjs");
-    writeFileSync(
-      script,
-      `import { writeFileSync } from "node:fs";\nprocess.on("SIGTERM", () => { writeFileSync(process.argv[3], "flushed"); process.exit(0); });\nwriteFileSync(process.argv[4], "ready");\nsetInterval(() => {}, 1000);\n`,
-    );
-    const socket = join(dir, "sock", "har.sock");
-    const recorder = spawn(process.execPath, [script, socket, marker, ready], { detached: true, stdio: "ignore" });
-    pids.push(recorder.pid as number);
-    await new Promise((done) => recorder.once("spawn", done));
-    recorder.unref();
-    await vi.waitFor(
-      () => {
-        if (!existsSync(ready)) throw new Error("recorder not ready");
-      },
-      { timeout: 10_000 },
-    );
     const browser = await standIn(`--user-data-dir=${profile}`);
-
-    await reapSession({
-      pid: browser,
-      profile,
-      har: { pid: recorder.pid as number, socket, dir, path: join(dir, "network.har") },
-    });
-
-    await processGone(recorder.pid as number);
-    expect(existsSync(marker)).toBe(true);
-  });
-
-  test("leaves a process that has the HAR recorder's pid but not its socket, and a saved profile's folder", async () => {
-    const profile = tmpPath();
-    const unrelated = await standIn("something-else");
-    const browser = await standIn(`--user-data-dir=${profile}`);
-    const dir = tmpPath();
-    await reapSession({
-      pid: browser,
-      profile,
-      saved_profile: "work",
-      har: { pid: unrelated, socket: join(dir, "har.sock"), dir, path: join(dir, "network.har") },
-    });
+    await reapSession({ pid: browser, profile, saved_profile: "work" });
     await processGone(browser);
-    expect(processAlive(unrelated)).toBe(true);
-    expect(existsSync(dir)).toBe(true);
     expect(existsSync(profile)).toBe(true);
-  });
-
-  test("falls back to SIGKILL when a HAR recorder ignores SIGTERM", async () => {
-    const profile = tmpPath();
-    const dir = tmpPath();
-    const ready = join(dir, "ready.txt");
-    const script = join(dir, "stubborn-recorder.mjs");
-    writeFileSync(
-      script,
-      `import { writeFileSync } from "node:fs";\nprocess.on("SIGTERM", () => {});\nwriteFileSync(process.argv[3], "ready");\nsetInterval(() => {}, 1000);\n`,
-    );
-    const socket = join(dir, "sock", "har.sock");
-    const recorder = spawn(process.execPath, [script, socket, ready], { detached: true, stdio: "ignore" });
-    pids.push(recorder.pid as number);
-    await new Promise((done) => recorder.once("spawn", done));
-    recorder.unref();
-    await vi.waitFor(() => expect(existsSync(ready)).toBe(true), { timeout: 10_000 });
-    const browser = await standIn(`--user-data-dir=${profile}`);
-
-    await reapSession(
-      {
-        pid: browser,
-        profile,
-        har: { pid: recorder.pid as number, socket, dir, path: join(dir, "network.har") },
-      },
-      { flushGraceMs: 100 },
-    );
-
-    await processGone(recorder.pid as number);
-    await processGone(browser);
   });
 
   test("spawnWatcher watches explicit sid session file even when global session.use() differs", async () => {

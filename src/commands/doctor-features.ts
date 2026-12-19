@@ -8,8 +8,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Driver } from "../browser/driver.ts";
-import type { HarTarget } from "../engines/types.ts";
-import { startHarRecorder, stopHarRecorder } from "../har/session.ts";
+import type { HarDocument } from "../browser/har.ts";
 
 const CONTENT = "wiz-browser file check";
 const SAVE = "wiz-browser save a file";
@@ -66,8 +65,11 @@ export async function checkDownload(driver: Driver, dir: string): Promise<string
   return "a download arrived";
 }
 
-/** null: the browser cannot reach a test server on this machine, so nothing is learnt. */
-export async function checkHar(driver: Driver, target: HarTarget, dir: string): Promise<string | null> {
+/**
+ * The driver must have been opened to record into `check.har` in `dir`. This ends that recording.
+ * null: the browser cannot reach a test server on this machine, so nothing is learnt.
+ */
+export async function checkHar(driver: Driver, dir: string): Promise<string | null> {
   let received = false;
   const server = createServer((_request, response) => {
     received = true;
@@ -75,19 +77,13 @@ export async function checkHar(driver: Driver, target: HarTarget, dir: string): 
   });
   await new Promise<void>((resolve) => server.listen(0, resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/har`;
-  const path = join(dir, "check.har");
   try {
-    const har = await startHarRecorder(target, path);
-    let failed: string | undefined;
-    try {
-      await driver.goto(url).catch(() => {});
-      await until(async () => received);
-    } finally {
-      failed = (await stopHarRecorder(har)).error;
-    }
-    if (failed) throw new Error(failed);
+    await driver.goto(url).catch(() => {});
+    await until(async () => received);
+    const written = await driver.stopHar?.();
+    if (written?.error) throw new Error(written.error);
     if (!received) return null;
-    const { log } = JSON.parse(readFileSync(path, "utf8")) as { log: { entries: { request: { url: string } }[] } };
+    const { log } = JSON.parse(readFileSync(join(dir, "check.har"), "utf8")) as HarDocument;
     if (!log.entries.some((entry) => entry.request.url === url)) throw new Error("the request is not in the HAR");
     return "recorded a request";
   } finally {

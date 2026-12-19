@@ -1,0 +1,66 @@
+/**
+ * HAR recording on the session's own connection (Playwright). A recording lasts as long as its connection, so each one
+ * is added to the file's earlier entries: the research CLI connects once per command, and a session may reconnect.
+ */
+
+import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import type { BrowserContext } from "playwright-core";
+
+export interface HarDocument {
+  log: {
+    version: string;
+    entries: {
+      request: {
+        method: string;
+        url: string;
+        headers: { name: string; value: string }[];
+        postData?: { text?: string };
+      };
+      response: { status: number; headers: { name: string; value: string }[]; content: { text?: string } };
+    }[];
+  };
+}
+
+export interface HarResult {
+  entries: number;
+  error?: string;
+}
+
+const partOf = (path: string) => `${path}.part-${process.pid}`;
+
+function read(path: string): HarDocument | null {
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as HarDocument;
+  } catch {
+    return null;
+  }
+}
+
+/** How many requests the file holds. */
+export function recordedEntries(path: string): number {
+  return read(path)?.log.entries.length ?? 0;
+}
+
+export async function startHar(context: BrowserContext, path: string): Promise<void> {
+  // http(s) and ws only: a branded Chrome also asks its own extensions for files.
+  await context.tracing.startHar(partOf(path), { content: "embed", urlFilter: /^(https?|wss?):/ });
+}
+
+/** Writes what was recorded since startHar. A browser that is gone has nothing left to give. */
+export async function stopHar(context: BrowserContext, path: string): Promise<HarResult> {
+  const part = partOf(path);
+  try {
+    await context.tracing.stopHar();
+    const added = read(part);
+    if (!added) throw new Error("No HAR was written");
+    const earlier = read(path);
+    if (earlier) added.log.entries = [...earlier.log.entries, ...added.log.entries];
+    writeFileSync(part, JSON.stringify(added));
+    chmodSync(part, 0o600); // It holds cookies and form values.
+    renameSync(part, path);
+    return { entries: added.log.entries.length };
+  } catch (error) {
+    rmSync(part, { force: true });
+    return { entries: recordedEntries(path), error: error instanceof Error ? error.message : String(error) };
+  }
+}

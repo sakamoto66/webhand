@@ -24,6 +24,8 @@ export interface Driver extends Reader, RowReader {
   /** False when only one tab is open or there is no tab of that number. */
   closeTab(index?: number): Promise<boolean>;
   goto(url: string): Promise<void>;
+  /** Writes the session's HAR. null: none is recorded. */
+  stopHar?(): Promise<{ entries: number; error?: string } | null>;
   /** Files the last act downloaded, once. */
   takeDownloads?(): { name: string; bytes: number }[] | Promise<{ name: string; bytes: number }[]>;
   /** Refuses document requests outside these hosts, for as long as it is connected. */

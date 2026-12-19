@@ -120,7 +120,6 @@ export function localEngine(name: string, def: LocalDef): Engine {
       // Whether this browser can really do these is what `doctor --browser` tries.
       files: true,
       downloads: true,
-      har: true,
       explore: false,
       allowedDomains: def.allowed_domains ?? false,
     },
@@ -171,7 +170,6 @@ export function localEngine(name: string, def: LocalDef): Engine {
       await terminateProcessGroup(state.pid);
       await runStop(def, state.instance);
     },
-    harTarget: (state) => ({ def, ...(state.instance as Instance) }),
     attach: (state, url, view, _onStuckTabsClosed, onPageClosed, sessionId) =>
       attachServed(
         {

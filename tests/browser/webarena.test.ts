@@ -15,9 +15,8 @@ import { summarizeRunDir } from "../../research/webarena/report.ts";
 import { validateAgentResponse } from "../../research/webarena/response.ts";
 import { WebArenaError } from "../../research/webarena/sites.ts";
 import { run as runWebArena } from "../../research/webarena.ts";
+import type { HarDocument } from "../../src/browser/har.ts";
 import { CliExit } from "../../src/commands/context.ts";
-import type { HarDocument } from "../../src/har/index.ts";
-import { stopHarRecorder } from "../../src/har/session.ts";
 import * as session from "../../src/storage/session.ts";
 import { file as sessionFile } from "../../src/storage/session-paths.ts";
 import { tmpPath, watchersOf } from "../helpers.ts";
@@ -708,7 +707,6 @@ describe("research/webarena CLI integration", () => {
 
   afterEach(async () => {
     const state = session.load();
-    if (state?.har) await stopHarRecorder(state.har);
     await cleanup();
     await new Promise((done) => server.close(done));
     rmSync(workDir, { recursive: true, force: true });

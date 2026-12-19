@@ -1,6 +1,6 @@
 /** `wiz-browser mcp`: starts the MCP stdio server exposing wiz-browser's 7 compact browser tools. */
 
-import { resolveSidecarScript } from "../ipc/sidecar.ts";
+import { fileURLToPath } from "node:url";
 import { runMcpStdioServer } from "../mcp/server.ts";
 import { OK } from "./context.ts";
 import type { CommandDef } from "./types.ts";
@@ -12,7 +12,9 @@ export const mcpCommand: CommandDef = {
     options: [],
   }),
   async run() {
-    await runMcpStdioServer({ worker: { script: resolveSidecarScript(import.meta.url, "../mcp/worker") } });
+    // .ts in a checkout, .js in the package.
+    const ext = import.meta.url.endsWith(".ts") ? "ts" : "js";
+    await runMcpStdioServer({ worker: { script: fileURLToPath(new URL(`../mcp/worker.${ext}`, import.meta.url)) } });
     return OK;
   },
 };

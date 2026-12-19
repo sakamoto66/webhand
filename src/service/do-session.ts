@@ -10,7 +10,6 @@ import { CliExit, deps, type Hooks } from "../commands/context.ts";
 import { pageEvent, Recorder, safeUrl } from "../core/metrics.ts";
 import type { Item, Plan, Value } from "../core/types.ts";
 import { engineFor } from "../engines/index.ts";
-import { startHarRecorder, stopHarRecorder } from "../har/session.ts";
 import * as authStore from "../storage/auth.ts";
 import { memoryEnabled, memoryUseEnabled, SiteMemory } from "../storage/memory.ts";
 import { fillParams, type Playbook, resolvePlaybookUrl, type SiteProfile } from "../storage/playbook.ts";
@@ -123,13 +122,10 @@ function resolveSessionSpec(input: DoInput, matchedPb: Playbook | null, domainFa
 
 const NO_FILES = "`files` needs a browser on this machine: a remote browser cannot read your files";
 
-function assertEngineCapabilities(input: DoInput, engine: string, effectiveAllowed: string[], wantsHar: boolean): void {
+function assertEngineCapabilities(input: DoInput, engine: string, effectiveAllowed: string[]): void {
   const engineDef = engineFor(engine);
   if (input.mode === "explore" && !engineDef.capabilities.explore) {
     throw new CliExit('mode "explore" needs a local Linux Chrome (browser chrome or headless-shell)');
-  }
-  if (wantsHar && !engineDef.capabilities.har) {
-    throw new CliExit("`har` needs a browser on this machine, not a remote one");
   }
   if (input.files && Object.keys(input.files).length > 0 && !engineDef.capabilities.files) {
     throw new CliExit(NO_FILES);
@@ -179,7 +175,7 @@ export async function openNewSession(
   const rawHar = typeof input.har === "string" ? input.har.trim() || undefined : (input.har ?? undefined);
   const requestedHar = rawHar !== undefined ? rawHar : process.env.WIZ_BROWSER_HAR === "1" ? true : undefined;
   const effectiveAllowed = [...new Set([...(input.allow_domains ?? []), ...allowedDomains])];
-  assertEngineCapabilities(input, engine, effectiveAllowed, Boolean(requestedHar));
+  assertEngineCapabilities(input, engine, effectiveAllowed);
 
   if (!process.env.TYPESAFE_API_KEY?.trim()) {
     throw new CliExit(
@@ -201,21 +197,9 @@ export async function openNewSession(
     chromeStopPromise ??= session.stopChrome(target).catch(() => {});
     return chromeStopPromise;
   };
-  let harState: session.State["har"] = null;
-  let harStopPromise: Promise<void> | null = null;
-  const stopHarOnce = () => {
-    if (!harState) return Promise.resolve();
-    const target = harState;
-    harStopPromise ??= stopHarRecorder(target).then(
-      () => undefined,
-      () => undefined,
-    );
-    return harStopPromise;
-  };
   let release: (() => Promise<void>) | undefined;
 
   const pending = registerPendingOpening(sid, signal, async () => {
-    await stopHarOnce();
     await detachPersistentDriver(sid).catch(() => {});
     await stopChromeOnce();
   });
@@ -243,16 +227,10 @@ export async function openNewSession(
     autoPrune();
     const screenshots = input.screenshots ?? process.env.WIZ_BROWSER_SCREENSHOTS === "1";
 
-    if (requestedHar) {
-      const target = engineFor(engine, chromeState.browser ?? null).harTarget?.(chromeState) ?? chromeState.port;
-      if (target === undefined) {
-        throw new CliExit("`har` recording requires a local Chrome engine with a debugging port.");
-      }
-      const harPath = typeof requestedHar === "string" ? resolve(requestedHar) : resolve(harPathForLog(log));
-      mkdirSync(dirname(harPath), { recursive: true, mode: 0o700 });
-      harState = await startHarRecorder(target, harPath);
-      throwIfAborted();
-    }
+    const harPath = !requestedHar
+      ? null
+      : resolve(typeof requestedHar === "string" ? requestedHar : harPathForLog(log));
+    if (harPath) mkdirSync(dirname(harPath), { recursive: true, mode: 0o700 });
     const files = valuesFromRecord(input.files).map((f) => ({ label: f.label, value: validateUploadPath(f.value) }));
     const serviceDesc = matchedSite?.description || matchedPb?.title || matchedSite?.site || "";
 
@@ -281,7 +259,7 @@ export async function openNewSession(
       log,
       task: hooks.task ?? null,
       meta: hooks.meta ?? null,
-      har: harState,
+      har: harPath ? { path: harPath } : null,
       screenshots,
       start_url: startUrl,
       playbook: matchedPb?.id ?? null,
@@ -347,7 +325,6 @@ export async function openNewSession(
     await release?.().catch(() => {});
     await detachPersistentDriver(sid).catch(() => {});
     forgetAllPagesClosed(sid);
-    await stopHarOnce();
     await stopChromeOnce();
     throw error;
   } finally {

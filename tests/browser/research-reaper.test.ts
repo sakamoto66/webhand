@@ -42,28 +42,15 @@ test("finish closes the browser and the watcher exits", async () => {
   await processGone(watcher);
 });
 
-test("the watcher stops an abandoned run's browser, keeps its record, flushes its HAR, and exits", async () => {
+test("the watcher stops an abandoned run's browser, keeps its record and HAR, and exits", async () => {
   vi.stubEnv("WIZ_BROWSER_RESEARCH_SESSION_IDLE_MS", String(IDLE_MS));
   const { state, har, watcher } = await startWithHar();
-  // A stale file at this run's own HAR path is replaced by the recorder's flush on SIGTERM.
-  writeFileSync(har, "stale contents");
   await processGone(watcher);
   expect(processAlive(state.pid)).toBe(false);
-  expect(processAlive(state.har.pid)).toBe(false);
   expect(existsSync(state.profile)).toBe(false);
-  expect(existsSync(state.har.dir)).toBe(false);
-  const flushed = JSON.parse(readFileSync(har, "utf8")) as { log: { entries: unknown[] } };
-  expect(Array.isArray(flushed.log.entries)).toBe(true);
+  const written = JSON.parse(readFileSync(har, "utf8")) as { log: { entries: unknown[] } };
+  expect(Array.isArray(written.log.entries)).toBe(true);
   expect(session.load()?.pid).toBe(state.pid);
-});
-
-test("reaping a session flushes its HAR, also before `start` has saved its recorder", async () => {
-  const { state, har } = await startWithHar();
-  const { har: recorder, ...launched } = state;
-  await reapSession(launched);
-  await processGone(state.pid);
-  await processGone(recorder.pid);
-  expect(existsSync(har)).toBe(true);
 });
 
 test("the watcher leaves a browser alone while the session or its log keeps changing", async () => {

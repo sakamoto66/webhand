@@ -16,6 +16,7 @@ import { DownloadTracker } from "./downloads.ts";
 import { ExploreWatcher } from "./explore-watcher.ts";
 import { FrameRegistry, frameOf } from "./frames.ts";
 import { staleParts } from "./freshness.ts";
+import { type HarResult, stopHar } from "./har.ts";
 import { openAttachedBrowser, openThrowawayBrowser } from "./open.ts";
 import { PendingTracker } from "./pending.ts";
 import { inspectPoint, type PointInfo } from "./point.ts";
@@ -72,6 +73,7 @@ export class Browser {
   private guarded: string[] | null = null;
   private viewport: { width: number; height: number } | null = null;
   private readonly downloads: DownloadTracker;
+  private harPath: string | null = null;
   private readonly explorer = new ExploreWatcher();
   private readonly tabs: TabManager;
   private readonly sending = new SentTracker();
@@ -98,6 +100,7 @@ export class Browser {
     instance.keepsTab = options.rememberTab ?? true;
     instance.tracksWindows = options.trackWindows ?? false;
     instance.compat = options.compat ?? false;
+    instance.harPath = attached ? (options.har ?? null) : null;
     try {
       const watch = (ctx: BrowserContext) => instance.watchContext(ctx);
       const opened = instance.attached
@@ -318,6 +321,13 @@ export class Browser {
     return this.explorer.take();
   }
 
+  /** Writes the HAR now. null: nothing is being recorded. close() does this too. */
+  async stopHar(): Promise<HarResult | null> {
+    const path = this.harPath;
+    this.harPath = null;
+    return path && this.context ? await stopHar(this.context, path) : null;
+  }
+
   takeDownloads(): { name: string; bytes: number }[] {
     return this.downloads.take();
   }
@@ -512,6 +522,7 @@ export class Browser {
   }
 
   async close(): Promise<void> {
+    await this.stopHar();
     this.closing = true;
     this.cancelPendingPageCloses();
     if (!this.browser) return;

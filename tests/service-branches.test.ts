@@ -1614,11 +1614,13 @@ test("Round 2 hardening: shutdown parallel/catch/har_error/SiteMemory guards, ha
   expect(readEnds(memErr.log)[0]?.status).toBe("done");
   vi.restoreAllMocks();
 
-  // 4. har_error is recorded in run_end when HAR stop fails (unreachable socket), and executeDo(close: true) handles effectivePageClosed & already_closed.
-  const harErrState = seedFakeSession("har-err-close", {
-    har: { path: join(tmpPath(), "x.har"), pid: 999999, socket: join(tmpPath(), "missing.sock"), dir: tmpPath() },
+  // 4. har_error is recorded in run_end when HAR stop fails, and executeDo(close: true) handles effectivePageClosed & already_closed.
+  const harErrState = seedFakeSession("har-err-close", { har: { path: join(tmpPath(), "x.har") } });
+  mockAttach({
+    observe: async () => harErrState.page,
+    stopHar: async () => ({ entries: 0, error: "no HAR" }),
   });
-  mockAttach({ observe: async () => harErrState.page });
+  await attachDriver(harErrState, null, harErrState.view, "har-err-close");
   await executeSession({ action: "close", session: "har-err-close", status: "done" });
   expect(readEnds(harErrState.log)[0]?.har_error).toBeTruthy();
 

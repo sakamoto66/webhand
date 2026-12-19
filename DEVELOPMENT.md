@@ -61,7 +61,6 @@ src/                 the MCP server (shipped as dist/ after `npm run build`)
   core/              shared errors, types, formatting, atomic fs, JSONL metrics, workspace paths
   engines/           the built-in Chrome family and the `local` / `remote` browsers of `browsers.json` (`config.ts`)
   extract/           deterministic DOM extractors (`table`, `list`, `link`, `fields`, `text`) and formatters (`table`, `json`, `csv`, `markdown`)
-  har/               detached CDP HAR 1.2 recorder for sessions (`--har`)
   ipc/               daemon + unix-socket remote driver for `local` and `url` browsers
   mcp/               stdio MCP server (`server.ts`), 7 tool schemas (`schemas.ts`), on-demand prompts (`prompts.ts`), dispatch & instructions (`tools.ts`), compact formatting (`format.ts`)
   policies/          action space, model state (`base.ts`), Jev client (`jev*.ts`), questions and answer parsing per task (`tasks/`, including `vision.ts`), scripted test double
