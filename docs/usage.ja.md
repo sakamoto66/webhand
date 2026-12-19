@@ -99,6 +99,7 @@ flowchart LR
 ```
 
 - **サイトプロファイル（`<site>/_site.toml`）と手順 Playbook（`<site>/<name>.toml`）**: サイト共通の `base_url`・`domains`・`[login]`・`[[pages]]`・`viewport`・`facts` は `_site.toml`（`kind: "site"`）に、個別手順の `start_url`・`steps`・`params`・`checks`・`focus`/`skip` は `<name>.toml` に分けます。[`examples/playbooks/`](../examples/playbooks/)（`hotel-planisphere/_site.toml`・`hotel-planisphere/reserve.toml`・`hotel-planisphere/guests.sample.csv`・`internal-form/submit.toml`）を `.wiz-browser/playbooks/`（Git 共有）または `~/.wiz-browser/playbooks/`（個人用）にコピーしてすぐ使えます。
+- **スキルで任せる**: `npx skills add sakamoto66/wiz-browser` で `wiz-browser-site` を入れると、教える・一覧・点検・修正・承認・削除をコーディングエージェントに頼めます。
 - **新しいサイトや手順を教える（`browser_playbook` / MCP プロンプト `teach_playbook`）**:
   - 実行中セッション（`from_session`）または録画／実行ログ（`from_log`、失敗ログも可）から `draft` を自動蒸留：
     ```text

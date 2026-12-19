@@ -99,6 +99,7 @@ flowchart LR
 ```
 
 - **Site profiles (`<site>/_site.toml`) & task playbooks (`<site>/<name>.toml`)**: Store shared site-level `base_url`, `domains`, `[login]`, `[[pages]]`, `viewport`, and `facts` in `_site.toml` (`kind: "site"`), and procedure-specific `start_url`, `steps`, `params`, `checks`, `focus`/`skip` in `<name>.toml`. Copy starter templates from [`examples/playbooks/`](../examples/playbooks/) (`hotel-planisphere/_site.toml`, `hotel-planisphere/reserve.toml`, `hotel-planisphere/guests.sample.csv`, `internal-form/submit.toml`) into `.wiz-browser/playbooks/` (Git) or `~/.wiz-browser/playbooks/` (personal).
+- **With a skill**: `npx skills add sakamoto66/wiz-browser` installs `wiz-browser-site`, so you can ask your coding agent to teach, list, check, fix, approve or delete.
 - **Teach a new site or playbook (`browser_playbook` / MCP prompt `teach_playbook`)**:
   - From an active session (`from_session`) or any finished record/run JSONL log (`from_log` — works for failed runs too):
     ```text
