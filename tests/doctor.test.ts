@@ -55,6 +55,7 @@ test("doctor --json returns structured checks without leaking secrets", async ()
     "node",
     "chrome",
     "headless_shell",
+    "browsers",
     "typesafe_api_key",
     "workspace",
   ]);

@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: ${VAR} is browsers.json syntax.
 /** CloakBrowser in Docker, for research batches: its constants and the wait for a license seat. */
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

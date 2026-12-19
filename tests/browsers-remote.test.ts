@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: ${VAR} is browsers.json syntax.
 /** A remote browser made by an API (the Browser Run shape): fetch is mocked, so nothing leaves the machine. */
 
 import { mkdirSync, writeFileSync } from "node:fs";
