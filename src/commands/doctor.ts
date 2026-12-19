@@ -12,7 +12,7 @@ import { shellProbe } from "../engines/headless-shell.ts";
 import { which } from "../engines/process.ts";
 import * as auth from "../storage/auth.ts";
 import { SiteMemory } from "../storage/memory.ts";
-import { detectLegacyServices, listPlaybooks, listSites } from "../storage/playbook.ts";
+import { brokenPlaybooks, detectLegacyServices, listPlaybooks, listSites } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
 import { deps, FAILED, OK, print } from "./context.ts";
 import { checkBrowsers, checkLiveBrowser, type DoctorCheck } from "./doctor-browser.ts";
@@ -225,6 +225,15 @@ async function runDoctor(engine = "chrome", vision = false): Promise<DoctorRepor
     checkApiKey(),
     checkWorkspace(chrome.resolved),
   ];
+  const broken = brokenPlaybooks();
+  if (broken.length) {
+    checks.push({
+      name: "broken_playbooks",
+      status: "WARN",
+      detail: `not used, allowed_domains included: ${broken.join("; ")}`,
+      fix: "Fix the TOML at the line shown.",
+    });
+  }
   const legacy = detectLegacyServices();
   if (legacy.length) {
     const summary = legacy.map((l) => `${l.scope} (${l.services.join(", ")})`).join("; ");

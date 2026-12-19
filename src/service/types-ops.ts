@@ -134,6 +134,8 @@ export interface PlaybookResult {
   site?: SiteProfile;
   site_playbooks?: string[];
   legacy_services?: LegacyServicesLocation[];
+  /** Playbooks and site profiles left out because they cannot be read. */
+  broken_files?: string[];
   memory?: {
     hosts?: { host: string; pages: number; operations: number; worked: number }[];
     host?: string;

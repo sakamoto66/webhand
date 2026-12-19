@@ -99,6 +99,8 @@ export type DoStatus =
   | "error";
 
 export interface DoResult {
+  /** Playbooks and site profiles left out of this run because they cannot be read, `allowed_domains` included. */
+  broken_files?: string[];
   /** With `close: true`: the material for keeping what the run taught. */
   review?: RunReview;
   status: DoStatus;

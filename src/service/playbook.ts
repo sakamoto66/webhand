@@ -15,6 +15,7 @@ import { inferHostsFromUrls } from "../storage/playbook/format.ts";
 import {
   approvePlaybook,
   approveSite,
+  brokenPlaybooks,
   type DistillSummary,
   detectLegacyServices,
   distillFromHistory,
@@ -24,6 +25,7 @@ import {
   loadPlaybook,
   loadSite,
   migrateLegacyServices,
+  notFoundMessage,
   type Playbook,
   type PlaybookSpec,
   resolvePlaybookUrl,
@@ -76,6 +78,7 @@ function handleList(): PlaybookResult {
   const allPlaybooks = listPlaybooks();
   const allSites = listSites();
   const legacy = detectLegacyServices();
+  const broken = brokenPlaybooks();
   return {
     action: "list",
     sites: allSites.map((s) => ({
@@ -101,6 +104,7 @@ function handleList(): PlaybookResult {
       scope: pb.scope,
     })),
     memory: { hosts: memory.hosts() },
+    ...(broken.length ? { broken_files: broken } : {}),
     ...(legacy.length
       ? {
           legacy_services: legacy,
@@ -128,7 +132,7 @@ function handleGet(input: PlaybookInput): PlaybookResult {
   if (!input.id) throw new CliExit('`id` is required for action="get".');
   if (input.kind === "site") {
     const site = loadSite(input.id);
-    if (!site) throw new CliExit(`Site profile not found: ${input.id}`);
+    if (!site) throw new CliExit(notFoundMessage("Site profile", input.id));
     const sitePlaybooks = listPlaybooks()
       .filter((p) => p.id.startsWith(`${site.site}/`))
       .map((p) => p.id);
@@ -166,7 +170,7 @@ function handleGet(input: PlaybookInput): PlaybookResult {
       if (!(err instanceof PlaybookError)) throw err;
     }
   }
-  throw new CliExit(`Playbook not found: ${input.id}`);
+  throw new CliExit(notFoundMessage("Playbook", input.id));
 }
 
 function applyPlaybookOverrides(spec: PlaybookSpec, input: PlaybookInput): PlaybookSpec {
@@ -351,7 +355,7 @@ function handleApprove(input: PlaybookInput): PlaybookResult {
       if (!(err instanceof PlaybookError)) throw err;
     }
   }
-  throw new CliExit(`Playbook not found: ${input.id}`);
+  throw new CliExit(notFoundMessage("Playbook", input.id));
 }
 
 function handleMemory(input: PlaybookInput): PlaybookResult {

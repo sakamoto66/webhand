@@ -244,6 +244,7 @@ nights = "Number of nights"
 ```
 
 - **自動マッチ**: `playbook` 未指定で `browser_do` を始めると、開始 URL のホスト名または解決済みローカル `file://` パスに一致する `approved` サイトプロファイル／Playbook から `domainFacts`・任意の `allowed_domains`・`viewport` が適用されます。手順 Playbook の自動選択は、必須の `{param}` プレースホルダーが揃っている（または不要な）候補のうち、1 件のみかタイトル／手順が `goal` と一致する場合にだけ行われます。`draft` は `allow_draft` なしでは自動適用・実行されません。相対パスの `start_url` は `.wiz-browser/` の親ディレクトリ（または `$WIZ_BROWSER_HOME`）基準で解決されます。
+- **読めないファイル**: TOML の書式が壊れた Playbook とサイトプロファイルは、`allowed_domains` も含めて適用されません。`browser_do` の応答と `browser_playbook` の一覧の `broken_files`、`wiz-browser doctor` に、ファイルと行番号を出します。実行は止めません。
 - **保存・ログ蒸留・録画**: `browser_playbook(action: "save", id, from_session: true)` は実行中セッションから、`from_log` は録画ログまたは終了済み実行 JSONL ログから値マスク済み `draft` を生成します（`<redacted>`・`unsupported` は `[person]` 化、クエリ値除去）。`record`（終了まで待つ。任意で `save`）と `record_start` / `record_stop`（待たない）は、`headed: true` のブラウザで人の実演を録画します。
 - **承認と移行**: `browser_playbook(action: "approve", id)` はユーザー確認後に Playbook またはサイトプロファイル（`kind: "site"`）を `draft` から `approved` へ変更します。`browser_playbook(action: "migrate")` は旧 0.x `services/` を `playbooks/` へ変換します。
 - **回帰検証**: `browser_verify(playbook)` は全 `checks`（DOM および `visual:`）を検証し、TOML の `digest` と前回の結果（ユーザー側の Playbook は `~/.wiz-browser/playbooks-state/<id>.json`、プロジェクトの Playbook は `.wiz-browser/playbooks-state/<id>.json`。後者は Git の対象外）を突き合わせて `PASS`・`NEW FAIL`・`STILL FAILING`・`RECOVERED`・`INCONCLUSIVE`・`CHANGED` を返します。

@@ -16,7 +16,7 @@ import * as workspace from "../core/workspace.ts";
 import { loadBrowsers } from "../engines/config.ts";
 import { chooseEngine, engineFor } from "../engines/index.ts";
 import { actionSpace } from "../policies/base.ts";
-import { loadPlaybook, type Playbook } from "../storage/playbook.ts";
+import { loadPlaybook, notFoundMessage, type Playbook } from "../storage/playbook.ts";
 import * as session from "../storage/session.ts";
 
 /** Live in-process drivers kept open across calls when running inside `wiz-browser mcp`. */
@@ -528,7 +528,7 @@ export function loadCheckedPlaybook(
   options: { allowDraft?: boolean; draftMessage: string; production?: boolean },
 ): Playbook {
   const pb = loadPlaybook(id);
-  if (!pb) throw new CliExit(`Playbook not found: ${id}`);
+  if (!pb) throw new CliExit(notFoundMessage("Playbook", id));
   if (pb.status !== "approved" && !options.allowDraft) {
     throw new CliExit(options.draftMessage.replace("{id}", pb.id));
   }

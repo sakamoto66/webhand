@@ -11,6 +11,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse as parseToml } from "smol-toml";
 import { PlaybookError } from "../core/errors.ts";
 import { writeFileAtomic } from "../core/fs.ts";
 import { home, projectRoot, projectWriteRoot } from "../core/workspace.ts";
@@ -124,6 +125,40 @@ export function listPlaybooks(cwd = process.cwd()): Playbook[] {
     }
   }
   return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** Why a file cannot be read as TOML, or null. The first line only: what follows quotes the file. */
+function tomlError(file: string): string | null {
+  try {
+    parseToml(readFileSync(file, "utf8"));
+    return null;
+  } catch (error) {
+    const reason = (error instanceof Error ? error.message : String(error)).split("\n")[0];
+    const line = (error as { line?: unknown }).line;
+    return typeof line === "number" ? `line ${line}: ${reason}` : reason;
+  }
+}
+
+/** The playbooks and site profiles that are left out because they cannot be read, as `path (why)`. */
+export function brokenPlaybooks(cwd = process.cwd()): string[] {
+  return readRoots(cwd).flatMap(({ dir }) => {
+    if (!existsSync(dir)) return [];
+    const sites = readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => join(dir, entry.name, "_site.toml"))
+      .filter((file) => existsSync(file));
+    return [...collectTomlFiles(dir), ...sites].flatMap((file) => {
+      const reason = tomlError(file);
+      return reason ? [`${file} (${reason})`] : [];
+    });
+  });
+}
+
+/** For a playbook or profile that was asked for and not found: it may be one of the unreadable files. */
+export function notFoundMessage(what: string, id: string): string {
+  const broken = brokenPlaybooks();
+  const unread = broken.length ? `. These files could not be read: ${broken.join("; ")}` : "";
+  return `${what} not found: ${id}${unread}`;
 }
 
 export function loadPlaybook(id: string, cwd = process.cwd()): Playbook | null {
